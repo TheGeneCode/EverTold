@@ -1,0 +1,28 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8000"
+    volumes:
+      # Must stay in sync with EVERTOLD_DATA_DIR: anything the app writes outside
+      # this mount lives in the container's ephemeral layer and is lost on recreate.
+      - ./data:/data
+    env_file:
+      - .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Phase 12: Cloudflare Tunnel sidecar — uncomment and set TUNNEL_TOKEN in .env.
+  # No open ports needed; remove the app "ports" mapping when going tunnel-only.
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   command: tunnel --no-autoupdate run
+  #   environment:
+  #     - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+  #   depends_on:
+  #     - app
+  #   restart: unless-stopped

@@ -44,7 +44,7 @@ vocabulary: [GLOSSARY.md](GLOSSARY.md)
 
 ## Development
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself), Node 22+, and
+Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself), Node 24+, and
 the [`just`](https://just.systems) task runner:
 
 ```sh
@@ -77,7 +77,11 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just build-web` | Build the SPA to `frontend/build` |
 | `just migrate` | Apply Alembic migrations (`alembic upgrade head`) |
 | `just revision "message"` | Create a new migration revision |
+| `just smoke` | Build the image, start compose, assert `/api/health` reports WAL, tear down (needs Docker) |
 | `just check` | Pre-commit gate: lint + tests, both stacks (extended in later phases) |
+
+`just check` is the pre-commit gate — run it before every commit; it must be green with zero
+warnings.
 
 ### Configuration
 
@@ -123,6 +127,28 @@ just test-e2e       # Playwright drives that same server, desktop + iPhone viewp
 
 A blank `EVERTOLD_STATIC_DIR`, or one that isn't a directory, is refused: the app logs an
 error and serves the API only rather than exposing its working directory.
+
+## Deploy
+
+One container serves everything. The multi-stage [`Dockerfile`](Dockerfile) builds the SPA on
+Node, then copies it into a `uv`-managed Python image that serves both the API and those
+static files; [`docker-compose.yml`](docker-compose.yml) mounts `./data` for the SQLite
+database and publishes `8080 → 8000`. On boot the entrypoint applies Alembic migrations, then
+starts uvicorn.
+
+On the NAS (or any Docker host):
+
+```sh
+cp .env.example .env      # then edit if the defaults don't suit
+docker compose up -d --build
+curl http://localhost:8080/api/health
+```
+
+`bash scripts/compose-smoke.sh` (or `just smoke`) does that end to end — build, start, poll
+until healthy, assert `"journal_mode":"wal"`, tear down — and is the acceptance check for a
+deploy. The Cloudflare Tunnel sidecar is written but commented out in `docker-compose.yml`;
+phase 12 enables it, sets `TUNNEL_TOKEN`, and drops the published port. The same compose file
+is intended to move to a VPS unchanged.
 
 ## How the build works
 

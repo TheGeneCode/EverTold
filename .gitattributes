@@ -1,0 +1,7 @@
+# Files that run inside the Linux container must keep LF endings even when the
+# repo is checked out on Windows — a CRLF shebang makes `sh` fail to start.
+*.sh text eol=lf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+.env.example text eol=lf
+justfile text eol=lf

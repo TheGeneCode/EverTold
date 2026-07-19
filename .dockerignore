@@ -1,0 +1,22 @@
+.git
+docs
+plans
+scripts/compose-smoke.sh
+# Never bake a developer's local journal database into the image. The runtime
+# data dir is the ./data volume mount, so nothing here is needed at build time.
+data
+**/data
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/node_modules
+**/.svelte-kit
+**/build
+**/test-results
+**/playwright-report
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+.env
+.env.*

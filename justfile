@@ -53,7 +53,7 @@ fix-web:
 build-web:
     cd frontend && npm run build
 
-# Build everything that has a build step (the backend has none; the image is phase 4)
+# Build everything that has a build step (the backend has none; the image is `docker compose build`)
 build: build-web
 
 # Build the SPA and serve it from FastAPI (production shape, no Vite)
@@ -63,6 +63,10 @@ serve-prod: build-web
 # Playwright e2e against the built app (desktop + iPhone projects)
 test-e2e: build-web
     cd frontend && npx playwright test
+
+# Compose smoke test (requires Docker; runs on the NAS, not the Windows dev box)
+smoke:
+    bash scripts/compose-smoke.sh
 
 # Pre-commit gate (extended in later phases)
 check: lint-api test-api lint-web test-web test-e2e

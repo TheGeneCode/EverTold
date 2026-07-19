@@ -88,3 +88,29 @@ one bullet per rule, with the reason. Later plans must respect these.
   `frontend/.gitignore` (ESLint reads it) and `frontend/.prettierignore`.
 - One symlink-escape test is skipped on Windows (needs symlink privilege); it should run on the
   Linux NAS and in CI.
+
+## From walking-skeleton phase 4 (containerization)
+
+- **`EVERTOLD_DATA_DIR` and the compose volume must change together.** `.env` sets the path,
+  `docker-compose.yml` mounts `./data:/data`. Any other value writes the journal into the
+  container's ephemeral layer — it works until the container is recreated, then every entry is
+  gone. Both files carry a warning comment; keep them in sync.
+- **Migrations run at boot** via `scripts/entrypoint.sh` (`alembic upgrade head`, then uvicorn).
+  Safe only while migrations are empty/reversible. **Phase 12 must add the pre-migration SQLite
+  backup before any non-empty migration ships** — that is the standing safety invariant.
+- **`set -e` in the entrypoint means a failed migration stops the boot** and, with
+  `restart: unless-stopped`, the container restart-loops. That is intended: never serve on an
+  unmigrated database. Do not "fix" it by ignoring the migration exit code.
+- **The entrypoint uses `uv run --no-sync`** — the image is synced at build time and the runtime
+  container must never touch the network or mutate its venv.
+- **`.dockerignore` must keep excluding `**/data` and `*.db*`.** Without it a developer's local
+  `backend/data/evertold.db` gets baked into the image.
+- **The Dockerfile's two-step `uv sync`** (`--no-install-project` on the lockfile-only layer,
+  then a full sync after `COPY backend/ ./`) is the dependency-cache pattern; reordering those
+  COPYs silently destroys layer caching.
+- **Docker was never executed during phases 1–4** (not installed on the dev machine).
+  `bash scripts/compose-smoke.sh` on the NAS is the first real validation of the image —
+  run it before trusting the deploy path.
+- The container currently runs as **root** and has no `USER` directive. Phase 12's backup
+  sidecar will need matching access to root-owned files under `./data`; decide on a non-root
+  user then, not piecemeal.
