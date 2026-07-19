@@ -2,7 +2,7 @@ services:
   app:
     build: .
     ports:
-      - "8080:8000"
+      - "8081:8000"
     volumes:
       # Must stay in sync with EVERTOLD_DATA_DIR: anything the app writes outside
       # this mount lives in the container's ephemeral layer and is lost on recreate.

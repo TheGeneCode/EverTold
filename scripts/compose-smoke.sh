@@ -12,7 +12,7 @@ docker compose build
 docker compose up -d
 
 for _ in $(seq 1 30); do
-    if body=$(curl -fsS http://localhost:8080/api/health 2>/dev/null); then
+    if body=$(curl -fsS http://localhost:8081/api/health 2>/dev/null); then
         echo "$body"
         echo "$body" | grep -q '"journal_mode":"wal"' && { echo "SMOKE OK"; exit 0; }
         echo "SMOKE FAIL: WAL not active" >&2; exit 1

@@ -133,7 +133,7 @@ error and serves the API only rather than exposing its working directory.
 One container serves everything. The multi-stage [`Dockerfile`](Dockerfile) builds the SPA on
 Node, then copies it into a `uv`-managed Python image that serves both the API and those
 static files; [`docker-compose.yml`](docker-compose.yml) mounts `./data` for the SQLite
-database and publishes `8080 → 8000`. On boot the entrypoint applies Alembic migrations, then
+database and publishes `8081 → 8000`. On boot the entrypoint applies Alembic migrations, then
 starts uvicorn.
 
 On the NAS (or any Docker host):
@@ -141,7 +141,7 @@ On the NAS (or any Docker host):
 ```sh
 cp .env.example .env      # then edit if the defaults don't suit
 docker compose up -d --build
-curl http://localhost:8080/api/health
+curl http://localhost:8081/api/health
 ```
 
 `bash scripts/compose-smoke.sh` (or `just smoke`) does that end to end — build, start, poll
