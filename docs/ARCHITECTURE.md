@@ -1,0 +1,199 @@
+# Architecture
+
+System design for the v1 build. `GLOSSARY.md` terms used throughout. This document is the
+reference the phase plans build against; change it deliberately, not incidentally.
+
+## System overview
+
+```mermaid
+flowchart LR
+    subgraph Devices
+        J[Journaler device\ninstalled PWA + mirror + outbox]
+        V[Viewer devices\nPWA, cache + tiny outbox]
+        S[Steward device\nsame app, admin screens]
+    end
+    subgraph NAS [Family NAS — docker-compose]
+        APP[app container\nFastAPI: API + static SPA + scheduler]
+        DB[(SQLite WAL\n+ FTS5)]
+        BK[backup job\nLitestream/restic]
+        CF[cloudflared]
+    end
+    J <-->|/api/sync| CF
+    V <-->|/api| CF
+    S <-->|/api| CF
+    CF <--> APP
+    APP <--> DB
+    BK --> OFF[(off-site copy\nsecond volume + cloud)]
+    APP -->|SMTP| MAIL[email relay\ninvites, nudges, digests]
+```
+
+One app container serves the static SPA and the JSON API; `cloudflared` provides the public
+HTTPS hostname with no open ports. Everything is journal-scoped internally, so "one family
+instance" is a deployment choice, not a schema constraint — multi-tenant later means adding
+signup, not remodeling.
+
+## Stack (decided — see docs/RESEARCH.md for rationale)
+
+| Layer | Choice |
+|---|---|
+| Backend | Python 3.13+ (`uv`), FastAPI, Uvicorn, SQLAlchemy 2, Alembic, APScheduler |
+| Database | SQLite (WAL) + FTS5; UUIDv7 string primary keys (client-generatable offline) |
+| Frontend | SvelteKit `adapter-static` SPA, TypeScript strict, Tailwind, Dexie, Workbox (vite-plugin-pwa) |
+| Auth | HttpOnly cookie device sessions; argon2 for the Steward password; all link tokens stored hashed |
+| Email | SMTP relay, provider-agnostic (`SMTP_*` env) |
+| Deploy | docker-compose: `app` + `cloudflared` (+ backup sidecar), NAS-first, VPS-portable |
+| Tests | pytest (+`-n auto` when suite grows), Vitest, Playwright (offline + mobile-viewport projects) |
+
+## Data model (v1)
+
+```
+person            id, display_name, is_steward, email?, email_verified_at?, created_at
+device_session    id, person_id, token_hash, label ("Mary's iPad"), created_at, last_seen_at, revoked_at?
+link_token        id, person_id, token_hash, purpose (claim|invite), grant_payload JSON,
+                  expires_at, used_at?, created_by
+journal           id, journaler_person_id, title, default_audience_id?, cadence
+                  (off|daily|every_n_days|weekly), cadence_n?, timezone, created_at
+grant             journal_id, person_id, role (viewer|steward)      -- journal-level access
+audience          id, journal_id, name
+audience_member   audience_id, person_id
+entry             id, journal_id, title?, body TEXT (plain text, paragraphs),
+                  status (draft|published), visibility (standing|private|custom),
+                  occurred_precision (exact|year|range|era|unknown),
+                  occurred_start?, occurred_end?, era_label?,
+                  answered_prompt_id?, conflict_of_entry_id?,
+                  created_at, updated_at, deleted_at?, rev
+entry_share       entry_id, audience_id? XOR person_id?             -- rows only when visibility=custom
+prompt            id, journal_id, author_person_id?, source (reservoir|custom|followup),
+                  template_text, rendered_text, category?, parent_prompt_id? (fan-out),
+                  about_entry_id? (follow-ups), state (pile|offered|answered|skipped|snoozed),
+                  snooze_until?, offered_at?, position, created_at, updated_at, deleted_at?, rev
+reservoir_prompt  id, text (with variables), category, era_min_age?, era_max_age?,
+                  requires_facts JSON ("needs: siblings")            -- global seed data
+life_fact         id, journal_id, kind (person|place|event|freeform),
+                  relation? (sibling|child|spouse|parent|friend|pet|other),
+                  name, birth_year?, death_year?, start_year?, end_year?,
+                  details JSON, created_at, updated_at, deleted_at?, rev
+notification      id, person_id, kind, payload JSON, created_at, read_at?
+email_job         id, person_id, kind, payload JSON, due_at, sent_at?, error?
+sync_op           id (client op uuid), device_session_id, applied_at   -- idempotency ledger
+entry_fts         FTS5 virtual table over entry title+body (+ triggers)
+```
+
+Conventions: every syncable table carries `rev` (server-incremented per write) and
+`deleted_at` (soft delete → tombstone). `body` is plain text in v1 (deliberate: simplest
+editor for elders, clean FTS/export; a `body_format` column can arrive with rich text later).
+
+### Visibility resolution
+
+A published entry is visible to person P iff P has a journal grant AND:
+`visibility=standing` → P ∈ default audience; `private` → P is the Journaler (Steward does
+**not** see private entries); `custom` → P ∈ any `entry_share` row (audience membership or
+direct person share). Search, feeds, exports, and notifications all filter through this one
+predicate — implement it once, test it hard.
+
+## Auth flows
+
+```mermaid
+sequenceDiagram
+    participant St as Steward
+    participant Sys as Server
+    participant El as Elder's device
+    St->>Sys: create person "Mary" + journal
+    Sys-->>St: claim link (URL + QR, single-use, 14-day)
+    St->>El: sends link via text/WhatsApp, or shows QR
+    El->>Sys: opens link once
+    Sys-->>El: durable device-session cookie, token marked used
+    Note over El: "Hi Mary — this is your journal now."<br/>Never sees a login screen again.
+```
+
+- **Steward bootstrap:** first-run wizard on a fresh instance creates the Steward
+  (password + argon2). Steward screens: people, links, devices, audiences, backups.
+- **Device sessions:** long-lived sliding cookie (~13 months, renewed on use), one row per
+  device, labeled, listed and revocable by the Steward. Logout exists but is buried (elder
+  devices shouldn't find it accidentally).
+- **Viewer invites:** claim link + `grant_payload` (role, journal, audiences). On first
+  open: "You're in — you're viewing Mary's journal." Optional email capture afterwards,
+  never required.
+- **Public-phase upgrades (not v1):** verified email, passkeys, rate-limited signup, ToS.
+
+## Sync protocol (custom outbox — see RESEARCH §3 for why not a sync engine)
+
+- **Pull:** `POST /api/sync/pull {cursor}` → all rows (in P's visibility) with
+  `rev > cursor`, including tombstones, + `new_cursor`. Journaler devices mirror their whole
+  journal (entries, prompts, facts, audiences); Viewer devices mirror only lightweight feed
+  metadata + entries they've opened (plus pinned).
+- **Push:** `POST /api/sync/push {ops: [{op_id, entity, action, payload, base_rev}]}`.
+  Server applies each op transactionally; `op_id` recorded in `sync_op` → replays are no-ops
+  (safe retry forever). Responses per-op: `applied | duplicate | conflict`.
+- **Conflict rule:** `base_rev` mismatch on an entry-body update → server keeps the winner
+  (latest applied), stores the loser as a **conflict copy** (`conflict_of_entry_id`,
+  private), and flags it for Steward/Journaler review. Nothing is ever destructively merged.
+  Single-writer reality makes this rare; the rule exists so it's boring when it happens.
+- **Offline capability matrix (v1):** Journaler — read everything, write/edit entries,
+  answer/skip prompts, edit life facts: all offline. Viewer — read cached entries, compose
+  follow-up questions and custom prompts: queued in outbox. Steward admin actions:
+  online-only.
+- **Client storage:** Dexie tables mirroring the schema + `outbox`; `navigator.storage.persist()`
+  requested at install; mirror is disposable and fully rebuildable from `/sync/pull {cursor: 0}`.
+- **UI truth-telling:** subtle state chip — "Saved on this device · will share when online" →
+  "Shared ✓". Never a blocking error for being offline.
+
+## Prompts pipeline
+
+```
+reservoir_prompt ──(cadence job / "give me a question")──▶ personalize(life_facts)
+custom prompt (Viewer/Journaler/Steward) ──▶ fan-out? ──▶ pile (custom floats above reservoir)
+follow-up (Viewer, on an entry) ──────────────────────────▶ pile (linked to entry)
+pile ──offered──▶ answered → Entry (answered_prompt_id) → notify asker (if entry visible to them)
+     └─ skip / snooze / shuffle
+```
+
+- **Personalization** is a pure, deterministic template engine (no LLM): variables like
+  `{name}`, `{age_in(1972)}`, `{hometown}`, `{sibling.name}`; era-tagged reservoir prompts
+  render with computed years ("When you were a teenager — around 1956–1962 — …").
+- **Fan-out** expands `for each sibling`-class templates into one pile prompt per matching
+  life fact, with a preview before queueing.
+- **Cadence** (APScheduler, journal timezone): surfaces the next prompt as "Today's
+  question" and (phase 11) sends the optional nudge email. On-demand "give me a question"
+  always works.
+
+## Search
+
+Server: FTS5 (porter stemming) over title+body, joined through the visibility predicate;
+results grouped per journal with highlighted snippets ("all entries I can see that mention
+Ruth"). Client: offline search over the Journaler's own mirror (Dexie scan is fine at
+family scale). Life-fact names get a secondary exact-match pass so people-search stays
+reliable even with stemming.
+
+## Export / import
+
+- **Export:** zip with `manifest.json` (schema version, journal, counts), one canonical
+  JSON per entry/prompt/fact, plus a human-readable `journal.md` mirror. Scopes: whole
+  journal / date-or-era selection / single entry. Available to the Journaler and Steward
+  (Viewers export only what they can see).
+- **Import:** same zip into a fresh or existing instance; ids preserved, collisions
+  resolved by `rev`/timestamp with a dry-run report first. This doubles as
+  disaster-recovery and the "leave the platform" guarantee.
+- Print-friendly single-entry view (browser print CSS) ships early; typeset book export is
+  a future feature.
+
+## Deployment & ops
+
+- `docker-compose.yml`: `app` (uvicorn, serves SPA + API, runs scheduler), `cloudflared`
+  (tunnel token env), backup sidecar (phase 12: Litestream continuous replication to a
+  second NAS volume + nightly restic to cloud/off-site). `data/` volume holds SQLite +
+  future media.
+- Domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
+  family-facing paths (double-login would break elder UX); consider Access for `/admin`
+  only.
+- Health endpoint + uptime ping; restore drill script proves backups actually restore
+  (phase 12 acceptance).
+- **VPS migration runbook** (same compose + restored volume + tunnel re-point) documented,
+  not improvised, for the go-public day.
+
+## Milestones
+
+- **Usable MVP after phase 8:** steward sets up, grandma answers "Today's question"
+  (offline-tolerant), family reads and asks follow-ups.
+- Phases 9–13 make it complete (search, export, email, ops, elder-UX audit) before wider
+  family rollout.
