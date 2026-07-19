@@ -34,6 +34,32 @@ one bullet per rule, with the reason. Later plans must respect these.
   `status: "degraded"`). If graceful degradation is ever wanted, that is a deliberate change to
   `api/health.py`, and the two error-path tests encode today's behaviour.
 
+## From data-model-api-core phase 1 (ORM models)
+
+- **Never write `sa.Enum(...)` directly — use `enum_type()` from `evertold.models.base`.**
+  SQLAlchemy 2.x defaults `create_constraint=False`, so `sa.Enum(X, native_enum=False,
+  validate_strings=True)` emits a plain TEXT column with **no CHECK constraint**: only ORM
+  writes are guarded and raw SQL can insert anything. Caught by QA, not review. The helper
+  binds all three flags together so no future column can drift.
+- **`journal.default_audience_id` and `entry.answered_prompt_id` are plain `String(36)`, not
+  FKs** — both close a reference cycle that breaks `metadata.create_all`'s table sort, and
+  SQLite cannot `ALTER TABLE ADD CONSTRAINT` after the fact. Referential integrity for these
+  two is the service layer's job (phase 5); do not "restore" the FKs.
+- **`UTCDateTime` raises `ValueError` on naive datetimes.** Passing `datetime.now()` anywhere
+  now fails at flush with a `StatementError`. Always use `utcnow()` from `models.base`.
+  Non-UTC aware values are accepted and normalised.
+- **`SyncMixin.rev` defaults to 0 = "not yet stamped."** The real value comes from the phase-2
+  flush listener. Any code reading `rev` must treat 0 as "unstamped", not as a valid revision.
+- **`SyncOp.id` deliberately has no default** — it is the client-generated op uuid used as the
+  idempotency key. Tests that construct a `SyncOp` without an id trip an SAWarning; that path
+  is scope-suppressed in `test_models.py`, not globally.
+- **`tests/test_models.py` builds its own in-memory engine**, the one sanctioned exception to
+  the `build_engine()` rule above (schema-shape only, no app behaviour). Note it does **not**
+  set `PRAGMA foreign_keys=ON`, so FK violations do not raise there — CHECK constraints do.
+- **Alembic's `target_metadata` is still `None`**; phase 3 owns the v1 migration. The models
+  exist but no migration reflects them yet, so `create_all` and `alembic upgrade head` produce
+  different schemas until then.
+
 ## From walking-skeleton phase 2 (frontend skeleton)
 
 - **There is no `svelte.config.js`.** The current `sv` scaffold (CLI 0.16.3, SvelteKit 2.63)
