@@ -53,5 +53,16 @@ fix-web:
 build-web:
     cd frontend && npm run build
 
+# Build everything that has a build step (the backend has none; the image is phase 4)
+build: build-web
+
+# Build the SPA and serve it from FastAPI (production shape, no Vite)
+serve-prod: build-web
+    cd backend && EVERTOLD_STATIC_DIR=../frontend/build uv run uvicorn evertold.main:app --port 8000
+
+# Playwright e2e against the built app (desktop + iPhone projects)
+test-e2e: build-web
+    cd frontend && npx playwright test
+
 # Pre-commit gate (extended in later phases)
-check: lint-api test-api lint-web test-web
+check: lint-api test-api lint-web test-web test-e2e

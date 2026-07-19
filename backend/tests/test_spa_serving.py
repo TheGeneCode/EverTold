@@ -1,0 +1,261 @@
+from pathlib import Path
+
+import pytest
+from conftest import SPA_ASSET, SPA_SHELL, _app_client
+from fastapi.testclient import TestClient
+
+from evertold.config import Settings
+from evertold.main import _is_api_path
+
+
+def test_root_serves_index(spa_client: TestClient) -> None:
+    response = spa_client.get("/")
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+
+
+def test_asset_served_directly(spa_client: TestClient) -> None:
+    response = spa_client.get("/_app/immutable/app.js")
+
+    assert response.status_code == 200
+    assert response.text == SPA_ASSET
+    assert "spa-shell" not in response.text
+
+
+def test_deep_link_falls_back_to_index(spa_client: TestClient) -> None:
+    response = spa_client.get("/journal/some-entry")
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+
+
+def test_api_404_not_swallowed_by_spa(spa_client: TestClient) -> None:
+    response = spa_client.get("/api/nope")
+
+    assert response.status_code == 404
+    assert "spa-shell" not in response.text
+    assert response.headers["content-type"].startswith("application/json")
+
+
+def test_health_still_reachable_with_static_dir(spa_client: TestClient) -> None:
+    """The catch-all must not shadow the API router."""
+    response = spa_client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/../pyproject.toml",
+        "/..%2f..%2fpyproject.toml",
+        "/..%2F..%2F..%2Fpyproject.toml",
+        "/_app/../../pyproject.toml",
+        "/%2e%2e/pyproject.toml",
+    ],
+)
+def test_traversal_blocked(spa_client: TestClient, path: str) -> None:
+    """Never serve a file from outside static_dir: shell or 404, never real contents."""
+    response = spa_client.get(path)
+
+    assert response.status_code in (200, 404)
+    if response.status_code == 200:
+        assert "spa-shell" in response.text
+    assert "[project]" not in response.text
+    assert "evertold-backend" not in response.text
+
+
+def test_absolute_path_request_does_not_escape(spa_client: TestClient, tmp_path: Path) -> None:
+    secret = tmp_path / "secret.txt"
+    secret.write_text("top-secret", encoding="utf-8")
+
+    response = spa_client.get(f"/{secret.as_posix()}")
+
+    assert "top-secret" not in response.text
+
+
+def test_health_still_ok_without_static_dir(client: TestClient) -> None:
+    """API-only mode is unchanged: no catch-all, so unknown paths stay 404."""
+    assert client.get("/api/health").status_code == 200
+
+    fallback = client.get("/journal/some-entry")
+
+    assert fallback.status_code == 404
+    assert SPA_SHELL not in fallback.text
+
+
+def test_blank_static_dir_is_treated_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: pydantic-settings normalizes `Path("")` to `Path(".")`, so without the
+    `static_dir` validator a blank env var would mount the catch-all against the backend's
+    own working directory. Blank (and whitespace) must mean "no SPA configured".
+    """
+    for blank in ("", "   ", "\t"):
+        monkeypatch.setenv("EVERTOLD_STATIC_DIR", blank)
+
+        assert Settings().static_dir is None
+
+
+def test_blank_static_dir_does_not_serve_backend_source_tree(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Regression (security): `EVERTOLD_STATIC_DIR=""` is a realistic deploy mistake. It
+    must not expose the backend's working directory -- pyproject.toml, .env, source -- over
+    HTTP. With no SPA mounted, unknown paths are plain 404s.
+    """
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_STATIC_DIR", "")
+
+    with _app_client() as test_client:
+        response = test_client.get("/pyproject.toml")
+
+    assert response.status_code == 404
+    assert "evertold-backend" not in response.text
+
+
+def test_missing_index_html_returns_404(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """An incomplete/broken frontend build (static dir present, no index.html) must fail
+    cleanly. `FileResponse` only validates the path when the response is sent, so the shell's
+    existence is checked up front instead of crashing inside Starlette.
+    """
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_STATIC_DIR", str(static_dir))
+
+    with _app_client() as test_client:
+        response = test_client.get("/")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/", "/journal/foo", "/_app/immutable/app.js"])
+def test_static_dir_pointing_at_a_file_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+) -> None:
+    """A static_dir misconfigured to point at a file must not be mounted at all. Otherwise
+    the root request (`requested == ""`) resolves back to that file, passes `is_file()`, and
+    Evertold serves its raw bytes as though they were the SPA shell.
+    """
+    static_file = tmp_path / "static-build.tar"
+    static_file.write_text("not-a-directory-contents", encoding="utf-8")
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_STATIC_DIR", str(static_file))
+
+    with _app_client() as test_client:
+        response = test_client.get(path)
+
+    assert response.status_code == 404
+    assert "not-a-directory-contents" not in response.text
+
+
+def test_api_still_works_when_static_dir_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Refusing a bad static dir degrades to API-only; it must not take the API down."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_STATIC_DIR", str(tmp_path / "does-not-exist"))
+
+    with _app_client() as test_client:
+        response = test_client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+@pytest.mark.parametrize("path", ["/_app", "/_app/"])
+def test_directory_request_falls_back_to_shell(spa_client: TestClient, path: str) -> None:
+    """A real subdirectory that isn't itself a file -- with or without a trailing slash --
+    must fail the `is_file()` check and fall back to the shell, not crash or 404.
+    """
+    response = spa_client.get(path)
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+
+
+@pytest.mark.parametrize("path", ["/API/health", "/Api/nope", "/API/nope"])
+def test_api_guard_survives_case_variations(spa_client: TestClient, path: str) -> None:
+    """Regression: a differently-cased API path must not fall through to the catch-all and
+    get answered with the SPA shell.
+    """
+    response = spa_client.get(path)
+
+    assert response.status_code == 404
+    assert "spa-shell" not in response.text
+
+
+@pytest.mark.parametrize(
+    "requested",
+    ["api", "api/nope", "/api/nope", "//api/nope", "API", "/API/health", "///api/x"],
+)
+def test_is_api_path_normalizes_case_and_leading_slashes(requested: str) -> None:
+    """Tested at the function level: httpx treats a leading `//` as scheme-relative, so a
+    multi-slash path can only reach the guard from an ASGI server, not from TestClient.
+    """
+    assert _is_api_path(requested)
+
+
+@pytest.mark.parametrize("requested", ["", "apiary", "journal/api", "apis/x", "index.html"])
+def test_is_api_path_does_not_over_match(requested: str) -> None:
+    assert not _is_api_path(requested)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/..\\..\\pyproject.toml",
+        "/%2e%2e%5c%2e%2e%5cpyproject.toml",
+    ],
+)
+def test_backslash_traversal_blocked(spa_client: TestClient, path: str) -> None:
+    """Windows treats "\\" as a path separator, so `root / requested` could in principle
+    split into extra segments the URL layer never treated as such -- but the guard
+    re-resolves and checks the *actual* resolved path, so this stays blocked regardless.
+    """
+    response = spa_client.get(path)
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+    assert "[project]" not in response.text
+
+
+def test_null_byte_in_path_does_not_crash_or_leak(spa_client: TestClient) -> None:
+    """A literal %00 in the path reaches the handler rather than being rejected upstream;
+    pin that it degrades to the shell, not a crash or a leaked file.
+    """
+    response = spa_client.get("/foo%00.html")
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+
+
+def test_symlink_escape_blocked(spa_client: TestClient, tmp_path: Path) -> None:
+    """A symlink inside static_dir pointing outside it must not leak the link target: the
+    `is_relative_to` check runs against the *resolved* path, which follows the symlink.
+    """
+    static_dir = tmp_path / "static"
+    outside = tmp_path / "outside-secret.txt"
+    outside.write_text("outside-secret", encoding="utf-8")
+    link = static_dir / "escape.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation not permitted in this environment: {exc}")
+
+    response = spa_client.get("/escape.txt")
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+    assert "outside-secret" not in response.text
+
+
+def test_very_long_path_segment_does_not_crash(spa_client: TestClient) -> None:
+    """A multi-thousand-character path segment must not blow past Windows MAX_PATH-style
+    limits in `.resolve()` with an unhandled OSError/ValueError.
+    """
+    response = spa_client.get("/" + "a" * 5000)
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text

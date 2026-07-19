@@ -68,6 +68,8 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8000) |
 | `just test-api` | Backend tests (`pytest -x -q`) |
 | `just test-web` | Frontend unit tests (Vitest) |
+| `just test-e2e` | Playwright e2e against the built app (desktop Chrome + iPhone 13) |
+| `just serve-prod` | Build the SPA and serve it from FastAPI on :8000 (production shape) |
 | `just lint-api` | `ruff check` + `ruff format --check` |
 | `just lint-web` | ESLint + Prettier check + `svelte-check` |
 | `just fix-api` | Auto-fix lint and reformat the backend |
@@ -84,7 +86,7 @@ All settings are read from the environment with the `EVERTOLD_` prefix.
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `EVERTOLD_DATA_DIR` | optional | `data` | Directory holding `evertold.db` and its WAL files. Relative to the working directory; the container sets `/data`. |
-| `EVERTOLD_STATIC_DIR` | optional | unset | Directory of the built SPA that the API serves in production. Unused until the frontend lands. |
+| `EVERTOLD_STATIC_DIR` | optional | unset | Directory of the built SPA (`frontend/build`) that the API serves in production. Unset, blank, or not a directory → the app serves the API only. |
 
 ### Health check
 
@@ -106,6 +108,21 @@ SSR and prerendering are both off in `src/routes/+layout.ts`). Elder-first desig
 from [docs/UX-PRINCIPLES.md](docs/UX-PRINCIPLES.md) — 18px base type, 48px touch targets,
 56px primary actions — live as Tailwind v4 `@theme` variables in `src/routes/layout.css`,
 so every future screen inherits them. All user-facing copy belongs in `src/lib/strings.ts`.
+
+### Production shape
+
+In production there is no Vite: FastAPI serves the built SPA itself. Point
+`EVERTOLD_STATIC_DIR` at `frontend/build` and a catch-all route serves matching files,
+falling back to `index.html` so client-side deep links work. `/api/*` always wins over the
+fallback, so unknown API paths stay JSON 404s rather than returning the app shell.
+
+```sh
+just serve-prod     # builds the SPA, then serves everything from http://localhost:8000
+just test-e2e       # Playwright drives that same server, desktop + iPhone viewports
+```
+
+A blank `EVERTOLD_STATIC_DIR`, or one that isn't a directory, is refused: the app logs an
+error and serves the API only rather than exposing its working directory.
 
 ## How the build works
 

@@ -58,3 +58,33 @@ one bullet per rule, with the reason. Later plans must respect these.
   real endpoints land — not before, and do not "fix" it by weakening the error state.
 - **The `justfile` gate is now two-stack:** `check: lint-api test-api lint-web test-web`.
   Phase 3 appends e2e to it. Never hand-fix Prettier/ESLint formatting — run `just fix-web`.
+
+## From walking-skeleton phase 3 (production serving + e2e)
+
+- **`_spa_response()` in `backend/src/evertold/main.py` is a security boundary.** The traversal
+  guard is `candidate.resolve().is_relative_to(static_dir.resolve())` plus `is_file()`. Never
+  serve a path that skips it, and never swap in `StaticFiles(html=True)` (it 404s deep links
+  instead of falling back, which breaks client-side routing).
+- **Blank env vars are not unset.** pydantic-settings turns `EVERTOLD_STATIC_DIR=""` into
+  `Path(".")`, which silently mounted the backend's own working directory — the source tree
+  became servable over HTTP. `Settings` now has a `field_validator` mapping blank/whitespace to
+  `None`. Apply the same treatment to any future optional `Path` setting.
+- **A misconfigured static dir degrades, it does not crash.** `create_app()` refuses to mount a
+  `static_dir` that is not a directory, and `_spa_response` 404s when `index.html` is missing —
+  `FileResponse` only validates paths at send time, so an unchecked path raises from inside
+  Starlette. The API stays up either way.
+- **API paths are matched case-insensitively and after stripping leading slashes**
+  (`_is_api_path`), so `/API/health` and `//api/nope` cannot fall through to the SPA shell.
+- **The SPA catch-all only exists when `static_dir` is set.** `just dev-api` stays API-only and
+  404s unknown paths; tests pin both modes. Anything added to `create_app()` must keep that split.
+- **E2E runs against uvicorn serving the built SPA, never `vite dev`** — the point is exercising
+  the production code path. `just test-e2e` depends on `build-web`, so a stale build cannot pass.
+- **A deep link to an undefined route correctly renders SvelteKit's own 404**, because the server
+  returns the shell (200) and the client router decides. Do not "fix" that by making the server
+  404 — assert HTTP 200 + shell booted instead, as `e2e/health.spec.ts` does.
+- **Playwright config uses absolute paths** derived from `import.meta.url` for
+  `EVERTOLD_STATIC_DIR`/`EVERTOLD_DATA_DIR`, so the webServer works regardless of launch dir.
+- **Playwright artifacts must stay out of lint**: `test-results/` and `playwright-report/` are in
+  `frontend/.gitignore` (ESLint reads it) and `frontend/.prettierignore`.
+- One symlink-escape test is skipped on Windows (needs symlink privilege); it should run on the
+  Linux NAS and in CI.

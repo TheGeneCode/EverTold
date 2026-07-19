@@ -1,16 +1,72 @@
 import logging
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 
 from evertold import __version__
 from evertold.api import api_router
+from evertold.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+
+def _is_api_path(requested: str) -> bool:
+    """Whether a catch-all path is really an API route the SPA must not swallow.
+
+    Leading slashes are stripped and the comparison is case-insensitive so `//api/x`
+    and `/API/x` cannot slip past the guard and get answered with the SPA shell.
+    """
+    normalized = requested.lstrip("/").lower()
+    return normalized == "api" or normalized.startswith("api/")
+
+
+def _spa_response(static_dir: Path, requested: str) -> FileResponse:
+    """Serve a file from the SPA build, falling back to the shell for client-side routes.
+
+    The `is_relative_to` check on the *resolved* path is the traversal guard: anything
+    that escapes `static_dir` (encoded `..`, absolute paths, symlinks) resolves outside
+    the root and is answered with `index.html` instead of the file it asked for.
+    """
+    root = static_dir.resolve()
+    index = root / "index.html"
+    candidate = (root / requested).resolve()
+    if candidate != index and candidate.is_relative_to(root) and candidate.is_file():
+        return FileResponse(candidate)
+    if not index.is_file():
+        # A broken or half-copied frontend build: fail cleanly instead of letting
+        # FileResponse raise from inside the response cycle.
+        logger.error("SPA shell missing at %s", index)
+        raise HTTPException(status_code=404)
+    return FileResponse(index)
 
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Evertold", version=__version__)
     app.include_router(api_router)
+
+    settings = get_settings()
+    static_dir = settings.static_dir
+    if static_dir is not None and not static_dir.is_dir():
+        # Misconfigured EVERTOLD_STATIC_DIR (missing, or pointing at a file) would
+        # otherwise serve that file's bytes as the shell. Refuse to mount instead.
+        logger.error("EVERTOLD_STATIC_DIR is not a directory: %s; serving the API only", static_dir)
+        static_dir = None
+
+    if static_dir is not None:
+        mounted_dir = static_dir
+        logger.info("Serving the SPA from %s", mounted_dir)
+
+        # Registered after the API router, so real /api/* routes always win.
+        @app.get("/{requested:path}", include_in_schema=False)
+        def spa(requested: str) -> FileResponse:
+            if _is_api_path(requested):
+                # Unknown API paths stay JSON 404s rather than returning the SPA shell.
+                raise HTTPException(status_code=404)
+            return _spa_response(mounted_dir, requested)
+    else:
+        logger.info("No static dir configured; serving the API only")
+
     logger.info("Evertold app created (version=%s)", __version__)
     return app
 

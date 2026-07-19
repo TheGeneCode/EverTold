@@ -1,6 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,6 +11,18 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     static_dir: Path | None = None
+
+    @field_validator("static_dir", mode="before")
+    @classmethod
+    def _blank_static_dir_is_unset(cls, value: Any) -> Any:
+        """Treat `EVERTOLD_STATIC_DIR=""` as unset rather than as `Path(".")`.
+
+        Without this, an empty env var would mount the SPA catch-all against the
+        backend's own working directory and serve the source tree.
+        """
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @property
     def database_url(self) -> str:
