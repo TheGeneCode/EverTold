@@ -9,9 +9,9 @@ personalizes them with the Journaler's life facts ("What was 1972 like — you w
 year?"), and serves them on a gentle cadence.
 
 **Status:** scaffolding in progress. Research and architecture are locked; the build runs
-through the phased prompts in [plans/mvp/](plans/mvp/README.md). The backend walking
-skeleton (FastAPI + SQLite in WAL mode + Alembic + `/api/health`) is in place — see
-[Development](#development).
+through the phased prompts in [plans/mvp/](plans/mvp/README.md). The walking skeleton is in
+place — FastAPI + SQLite in WAL mode + Alembic behind `/api/health`, and a SvelteKit static
+SPA that renders it. See [Development](#development).
 
 ## The one-paragraph pitch
 
@@ -44,13 +44,16 @@ vocabulary: [GLOSSARY.md](GLOSSARY.md)
 
 ## Development
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself) and the
-[`just`](https://just.systems) task runner:
+Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself), Node 22+, and
+the [`just`](https://just.systems) task runner:
 
 ```sh
 uv tool install rust-just
-just setup          # installs backend dependencies into backend/.venv
+just setup          # uv sync (backend/.venv) + npm install (frontend/node_modules)
 ```
+
+Day-to-day you run two terminals: `just dev-api` (FastAPI on :8000) and `just dev-web`
+(Vite on :5173, proxying `/api` to the backend). Open http://localhost:5173.
 
 On Windows the recipes run through Git Bash (`set windows-shell := ["sh", "-c"]`), so the
 same `justfile` works on the dev machine and on the Linux NAS.
@@ -60,14 +63,19 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | Recipe | What it does |
 |---|---|
 | `just` | List all recipes |
-| `just setup` | `uv sync` the backend dependencies |
+| `just setup` | Install backend and frontend dependencies |
 | `just dev-api` | Run the API with auto-reload on http://localhost:8000 |
+| `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8000) |
 | `just test-api` | Backend tests (`pytest -x -q`) |
+| `just test-web` | Frontend unit tests (Vitest) |
 | `just lint-api` | `ruff check` + `ruff format --check` |
+| `just lint-web` | ESLint + Prettier check + `svelte-check` |
 | `just fix-api` | Auto-fix lint and reformat the backend |
+| `just fix-web` | Reformat the frontend with Prettier |
+| `just build-web` | Build the SPA to `frontend/build` |
 | `just migrate` | Apply Alembic migrations (`alembic upgrade head`) |
 | `just revision "message"` | Create a new migration revision |
-| `just check` | Pre-commit gate: lint + tests (extended in later phases) |
+| `just check` | Pre-commit gate: lint + tests, both stacks (extended in later phases) |
 
 ### Configuration
 
@@ -90,6 +98,14 @@ curl http://localhost:8000/api/health
 
 WAL is enforced by a SQLAlchemy `connect` event listener, so every connection — the app's,
 Alembic's, and the tests' — gets `journal_mode=WAL`, `foreign_keys=ON`, and a busy timeout.
+
+### Frontend shape
+
+`frontend/` is a SvelteKit **static SPA** (`adapter-static` with an `index.html` fallback;
+SSR and prerendering are both off in `src/routes/+layout.ts`). Elder-first design tokens
+from [docs/UX-PRINCIPLES.md](docs/UX-PRINCIPLES.md) — 18px base type, 48px touch targets,
+56px primary actions — live as Tailwind v4 `@theme` variables in `src/routes/layout.css`,
+so every future screen inherits them. All user-facing copy belongs in `src/lib/strings.ts`.
 
 ## How the build works
 

@@ -33,3 +33,28 @@ one bullet per rule, with the reason. Later plans must respect these.
 - Health failures are currently loud (a bad `EVERTOLD_DATA_DIR` raises rather than degrading to
   `status: "degraded"`). If graceful degradation is ever wanted, that is a deliberate change to
   `api/health.py`, and the two error-path tests encode today's behaviour.
+
+## From walking-skeleton phase 2 (frontend skeleton)
+
+- **There is no `svelte.config.js`.** The current `sv` scaffold (CLI 0.16.3, SvelteKit 2.63)
+  configures the adapter inside the `sveltekit()` plugin in `frontend/vite.config.ts`. Plans
+  written against the older layout must be adapted, not followed literally.
+- **The Tailwind entry file is `src/routes/layout.css`**, imported by `+layout.svelte` — not
+  `src/app.css`. UX tokens live there as `@theme` variables; Tailwind v4 has no config file.
+- **`ssr = false` and `prerender = false` in `src/routes/+layout.ts` are load-bearing.** With
+  prerendering fully off, adapter-static's `index.html` fallback owns every route, which is what
+  keeps the phase-3 FastAPI catch-all trivial. Re-enabling either breaks that assumption.
+- **Runes mode is forced project-wide** in `vite.config.ts`. Use `$state`/`$effect`/`$props`;
+  legacy stores and `$:` reactive statements will not compile outside `node_modules`.
+- **All user-facing copy goes in `src/lib/strings.ts`.** Tests assert against `strings.*`, so a
+  hardcoded string in a component is both a project-rule violation and a test failure waiting.
+- **Keep display logic pure and separate from I/O** — `describeHealth()` (pure) vs
+  `fetchHealth()` (I/O with an injectable `fetchFn`). That split is why the units need no DOM.
+  There is no jsdom/`@testing-library/svelte` yet, so `.svelte` components are untested until
+  Playwright arrives in phase 3; component behaviour must be verified there.
+- **Deliberate deferral:** `fetchHealth()` does no response-shape validation, so a malformed
+  payload throws a `TypeError` inside `describeHealth`. The page's `.catch()` turns that into the
+  kind error copy, so the UX invariant holds. Add runtime validation (e.g. a schema check) when
+  real endpoints land — not before, and do not "fix" it by weakening the error state.
+- **The `justfile` gate is now two-stack:** `check: lint-api test-api lint-web test-web`.
+  Phase 3 appends e2e to it. Never hand-fix Prettier/ESLint formatting — run `just fix-web`.

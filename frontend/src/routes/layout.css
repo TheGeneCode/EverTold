@@ -1,0 +1,29 @@
+@import 'tailwindcss';
+
+@theme {
+	/* UX-PRINCIPLES §1: base body 18–20px, line-height ≥ 1.5 */
+	--text-base: 1.125rem;
+	--text-base--line-height: 1.6;
+	--text-lg: 1.25rem;
+	--text-lg--line-height: 1.6;
+	/* XL text toggle target size (§1) */
+	--text-xl: 1.375rem;
+	--text-xl--line-height: 1.5;
+	--text-2xl: 1.5rem;
+	--text-2xl--line-height: 1.4;
+
+	/* UX-PRINCIPLES §4: touch targets ≥48px; primary actions ≥56px */
+	--spacing-touch: 3rem;
+	--spacing-touch-lg: 3.5rem;
+}
+
+@layer base {
+	html {
+		/* never lock font size — respect OS scaling (§1) */
+		font-size: 100%;
+	}
+
+	body {
+		@apply text-base;
+	}
+}

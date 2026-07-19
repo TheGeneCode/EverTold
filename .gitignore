@@ -13,6 +13,8 @@ dist/
 build/
 .svelte-kit/
 .vite/
+test-results/
+playwright-report/
 
 # App data (never commit journals)
 data/

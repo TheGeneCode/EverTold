@@ -4,9 +4,10 @@ set windows-shell := ["sh", "-c"]
 default:
     @just --list
 
-# Install backend deps
+# Install backend and frontend deps
 setup:
     cd backend && uv sync
+    cd frontend && npm install
 
 # Run the API with auto-reload (dev)
 dev-api:
@@ -32,5 +33,25 @@ migrate:
 revision message:
     cd backend && uv run alembic revision -m "{{message}}"
 
+# Run the SPA dev server (Vite, proxies /api to :8000)
+dev-web:
+    cd frontend && npm run dev
+
+# Frontend unit tests
+test-web:
+    cd frontend && npm run test:unit -- --run
+
+# Frontend lint + format check + typecheck
+lint-web:
+    cd frontend && npm run lint && npm run check
+
+# Auto-fix formatting in the frontend
+fix-web:
+    cd frontend && npm run format
+
+# Build the SPA to frontend/build
+build-web:
+    cd frontend && npm run build
+
 # Pre-commit gate (extended in later phases)
-check: lint-api test-api
+check: lint-api test-api lint-web test-web
