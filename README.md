@@ -8,8 +8,10 @@ memories as journal **Entries** — before it's too late — and share them with
 personalizes them with the Journaler's life facts ("What was 1972 like — you were 30 that
 year?"), and serves them on a gentle cadence.
 
-**Status:** pre-implementation. Research and architecture are locked; the build runs through
-the phased prompts in [plans/mvp/](plans/mvp/README.md).
+**Status:** scaffolding in progress. Research and architecture are locked; the build runs
+through the phased prompts in [plans/mvp/](plans/mvp/README.md). The backend walking
+skeleton (FastAPI + SQLite in WAL mode + Alembic + `/api/health`) is in place — see
+[Development](#development).
 
 ## The one-paragraph pitch
 
@@ -39,6 +41,55 @@ system design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
 design rules: [docs/UX-PRINCIPLES.md](docs/UX-PRINCIPLES.md) ·
 parking lot: [docs/FUTURE-IDEAS.md](docs/FUTURE-IDEAS.md) ·
 vocabulary: [GLOSSARY.md](GLOSSARY.md)
+
+## Development
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself) and the
+[`just`](https://just.systems) task runner:
+
+```sh
+uv tool install rust-just
+just setup          # installs backend dependencies into backend/.venv
+```
+
+On Windows the recipes run through Git Bash (`set windows-shell := ["sh", "-c"]`), so the
+same `justfile` works on the dev machine and on the Linux NAS.
+
+### Task recipes
+
+| Recipe | What it does |
+|---|---|
+| `just` | List all recipes |
+| `just setup` | `uv sync` the backend dependencies |
+| `just dev-api` | Run the API with auto-reload on http://localhost:8000 |
+| `just test-api` | Backend tests (`pytest -x -q`) |
+| `just lint-api` | `ruff check` + `ruff format --check` |
+| `just fix-api` | Auto-fix lint and reformat the backend |
+| `just migrate` | Apply Alembic migrations (`alembic upgrade head`) |
+| `just revision "message"` | Create a new migration revision |
+| `just check` | Pre-commit gate: lint + tests (extended in later phases) |
+
+### Configuration
+
+All settings are read from the environment with the `EVERTOLD_` prefix.
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `EVERTOLD_DATA_DIR` | optional | `data` | Directory holding `evertold.db` and its WAL files. Relative to the working directory; the container sets `/data`. |
+| `EVERTOLD_STATIC_DIR` | optional | unset | Directory of the built SPA that the API serves in production. Unused until the frontend lands. |
+
+### Health check
+
+`GET /api/health` reports the app version and confirms SQLite connectivity plus WAL mode:
+
+```sh
+just dev-api
+curl http://localhost:8000/api/health
+# {"status":"ok","version":"0.1.0","database":{"connected":true,"journal_mode":"wal"}}
+```
+
+WAL is enforced by a SQLAlchemy `connect` event listener, so every connection — the app's,
+Alembic's, and the tests' — gets `journal_mode=WAL`, `foreign_keys=ON`, and a busy timeout.
 
 ## How the build works
 
