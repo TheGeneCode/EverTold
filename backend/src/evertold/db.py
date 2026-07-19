@@ -1,12 +1,14 @@
 import logging
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from evertold.config import get_settings
+from evertold.sync.revision import stamp_sync_columns
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,11 @@ def get_engine() -> Engine:
             if _engine is None:
                 _engine = build_engine()
                 _session_factory = sessionmaker(bind=_engine, expire_on_commit=False)
+                # Registering on the factory propagates to every session it creates, so
+                # rev/updated_at stamping cannot be forgotten by any write path. The
+                # factory is rebuilt after each reset_engine(), so this re-registers on a
+                # fresh object rather than stacking duplicate listeners.
+                event.listen(_session_factory, "before_flush", stamp_sync_columns)
     return _engine
 
 
@@ -73,3 +80,12 @@ def get_session() -> Iterator[Session]:
     assert _session_factory is not None
     with _session_factory() as session:
         yield session
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    """A session outside the request cycle (jobs, scripts, tests).
+
+    Same factory as `get_session`, so the flush listener applies here too.
+    """
+    yield from get_session()

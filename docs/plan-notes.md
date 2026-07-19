@@ -60,6 +60,32 @@ one bullet per rule, with the reason. Later plans must respect these.
   exist but no migration reflects them yet, so `create_all` and `alembic upgrade head` produce
   different schemas until then.
 
+## From data-model-api-core phase 2 (sync conventions)
+
+- **Every syncable write must go through the ORM unit of work.** `stamp_sync_columns` is a
+  `before_flush` listener and only sees `session.new`/`session.dirty`, so Core `update()`,
+  `delete()`, or raw `text()` DML silently writes rows with a stale `rev` — invisible to every
+  client that syncs. Pinned by `test_bulk_update_statement_bypasses_stamping`. If a bulk path
+  is ever genuinely needed, it must bump revs by hand.
+- **The listener is registered on the sessionmaker in `db.get_engine()`, not on individual
+  sessions.** `reset_engine()` builds a fresh factory, so listeners never stack; do not move
+  the registration to `Session` or a request dependency.
+- **`sync/revision.py` must never import `evertold.db`** — it takes sessions as arguments,
+  which is what keeps `db -> sync.revision` acyclic. `db.py` imports it at module top.
+- **Each object draws its own rev**, so one flush of N syncable objects consumes N revs and the
+  sequence is global across tables (not per-table). Rev gaps after a rollback are expected and
+  harmless; the invariant is that committed revs strictly increase.
+- **Assigning a value equal to the current one does not burn a rev** (the listener's
+  `session.is_modified` guard) — *except* over a column still sitting at its Python-side
+  default, which SQLAlchemy does not treat as a committed baseline. That bit `restore()`, which
+  now guards on `deleted_at is not None` itself. **Any future helper that "clears" a
+  default-valued column needs the same guard**; the listener cannot catch this case.
+- **`next_rev()` uses `scalar_one()`** so a missing `rev_counter` row raises instead of
+  stamping None. Phase 3's migration must insert `RevCounter(id=1, value=0)`; until then
+  `conftest._seed_rev_counter` does it for tests.
+- **`db.session_scope()`** (new) is the way to get a session outside the request cycle — jobs,
+  scripts, tests. It shares the factory, so the flush listener applies there too.
+
 ## From walking-skeleton phase 2 (frontend skeleton)
 
 - **There is no `svelte.config.js`.** The current `sv` scaffold (CLI 0.16.3, SvelteKit 2.63)
