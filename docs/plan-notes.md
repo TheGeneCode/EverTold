@@ -60,6 +60,40 @@ one bullet per rule, with the reason. Later plans must respect these.
   exist but no migration reflects them yet, so `create_all` and `alembic upgrade head` produce
   different schemas until then.
 
+## From data-model-api-core phase 5 (entry service + REST API)
+
+- **All entry writes go through `journals/service.py`** — the MVP phase-5 sync push path
+  reuses these functions, so a rule added in a router would not apply to sync. The service
+  raises domain exceptions (`NotFoundError`/`ForbiddenError`/`ConflictStateError`/
+  `InvalidShareTargetError`); `main._register_error_handlers` maps them to 404/403/409/400.
+  Keep HTTP out of the service.
+- **404 vs 403 is a security rule, not cosmetics.** Cannot *see* it → 404, everywhere,
+  including on write paths. Can see but cannot *write* → 403. QA found `create_entry`
+  leaking journal existence by answering 403 to a stranger; `_require_journaler` now checks
+  for a grant before it will admit a journal exists. **Any new write endpoint must do the
+  same** — 403 on a real id plus 404 on a fake one is an enumeration oracle.
+- **Trashed entries are invisible to viewers, visible to the Journaler.** The `deleted_at`
+  check lives in the *viewer branch* of `visible_entry_filter` (revised from phase 4, where
+  the predicate ignored trash entirely and a viewer could still GET a trashed entry that had
+  correctly vanished from the list). Callers still apply their own trash filter to choose the
+  Journaler's normal-vs-trash view.
+- **A nullable PATCH field over a NOT NULL column is a 500 waiting to happen.** `EntryPatch`
+  must type fields optional to express "omitted", so `body` and `occurred_precision` are
+  guarded by a model validator that rejects explicit nulls (422). Any future patch schema
+  needs the same treatment for its NOT NULL columns.
+- **`set_visibility` is replace-all and hard-deletes `EntryShare` rows.** Safe only because
+  `entry_share` carries no `rev` and is not synced — this is not licence to hard-delete
+  anything else. Share targets are validated: audiences must belong to the entry's journal
+  (same rule as the phase-4 predicate fix), people must hold a grant.
+- **Idempotent operations must not burn a rev** (double publish, double trash, no-op PATCH);
+  a spurious rev pushes a phantom change to every synced client. Pinned by tests.
+- **`list_entries.status` is a lifecycle selector**, not a column filter: `None` = everything
+  but the trash, `draft`/`published` = that status and not trashed, `trashed` = only trash.
+  Date bounds filter `occurred_start` (when the memory happened, not when it was typed) and
+  drop undated entries once a bound is given.
+- **`login_as()` is re-entrant** — tests that switch between people call it repeatedly, so it
+  reuses an existing device session rather than colliding on the unique token hash.
+
 ## From data-model-api-core phase 4 (auth core + visibility)
 
 - **Every read path composes `visible_entry_filter(person_id)` — never re-derive visibility.**

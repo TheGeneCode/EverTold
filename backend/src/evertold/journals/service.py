@@ -1,0 +1,345 @@
+"""Journal and entry service: every write goes through here.
+
+The MVP phase-5 sync push path reuses these functions, so the rules live here rather than
+in the routers — soft-delete only, journaler-only writes, visibility-scoped reads. Nothing
+in this module knows about HTTP; it raises domain exceptions the API layer maps to status
+codes, which is what keeps it reusable.
+"""
+
+import logging
+from datetime import date
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from evertold.journals.visibility import visible_entry_filter
+from evertold.models import (
+    Audience,
+    Entry,
+    EntryShare,
+    EntryStatus,
+    Grant,
+    Journal,
+    OccurredPrecision,
+    Visibility,
+)
+from evertold.sync.revision import restore, soft_delete
+
+logger = logging.getLogger(__name__)
+
+# Fields a PATCH may touch. Status, visibility, and the trash flag each have their own
+# endpoint because they carry rules a blind field-merge would skip.
+_PATCHABLE_FIELDS = frozenset(
+    {"title", "body", "occurred_precision", "occurred_start", "occurred_end", "era_label"}
+)
+
+
+class NotFoundError(Exception):
+    """The row does not exist, or the caller may not see it — deliberately the same case."""
+
+
+class ForbiddenError(Exception):
+    """The caller can see the row but may not change it."""
+
+
+class ConflictStateError(Exception):
+    """The row is in a state that forbids this operation (e.g. editing trash)."""
+
+
+class InvalidShareTargetError(Exception):
+    """A share names an audience or person that cannot receive this entry."""
+
+
+def _get_visible_entry(session: Session, person_id: str, entry_id: str) -> Entry:
+    """Fetch an entry the caller may see, or raise NotFoundError.
+
+    Invisible and nonexistent are the same outcome on purpose: distinguishing them would
+    let a stranger enumerate entry ids.
+    """
+    entry = session.execute(
+        sa.select(Entry).where(Entry.id == entry_id, visible_entry_filter(person_id))
+    ).scalar_one_or_none()
+    if entry is None:
+        raise NotFoundError("We couldn't find that entry.")
+    return entry
+
+
+def _has_grant(session: Session, journal_id: str, person_id: str) -> bool:
+    return (
+        session.execute(
+            sa.select(Grant.journal_id).where(
+                Grant.journal_id == journal_id, Grant.person_id == person_id
+            )
+        ).scalar_one_or_none()
+        is not None
+    )
+
+
+def _require_journaler(session: Session, person_id: str, journal_id: str) -> Journal:
+    """Load a journal and confirm the caller writes it.
+
+    v1 entry writes are journaler-only: a Steward administers people and links, never
+    entry content.
+
+    Someone with no grant gets 404 rather than 403, because 403 on a real journal id and
+    404 on a fake one is an existence oracle — a stranger could enumerate journals. Only
+    a caller who can already see the journal is told that they merely lack write access.
+    """
+    journal = session.get(Journal, journal_id)
+    if journal is None:
+        raise NotFoundError("We couldn't find that journal.")
+    if journal.journaler_person_id != person_id:
+        if not _has_grant(session, journal_id, person_id):
+            raise NotFoundError("We couldn't find that journal.")
+        raise ForbiddenError("Only the journal's writer can change entries.")
+    return journal
+
+
+def _require_writable_entry(session: Session, person_id: str, entry_id: str) -> Entry:
+    """The common write guard: visible, then journaler-owned, then not in the trash."""
+    entry = _get_visible_entry(session, person_id, entry_id)
+    _require_journaler(session, person_id, entry.journal_id)
+    if entry.deleted_at is not None:
+        raise ConflictStateError("This entry is in the trash — restore it first.")
+    return entry
+
+
+def list_journals(session: Session, person_id: str) -> list[Journal]:
+    """Journals the person writes or has been granted access to."""
+    has_grant = (
+        sa.select(Grant.journal_id)
+        .where(Grant.journal_id == Journal.id, Grant.person_id == person_id)
+        .exists()
+    )
+    journals = session.execute(
+        sa.select(Journal)
+        .where(sa.or_(Journal.journaler_person_id == person_id, has_grant))
+        .order_by(Journal.created_at)
+    ).scalars()
+    return list(journals)
+
+
+def create_entry(
+    session: Session,
+    person_id: str,
+    journal_id: str,
+    *,
+    title: str | None = None,
+    body: str = "",
+    visibility: Visibility = Visibility.standing,
+    occurred_precision: OccurredPrecision = OccurredPrecision.unknown,
+    occurred_start: date | None = None,
+    occurred_end: date | None = None,
+    era_label: str | None = None,
+) -> Entry:
+    """Create a draft entry. Entries always start as drafts; publishing is explicit."""
+    _require_journaler(session, person_id, journal_id)
+    entry = Entry(
+        journal_id=journal_id,
+        title=title,
+        body=body,
+        status=EntryStatus.draft,
+        visibility=visibility,
+        occurred_precision=occurred_precision,
+        occurred_start=occurred_start,
+        occurred_end=occurred_end,
+        era_label=era_label,
+    )
+    session.add(entry)
+    session.commit()
+    logger.info("Created entry %s in journal %s", entry.id, journal_id)
+    return entry
+
+
+def get_entry(session: Session, person_id: str, entry_id: str) -> Entry:
+    return _get_visible_entry(session, person_id, entry_id)
+
+
+def update_entry(
+    session: Session, person_id: str, entry_id: str, *, fields: dict[str, Any]
+) -> Entry:
+    """Apply only the fields the caller actually sent.
+
+    `fields` must already be filtered to set-only keys (the router uses
+    `model_dump(exclude_unset=True)`), so an absent key means "leave alone" rather than
+    "set to null" — the difference between editing a title and silently erasing one.
+    """
+    entry = _require_writable_entry(session, person_id, entry_id)
+    unknown = set(fields) - _PATCHABLE_FIELDS
+    if unknown:
+        # The schema should have rejected these; failing loudly beats writing them.
+        raise InvalidShareTargetError(f"Unknown fields: {', '.join(sorted(unknown))}")
+
+    for name, value in fields.items():
+        setattr(entry, name, value)
+    session.commit()
+    logger.info("Updated entry %s (fields=%s)", entry.id, sorted(fields))
+    return entry
+
+
+def publish_entry(session: Session, person_id: str, entry_id: str) -> Entry:
+    """Publish a draft. Idempotent: re-publishing burns no rev (the flush guard sees no change)."""
+    entry = _require_writable_entry(session, person_id, entry_id)
+    entry.status = EntryStatus.published
+    session.commit()
+    logger.info("Published entry %s", entry.id)
+    return entry
+
+
+def _validate_share_targets(
+    session: Session, entry: Entry, audience_ids: list[str], person_ids: list[str]
+) -> None:
+    """Every audience must belong to this journal; every person must hold a grant on it.
+
+    The audience check mirrors the guard inside `visible_entry_filter`: a share naming a
+    foreign journal's audience would otherwise expose this entry to that journal's members.
+    """
+    if audience_ids:
+        owned = set(
+            session.execute(
+                sa.select(Audience.id).where(
+                    Audience.id.in_(audience_ids), Audience.journal_id == entry.journal_id
+                )
+            ).scalars()
+        )
+        missing = set(audience_ids) - owned
+        if missing:
+            raise InvalidShareTargetError(
+                "Those audiences don't belong to this journal: " + ", ".join(sorted(missing))
+            )
+
+    if person_ids:
+        granted = set(
+            session.execute(
+                sa.select(Grant.person_id).where(
+                    Grant.person_id.in_(person_ids), Grant.journal_id == entry.journal_id
+                )
+            ).scalars()
+        )
+        missing = set(person_ids) - granted
+        if missing:
+            raise InvalidShareTargetError(
+                "Those people can't see this journal: " + ", ".join(sorted(missing))
+            )
+
+
+def set_visibility(
+    session: Session,
+    person_id: str,
+    entry_id: str,
+    *,
+    visibility: Visibility,
+    audience_ids: list[str] | None = None,
+    person_ids: list[str] | None = None,
+) -> Entry:
+    """Set visibility, replacing the entry's share rows wholesale.
+
+    Replace-all rather than merge: the caller sends the complete intended audience, so a
+    removed target actually loses access. Share rows carry no `rev` (entry_share is not a
+    synced table), so deleting them outright is safe — unlike entries, which are never
+    hard-deleted.
+    """
+    audience_ids = list(audience_ids or [])
+    person_ids = list(person_ids or [])
+    entry = _require_writable_entry(session, person_id, entry_id)
+
+    if visibility is not Visibility.custom and (audience_ids or person_ids):
+        # The Pydantic schema rejects this first; this is the safety net for the sync path.
+        raise InvalidShareTargetError("Only custom visibility can name audiences or people.")
+
+    _validate_share_targets(session, entry, audience_ids, person_ids)
+
+    session.execute(sa.delete(EntryShare).where(EntryShare.entry_id == entry.id))
+    if visibility is Visibility.custom:
+        session.add_all(
+            [EntryShare(entry_id=entry.id, audience_id=aid) for aid in audience_ids]
+            + [EntryShare(entry_id=entry.id, person_id=pid) for pid in person_ids]
+        )
+    entry.visibility = visibility
+    session.commit()
+    logger.info(
+        "Set entry %s visibility=%s (audiences=%d, people=%d)",
+        entry.id,
+        visibility,
+        len(audience_ids),
+        len(person_ids),
+    )
+    return entry
+
+
+def trash_entry(session: Session, person_id: str, entry_id: str) -> Entry:
+    """Soft-delete an entry. Idempotent; nothing is ever hard-deleted in v1."""
+    entry = _get_visible_entry(session, person_id, entry_id)
+    _require_journaler(session, person_id, entry.journal_id)
+    if entry.deleted_at is None:
+        soft_delete(entry)
+        session.commit()
+        logger.info("Trashed entry %s", entry.id)
+    return entry
+
+
+def restore_entry(session: Session, person_id: str, entry_id: str) -> Entry:
+    """Restore an entry from the trash. Idempotent."""
+    entry = _get_visible_entry(session, person_id, entry_id)
+    _require_journaler(session, person_id, entry.journal_id)
+    if entry.deleted_at is not None:
+        restore(entry)
+        session.commit()
+        logger.info("Restored entry %s", entry.id)
+    return entry
+
+
+def list_entries(
+    session: Session,
+    person_id: str,
+    journal_id: str,
+    *,
+    status: str | None = None,
+    visibility: Visibility | None = None,
+    occurred_from: date | None = None,
+    occurred_to: date | None = None,
+) -> list[Entry]:
+    """List visible entries in a journal.
+
+    Date bounds filter on `occurred_start` — *when the memory happened*, not when it was
+    typed — and entries with no `occurred_start` are excluded once either bound is given,
+    since an undated memory cannot be said to fall inside a range. Each bound applies
+    independently and is inclusive.
+
+    `status` is a lifecycle selector, not a column filter: None means "everything except
+    the trash", an explicit status means that status and not trashed, and "trashed" means
+    only the trash (which the predicate already restricts to the journaler).
+    """
+    journal = session.get(Journal, journal_id)
+    if journal is None:
+        raise NotFoundError("We couldn't find that journal.")
+    if journal.journaler_person_id != person_id and not _has_grant(session, journal_id, person_id):
+        # No oracle: a journal you cannot read is indistinguishable from one that
+        # does not exist.
+        raise NotFoundError("We couldn't find that journal.")
+
+    query = sa.select(Entry).where(Entry.journal_id == journal_id, visible_entry_filter(person_id))
+
+    if status == "trashed":
+        query = query.where(Entry.deleted_at.is_not(None))
+    else:
+        query = query.where(Entry.deleted_at.is_(None))
+        if status is not None:
+            query = query.where(Entry.status == EntryStatus(status))
+
+    if visibility is not None:
+        query = query.where(Entry.visibility == visibility)
+    if occurred_from is not None:
+        query = query.where(
+            Entry.occurred_start.is_not(None), Entry.occurred_start >= occurred_from
+        )
+    if occurred_to is not None:
+        query = query.where(Entry.occurred_start.is_not(None), Entry.occurred_start <= occurred_to)
+
+    query = query.order_by(
+        sa.case((Entry.occurred_start.is_(None), 1), else_=0),
+        Entry.occurred_start.desc(),
+        Entry.created_at.desc(),
+    )
+    return list(session.execute(query).scalars())

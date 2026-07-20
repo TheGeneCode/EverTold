@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from evertold.auth.tokens import hash_token
@@ -107,12 +108,17 @@ def login_as(
     """Give `person` a device session and put its raw token on the client's cookie jar.
 
     Returns the raw token; only its hash is ever stored, so this is the sole place a test
-    can learn it.
+    can learn it. Re-entrant: signing the same person back in (as tests that switch
+    between people do) reuses their existing session rather than colliding on the unique
+    token hash.
     """
     raw_token = token or f"tok-{person.id}"
-    session.add(
-        DeviceSession(person_id=person.id, token_hash=hash_token(raw_token), label="test device")
-    )
-    session.commit()
+    token_hash = hash_token(raw_token)
+    existing = session.execute(
+        select(DeviceSession).where(DeviceSession.token_hash == token_hash)
+    ).scalar_one_or_none()
+    if existing is None:
+        session.add(DeviceSession(person_id=person.id, token_hash=token_hash, label="test device"))
+        session.commit()
     client.cookies.set(get_settings().session_cookie_name, raw_token)
     return raw_token

@@ -18,9 +18,12 @@ from evertold.models import (
 def visible_entry_filter(person_id: str) -> ColumnElement[bool]:
     """Whether `person_id` may see an entry (ARCHITECTURE.md §Visibility resolution).
 
-    Composable into any `select(Entry)` — list, get, search, sync, export. This covers
-    WHO may see an entry; lifecycle filtering (trash, `deleted_at`) is the caller's
-    concern, because a Journaler listing their own trash still needs visibility applied.
+    Composable into any `select(Entry)` — list, get, search, sync, export.
+
+    Trash is asymmetric: a viewer never sees a tombstoned entry, while the Journaler still
+    does (that is what makes the 30-day restore window usable). So the `deleted_at` check
+    sits in the viewer branch only, and callers listing a Journaler's entries still apply
+    their own trash filter to decide whether they want the trash view.
 
     Several rules fall out of the structure rather than being special-cased, which is why
     they cannot be forgotten at a call site:
@@ -87,6 +90,12 @@ def visible_entry_filter(person_id: str) -> ColumnElement[bool]:
     viewer_can_see = sa.and_(
         has_grant,
         Entry.status == EntryStatus.published,
+        # Trashed entries belong to the Journaler alone. This lives in the predicate
+        # rather than at each call site because a viewer must never reach a trashed entry
+        # by *any* path — list, get, search, export, or sync. The Journaler still reaches
+        # their own trash through the `is_journaler` branch, which is what makes the
+        # 30-day restore window work.
+        Entry.deleted_at.is_(None),
         sa.or_(
             sa.and_(Entry.visibility == Visibility.standing, in_default_audience),
             sa.and_(

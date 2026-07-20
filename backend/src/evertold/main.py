@@ -3,15 +3,43 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 
 from evertold import __version__, db
 from evertold.api import api_router
 from evertold.config import get_settings
 from evertold.dev_seed import ensure_dev_fixture
+from evertold.journals.service import (
+    ConflictStateError,
+    ForbiddenError,
+    InvalidShareTargetError,
+    NotFoundError,
+)
 
 logger = logging.getLogger(__name__)
+
+# Domain exception -> (status, fallback copy). The service raises plain exceptions so the
+# sync push path can reuse it without importing HTTP; the mapping lives here instead.
+# Fallback copy is plain-language per the elder-first error rule (docs/UX-PRINCIPLES.md).
+_ERROR_MAP: list[tuple[type[Exception], int, str]] = [
+    (NotFoundError, 404, "We couldn't find that."),
+    (ForbiddenError, 403, "Only the journal's writer can change entries."),
+    (ConflictStateError, 409, "This entry is in the trash — restore it first."),
+    (InvalidShareTargetError, 400, "We couldn't share it with those people."),
+]
+
+
+def _register_error_handlers(app: FastAPI) -> None:
+    def make_handler(status_code: int, fallback: str):  # noqa: ANN202 — local factory
+        def handler(_request: Request, exc: Exception) -> JSONResponse:
+            logger.info("%s -> %s", type(exc).__name__, status_code)
+            return JSONResponse(status_code=status_code, content={"detail": str(exc) or fallback})
+
+        return handler
+
+    for exc_type, status_code, fallback in _ERROR_MAP:
+        app.add_exception_handler(exc_type, make_handler(status_code, fallback))
 
 
 @asynccontextmanager
@@ -57,6 +85,7 @@ def _spa_response(static_dir: Path, requested: str) -> FileResponse:
 def create_app() -> FastAPI:
     app = FastAPI(title="Evertold", version=__version__, lifespan=_lifespan)
     app.include_router(api_router)
+    _register_error_handlers(app)
 
     settings = get_settings()
     static_dir = settings.static_dir

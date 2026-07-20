@@ -113,6 +113,42 @@ returns 200.
 WAL is enforced by a SQLAlchemy `connect` event listener, so every connection — the app's,
 Alembic's, and the tests' — gets `journal_mode=WAL`, `foreign_keys=ON`, and a busy timeout.
 
+### Journals and entries API
+
+Every route below requires the `evertold_session` cookie; without it the answer is `401`.
+Entry writes are **journaler-only** — a Steward administers people and links, never entry
+content.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/journals` | Journals you write or have been granted |
+| `POST` | `/api/journals/{journal_id}/entries` | Create an entry (always starts as a draft) → `201` |
+| `GET` | `/api/journals/{journal_id}/entries` | List visible entries; filters below |
+| `GET` | `/api/entries/{entry_id}` | One entry |
+| `PATCH` | `/api/entries/{entry_id}` | Edit `title`/`body`/`occurred_*`/`era_label`; only fields you send change |
+| `POST` | `/api/entries/{entry_id}/publish` | Draft → published (idempotent) |
+| `PUT` | `/api/entries/{entry_id}/visibility` | Set visibility, replacing all shares |
+| `POST` | `/api/entries/{entry_id}/trash` | Soft-delete (idempotent) |
+| `POST` | `/api/entries/{entry_id}/restore` | Restore from trash (idempotent) |
+
+List filters (all optional, all combinable): `status=draft|published|trashed` (omitted means
+everything except the trash), `visibility=standing|private|custom`, and `occurred_from` /
+`occurred_to` as `YYYY-MM-DD`. The date bounds are inclusive and filter on **when the memory
+happened**, not when it was typed, so undated entries drop out once a bound is given. Results
+are newest-memory-first with undated entries last.
+
+```sh
+# with EVERTOLD_DEV_SEED=1 and a journal owned by the signed-in person
+curl -b evertold_session=dev-steward-token \
+  -H 'content-type: application/json' \
+  -d '{"body":"the day we moved house","occurred_start":"1962-04-01"}' \
+  http://localhost:8000/api/journals/YOUR_JOURNAL_ID/entries
+```
+
+Status codes follow one rule: an entry you cannot **see** is `404` (never `403`, which would
+confirm it exists), one you can see but cannot **write** is `403`, and an operation blocked by
+the entry's state — editing something in the trash — is `409`.
+
 ### Frontend shape
 
 `frontend/` is a SvelteKit **static SPA** (`adapter-static` with an `index.html` fallback;
