@@ -11,6 +11,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     static_dir: Path | None = None
+    session_cookie_name: str = "evertold_session"
     # Dev convenience only: real session and link-token creation is MVP phase 3.
     dev_seed: bool = False
     dev_session_token: str = "dev-steward-token"

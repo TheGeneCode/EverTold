@@ -60,6 +60,34 @@ one bullet per rule, with the reason. Later plans must respect these.
   exist but no migration reflects them yet, so `create_all` and `alembic upgrade head` produce
   different schemas until then.
 
+## From data-model-api-core phase 4 (auth core + visibility)
+
+- **Every read path composes `visible_entry_filter(person_id)` — never re-derive visibility.**
+  Search, feeds, export, sync, and notifications all funnel through it (ARCHITECTURE §Visibility
+  resolution: "implement it once, test it hard"). `tests/test_visibility.py` is the truth table;
+  a change to the predicate that does not change that table is almost certainly wrong.
+- **Audience joins must assert journal ownership.** QA found two cross-journal leaks in the
+  predicate as originally planned: `journal.default_audience_id` (FK-less by design) and
+  `entry_share.audience_id` (FK'd to `audience.id`, but not scoped to a journal) could both
+  name an audience belonging to a *different* journal, exposing entries to that journal's
+  members. Both subqueries now join `Audience` and require `Audience.journal_id` to match.
+  **Any future query that resolves an audience id must carry the same check** — the schema
+  cannot enforce it.
+- **`visible_entry_filter` deliberately says nothing about `deleted_at`.** It answers WHO may
+  see an entry; trash filtering is the caller's job, because a Journaler listing their own
+  trash still needs visibility applied.
+- **A Steward has no read privileges** — no branch in the predicate, so no private entries and
+  no drafts, and standing entries only via ordinary default-audience membership. Grant *role*
+  does not affect reads at all. This is a product invariant, not an oversight.
+- **401s are uniform** (`"Not signed in"` for missing / unknown / revoked / dangling), so there
+  is no oracle. Phase 5's rule is different: an invisible entry is **404**, a visible-but-not-
+  yours write is **403**.
+- **`get_current_person` is lookup-only** and must not write `last_seen_at`; sliding renewal is
+  MVP phase 3. Pinned by a test.
+- **`tests/factories.py` is the shared graph builder** for phases 5–6 — extend it rather than
+  hand-rolling setup in each test module. `login_as()` is the only place a test learns a raw
+  token, since only the hash is stored.
+
 ## From data-model-api-core phase 3 (migration, FTS5, dev seed)
 
 - **Tests build their schema with `alembic upgrade head`, not `create_all`** (`run_migrations()`

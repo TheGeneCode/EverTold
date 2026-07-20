@@ -1,0 +1,118 @@
+"""Explicit builders for test graphs. No factory library — these stay readable on purpose."""
+
+from collections.abc import Sequence
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from evertold.auth.tokens import hash_token
+from evertold.config import get_settings
+from evertold.models import (
+    Audience,
+    AudienceMember,
+    DeviceSession,
+    Entry,
+    EntryShare,
+    EntryStatus,
+    Grant,
+    GrantRole,
+    Journal,
+    Person,
+    Visibility,
+)
+
+
+def make_person(session: Session, *, name: str = "P", steward: bool = False) -> Person:
+    person = Person(display_name=name, is_steward=steward)
+    session.add(person)
+    session.commit()
+    return person
+
+
+def make_journal(session: Session, journaler: Person, *, title: str = "J") -> Journal:
+    journal = Journal(journaler_person_id=journaler.id, title=title)
+    session.add(journal)
+    session.commit()
+    return journal
+
+
+def make_audience(
+    session: Session,
+    journal: Journal,
+    members: Sequence[Person],
+    *,
+    name: str = "A",
+    default: bool = False,
+) -> Audience:
+    """Create an audience with members, optionally making it the journal's default."""
+    audience = Audience(journal_id=journal.id, name=name)
+    session.add(audience)
+    session.flush()
+    session.add_all(
+        [AudienceMember(audience_id=audience.id, person_id=member.id) for member in members]
+    )
+    if default:
+        journal.default_audience_id = audience.id
+    session.commit()
+    return audience
+
+
+def make_grant(
+    session: Session, journal: Journal, person: Person, *, role: GrantRole = GrantRole.viewer
+) -> Grant:
+    grant = Grant(journal_id=journal.id, person_id=person.id, role=role)
+    session.add(grant)
+    session.commit()
+    return grant
+
+
+def make_entry(
+    session: Session,
+    journal: Journal,
+    *,
+    status: EntryStatus = EntryStatus.published,
+    visibility: Visibility = Visibility.standing,
+    title: str | None = None,
+    body: str = "hello",
+) -> Entry:
+    entry = Entry(
+        journal_id=journal.id, status=status, visibility=visibility, title=title, body=body
+    )
+    session.add(entry)
+    session.commit()
+    return entry
+
+
+def share_entry(
+    session: Session,
+    entry: Entry,
+    *,
+    audience: Audience | None = None,
+    person: Person | None = None,
+) -> EntryShare:
+    """Share an entry with exactly one target (the entry_share_xor CHECK enforces this)."""
+    share = EntryShare(
+        entry_id=entry.id,
+        audience_id=audience.id if audience is not None else None,
+        person_id=person.id if person is not None else None,
+    )
+    session.add(share)
+    session.commit()
+    return share
+
+
+def login_as(
+    client: TestClient, session: Session, person: Person, *, token: str | None = None
+) -> str:
+    """Give `person` a device session and put its raw token on the client's cookie jar.
+
+    Returns the raw token; only its hash is ever stored, so this is the sole place a test
+    can learn it.
+    """
+    raw_token = token or f"tok-{person.id}"
+    session.add(
+        DeviceSession(person_id=person.id, token_hash=hash_token(raw_token), label="test device")
+    )
+    session.commit()
+    client.cookies.set(get_settings().session_cookie_name, raw_token)
+    return raw_token

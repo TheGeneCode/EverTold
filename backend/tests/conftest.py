@@ -85,6 +85,18 @@ def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Sess
 
 
 @pytest.fixture
+def app_db(client: TestClient) -> Iterator[Session]:
+    """A session on the same database the `client` fixture configured.
+
+    Must be requested *together with* `client` — it relies on that fixture having set
+    EVERTOLD_DATA_DIR, cleared the settings cache, and migrated. Requesting it alone
+    would bind to whatever engine happened to be configured.
+    """
+    with db.session_scope() as session:
+        yield session
+
+
+@pytest.fixture
 def spa_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """Production shape: the app also serves a built SPA from `EVERTOLD_STATIC_DIR`."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
