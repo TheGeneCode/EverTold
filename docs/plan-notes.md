@@ -60,6 +60,36 @@ one bullet per rule, with the reason. Later plans must respect these.
   exist but no migration reflects them yet, so `create_all` and `alembic upgrade head` produce
   different schemas until then.
 
+## From data-model-api-core phase 3 (migration, FTS5, dev seed)
+
+- **Tests build their schema with `alembic upgrade head`, not `create_all`** (`run_migrations()`
+  in `conftest.py`). That is the same path `scripts/entrypoint.sh` boots through, so drift
+  between models and migration fails the suite — `test_migration_matches_metadata` is the gate.
+  Env vars must be set and `get_settings.cache_clear()` called **before** `run_migrations()`,
+  since `alembic/env.py` reads `get_settings()`.
+- **`tests/test_models.py` is the one exception** and keeps its private in-memory `create_all`
+  engine: it tests model shape, not the app path.
+- **A bad database path now fails at boot, not on first request.** Migrations run before the app
+  is built, so `test_boot_surfaces_error_when_*` in `test_health.py` assert against boot rather
+  than a request. This matches prod, where the entrypoint restart-loops rather than serving on
+  an unmigrated database.
+- **The FTS5 index is external-content over `entry`** and maintained by three triggers
+  (`entry_fts_ai/_ad/_au`). `_au` fires only `AFTER UPDATE OF title, body`, so touching other
+  columns costs nothing. **Trashed entries stay indexed on purpose** — phase 9's search query
+  filters `deleted_at`/visibility at read time. `create_all` cannot build any of this, which is
+  the other reason tests migrate.
+- **Any future migration must keep `downgrade()` real** — drop triggers, then `entry_fts`, then
+  tables in reverse order. Reversibility is the standing safety invariant until phase 12's
+  pre-migration backup lands.
+- **`hash_token()` (`auth/tokens.py`) is sha256, deliberately not a password KDF** — these are
+  high-entropy random secrets, so there is no dictionary attack to slow down. Argon2 is reserved
+  for the Steward password. Phase 4's auth dependency reuses this function; do not re-roll it.
+- **`EVERTOLD_DEV_SEED` gates a live credential** and defaults off. Its idempotency is keyed on
+  `token_hash`, so changing `EVERTOLD_DEV_SESSION_TOKEN` between boots seeds a *second* Steward
+  rather than replacing the first (pinned by test, documented in the README).
+- **`create_app()` now has a lifespan handler.** Any future startup work belongs in `_lifespan`
+  in `main.py`; note it runs on every `TestClient` context entry.
+
 ## From data-model-api-core phase 2 (sync conventions)
 
 - **Every syncable write must go through the ORM unit of work.** `stamp_sync_columns` is a

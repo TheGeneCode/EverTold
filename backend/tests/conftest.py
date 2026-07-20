@@ -3,16 +3,32 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from alembic import command
 from evertold import db
 from evertold.config import get_settings
-from evertold.models import Base, RevCounter
 
 SPA_SHELL = "<html><body>spa-shell</body></html>"
 SPA_ASSET = "console.log(1)"
+
+
+def run_migrations() -> None:
+    """Upgrade the current EVERTOLD_DATA_DIR database to head, exactly as prod boot does.
+
+    Tests build their schema the same way `scripts/entrypoint.sh` does rather than via
+    `create_all`, which both catches model<->migration drift and gives the suite the
+    FTS5 table and triggers (raw SQL that `create_all` cannot produce).
+
+    Caller must set EVERTOLD_DATA_DIR and clear the settings cache first: alembic/env.py
+    reads `get_settings()` to resolve the database URL.
+    """
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(backend_dir / "alembic.ini")
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    command.upgrade(cfg, "head")
 
 
 @contextmanager
@@ -24,6 +40,7 @@ def _app_client() -> Iterator[TestClient]:
     """
     get_settings.cache_clear()
     db.reset_engine()
+    run_migrations()
     from evertold.main import create_app
 
     try:
@@ -52,27 +69,14 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         yield test_client
 
 
-def _seed_rev_counter(engine: Engine) -> None:
-    """Insert the singleton rev_counter row.
-
-    The phase-3 migration takes this over; until then `create_all` builds the table but
-    nothing populates it, and `next_rev()` fails loudly on the missing row (by design).
-    """
-    with Session(engine) as session:
-        session.add(RevCounter(id=1, value=0))
-        session.commit()
-
-
 @pytest.fixture
 def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
-    """A real app session — WAL engine plus the before_flush stamping listener."""
+    """A real app session — migrated schema, WAL engine, before_flush stamping listener."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     get_settings.cache_clear()
     db.reset_engine()
     try:
-        engine = db.get_engine()
-        Base.metadata.create_all(engine)
-        _seed_rev_counter(engine)
+        run_migrations()
         with db.session_scope() as session:
             yield session
     finally:

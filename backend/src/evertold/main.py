@@ -1,14 +1,27 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from evertold import __version__
+from evertold import __version__, db
 from evertold.api import api_router
 from evertold.config import get_settings
+from evertold.dev_seed import ensure_dev_fixture
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Startup work. Currently only the flag-gated dev fixture."""
+    if get_settings().dev_seed:
+        logger.warning("EVERTOLD_DEV_SEED is on — dev Steward session active")
+        with db.session_scope() as session:
+            ensure_dev_fixture(session)
+    yield
 
 
 def _is_api_path(requested: str) -> bool:
@@ -42,7 +55,7 @@ def _spa_response(static_dir: Path, requested: str) -> FileResponse:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Evertold", version=__version__)
+    app = FastAPI(title="Evertold", version=__version__, lifespan=_lifespan)
     app.include_router(api_router)
 
     settings = get_settings()

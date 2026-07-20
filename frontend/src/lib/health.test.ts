@@ -6,7 +6,7 @@ function report(overrides: Partial<HealthReport['database']> = {}): HealthReport
 	return {
 		status: 'ok',
 		version: '0.1.0',
-		database: { connected: true, journal_mode: 'wal', ...overrides }
+		database: { connected: true, journal_mode: 'wal', schema_revision: null, ...overrides }
 	};
 }
 
@@ -73,6 +73,37 @@ describe('describeHealth — combination and casing boundaries', () => {
 
 		expect(view.ok).toBe(false);
 		expect(view.detail).toBe(strings.health.databaseWarn);
+	});
+});
+
+describe('describeHealth — schema revision', () => {
+	it('appends the revision to the detail line when present', () => {
+		const view = describeHealth(report({ schema_revision: '1312f37a0f4b' }));
+
+		expect(view.detail).toBe(
+			`${strings.health.databaseOk} ${strings.health.schemaRevision('1312f37a0f4b')}`
+		);
+		expect(view.ok).toBe(true);
+	});
+
+	it('omits the revision entirely when the database has not been migrated', () => {
+		const view = describeHealth(report({ schema_revision: null }));
+
+		expect(view.detail).toBe(strings.health.databaseOk);
+	});
+
+	it('appends the revision to the warning detail too', () => {
+		const view = describeHealth(report({ journal_mode: 'delete', schema_revision: 'abc123' }));
+
+		expect(view.detail).toBe(
+			`${strings.health.databaseWarn} ${strings.health.schemaRevision('abc123')}`
+		);
+	});
+
+	it('treats an empty-string revision as absent rather than rendering "Schema ."', () => {
+		const view = describeHealth(report({ schema_revision: '' }));
+
+		expect(view.detail).toBe(strings.health.databaseOk);
 	});
 });
 

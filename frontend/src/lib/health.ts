@@ -4,6 +4,8 @@ import { strings } from '$lib/strings';
 export interface DatabaseHealth {
 	connected: boolean;
 	journal_mode: string;
+	/** Applied Alembic revision, or null when the database has never been migrated. */
+	schema_revision: string | null;
 }
 
 /** Mirrors `HealthReport` in backend/src/evertold/api/health.py. */
@@ -22,9 +24,11 @@ export interface HealthView {
 /** Pure presentation logic: turns a raw health report into display copy. */
 export function describeHealth(report: HealthReport): HealthView {
 	const walActive = report.database.connected && report.database.journal_mode === 'wal';
+	const base = walActive ? strings.health.databaseOk : strings.health.databaseWarn;
+	const revision = report.database.schema_revision;
 	return {
 		headline: strings.health.connected(report.version),
-		detail: walActive ? strings.health.databaseOk : strings.health.databaseWarn,
+		detail: revision ? `${base} ${strings.health.schemaRevision(revision)}` : base,
 		ok: report.status === 'ok' && walActive
 	};
 }

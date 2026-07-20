@@ -3,10 +3,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from conftest import run_migrations
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
-from evertold import __version__
+from evertold import __version__, db
+from evertold.config import get_settings
 from evertold.main import create_app
 
 
@@ -18,6 +21,38 @@ def test_health_returns_ok(client: TestClient) -> None:
     assert payload["status"] == "ok"
     assert payload["version"] == __version__
     assert payload["database"]["connected"] is True
+
+
+def test_health_reports_applied_schema_revision(client: TestClient) -> None:
+    """The fixture migrates to head, so health must report that revision, not null."""
+    response = client.get("/api/health")
+
+    revision = response.json()["database"]["schema_revision"]
+    assert revision is not None
+    with db.session_scope() as session:
+        expected = session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    assert revision == expected
+
+
+def test_health_degrades_schema_revision_to_none_when_unmigrated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A database file that exists but was never migrated (no alembic_version table)
+    is a degraded-health signal, not a 500: schema_revision reports None instead."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    db.reset_engine()
+    try:
+        with TestClient(create_app()) as unmigrated_client:
+            response = unmigrated_client.get("/api/health")
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["database"]["schema_revision"] is None
 
 
 def test_wal_mode_active(client: TestClient) -> None:
@@ -69,29 +104,49 @@ def test_health_trailing_slash_redirects_to_canonical_path(client: TestClient) -
     assert response.headers["location"] == "http://testserver/api/health"
 
 
-def test_health_surfaces_error_when_db_file_path_is_a_directory(
-    client: TestClient, tmp_path: Path
+def _boot_with_data_dir(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Boot the app the way production does: migrate, then build the app.
+
+    These paths are broken on purpose, so this never reaches a request — the point is
+    that the failure is loud. Since phase 3 the schema is built by `alembic upgrade head`
+    at boot (mirroring `scripts/entrypoint.sh`, which restart-loops on failure), so a
+    bad database path now fails during migration rather than on the first request.
+    """
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    get_settings.cache_clear()
+    db.reset_engine()
+    try:
+        run_migrations()
+        create_app()
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+def test_boot_surfaces_error_when_db_file_path_is_a_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The DB path colliding with an existing directory (e.g. a bad volume mount)
-    is not caught anywhere; it should fail loudly rather than report status: ok."""
+    is not caught anywhere; it should fail loudly rather than serve status: ok."""
     data_dir = tmp_path / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "evertold.db").mkdir()
 
     with pytest.raises(OperationalError):
-        client.get("/api/health")
+        _boot_with_data_dir(data_dir, monkeypatch)
 
 
-def test_health_surfaces_error_when_data_dir_path_is_a_file(
-    client: TestClient, tmp_path: Path
+def test_boot_surfaces_error_when_data_dir_path_is_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """If EVERTOLD_DATA_DIR points at an existing regular file, mkdir(parents=True,
     exist_ok=True) cannot create the directory and raises; confirm it isn't
     silently swallowed."""
-    (tmp_path / "data").write_bytes(b"not a directory")
+    data_dir = tmp_path / "data"
+    data_dir.write_bytes(b"not a directory")
 
-    with pytest.raises(FileExistsError):
-        client.get("/api/health")
+    with pytest.raises((FileExistsError, NotADirectoryError)):
+        _boot_with_data_dir(data_dir, monkeypatch)
 
 
 def test_concurrent_health_requests_all_succeed(client: TestClient) -> None:

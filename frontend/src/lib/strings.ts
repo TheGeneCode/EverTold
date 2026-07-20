@@ -6,6 +6,7 @@ export const strings = {
 		connected: (version: string) => `Connected — Evertold v${version}`,
 		databaseOk: 'Your memories are stored safely.',
 		databaseWarn: 'The database is reachable but not in its safest mode.',
+		schemaRevision: (revision: string) => `Schema ${revision}.`,
 		error: 'We could not reach Evertold right now. Please try again in a moment.',
 		placeholderAction: 'Placeholder action'
 	}
