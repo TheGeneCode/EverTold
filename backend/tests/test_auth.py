@@ -111,19 +111,6 @@ def test_dependency_happy_path(probe: tuple[TestClient, Session]) -> None:
     assert response.json() == {"display_name": "Mary", "person_id": person.id}
 
 
-def test_dependency_does_not_touch_last_seen_at(probe: tuple[TestClient, Session]) -> None:
-    """Session renewal is MVP phase 3; lookup must stay read-only for now."""
-    client, session = probe
-    person = make_person(session, name="Mary")
-    login_as(client, session, person)
-    before = session.query(DeviceSession).one().last_seen_at
-
-    assert client.get(_WHOAMI_PATH).status_code == 200
-
-    session.expire_all()
-    assert session.query(DeviceSession).one().last_seen_at == before
-
-
 def test_dependency_empty_string_cookie_401(probe: tuple[TestClient, Session]) -> None:
     """An empty cookie value is falsy exactly like a missing cookie — no hash-and-lookup."""
     client, _ = probe

@@ -1,17 +1,21 @@
 """Session-cookie authentication: cookie -> device session -> person.
 
-Lookup only. Session creation, sliding renewal, and `last_seen_at` touching belong to
-MVP phase 3; adding them here would put write traffic on every authenticated request.
+Also owns sliding renewal. A session is live while `last_seen_at + window > now`, and
+`last_seen_at` is rewritten only once it is older than the touch interval — so renewal
+costs about one write per device per interval rather than one per authenticated request.
+The refreshed `Set-Cookie` rides along with that same touch; the token itself never
+changes for the life of the session.
 """
 
 import logging
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from evertold.auth.sessions import is_expired, set_session_cookie, should_touch, touch_session
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.db import get_session
@@ -20,9 +24,11 @@ from evertold.models import DeviceSession, Person
 logger = logging.getLogger(__name__)
 
 # One message for every failure mode. Distinguishing "no cookie" from "unknown token" from
-# "revoked" would tell an attacker which of those they hit; the client cannot act on the
-# difference anyway.
+# "revoked" from "expired" would tell an attacker which of those they hit; the client
+# cannot act on the difference anyway.
 _NOT_SIGNED_IN = "Not signed in"
+
+_NOT_THE_STEWARD = "Only the family's helper can do that."
 
 
 @dataclass(frozen=True)
@@ -37,15 +43,17 @@ class CurrentPerson:
         return self.person.is_steward
 
 
-def get_current_person(
-    request: Request,
-    db: Annotated[Session, Depends(get_session)],
-) -> CurrentPerson:
-    """Resolve the session cookie to a person, or raise a uniform 401."""
+def resolve_current_person(request: Request, db: Session) -> CurrentPerson | None:
+    """Look the session cookie up without deciding what a miss means.
+
+    `GET /api/auth/status` must answer 200 for a signed-out visitor, so it needs the
+    lookup without the 401. Every rejection is logged here and rendered identically by
+    `get_current_person`.
+    """
     raw = request.cookies.get(get_settings().session_cookie_name)
     if not raw:
         logger.info("Rejected request with no session cookie")
-        raise HTTPException(status_code=401, detail=_NOT_SIGNED_IN)
+        return None
 
     device_session = db.execute(
         select(DeviceSession).where(
@@ -55,16 +63,55 @@ def get_current_person(
     ).scalar_one_or_none()
     if device_session is None:
         logger.info("Rejected request with an unknown or revoked session cookie")
-        raise HTTPException(status_code=401, detail=_NOT_SIGNED_IN)
+        return None
 
     person = db.get(Person, device_session.person_id)
     if person is None:
         # The FK makes this unreachable short of manual surgery, but a dangling session
         # must not authenticate anyone.
         logger.error("Device session %s references a missing person", device_session.id)
-        raise HTTPException(status_code=401, detail=_NOT_SIGNED_IN)
+        return None
+
+    if is_expired(device_session, is_steward=person.is_steward):
+        logger.info("Rejected an expired session %s", device_session.id)
+        return None
 
     return CurrentPerson(person=person, session=device_session)
 
 
+def get_current_person(
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_session)],
+) -> CurrentPerson:
+    """Resolve the session cookie to a person, or raise a uniform 401."""
+    current = resolve_current_person(request, db)
+    if current is None:
+        raise HTTPException(status_code=401, detail=_NOT_SIGNED_IN)
+
+    device_session = current.session
+    if should_touch(device_session):
+        touch_session(db, device_session)
+        # No new token is minted: the cookie is refreshed so its Max-Age slides forward
+        # with the row.
+        raw = request.cookies[get_settings().session_cookie_name]
+        set_session_cookie(response, raw, is_steward=current.is_steward)
+
+    return current
+
+
 CurrentPersonDep = Annotated[CurrentPerson, Depends(get_current_person)]
+
+
+def get_current_steward(current: CurrentPersonDep) -> CurrentPerson:
+    """Steward-only routes.
+
+    A non-Steward gets 403, not 404: being signed in is already established, so there is
+    nothing to hide by pretending the route does not exist.
+    """
+    if not current.is_steward:
+        raise HTTPException(status_code=403, detail=_NOT_THE_STEWARD)
+    return current
+
+
+StewardDep = Annotated[CurrentPerson, Depends(get_current_steward)]

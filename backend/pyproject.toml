@@ -10,6 +10,7 @@ dependencies = [
     "alembic>=1.16",
     "pydantic-settings>=2.10",
     "uuid6>=2024.7.10",
+    "argon2-cffi>=25.1",
 ]
 
 [dependency-groups]

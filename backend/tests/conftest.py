@@ -9,10 +9,20 @@ from sqlalchemy.orm import Session
 
 from alembic import command
 from evertold import db
+from evertold.auth.ratelimit import limiter
 from evertold.config import get_settings
 
 SPA_SHELL = "<html><body>spa-shell</body></html>"
 SPA_ASSET = "console.log(1)"
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter() -> Iterator[None]:
+    """The limiter is a module-level singleton, so one test's attempts would otherwise
+    eat into the next test's budget."""
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 def run_migrations() -> None:
@@ -44,7 +54,10 @@ def _app_client() -> Iterator[TestClient]:
     from evertold.main import create_app
 
     try:
-        with TestClient(create_app()) as test_client:
+        # https, not the default http: the session cookie is `Secure`, and a client on a
+        # plain-http origin silently drops it — every authenticated test would then 401
+        # for the wrong reason.
+        with TestClient(create_app(), base_url="https://testserver") as test_client:
             yield test_client
     finally:
         db.reset_engine()

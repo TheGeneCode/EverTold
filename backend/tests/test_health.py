@@ -101,7 +101,8 @@ def test_health_trailing_slash_redirects_to_canonical_path(client: TestClient) -
     response = client.get("/api/health/", follow_redirects=False)
 
     assert response.status_code == 307
-    assert response.headers["location"] == "http://testserver/api/health"
+    # Scheme-agnostic: the test client speaks https so `Secure` session cookies survive.
+    assert response.headers["location"].endswith("//testserver/api/health")
 
 
 def _boot_with_data_dir(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:

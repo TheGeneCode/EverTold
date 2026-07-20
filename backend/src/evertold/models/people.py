@@ -19,6 +19,9 @@ class Person(Base):
     is_steward: Mapped[bool] = mapped_column(nullable=False, default=False)
     email: Mapped[str | None] = mapped_column(String)
     email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Argon2 hash. Only a Steward has one: everyone else authenticates by claim link and
+    # never has a password (ARCHITECTURE.md §Auth flows).
+    password_hash: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 

@@ -95,6 +95,14 @@ All settings are read from the environment with the `EVERTOLD_` prefix.
 | `EVERTOLD_DEV_SESSION_TOKEN` | optional | `dev-steward-token` | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`. Changing it between boots seeds an *additional* Steward (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
 | `EVERTOLD_PURGE_ENABLED` | optional | `0` | Allows `purge_expired_trash` to hard-delete entries past the retention window. **Off in v1, and nothing schedules the job** — this is the single irreversible operation in the app. |
 | `EVERTOLD_PURGE_RETENTION_DAYS` | optional | `30` | How long trashed entries survive before that job would consider them expired. |
+| `EVERTOLD_PUBLIC_BASE_URL` | optional | `http://localhost:8000` | Absolute public origin used to build claim links and their QR codes. |
+| `EVERTOLD_COOKIE_SECURE` | optional | `1` | Sets the `Secure` flag on the session cookie. Turn off **only** for plain-http local development; browsers drop `Secure` cookies on an http origin. |
+| `EVERTOLD_SESSION_TTL_DAYS` | optional | `396` | Session window for everyone who is not a Steward (~13 months). A session is live while `last_seen_at + window > now`. |
+| `EVERTOLD_STEWARD_SESSION_TTL_DAYS` | optional | `30` | The shorter window for a Steward, who can always re-enter a password. |
+| `EVERTOLD_SESSION_TOUCH_INTERVAL_MINUTES` | optional | `60` | `last_seen_at` is only rewritten once it is older than this, so sliding renewal costs about one write per device per interval instead of one per request. |
+| `EVERTOLD_LINK_TOKEN_TTL_DAYS` | optional | `14` | How long an unused claim or invite link stays valid. |
+| `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` | optional | `10` | Fixed-window limit on login and bootstrap attempts per client address. Counters are in-process and reset on restart. |
+| `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for redeeming claim links. |
 
 ### Health check
 
@@ -114,6 +122,53 @@ returns 200.
 
 WAL is enforced by a SQLAlchemy `connect` event listener, so every connection — the app's,
 Alembic's, and the tests' — gets `journal_mode=WAL`, `foreign_keys=ON`, and a busy timeout.
+
+### Accounts and sessions
+
+A fresh instance has no accounts. The Steward creates their own by calling `bootstrap`,
+which is open until the first Steward exists and answers `409` forever after — a
+self-hosted family stands the instance up themselves, so there is no setup code to fetch
+from a log. Everyone else (Journalers and Viewers) gets in by claim link instead; those
+land in phase 2.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/auth/status` | none | `{"setup_complete": bool, "signed_in": bool}`. Never `401` — the SPA calls it before it knows anything. |
+| `POST` | `/api/auth/bootstrap` | none | Create the first Steward and sign them in. `409` once one exists. |
+| `POST` | `/api/auth/login` | none | Steward password login. `401` on failure, `429` when rate-limited. |
+| `POST` | `/api/auth/logout` | session | Revoke this device session and clear the cookie → `204`. |
+| `GET` | `/api/auth/me` | session | The signed-in person. |
+
+```sh
+curl -i -X POST http://localhost:8000/api/auth/bootstrap \
+  -H 'content-type: application/json' \
+  -d '{"display_name":"Sam","password":"correct-horse-battery"}'
+```
+
+Passwords are at least 12 characters and stored as argon2 hashes; session, claim, and
+invite tokens are high-entropy random values stored as sha256 — the two are deliberately
+different and must not be merged. A wrong password and an unknown name return the same
+message, so there is no way to enumerate which Steward names are real.
+
+The session cookie is `HttpOnly; SameSite=Lax; Secure; Path=/`, which is the whole CSRF
+story for v1. Expiry is computed, not stored: a session is live while
+`last_seen_at + window > now`, and the window is short for a Steward and ~13 months for
+everyone else, because an elder device must never be shown a login screen.
+
+**There is no self-service password reset** — a deliberate v1 omission. A Steward who
+forgets their password writes a new hash into their row by hand:
+
+```sh
+cd backend && uv run python -c "
+from evertold.auth.passwords import hash_password
+from evertold.db import session_scope
+from evertold.models import Person
+with session_scope() as s:
+    p = s.query(Person).filter_by(display_name='Sam').one()
+    p.password_hash = hash_password('YOUR_NEW_PASSWORD')
+    s.commit()
+"
+```
 
 ### Journals and entries API
 

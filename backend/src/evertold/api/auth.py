@@ -1,0 +1,166 @@
+"""Bootstrap, login, logout, and the pre-auth status probe.
+
+Claim links (how everyone who is not the Steward gets in) are phase 2; this module only
+covers the password path, which only a Steward ever walks.
+"""
+
+import logging
+from datetime import timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from evertold.api.schemas import AuthStatusOut, BootstrapIn, LoginIn, PersonOut
+from evertold.auth.deps import CurrentPersonDep, resolve_current_person
+from evertold.auth.passwords import hash_password, needs_rehash, verify_password
+from evertold.auth.ratelimit import RateLimit, client_bucket, limiter
+from evertold.auth.sessions import (
+    clear_session_cookie,
+    create_device_session,
+    device_label,
+    revoke_session,
+    set_session_cookie,
+)
+from evertold.config import get_settings
+from evertold.db import get_session
+from evertold.models import Person
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+_ALREADY_SET_UP = "Evertold is already set up."
+# One message for a wrong password and for a name that does not exist: telling them apart
+# would confirm which Steward names are real.
+_BAD_CREDENTIALS = "That name and password don't match."
+_TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a few minutes and try again."
+
+
+def _steward_exists(db: Session) -> bool:
+    found = db.execute(select(Person.id).where(Person.is_steward.is_(True)).limit(1)).first()
+    return found is not None
+
+
+def _enforce_rate_limit(request: Request, prefix: str) -> None:
+    """Fixed-window limit per client address.
+
+    Bootstrap and login count into *separate* buckets. Sharing one lets anything that keeps
+    POSTing to an already-set-up instance — a stale bookmark, a scanner — exhaust the budget
+    on 409s and lock the real Steward out of a correct-password login.
+    """
+    limit = RateLimit(
+        max_attempts=get_settings().login_attempts_per_hour, window=timedelta(hours=1)
+    )
+    if not limiter.check(client_bucket(request, prefix), limit):
+        logger.warning("Rate-limited a %s attempt", prefix)
+        raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
+
+
+def _sign_in(
+    db: Session, response: Response, person: Person, *, user_agent: str | None
+) -> PersonOut:
+    """Mint a session for `person` and put its cookie on the response."""
+    _, raw_token = create_device_session(db, person, label=device_label(user_agent))
+    set_session_cookie(response, raw_token, is_steward=person.is_steward)
+    return PersonOut.model_validate(person)
+
+
+@router.get("/status")
+def auth_status(
+    request: Request,
+    db: Annotated[Session, Depends(get_session)],
+) -> AuthStatusOut:
+    """Never 401s — the SPA calls this before it knows anything about the instance."""
+    return AuthStatusOut(
+        setup_complete=_steward_exists(db),
+        signed_in=resolve_current_person(request, db) is not None,
+    )
+
+
+@router.post("/bootstrap")
+def bootstrap(
+    payload: BootstrapIn,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_session)],
+) -> PersonOut:
+    """Create the very first Steward. Open until one exists, then permanently 409.
+
+    Self-hosted instances are stood up by the Steward themselves, so there is no setup
+    code to fetch from a log.
+    """
+    _enforce_rate_limit(request, "bootstrap")
+    if _steward_exists(db):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_ALREADY_SET_UP)
+
+    person = Person(
+        display_name=payload.display_name,
+        is_steward=True,
+        password_hash=hash_password(payload.password),
+        email=payload.email,
+    )
+    db.add(person)
+    db.flush()
+
+    # The check above and this insert share one transaction, but SQLite gives no unique
+    # index over "is_steward is true", so two simultaneous setup requests could both pass
+    # the check. Re-counting after the flush catches the loser and rolls it back.
+    stewards = db.execute(
+        select(func.count()).select_from(Person).where(Person.is_steward.is_(True))
+    ).scalar_one()
+    if stewards > 1:
+        db.rollback()
+        logger.warning("Concurrent bootstrap refused; a Steward already existed")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_ALREADY_SET_UP)
+
+    db.commit()
+    logger.info("Bootstrapped the first Steward %s", person.id)
+    return _sign_in(db, response, person, user_agent=request.headers.get("user-agent"))
+
+
+@router.post("/login")
+def login(
+    payload: LoginIn,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_session)],
+) -> PersonOut:
+    _enforce_rate_limit(request, "login")
+
+    person = db.execute(
+        select(Person).where(
+            Person.display_name == payload.display_name,
+            Person.is_steward.is_(True),
+        )
+    ).scalar_one_or_none()
+
+    # Verified unconditionally: the dummy-hash path in `verify_password` keeps the
+    # unknown-name and wrong-password branches the same cost, so timing is no oracle.
+    stored_hash = person.password_hash if person is not None else None
+    if not verify_password(stored_hash, payload.password) or person is None:
+        logger.info("Rejected a password login")
+        raise HTTPException(status_code=401, detail=_BAD_CREDENTIALS)
+
+    if person.password_hash is not None and needs_rehash(person.password_hash):
+        person.password_hash = hash_password(payload.password)
+        db.commit()
+        logger.info("Re-hashed the password for person %s under the current policy", person.id)
+
+    return _sign_in(db, response, person, user_agent=request.headers.get("user-agent"))
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(
+    current: CurrentPersonDep,
+    response: Response,
+    db: Annotated[Session, Depends(get_session)],
+) -> None:
+    revoke_session(db, current.session)
+    clear_session_cookie(response)
+
+
+@router.get("/me")
+def me(current: CurrentPersonDep) -> PersonOut:
+    return PersonOut.model_validate(current.person)

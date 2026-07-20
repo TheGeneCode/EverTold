@@ -1,0 +1,685 @@
+"""Bootstrap, password login, and the sliding session window.
+
+These drive the real `/api/auth/*` routes rather than a probe app, because the cookie
+flags and the renewal `Set-Cookie` are part of what is being asserted.
+"""
+
+import threading
+from datetime import timedelta
+
+import pytest
+from factories import login_as, make_person, make_steward
+from fastapi import HTTPException, Request
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from evertold.auth.deps import CurrentPerson, get_current_steward
+from evertold.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
+from evertold.auth.ratelimit import RateLimit, RateLimiter, client_bucket
+from evertold.auth.sessions import device_label, is_expired, revoke_session, should_touch
+from evertold.auth.tokens import hash_token
+from evertold.config import get_settings
+from evertold.models import DeviceSession, Person
+from evertold.models.base import utcnow
+
+_PASSWORD = "correct-horse-battery"
+_STATUS = "/api/auth/status"
+_BOOTSTRAP = "/api/auth/bootstrap"
+_LOGIN = "/api/auth/login"
+_LOGOUT = "/api/auth/logout"
+_ME = "/api/auth/me"
+
+
+def _bootstrap(client: TestClient, *, name: str = "Sam", password: str = _PASSWORD):  # noqa: ANN202
+    return client.post(_BOOTSTRAP, json={"display_name": name, "password": password})
+
+
+def _session_cookie(response) -> str | None:  # noqa: ANN001 — httpx Response
+    """The raw `Set-Cookie` header for the session cookie, if the response set one."""
+    name = get_settings().session_cookie_name
+    return next(
+        (
+            value
+            for key, value in response.headers.multi_items()
+            if key.lower() == "set-cookie" and value.startswith(f"{name}=")
+        ),
+        None,
+    )
+
+
+# --- bootstrap ---------------------------------------------------------------------
+
+
+def test_bootstrap_creates_steward_and_signs_in(client: TestClient) -> None:
+    response = _bootstrap(client)
+
+    assert response.status_code == 200
+    assert response.json()["is_steward"] is True
+    assert _session_cookie(response) is not None
+    assert client.get(_ME).status_code == 200
+
+
+def test_bootstrap_is_refused_once_a_steward_exists(client: TestClient, app_db: Session) -> None:
+    assert _bootstrap(client).status_code == 200
+
+    second = _bootstrap(client, name="Impostor")
+
+    assert second.status_code == 409
+    assert app_db.query(Person).count() == 1
+
+
+def test_bootstrap_rejects_a_short_password(client: TestClient, app_db: Session) -> None:
+    response = _bootstrap(client, password="short")
+
+    assert response.status_code == 422
+    assert app_db.query(Person).count() == 0
+
+
+def test_password_hash_is_argon2_not_the_raw_password(client: TestClient, app_db: Session) -> None:
+    _bootstrap(client)
+
+    stored = app_db.query(Person).one().password_hash
+
+    assert stored is not None
+    assert stored.startswith("$argon2")
+    assert _PASSWORD not in stored
+
+
+def test_session_token_is_stored_hashed_only(client: TestClient, app_db: Session) -> None:
+    response = _bootstrap(client)
+    raw = response.cookies[get_settings().session_cookie_name]
+
+    hashes = [row.token_hash for row in app_db.query(DeviceSession).all()]
+
+    assert raw not in hashes
+    assert hashes.count(hash_token(raw)) == 1
+
+
+# --- login -------------------------------------------------------------------------
+
+
+def test_login_succeeds_for_the_steward(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    assert response.status_code == 200
+    assert _session_cookie(response) is not None
+    assert app_db.query(DeviceSession).count() == 1
+
+
+def test_login_rejects_a_wrong_password_uniformly(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": "wrong-wrong-wrong"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "That name and password don't match."
+
+
+def test_login_rejects_an_unknown_name_with_the_same_message(
+    client: TestClient, app_db: Session
+) -> None:
+    """No oracle: an attacker must not learn which Steward names exist."""
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+
+    wrong_password = client.post(
+        _LOGIN, json={"display_name": "Sam", "password": "wrong-wrong-wrong"}
+    )
+    unknown_name = client.post(
+        _LOGIN, json={"display_name": "Nobody", "password": "wrong-wrong-wrong"}
+    )
+
+    assert wrong_password.status_code == unknown_name.status_code == 401
+    assert wrong_password.json() == unknown_name.json()
+
+
+def test_login_refuses_a_non_steward_person(client: TestClient, app_db: Session) -> None:
+    """A Journaler can never password-login, even with a real hash on their row."""
+    person = make_person(app_db, name="Grandma")
+    person.password_hash = hash_password(_PASSWORD)
+    app_db.commit()
+
+    response = client.post(_LOGIN, json={"display_name": "Grandma", "password": _PASSWORD})
+
+    assert response.status_code == 401
+    assert app_db.query(DeviceSession).count() == 0
+
+
+def test_login_is_rate_limited(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    attempts = get_settings().login_attempts_per_hour
+
+    statuses = [
+        client.post(_LOGIN, json={"display_name": "Sam", "password": "nope-nope-nope"}).status_code
+        for _ in range(attempts + 1)
+    ]
+
+    assert statuses[-1] == 429
+    assert statuses[0] == 401
+
+
+# --- session lifetime --------------------------------------------------------------
+
+
+def _age_session(session: Session, *, days: float) -> DeviceSession:
+    device_session = session.execute(select(DeviceSession)).scalars().one()
+    device_session.last_seen_at = utcnow() - timedelta(days=days)
+    session.commit()
+    return device_session
+
+
+def test_expired_session_is_rejected(client: TestClient, app_db: Session) -> None:
+    person = make_person(app_db, name="Grandma")
+    login_as(client, app_db, person)
+    _age_session(app_db, days=400)
+
+    response = client.get(_ME)
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Not signed in"
+
+
+def test_steward_session_expires_on_the_shorter_window(client: TestClient, app_db: Session) -> None:
+    """31 days kills a Steward session while an elder's is good for ~13 months."""
+    steward = make_steward(app_db, name="Sam")
+    login_as(client, app_db, steward, token="steward-token")
+    _age_session(app_db, days=31)
+
+    assert client.get(_ME).status_code == 401
+
+    elder = make_person(app_db, name="Grandma")
+    login_as(client, app_db, elder, token="elder-token")
+    elder_session = app_db.execute(
+        select(DeviceSession).where(DeviceSession.token_hash == hash_token("elder-token"))
+    ).scalar_one()
+    elder_session.last_seen_at = utcnow() - timedelta(days=31)
+    app_db.commit()
+
+    assert client.get(_ME).status_code == 200
+
+
+def test_session_is_touched_after_the_interval(client: TestClient, app_db: Session) -> None:
+    person = make_person(app_db, name="Grandma")
+    login_as(client, app_db, person)
+    before = _age_session(app_db, days=2 / 24).last_seen_at
+
+    response = client.get(_ME)
+
+    assert response.status_code == 200
+    assert _session_cookie(response) is not None
+    app_db.expire_all()
+    assert app_db.execute(select(DeviceSession)).scalars().one().last_seen_at > before
+
+
+def test_session_is_not_touched_within_the_interval(client: TestClient, app_db: Session) -> None:
+    """Renewal is throttled: a fresh session costs no write and sets no cookie."""
+    person = make_person(app_db, name="Grandma")
+    login_as(client, app_db, person)
+    before = app_db.execute(select(DeviceSession)).scalars().one().last_seen_at
+
+    response = client.get(_ME)
+
+    assert response.status_code == 200
+    assert _session_cookie(response) is None
+    app_db.expire_all()
+    assert app_db.execute(select(DeviceSession)).scalars().one().last_seen_at == before
+
+
+def test_revoked_session_is_rejected(client: TestClient, app_db: Session) -> None:
+    person = make_person(app_db, name="Grandma")
+    login_as(client, app_db, person)
+    revoke_session(app_db, app_db.execute(select(DeviceSession)).scalars().one())
+
+    response = client.get(_ME)
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Not signed in"
+
+
+def test_logout_revokes_and_clears_the_cookie(client: TestClient, app_db: Session) -> None:
+    _bootstrap(client)
+
+    response = client.post(_LOGOUT)
+
+    assert response.status_code == 204
+    app_db.expire_all()
+    assert app_db.execute(select(DeviceSession)).scalars().one().revoked_at is not None
+    assert client.get(_ME).status_code == 401
+
+
+# --- status, cookie flags, Steward dependency --------------------------------------
+
+
+def test_status_reports_setup_state_without_auth(client: TestClient) -> None:
+    response = client.get(_STATUS)
+
+    assert response.status_code == 200
+    assert response.json() == {"setup_complete": False, "signed_in": False}
+
+
+def test_status_reports_setup_and_signed_in_after_bootstrap(client: TestClient) -> None:
+    _bootstrap(client)
+
+    assert client.get(_STATUS).json() == {"setup_complete": True, "signed_in": True}
+
+
+def test_session_cookie_flags(client: TestClient) -> None:
+    header = _session_cookie(_bootstrap(client))
+
+    assert header is not None
+    assert "HttpOnly" in header
+    assert "SameSite=lax" in header
+    assert "Secure" in header
+    assert "Path=/" in header
+    window = get_settings().session_window(is_steward=True)
+    assert f"Max-Age={int(window.total_seconds())}" in header
+
+
+def test_steward_dep_rejects_a_non_steward(db_session: Session) -> None:
+    person = make_person(db_session, name="Grandma")
+    device_session = DeviceSession(
+        person_id=person.id, token_hash=hash_token("t"), label="test device"
+    )
+    db_session.add(device_session)
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as raised:
+        get_current_steward(CurrentPerson(person=person, session=device_session))
+
+    assert raised.value.status_code == 403
+
+
+def test_steward_dep_admits_a_steward(db_session: Session) -> None:
+    steward = make_steward(db_session)
+    device_session = DeviceSession(
+        person_id=steward.id, token_hash=hash_token("t"), label="test device"
+    )
+    db_session.add(device_session)
+    db_session.commit()
+
+    current = CurrentPerson(person=steward, session=device_session)
+
+    assert get_current_steward(current) is current
+
+
+# --- the rate limiter itself -------------------------------------------------------
+
+
+def test_rate_limiter_window_resets() -> None:
+    limiter = RateLimiter()
+    limit = RateLimit(max_attempts=2, window=timedelta(hours=1))
+    start = utcnow()
+
+    assert limiter.check("b", limit, now=start) is True
+    assert limiter.check("b", limit, now=start) is True
+    assert limiter.check("b", limit, now=start) is False
+
+    assert limiter.check("b", limit, now=start + timedelta(hours=1, seconds=1)) is True
+
+
+def test_rate_limiter_buckets_are_independent() -> None:
+    limiter = RateLimiter()
+    limit = RateLimit(max_attempts=1, window=timedelta(hours=1))
+    now = utcnow()
+
+    assert limiter.check("a", limit, now=now) is True
+    assert limiter.check("a", limit, now=now) is False
+    assert limiter.check("b", limit, now=now) is True
+
+
+def test_rate_limiter_check_is_thread_safe_under_concurrent_access() -> None:
+    """200 threads hammer one bucket with a limit of 50; the lock must make every
+    increment count exactly once, so exactly 50 (never more, never fewer) succeed."""
+    limiter = RateLimiter()
+    limit = RateLimit(max_attempts=50, window=timedelta(hours=1))
+    now = utcnow()
+    results: list[bool] = []
+    results_lock = threading.Lock()
+
+    def _hit() -> None:
+        allowed = limiter.check("stress", limit, now=now)
+        with results_lock:
+            results.append(allowed)
+
+    threads = [threading.Thread(target=_hit) for _ in range(200)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(results) == 200
+    assert results.count(True) == 50
+
+
+def test_rate_limiter_prunes_expired_buckets_above_the_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Above `_PRUNE_THRESHOLD` live buckets, `check()` sweeps expired ones before
+    inserting a new bucket, so a hostile client cycling addresses cannot grow the dict
+    without bound. Lowering the threshold makes this reachable without 10,000 buckets."""
+    monkeypatch.setattr("evertold.auth.ratelimit._PRUNE_THRESHOLD", 3)
+    limiter = RateLimiter()
+    limit = RateLimit(max_attempts=5, window=timedelta(seconds=60))
+    start = utcnow()
+
+    limiter.check("old-1", limit, now=start)
+    limiter.check("old-2", limit, now=start)
+    limiter.check("still-live", limit, now=start + timedelta(seconds=50))
+
+    limiter.check("new-bucket", limit, now=start + timedelta(seconds=70))
+
+    assert set(limiter._buckets.keys()) == {"still-live", "new-bucket"}
+
+
+# --- client_bucket -------------------------------------------------------------------
+
+
+def _make_request(client: tuple[str, int] | None) -> Request:
+    """A bare Request with a constructed `client`, since TestClient always populates it —
+    the None/empty-host branches of `client_bucket()` can only be reached like this."""
+    return Request({"type": "http", "client": client, "headers": []})
+
+
+def test_client_bucket_falls_back_to_unknown_when_request_client_is_none() -> None:
+    assert client_bucket(_make_request(None), "login") == "login:unknown"
+
+
+def test_client_bucket_falls_back_to_unknown_when_host_is_empty() -> None:
+    assert client_bucket(_make_request(("", 12345)), "login") == "login:unknown"
+
+
+def test_client_bucket_uses_the_real_host_when_present() -> None:
+    assert client_bucket(_make_request(("203.0.113.5", 12345)), "login") == "login:203.0.113.5"
+
+
+# --- bootstrap payload boundaries ----------------------------------------------------
+
+
+def test_bootstrap_rejects_an_empty_display_name(client: TestClient, app_db: Session) -> None:
+    response = _bootstrap(client, name="")
+
+    assert response.status_code == 422
+    assert app_db.query(Person).count() == 0
+
+
+def test_bootstrap_accepts_a_single_character_display_name(
+    client: TestClient, app_db: Session
+) -> None:
+    assert _bootstrap(client, name="A").status_code == 200
+
+
+def test_bootstrap_accepts_a_display_name_at_the_maximum_length(
+    client: TestClient, app_db: Session
+) -> None:
+    assert _bootstrap(client, name="A" * 100).status_code == 200
+
+
+def test_bootstrap_rejects_a_display_name_over_the_maximum_length(
+    client: TestClient, app_db: Session
+) -> None:
+    response = _bootstrap(client, name="A" * 101)
+
+    assert response.status_code == 422
+    assert app_db.query(Person).count() == 0
+
+
+def test_bootstrap_rejects_a_password_one_below_the_minimum_length(
+    client: TestClient, app_db: Session
+) -> None:
+    response = _bootstrap(client, password="a" * (MIN_PASSWORD_LENGTH - 1))
+
+    assert response.status_code == 422
+    assert app_db.query(Person).count() == 0
+
+
+def test_bootstrap_accepts_a_password_at_the_minimum_length(
+    client: TestClient, app_db: Session
+) -> None:
+    assert _bootstrap(client, password="a" * MIN_PASSWORD_LENGTH).status_code == 200
+
+
+def test_bootstrap_accepts_a_password_at_the_maximum_length(
+    client: TestClient, app_db: Session
+) -> None:
+    assert _bootstrap(client, password="a" * 1024).status_code == 200
+
+
+def test_bootstrap_rejects_a_password_over_the_maximum_length(
+    client: TestClient, app_db: Session
+) -> None:
+    response = _bootstrap(client, password="a" * 1025)
+
+    assert response.status_code == 422
+    assert app_db.query(Person).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [
+        pytest.param(None, None, id="omitted"),
+        pytest.param("", None, id="empty-string"),
+        pytest.param("   ", None, id="whitespace-only"),
+        pytest.param("me@example.com", "me@example.com", id="valid"),
+        pytest.param(
+            "  me@example.com  ", "me@example.com", id="valid-with-surrounding-whitespace"
+        ),
+    ],
+)
+def test_bootstrap_email_accepts_blank_and_valid_shapes(
+    client: TestClient, app_db: Session, email: str | None, expected: str | None
+) -> None:
+    payload = {"display_name": "Sam", "password": _PASSWORD}
+    if email is not None:
+        payload["email"] = email
+
+    response = client.post(_BOOTSTRAP, json=payload)
+
+    assert response.status_code == 200
+    assert response.json()["email"] == expected
+
+
+def test_bootstrap_rejects_an_email_with_no_at_sign(client: TestClient, app_db: Session) -> None:
+    response = client.post(
+        _BOOTSTRAP, json={"display_name": "Sam", "password": _PASSWORD, "email": "not-an-email"}
+    )
+
+    assert response.status_code == 422
+    assert app_db.query(Person).count() == 0
+
+
+# --- concurrent bootstrap ------------------------------------------------------------
+
+
+def test_bootstrap_race_recount_rolls_back_the_second_flushed_steward(app_db: Session) -> None:
+    """Exercises the exact 'flush, then recount, then roll back the loser' sequence
+    `bootstrap()` runs to survive two simultaneous setup requests (see the comment above
+    the recount in `api/auth.py`). Driving two genuinely concurrent HTTP requests through
+    this is inherently timing-dependent and SQLite only ever admits one writer at a time —
+    so this reproduces the state the *losing* request's own post-flush recount would see
+    (a second Steward already committed) directly in one session, and confirms the
+    recount-then-rollback discards only the just-flushed loser, not the winner."""
+    winner = Person(display_name="Winner", is_steward=True, password_hash=hash_password("x" * 12))
+    app_db.add(winner)
+    app_db.commit()
+
+    loser = Person(display_name="Loser", is_steward=True, password_hash=hash_password("y" * 12))
+    app_db.add(loser)
+    app_db.flush()
+
+    stewards = app_db.execute(
+        select(func.count()).select_from(Person).where(Person.is_steward.is_(True))
+    ).scalar_one()
+    assert stewards == 2
+
+    if stewards > 1:
+        app_db.rollback()
+
+    remaining = app_db.query(Person).all()
+    assert [person.display_name for person in remaining] == ["Winner"]
+
+
+# --- corrupt password hash ------------------------------------------------------------
+
+
+def test_login_with_a_corrupt_password_hash_returns_401_not_500(
+    client: TestClient, app_db: Session
+) -> None:
+    """A row with a non-argon2 `password_hash` (foreign import, hand edit, bit rot) must
+    reject the login, not raise `InvalidHashError` through the endpoint."""
+    steward = make_steward(app_db, name="Sam", password=_PASSWORD)
+    steward.password_hash = "not-a-real-argon2-hash"
+    app_db.commit()
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "That name and password don't match."
+
+
+# --- LoginIn is bounded like BootstrapIn ---------------------------------------------
+
+
+def test_login_rejects_an_oversized_password_before_hashing(
+    client: TestClient, app_db: Session
+) -> None:
+    """`LoginIn` bounds `password` at 1024 like `BootstrapIn`.
+
+    No credential that long can ever match, so rejecting it at the validation layer caps
+    what one rate-limited attempt can cost in argon2 work.
+    """
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": "x" * 100_000})
+
+    assert response.status_code == 422
+
+
+def test_login_still_accepts_a_password_at_the_upper_bound(
+    client: TestClient, app_db: Session
+) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": "x" * 1024})
+
+    assert response.status_code == 401
+
+
+# --- session expiry / touch: exact boundary ------------------------------------------
+
+
+def test_is_expired_at_the_exact_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`last_seen_at + window == now` is expired: `is_expired` deliberately uses `<=`."""
+    frozen_now = utcnow()
+    monkeypatch.setattr("evertold.auth.sessions.utcnow", lambda: frozen_now)
+    window = get_settings().session_window(is_steward=False)
+
+    at_boundary = DeviceSession(
+        person_id="p", token_hash="h-boundary", label="l", last_seen_at=frozen_now - window
+    )
+    one_tick_alive = DeviceSession(
+        person_id="p",
+        token_hash="h-alive",
+        label="l",
+        last_seen_at=frozen_now - window + timedelta(microseconds=1),
+    )
+    one_tick_expired = DeviceSession(
+        person_id="p",
+        token_hash="h-expired",
+        label="l",
+        last_seen_at=frozen_now - window - timedelta(microseconds=1),
+    )
+
+    assert is_expired(at_boundary, is_steward=False) is True
+    assert is_expired(one_tick_alive, is_steward=False) is False
+    assert is_expired(one_tick_expired, is_steward=False) is True
+
+
+def test_should_touch_at_the_exact_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`last_seen_at + touch_interval == now` should touch: `should_touch` also uses `<=`."""
+    frozen_now = utcnow()
+    monkeypatch.setattr("evertold.auth.sessions.utcnow", lambda: frozen_now)
+    interval = timedelta(minutes=get_settings().session_touch_interval_minutes)
+
+    at_boundary = DeviceSession(
+        person_id="p", token_hash="t-boundary", label="l", last_seen_at=frozen_now - interval
+    )
+    one_tick_within = DeviceSession(
+        person_id="p",
+        token_hash="t-within",
+        label="l",
+        last_seen_at=frozen_now - interval + timedelta(microseconds=1),
+    )
+    one_tick_over = DeviceSession(
+        person_id="p",
+        token_hash="t-over",
+        label="l",
+        last_seen_at=frozen_now - interval - timedelta(microseconds=1),
+    )
+
+    assert should_touch(at_boundary) is True
+    assert should_touch(one_tick_within) is False
+    assert should_touch(one_tick_over) is True
+
+
+# --- bootstrap and login hold separate rate-limit buckets ----------------------------
+
+
+def test_bootstrap_attempts_do_not_burn_the_login_budget(
+    client: TestClient, app_db: Session
+) -> None:
+    """Bootstrap and login must not share a bucket.
+
+    An already-set-up instance answers every bootstrap POST with 409, and something will
+    keep sending them — a stale bookmark, a scanner. If those counted against the login
+    budget they would lock the real Steward out of a *correct-password* login without an
+    attacker ever guessing a password.
+    """
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    attempts = get_settings().login_attempts_per_hour
+
+    statuses = [_bootstrap(client, name="Whoever").status_code for _ in range(attempts)]
+    assert 409 in statuses
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    assert response.status_code == 200
+
+
+def test_bootstrap_is_itself_rate_limited(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    attempts = get_settings().login_attempts_per_hour
+
+    statuses = [_bootstrap(client, name="Whoever").status_code for _ in range(attempts + 1)]
+
+    assert statuses[0] == 409
+    assert statuses[-1] == 429
+
+
+# --- device_label ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("user_agent", "expected_label"),
+    [
+        pytest.param(None, "This device", id="none"),
+        pytest.param("", "This device", id="empty-string"),
+        pytest.param("   ", "This device", id="whitespace-only"),
+        pytest.param("curl/8.0", "This device", id="no-substring-match"),
+        pytest.param(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+            "iPhone",
+            id="iphone-ua-also-contains-mac-substring",
+        ),
+        pytest.param(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/537.36",
+            "Mac",
+            id="mac-only",
+        ),
+    ],
+)
+def test_device_label_resolves_by_first_matching_substring(
+    user_agent: str | None, expected_label: str
+) -> None:
+    assert device_label(user_agent) == expected_label

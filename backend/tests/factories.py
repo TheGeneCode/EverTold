@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from evertold.auth.passwords import hash_password
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.models import (
@@ -21,10 +22,21 @@ from evertold.models import (
     Person,
     Visibility,
 )
+from evertold.models.base import utcnow
 
 
 def make_person(session: Session, *, name: str = "P", steward: bool = False) -> Person:
     person = Person(display_name=name, is_steward=steward)
+    session.add(person)
+    session.commit()
+    return person
+
+
+def make_steward(
+    session: Session, *, name: str = "Sam", password: str = "correct-horse-battery"
+) -> Person:
+    """A Steward with a real argon2 hash, so password login can be exercised end to end."""
+    person = Person(display_name=name, is_steward=True, password_hash=hash_password(password))
     session.add(person)
     session.commit()
     return person
@@ -118,7 +130,16 @@ def login_as(
         select(DeviceSession).where(DeviceSession.token_hash == token_hash)
     ).scalar_one_or_none()
     if existing is None:
-        session.add(DeviceSession(person_id=person.id, token_hash=token_hash, label="test device"))
+        session.add(
+            DeviceSession(
+                person_id=person.id,
+                token_hash=token_hash,
+                label="test device",
+                # Explicit, so a freshly built test session is never accidentally sitting
+                # outside its expiry window before the test has done anything.
+                last_seen_at=utcnow(),
+            )
+        )
         session.commit()
     client.cookies.set(get_settings().session_cookie_name, raw_token)
     return raw_token

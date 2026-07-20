@@ -1,16 +1,63 @@
-"""Request and response schemas for the journals/entries API."""
+"""Request and response schemas for the auth, journals, and entries APIs."""
 
 from datetime import date, datetime
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from evertold.auth.passwords import MIN_PASSWORD_LENGTH
 from evertold.models import (
     Cadence,
     EntryStatus,
     OccurredPrecision,
     Visibility,
 )
+
+
+class AuthStatusOut(BaseModel):
+    """What the SPA needs before it can decide which screen to show."""
+
+    setup_complete: bool
+    signed_in: bool
+
+
+class BootstrapIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=1024)
+    email: str | None = None
+
+    @field_validator("email")
+    @classmethod
+    def _looks_like_an_address(cls, value: str | None) -> str | None:
+        """A shape check, not validation.
+
+        Email is optional and never required anywhere in v1, so `email-validator` is not
+        worth a dependency; this only catches an obvious typo.
+        """
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if "@" not in cleaned:
+            raise ValueError("That doesn't look like an email address.")
+        return cleaned
+
+
+class LoginIn(BaseModel):
+    # Bounded like BootstrapIn: no credential this long can ever match, so rejecting it at
+    # validation caps what one rate-limited attempt can cost in argon2 work.
+    display_name: str = Field(max_length=100)
+    password: str = Field(max_length=1024)
+
+
+class PersonOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    display_name: str
+    is_steward: bool
+    email: str | None
 
 
 class EntryCreate(BaseModel):

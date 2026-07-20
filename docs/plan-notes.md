@@ -34,6 +34,45 @@ one bullet per rule, with the reason. Later plans must respect these.
   `status: "degraded"`). If graceful degradation is ever wanted, that is a deliberate change to
   `api/health.py`, and the two error-path tests encode today's behaviour.
 
+## From accounts-claim-links phase 1 (sessions, bootstrap, login)
+
+- **Session expiry is computed, never stored:** live while `last_seen_at + window > now`,
+  where `window` is `Settings.session_window(is_steward=...)` — 30 days for a Steward, 396 for
+  everyone else. There is deliberately no `expires_at` column; do not add one "for clarity".
+- **`get_current_person` now writes, but only past the touch interval.** `should_touch()` gates
+  the `last_seen_at` write (default: older than 60 min), and the refreshed `Set-Cookie` rides
+  that same touch. **No new token is minted on renewal** — the session token is stable for the
+  life of the session, so anything comparing cookies across requests can rely on that. The
+  phase-2 note that renewal "does not belong here" is now superseded.
+- **`resolve_current_person()` is the lookup half of the dependency and returns `None`
+  instead of raising.** `GET /api/auth/status` must answer 200 to a signed-out visitor, so it
+  cannot use `get_current_person`. New pre-auth endpoints use `resolve_current_person`; every
+  authenticated route keeps using `CurrentPersonDep` so the uniform 401 stays in one place.
+- **The uniform 401 now also covers "expired".** Missing / unknown / revoked / dangling /
+  expired are all `"Not signed in"`. Login failures are likewise one message
+  (`"That name and password don't match."`) for wrong-password *and* unknown-name.
+- **`verify_password(None, raw)` still runs a full argon2 verification** against a module-level
+  dummy hash before returning False. Short-circuiting on a null hash would turn login response
+  time into an account-existence oracle. Do not "optimise" that branch away.
+- **argon2 (`auth/passwords.py`) for the Steward password, sha256 (`auth/tokens.py`) for
+  session/claim/invite tokens.** Neither may be routed through the other.
+- **Bootstrap and login hold separate rate-limit buckets** (`"bootstrap"` vs `"login"`). QA
+  found that sharing one let anything hammering an already-set-up instance with 409s exhaust
+  the budget and lock the real Steward out of a correct-password login. Any new limited
+  endpoint gets its own prefix.
+- **`RateLimiter` is an in-process fixed-window singleton** (`auth/ratelimit.limiter`) whose
+  counters reset on restart — accepted, documented. `conftest` resets it autouse between tests;
+  a new test that exercises limits must not assume a fresh process.
+- **Migration downgrades must not `batch_alter_table` a table other tables point at.** The
+  batch strategy recreates the table, and the DROP fails against incoming FKs (`person` is
+  referenced by `device_session`, `link_token`, `grant`, `audience_member`). SQLite 3.35+
+  supports plain `ALTER TABLE DROP COLUMN` and Python 3.13 bundles 3.49 — use `op.drop_column`.
+- **`conftest` builds its `TestClient` with `base_url="https://testserver"`.** The session
+  cookie is `Secure`, and an http-origin client silently drops it, so every authenticated test
+  would 401 for the wrong reason. Tests asserting on absolute URLs must stay scheme-agnostic.
+- **`login_as()` now sets `last_seen_at` explicitly** so a freshly built test session is never
+  born outside its window. Tests that want an expired session age it themselves.
+
 ## From data-model-api-core phase 1 (ORM models)
 
 - **Never write `sa.Enum(...)` directly — use `enum_type()` from `evertold.models.base`.**
