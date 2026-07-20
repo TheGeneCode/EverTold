@@ -1,0 +1,293 @@
+"""People service: creating accounts, listing devices, and managing audiences.
+
+Nothing here knows about HTTP — it raises domain exceptions the API layer maps to status
+codes, exactly as `journals/service.py` does, so a future CLI or import path can reuse it.
+
+The rule that shows up in nearly every function: **an audience only ever belongs to one
+journal, and the schema cannot enforce it.** `journal.default_audience_id` is deliberately
+FK-less, and `audience.journal_id` is a plain FK that says nothing about which journal a
+caller meant. Every lookup here re-asserts ownership, the same way `journals/visibility.py`
+does — two cross-journal leaks were already found that way.
+"""
+
+import logging
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from evertold.models import (
+    Audience,
+    AudienceMember,
+    DeviceSession,
+    Grant,
+    GrantRole,
+    Journal,
+    Person,
+)
+
+logger = logging.getLogger(__name__)
+
+_STARTER_AUDIENCE_NAME = "Family"
+
+
+class PersonNotFoundError(Exception):
+    """No such person, or no such journal/audience/device."""
+
+
+class InvalidAudienceError(Exception):
+    """An audience that does not belong to the journal in question."""
+
+
+class LastStewardError(Exception):
+    """Refusing to remove the only Steward — that would lock the family out permanently."""
+
+
+def get_person(session: Session, person_id: str) -> Person:
+    person = session.get(Person, person_id)
+    if person is None:
+        raise PersonNotFoundError("We couldn't find that person.")
+    return person
+
+
+def get_journal(session: Session, journal_id: str) -> Journal:
+    journal = session.get(Journal, journal_id)
+    if journal is None:
+        raise PersonNotFoundError("We couldn't find that journal.")
+    return journal
+
+
+def get_audience(session: Session, audience_id: str) -> Audience:
+    audience = session.get(Audience, audience_id)
+    if audience is None:
+        raise PersonNotFoundError("We couldn't find that group.")
+    return audience
+
+
+def create_journaler(
+    session: Session,
+    *,
+    display_name: str,
+    email: str | None = None,
+    journal_title: str | None = None,
+) -> tuple[Person, Journal]:
+    """Create a Journaler, their journal, and a starter audience, in one transaction.
+
+    The starter audience is set as the journal's default so the journal is never in the
+    "standing entries visible to nobody" state a null default produces.
+    """
+    person = Person(display_name=display_name, email=email)
+    session.add(person)
+    session.flush()
+
+    journal = Journal(
+        journaler_person_id=person.id,
+        title=journal_title or f"{display_name}'s journal",
+    )
+    session.add(journal)
+    session.flush()
+
+    audience = Audience(journal_id=journal.id, name=_STARTER_AUDIENCE_NAME)
+    session.add(audience)
+    session.flush()
+    journal.default_audience_id = audience.id
+
+    session.commit()
+    logger.info("Created journaler %s with journal %s", person.id, journal.id)
+    return person, journal
+
+
+def create_viewer(
+    session: Session,
+    *,
+    display_name: str,
+    journal_id: str,
+    audience_ids: Sequence[str],
+    email: str | None = None,
+) -> Person:
+    """Create a Viewer, grant them read access to the journal, and add them to audiences."""
+    journal = get_journal(session, journal_id)
+    _require_audiences_of(session, journal_id=journal.id, audience_ids=audience_ids)
+
+    person = Person(display_name=display_name, email=email)
+    session.add(person)
+    session.flush()
+
+    grant_viewer(session, journal_id=journal.id, person_id=person.id, audience_ids=audience_ids)
+    session.commit()
+    logger.info("Created viewer %s on journal %s", person.id, journal.id)
+    return person
+
+
+def grant_viewer(
+    session: Session,
+    *,
+    journal_id: str,
+    person_id: str,
+    audience_ids: Sequence[str],
+) -> None:
+    """Idempotently give someone viewer access plus audience membership.
+
+    Shared by `create_viewer` and the claim path, where an invite's `grant_payload` is
+    re-applied as a top-up in case the grant was cleaned up between issue and redemption.
+    """
+    _require_audiences_of(session, journal_id=journal_id, audience_ids=audience_ids)
+
+    existing_grant = session.get(Grant, {"journal_id": journal_id, "person_id": person_id})
+    if existing_grant is None:
+        session.add(Grant(journal_id=journal_id, person_id=person_id, role=GrantRole.viewer))
+
+    for audience_id in audience_ids:
+        member = session.get(AudienceMember, {"audience_id": audience_id, "person_id": person_id})
+        if member is None:
+            session.add(AudienceMember(audience_id=audience_id, person_id=person_id))
+    session.flush()
+
+
+def _require_audiences_of(
+    session: Session, *, journal_id: str, audience_ids: Sequence[str]
+) -> Sequence[Audience]:
+    """Load audiences, insisting every one of them belongs to `journal_id`.
+
+    A foreign audience id would quietly expose one family's memories to another journal's
+    members — the schema cannot catch it, so this is the only guard.
+    """
+    if not audience_ids:
+        return []
+    audiences = (
+        session.execute(sa.select(Audience).where(Audience.id.in_(list(audience_ids))))
+        .scalars()
+        .all()
+    )
+    found = {audience.id for audience in audiences}
+    missing = [audience_id for audience_id in audience_ids if audience_id not in found]
+    foreign = [audience.id for audience in audiences if audience.journal_id != journal_id]
+    if missing or foreign:
+        logger.warning("Rejected audiences not belonging to journal %s", journal_id)
+        raise InvalidAudienceError("That group doesn't belong to this journal.")
+    return audiences
+
+
+def list_people(session: Session) -> Sequence[Person]:
+    return session.execute(sa.select(Person).order_by(Person.created_at.asc())).scalars().all()
+
+
+def list_devices(session: Session, person_id: str) -> Sequence[DeviceSession]:
+    """Newest first. Revoked sessions are included so the Steward can see the history."""
+    return (
+        session.execute(
+            sa.select(DeviceSession)
+            .where(DeviceSession.person_id == person_id)
+            .order_by(DeviceSession.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+
+
+def get_device(session: Session, device_session_id: str) -> DeviceSession:
+    device = session.get(DeviceSession, device_session_id)
+    if device is None:
+        raise PersonNotFoundError("We couldn't find that device.")
+    return device
+
+
+def list_audiences(session: Session, journal_id: str) -> Sequence[Audience]:
+    return (
+        session.execute(
+            sa.select(Audience).where(Audience.journal_id == journal_id).order_by(Audience.name)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def audience_member_ids(session: Session, audience_id: str) -> Sequence[str]:
+    return (
+        session.execute(
+            sa.select(AudienceMember.person_id).where(AudienceMember.audience_id == audience_id)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def create_audience(session: Session, *, journal_id: str, name: str) -> Audience:
+    journal = get_journal(session, journal_id)
+    audience = Audience(journal_id=journal.id, name=name)
+    session.add(audience)
+    session.commit()
+    logger.info("Created audience %s on journal %s", audience.id, journal.id)
+    return audience
+
+
+def rename_audience(session: Session, *, audience_id: str, name: str) -> Audience:
+    audience = get_audience(session, audience_id)
+    audience.name = name
+    session.commit()
+    return audience
+
+
+def set_audience_members(
+    session: Session, *, audience_id: str, person_ids: Sequence[str]
+) -> Audience:
+    """Replace-all membership. Every person must already hold a grant on this journal."""
+    audience = get_audience(session, audience_id)
+    _require_grants_on(session, journal_id=audience.journal_id, person_ids=person_ids)
+
+    current = {
+        member.person_id: member
+        for member in session.execute(
+            sa.select(AudienceMember).where(AudienceMember.audience_id == audience_id)
+        ).scalars()
+    }
+    wanted = set(person_ids)
+    for person_id, member in current.items():
+        if person_id not in wanted:
+            session.delete(member)
+    for person_id in wanted - current.keys():
+        session.add(AudienceMember(audience_id=audience_id, person_id=person_id))
+
+    session.commit()
+    logger.info("Set %d members on audience %s", len(wanted), audience_id)
+    return audience
+
+
+def _require_grants_on(session: Session, *, journal_id: str, person_ids: Sequence[str]) -> None:
+    """An audience may only contain people who can already see the journal at all."""
+    if not person_ids:
+        return
+    granted = set(
+        session.execute(
+            sa.select(Grant.person_id).where(
+                Grant.journal_id == journal_id, Grant.person_id.in_(list(person_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    journaler_id = get_journal(session, journal_id).journaler_person_id
+    ungranted = [
+        person_id
+        for person_id in person_ids
+        if person_id not in granted and person_id != journaler_id
+    ]
+    if ungranted:
+        logger.warning("Rejected audience members without a grant on journal %s", journal_id)
+        raise InvalidAudienceError("Those people can't be added to this group.")
+
+
+def set_default_audience(session: Session, *, journal_id: str, audience_id: str | None) -> Journal:
+    """Set the standing default.
+
+    `journal.default_audience_id` is deliberately not a FK (it would close a reference
+    cycle SQLite cannot express), so this ownership check is the only thing standing
+    between a typo and another journal's audience receiving standing entries.
+    """
+    journal = get_journal(session, journal_id)
+    if audience_id is not None:
+        _require_audiences_of(session, journal_id=journal.id, audience_ids=[audience_id])
+    journal.default_audience_id = audience_id
+    session.commit()
+    logger.info("Journal %s default audience is now %s", journal.id, audience_id)
+    return journal

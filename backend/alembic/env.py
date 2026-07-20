@@ -14,9 +14,12 @@ config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
 # Interpret the config file for Python logging.
-# This line sets up loggers basically.
+# `disable_existing_loggers=False` is load-bearing: the default (True) switches off every
+# logger that already exists, so any `evertold.*` logger created before a migration runs
+# goes silent for the rest of the process. That is invisible in production (the entrypoint
+# migrates in its own process) but it silently emptied the test suite's log capture.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Model metadata drives autogenerate and the model<->migration parity test in
 # tests/test_migrations.py.

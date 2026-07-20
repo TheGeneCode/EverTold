@@ -34,6 +34,49 @@ one bullet per rule, with the reason. Later plans must respect these.
   `status: "degraded"`). If graceful degradation is ever wanted, that is a deliberate change to
   `api/health.py`, and the two error-path tests encode today's behaviour.
 
+## From accounts-claim-links phase 2 (claim links, Steward admin API)
+
+- **`redeem_link` consumes a token with one conditional `UPDATE ... WHERE used_at IS NULL
+  AND expires_at > now`, checked by `rowcount`** — a read-then-write let two overlapping
+  requests both redeem one single-use link and mint two sessions off it (QA-found). This is
+  the **one sanctioned Core-`update()` exception** to the "every write goes through the unit
+  of work" rule; `link_token` carries no `rev`, and atomicity wins here. Everything else in
+  `auth/links.py`, including `_invalidate_unused`, still goes through the ORM.
+- **`redeem_link` flushes but does not commit.** The caller mints the device session in the
+  same transaction, so a failure after redemption rolls the `used_at` stamp back rather than
+  burning a person's only link. Any future consumer of a single-use token must keep that
+  shape.
+- **Unknown / used / expired is one outcome** (`LinkUnusableError`, `400` carrying only
+  `steward_name`). `link_state()` exists for the Steward's admin list *only*; putting it in
+  a claim response would rebuild the oracle the single error exists to remove.
+- **The raw token leaves the server exactly once**, in `IssuedLinkOut.url` at issue time.
+  `LinkOut` deliberately has no `url`. A Steward who loses it re-issues, and **re-issuing
+  invalidates every prior unused link for that person and purpose** — scoped to that person
+  and that purpose, never wider.
+- **The token rides in the URL fragment** (`/join#<token>`), so it never reaches an access
+  log or a `Referer`. For the same reason the QR endpoint takes the URL in a **POST body**,
+  not a path or query parameter, and answers with `Cache-Control: no-store`.
+- **Every audience lookup re-asserts journal ownership** (`people/service._require_audiences_of`).
+  `journal.default_audience_id` is FK-less and `audience.journal_id` says nothing about the
+  journal a caller *meant*, so this is the only guard against a cross-journal share. Any new
+  code that resolves an audience id needs the same check.
+- **Audience membership requires an existing grant** on that journal (or being the
+  journaler). **Audiences cannot be deleted in v1** — `entry_share` rows point at them, and a
+  cascading delete would silently unshare memories.
+- **A route that can fail must run before one that cannot, when both commit.** `PATCH
+  /audiences/{id}` applied a rename and a membership replacement in separate commits, so a
+  rejected membership left the rename stuck (QA-found). Membership now runs first.
+- **`get_current_steward` is declared on the admin router, not per route**, so a new endpoint
+  cannot forget it. A signed-in non-Steward gets **403** there — the opposite of the entry
+  rules, because being signed in is already established and there is nothing to hide.
+- **`alembic/env.py` must keep `fileConfig(..., disable_existing_loggers=False)`.** The
+  default (`True`) switches off every `evertold.*` logger that already exists whenever a
+  migration runs in-process, which silently emptied the test suite's log capture. Production
+  never noticed because the entrypoint migrates in its own process.
+- **`QrIn.url` bounds characters but segno's capacity is bytes**, so a long multi-byte URL
+  can still overflow; the endpoint catches `DataOverflowError` and answers 422 rather than
+  500. Any future size cap over user text needs the same byte-vs-character thought.
+
 ## From accounts-claim-links phase 1 (sessions, bootstrap, login)
 
 - **Session expiry is computed, never stored:** live while `last_seen_at + window > now`,

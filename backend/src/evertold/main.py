@@ -16,6 +16,11 @@ from evertold.journals.service import (
     InvalidShareTargetError,
     NotFoundError,
 )
+from evertold.people.service import (
+    InvalidAudienceError,
+    LastStewardError,
+    PersonNotFoundError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +32,9 @@ _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     (ForbiddenError, 403, "Only the journal's writer can change entries."),
     (ConflictStateError, 409, "This entry is in the trash — restore it first."),
     (InvalidShareTargetError, 400, "We couldn't share it with those people."),
+    (PersonNotFoundError, 404, "We couldn't find that person."),
+    (InvalidAudienceError, 400, "That group doesn't belong to this journal."),
+    (LastStewardError, 409, "There has to be at least one helper."),
 ]
 
 

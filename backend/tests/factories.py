@@ -1,6 +1,8 @@
 """Explicit builders for test graphs. No factory library — these stay readable on purpose."""
 
 from collections.abc import Sequence
+from datetime import timedelta
+from typing import Any
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -19,10 +21,15 @@ from evertold.models import (
     Grant,
     GrantRole,
     Journal,
+    LinkPurpose,
+    LinkToken,
     Person,
     Visibility,
 )
-from evertold.models.base import utcnow
+from evertold.models.base import new_id, utcnow
+
+# Long enough to satisfy the bootstrap minimum; shared so tests and helpers agree.
+STEWARD_PASSWORD = "correct-horse-battery"
 
 
 def make_person(session: Session, *, name: str = "P", steward: bool = False) -> Person:
@@ -112,6 +119,47 @@ def share_entry(
     session.add(share)
     session.commit()
     return share
+
+
+def make_link(
+    session: Session,
+    person: Person,
+    *,
+    purpose: LinkPurpose = LinkPurpose.claim,
+    created_by: Person | None = None,
+    expires_in_days: float = 14,
+    used: bool = False,
+    grant_payload: dict[str, Any] | None = None,
+) -> tuple[LinkToken, str]:
+    """Create a link with a known raw token.
+
+    Returns `(row, raw_token)` — the only place a test learns a raw link token, mirroring
+    how `login_as()` handles session tokens.
+    """
+    raw_token = f"link-{new_id()}"
+    token = LinkToken(
+        person_id=person.id,
+        token_hash=hash_token(raw_token),
+        purpose=purpose,
+        grant_payload=grant_payload or {},
+        expires_at=utcnow() + timedelta(days=expires_in_days),
+        used_at=utcnow() if used else None,
+        created_by=(created_by or person).id,
+    )
+    session.add(token)
+    session.commit()
+    return token, raw_token
+
+
+def steward_client(client: TestClient, *, name: str = "Sam", password: str = STEWARD_PASSWORD):
+    """Bootstrap a Steward through the real endpoint and leave `client` signed in.
+
+    Admin tests exercise the production path this way rather than hand-building a Person
+    and a DeviceSession row.
+    """
+    response = client.post("/api/auth/bootstrap", json={"display_name": name, "password": password})
+    response.raise_for_status()
+    return response.json()
 
 
 def login_as(

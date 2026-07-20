@@ -1,7 +1,7 @@
 """Request and response schemas for the auth, journals, and entries APIs."""
 
 from datetime import date, datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -9,6 +9,7 @@ from evertold.auth.passwords import MIN_PASSWORD_LENGTH
 from evertold.models import (
     Cadence,
     EntryStatus,
+    LinkPurpose,
     OccurredPrecision,
     Visibility,
 )
@@ -58,6 +59,126 @@ class PersonOut(BaseModel):
     display_name: str
     is_steward: bool
     email: str | None
+
+
+class ClaimIn(BaseModel):
+    token: str = Field(min_length=1, max_length=512)
+
+
+class ClaimOut(BaseModel):
+    """What the landing page needs to greet the person by name."""
+
+    role: Literal["journaler", "viewer"]
+    person_name: str
+    journal_title: str
+    # Only set for a viewer: whose journal they were invited to read.
+    journaler_name: str | None = None
+    steward_name: str
+
+
+class AdminPersonOut(BaseModel):
+    """A person as the Steward's people list sees them."""
+
+    id: str
+    display_name: str
+    is_steward: bool
+    email: str | None
+    role: Literal["steward", "journaler", "viewer"]
+    # The journal they write, or the one they were invited to read.
+    journal_id: str | None
+    device_count: int
+    latest_link_state: Literal["active", "used", "expired"] | None
+
+
+class IssuedLinkOut(BaseModel):
+    """The **only** response that ever carries a claim URL.
+
+    A raw token exists exactly once, at issue time; `LinkOut` has no `url` on purpose. A
+    Steward who loses this re-issues, which invalidates the old link.
+    """
+
+    id: str
+    purpose: LinkPurpose
+    url: str
+    expires_at: datetime
+
+
+class NewPersonOut(BaseModel):
+    person: AdminPersonOut
+    link: IssuedLinkOut
+
+
+class LinkOut(BaseModel):
+    id: str
+    purpose: LinkPurpose
+    state: Literal["active", "used", "expired"]
+    created_at: datetime
+    expires_at: datetime
+    used_at: datetime | None
+
+
+class LinkReissueIn(BaseModel):
+    purpose: LinkPurpose = LinkPurpose.claim
+
+
+class NewJournalerIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+    email: str | None = None
+
+
+class NewViewerIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+    journal_id: str
+    audience_ids: list[str] = []
+    email: str | None = None
+
+
+class DeviceOut(BaseModel):
+    id: str
+    label: str
+    created_at: datetime
+    last_seen_at: datetime
+    revoked_at: datetime | None
+    # True when this row is the session making the request — revoking it signs the caller
+    # out, so the UI needs to be able to warn first.
+    is_current: bool
+
+
+class AudienceOut(BaseModel):
+    id: str
+    journal_id: str
+    name: str
+    member_ids: list[str]
+    is_default: bool
+
+
+class AudienceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class AudiencePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    # Replace-all when present; omitted means "leave membership alone".
+    member_ids: list[str] | None = None
+
+
+class DefaultAudienceUpdate(BaseModel):
+    # Explicit null clears the default, which is a real (if discouraged) state.
+    audience_id: str | None = None
+
+
+class QrIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class ClaimUnusableOut(BaseModel):
+    """The one response for unknown / used / expired.
+
+    It carries only the Steward's name so the page can say "ask Sam for a new link"
+    without revealing which of the three actually happened.
+    """
+
+    steward_name: str
 
 
 class EntryCreate(BaseModel):

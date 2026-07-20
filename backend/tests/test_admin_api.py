@@ -1,0 +1,665 @@
+"""The Steward-only `/api/admin/*` surface.
+
+Every route here is a privilege boundary, so the access tests matter as much as the
+happy paths.
+"""
+
+from factories import login_as, make_grant, make_journal, make_person, steward_client
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from evertold.models import Audience, AudienceMember, Grant, GrantRole, Journal, Person
+
+_PEOPLE = "/api/admin/people"
+_JOURNALER = "/api/admin/people/journaler"
+_VIEWER = "/api/admin/people/viewer"
+
+
+def _create_grandma(client: TestClient, name: str = "Grandma"):  # noqa: ANN202
+    response = client.post(_JOURNALER, json={"display_name": name})
+    assert response.status_code == 201
+    return response.json()
+
+
+# --- people ---------------------------------------------------------------------------
+
+
+def test_create_journaler_creates_journal_and_default_audience(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+
+    body = _create_grandma(client)
+
+    person = app_db.get(Person, body["person"]["id"])
+    assert person is not None
+    journal = app_db.execute(
+        select(Journal).where(Journal.journaler_person_id == person.id)
+    ).scalar_one()
+    audience = app_db.execute(
+        select(Audience).where(Audience.journal_id == journal.id)
+    ).scalar_one()
+    assert audience.name == "Family"
+    assert journal.default_audience_id == audience.id
+    assert body["link"]["url"].endswith(body["link"]["url"].split("#")[-1])
+    assert "/join#" in body["link"]["url"]
+    assert body["person"]["role"] == "journaler"
+
+
+def test_create_viewer_grants_and_adds_to_audiences(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    audiences = client.get(f"/api/admin/journals/{journal_id}/audiences").json()
+
+    response = client.post(
+        _VIEWER,
+        json={
+            "display_name": "Uncle Ray",
+            "journal_id": journal_id,
+            "audience_ids": [audiences[0]["id"]],
+        },
+    )
+
+    assert response.status_code == 201
+    viewer_id = response.json()["person"]["id"]
+    grant = app_db.get(Grant, {"journal_id": journal_id, "person_id": viewer_id})
+    assert grant is not None and grant.role is GrantRole.viewer
+    assert (
+        app_db.get(AudienceMember, {"audience_id": audiences[0]["id"], "person_id": viewer_id})
+        is not None
+    )
+    assert "/join#" in response.json()["link"]["url"]
+
+
+def test_create_viewer_rejects_a_foreign_audience(client: TestClient, app_db: Session) -> None:
+    """The cross-journal leak the schema cannot catch."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    other = _create_grandma(client, name="Grandpa")
+    other_audience = client.get(
+        f"/api/admin/journals/{other['person']['journal_id']}/audiences"
+    ).json()[0]
+    before = app_db.execute(select(Person)).scalars().all()
+
+    response = client.post(
+        _VIEWER,
+        json={
+            "display_name": "Sneaky",
+            "journal_id": grandma["person"]["journal_id"],
+            "audience_ids": [other_audience["id"]],
+        },
+    )
+
+    assert response.status_code == 400
+    app_db.expire_all()
+    assert len(app_db.execute(select(Person)).scalars().all()) == len(before)
+
+
+def test_people_listing_reports_roles_and_counts(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    _create_grandma(client)
+
+    people = client.get(_PEOPLE).json()
+
+    roles = {person["display_name"]: person["role"] for person in people}
+    assert roles == {"Sam": "steward", "Grandma": "journaler"}
+    grandma = next(person for person in people if person["display_name"] == "Grandma")
+    assert grandma["latest_link_state"] == "active"
+    assert grandma["device_count"] == 0
+
+
+# --- links ----------------------------------------------------------------------------
+
+
+def test_links_listing_never_returns_a_token_or_url(client: TestClient, app_db: Session) -> None:
+    """A raw token exists exactly once, at issue time."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    raw_token = grandma["link"]["url"].split("#")[-1]
+
+    response = client.get(f"{_PEOPLE}/{grandma['person']['id']}/links")
+
+    assert response.status_code == 200
+    assert raw_token not in response.text
+    assert "/join#" not in response.text
+    assert response.json()[0]["state"] == "active"
+
+
+def test_reissue_kills_the_previous_link(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    first_token = grandma["link"]["url"].split("#")[-1]
+
+    reissued = client.post(f"{_PEOPLE}/{grandma['person']['id']}/links", json={"purpose": "claim"})
+
+    assert reissued.status_code == 201
+    second_token = reissued.json()["url"].split("#")[-1]
+    assert second_token != first_token
+
+    fresh = TestClient(client.app, base_url="https://testserver")
+    assert fresh.post("/api/auth/claim", json={"token": first_token}).status_code == 400
+    assert fresh.post("/api/auth/claim", json={"token": second_token}).status_code == 200
+
+
+def test_reissue_of_an_invite_keeps_the_grant_payload(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    audience = client.get(f"/api/admin/journals/{journal_id}/audiences").json()[0]
+    viewer = client.post(
+        _VIEWER,
+        json={
+            "display_name": "Uncle Ray",
+            "journal_id": journal_id,
+            "audience_ids": [audience["id"]],
+        },
+    ).json()
+
+    reissued = client.post(f"{_PEOPLE}/{viewer['person']['id']}/links", json={"purpose": "invite"})
+
+    assert reissued.status_code == 201
+    fresh = TestClient(client.app, base_url="https://testserver")
+    claimed = fresh.post("/api/auth/claim", json={"token": reissued.json()["url"].split("#")[-1]})
+    assert claimed.status_code == 200
+    assert claimed.json()["role"] == "viewer"
+    assert claimed.json()["journaler_name"] == "Grandma"
+
+
+def test_qr_endpoint_returns_svg_encoding_the_url(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.post(
+        "/api/admin/links/qr", json={"url": "https://example.com/join#some-token"}
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.text.lstrip().startswith(("<?xml", "<svg"))
+
+
+# --- devices --------------------------------------------------------------------------
+
+
+def test_revoke_device_kills_the_session_immediately(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    grandma_client = TestClient(client.app, base_url="https://testserver")
+    grandma_client.post("/api/auth/claim", json={"token": grandma["link"]["url"].split("#")[-1]})
+    assert grandma_client.get("/api/auth/me").status_code == 200
+
+    devices = client.get(f"{_PEOPLE}/{grandma['person']['id']}/devices").json()
+    revoked = client.delete(f"/api/admin/devices/{devices[0]['id']}")
+
+    assert revoked.status_code == 200
+    assert revoked.json()["is_current"] is False
+    assert grandma_client.get("/api/auth/me").status_code == 401
+
+
+def test_revoke_device_is_idempotent(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    grandma_client = TestClient(client.app, base_url="https://testserver")
+    grandma_client.post("/api/auth/claim", json={"token": grandma["link"]["url"].split("#")[-1]})
+    device_id = client.get(f"{_PEOPLE}/{grandma['person']['id']}/devices").json()[0]["id"]
+
+    first = client.delete(f"/api/admin/devices/{device_id}")
+    second = client.delete(f"/api/admin/devices/{device_id}")
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["revoked_at"] == second.json()["revoked_at"]
+
+
+def test_revoking_your_own_device_is_flagged_current(client: TestClient) -> None:
+    """The Steward may legitimately kill a lost laptop, so it happens — but is flagged."""
+    steward = steward_client(client)
+    device_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+
+    response = client.delete(f"/api/admin/devices/{device_id}")
+
+    assert response.status_code == 200
+    assert response.json()["is_current"] is True
+    assert client.get("/api/auth/me").status_code == 401
+
+
+# --- audiences ------------------------------------------------------------------------
+
+
+def test_audience_create_rename_and_membership(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    viewer = client.post(
+        _VIEWER, json={"display_name": "Uncle Ray", "journal_id": journal_id}
+    ).json()
+
+    created = client.post(f"/api/admin/journals/{journal_id}/audiences", json={"name": "Grandkids"})
+    assert created.status_code == 201
+
+    patched = client.patch(
+        f"/api/admin/audiences/{created.json()['id']}",
+        json={"name": "The grandkids", "member_ids": [viewer["person"]["id"]]},
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["name"] == "The grandkids"
+    assert patched.json()["member_ids"] == [viewer["person"]["id"]]
+    assert patched.json()["is_default"] is False
+
+
+def test_audience_membership_rejects_someone_without_a_grant(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    stranger = make_person(app_db, name="Stranger")
+    audience_id = client.get(
+        f"/api/admin/journals/{grandma['person']['journal_id']}/audiences"
+    ).json()[0]["id"]
+
+    response = client.patch(
+        f"/api/admin/audiences/{audience_id}", json={"member_ids": [stranger.id]}
+    )
+
+    assert response.status_code == 400
+
+
+def test_set_default_audience_rejects_a_foreign_audience(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    other = _create_grandma(client, name="Grandpa")
+    foreign = client.get(f"/api/admin/journals/{other['person']['journal_id']}/audiences").json()[0]
+    journal_id = grandma["person"]["journal_id"]
+    before = app_db.get(Journal, journal_id).default_audience_id
+
+    response = client.put(
+        f"/api/admin/journals/{journal_id}/default-audience",
+        json={"audience_id": foreign["id"]},
+    )
+
+    assert response.status_code == 400
+    app_db.expire_all()
+    assert app_db.get(Journal, journal_id).default_audience_id == before
+
+
+def test_set_default_audience_accepts_its_own(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    created = client.post(
+        f"/api/admin/journals/{journal_id}/audiences", json={"name": "Grandkids"}
+    ).json()
+
+    response = client.put(
+        f"/api/admin/journals/{journal_id}/default-audience",
+        json={"audience_id": created["id"]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["default_audience_id"] == created["id"]
+
+
+# --- access control -------------------------------------------------------------------
+
+
+_GUARDED_CALLS = [
+    ("get", _PEOPLE, None),
+    ("post", _JOURNALER, {"display_name": "Nope"}),
+    ("post", _VIEWER, {"display_name": "Nope", "journal_id": "x"}),
+    ("get", f"{_PEOPLE}/x/links", None),
+    ("post", f"{_PEOPLE}/x/links", {"purpose": "claim"}),
+    ("get", f"{_PEOPLE}/x/devices", None),
+    ("delete", "/api/admin/devices/x", None),
+    ("get", "/api/admin/journals/x/audiences", None),
+    ("post", "/api/admin/journals/x/audiences", {"name": "n"}),
+    ("patch", "/api/admin/audiences/x", {"name": "n"}),
+    ("put", "/api/admin/journals/x/default-audience", {"audience_id": None}),
+    ("post", "/api/admin/links/qr", {"url": "https://example.com"}),
+]
+
+
+def test_admin_routes_reject_a_journaler(client: TestClient, app_db: Session) -> None:
+    grandma = make_person(app_db, name="Grandma")
+    make_journal(app_db, grandma)
+    login_as(client, app_db, grandma)
+
+    for method, path, body in _GUARDED_CALLS:
+        response = getattr(client, method)(path, **({"json": body} if body else {}))
+        assert response.status_code == 403, f"{method} {path} was not refused"
+
+
+def test_admin_routes_reject_an_anonymous_caller(client: TestClient) -> None:
+    for method, path, body in _GUARDED_CALLS:
+        response = getattr(client, method)(path, **({"json": body} if body else {}))
+        assert response.status_code == 401, f"{method} {path} was not refused"
+        assert response.json()["detail"] == "Not signed in"
+
+
+def test_unknown_person_is_a_404(client: TestClient) -> None:
+    steward_client(client)
+
+    assert client.get(f"{_PEOPLE}/nope/links").status_code == 404
+    assert client.get(f"{_PEOPLE}/nope/devices").status_code == 404
+
+
+def test_admin_routes_reject_a_viewer(client: TestClient, app_db: Session) -> None:
+    """A genuine Viewer (a grant, not a journal) must be refused exactly like a
+    Journaler — `get_current_steward` gates on `is_steward`, not on any notion of
+    "owns something", so this pins that a Viewer can't slip through some other check."""
+    journaler = make_person(app_db, name="Grandma")
+    journal = make_journal(app_db, journaler)
+    viewer = make_person(app_db, name="Uncle Ray")
+    make_grant(app_db, journal, viewer, role=GrantRole.viewer)
+    login_as(client, app_db, viewer)
+
+    for method, path, body in _GUARDED_CALLS:
+        response = getattr(client, method)(path, **({"json": body} if body else {}))
+        assert response.status_code == 403, f"{method} {path} was not refused"
+
+
+def test_reissue_link_for_a_nonexistent_person_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.post(f"{_PEOPLE}/nope/links", json={"purpose": "claim"})
+
+    assert response.status_code == 404
+
+
+def test_revoke_device_for_a_nonexistent_device_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.delete("/api/admin/devices/nope")
+
+    assert response.status_code == 404
+
+
+# --- links: reissue payload edge cases -------------------------------------------------
+
+
+def test_reissue_an_invite_for_someone_with_no_prior_invite_does_not_crash(
+    client: TestClient, app_db: Session
+) -> None:
+    """`reissue_link` carries the previous invite's `grant_payload` forward — but a
+    Journaler has only ever held `claim`-purpose links. Reissuing `invite` for them
+    finds no prior invite to copy from and must degrade to an empty payload rather
+    than raising."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+
+    response = client.post(f"{_PEOPLE}/{grandma['person']['id']}/links", json={"purpose": "invite"})
+
+    assert response.status_code == 201
+    fresh = TestClient(client.app, base_url="https://testserver")
+    claimed = fresh.post("/api/auth/claim", json={"token": response.json()["url"].split("#")[-1]})
+    assert claimed.status_code == 200
+    # No journal_id in the (empty) grant_payload, so there is nothing to name.
+    assert claimed.json()["journal_title"] == "your journal"
+
+
+def test_reissuing_an_invite_twice_keeps_carrying_the_grant_payload_forward(
+    client: TestClient, app_db: Session
+) -> None:
+    """Each reissue must look at the *previous* invite's payload, not just the very
+    first one — a second reissue must not regress to an empty payload."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    audience = client.get(f"/api/admin/journals/{journal_id}/audiences").json()[0]
+    viewer = client.post(
+        _VIEWER,
+        json={
+            "display_name": "Uncle Ray",
+            "journal_id": journal_id,
+            "audience_ids": [audience["id"]],
+        },
+    ).json()
+
+    first_reissue = client.post(
+        f"{_PEOPLE}/{viewer['person']['id']}/links", json={"purpose": "invite"}
+    )
+    second_reissue = client.post(
+        f"{_PEOPLE}/{viewer['person']['id']}/links", json={"purpose": "invite"}
+    )
+
+    assert first_reissue.status_code == second_reissue.status_code == 201
+    fresh = TestClient(client.app, base_url="https://testserver")
+    claimed = fresh.post(
+        "/api/auth/claim", json={"token": second_reissue.json()["url"].split("#")[-1]}
+    )
+    assert claimed.status_code == 200
+    assert claimed.json()["role"] == "viewer"
+    assert claimed.json()["journaler_name"] == "Grandma"
+
+
+# --- audiences: journal-existence and membership edge cases ---------------------------
+
+
+def test_create_audience_on_a_nonexistent_journal_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.post("/api/admin/journals/nope/audiences", json={"name": "Grandkids"})
+
+    assert response.status_code == 404
+
+
+def test_list_audiences_on_a_nonexistent_journal_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.get("/api/admin/journals/nope/audiences")
+
+    assert response.status_code == 404
+
+
+def test_set_default_audience_on_a_nonexistent_journal_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.put("/api/admin/journals/nope/default-audience", json={"audience_id": None})
+
+    assert response.status_code == 404
+
+
+def test_set_default_audience_can_clear_an_existing_default(
+    client: TestClient, app_db: Session
+) -> None:
+    """`audience_id: null` is a real, if discouraged, state — clearing must work, not
+    just rejecting a foreign id."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    before = app_db.get(Journal, journal_id).default_audience_id
+    assert before is not None
+
+    response = client.put(
+        f"/api/admin/journals/{journal_id}/default-audience", json={"audience_id": None}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["default_audience_id"] is None
+
+
+def test_create_viewer_rejects_a_nonexistent_journal(client: TestClient) -> None:
+    """Unknown journal is a 404, distinct from the 400 a real-but-foreign audience
+    gets — the two failure modes must not collapse into one status code."""
+    steward_client(client)
+
+    response = client.post(
+        _VIEWER, json={"display_name": "Uncle Ray", "journal_id": "nope", "audience_ids": []}
+    )
+
+    assert response.status_code == 404
+
+
+def test_create_viewer_tolerates_duplicate_audience_ids(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    audience_id = client.get(f"/api/admin/journals/{journal_id}/audiences").json()[0]["id"]
+
+    response = client.post(
+        _VIEWER,
+        json={
+            "display_name": "Uncle Ray",
+            "journal_id": journal_id,
+            "audience_ids": [audience_id, audience_id],
+        },
+    )
+
+    assert response.status_code == 201
+    member_ids = (
+        app_db.execute(
+            select(AudienceMember.person_id).where(AudienceMember.audience_id == audience_id)
+        )
+        .scalars()
+        .all()
+    )
+    assert member_ids.count(response.json()["person"]["id"]) == 1
+
+
+def test_create_viewer_rejects_a_mix_of_valid_and_foreign_audiences(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    other = _create_grandma(client, name="Grandpa")
+    own_audience_id = client.get(
+        f"/api/admin/journals/{grandma['person']['journal_id']}/audiences"
+    ).json()[0]["id"]
+    foreign_audience_id = client.get(
+        f"/api/admin/journals/{other['person']['journal_id']}/audiences"
+    ).json()[0]["id"]
+    before = app_db.execute(select(Person)).scalars().all()
+
+    response = client.post(
+        _VIEWER,
+        json={
+            "display_name": "Sneaky",
+            "journal_id": grandma["person"]["journal_id"],
+            "audience_ids": [own_audience_id, foreign_audience_id],
+        },
+    )
+
+    assert response.status_code == 400
+    app_db.expire_all()
+    assert len(app_db.execute(select(Person)).scalars().all()) == len(before)
+
+
+def test_set_audience_members_can_remove_everyone(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    audience_id = client.get(f"/api/admin/journals/{journal_id}/audiences").json()[0]["id"]
+    viewer = client.post(
+        _VIEWER, json={"display_name": "Uncle Ray", "journal_id": journal_id}
+    ).json()
+    client.patch(
+        f"/api/admin/audiences/{audience_id}",
+        json={"member_ids": [viewer["person"]["id"]]},
+    )
+
+    response = client.patch(f"/api/admin/audiences/{audience_id}", json={"member_ids": []})
+
+    assert response.status_code == 200
+    assert response.json()["member_ids"] == []
+    app_db.expire_all()
+    assert (
+        app_db.execute(select(AudienceMember).where(AudienceMember.audience_id == audience_id))
+        .scalars()
+        .all()
+        == []
+    )
+
+
+def test_set_audience_members_accepts_the_journaler_themselves(
+    client: TestClient, app_db: Session
+) -> None:
+    """The journal owner holds no `Grant` row (they don't need one to see their own
+    journal), so `_require_grants_on`'s ungranted check has an explicit carve-out for
+    them. This pins that the carve-out actually works end to end."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    grandma_id = grandma["person"]["id"]
+    audience_id = client.get(f"/api/admin/journals/{journal_id}/audiences").json()[0]["id"]
+
+    response = client.patch(
+        f"/api/admin/audiences/{audience_id}", json={"member_ids": [grandma_id]}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["member_ids"] == [grandma_id]
+
+
+def test_patch_audience_does_not_commit_the_rename_when_membership_is_rejected(
+    client: TestClient, app_db: Session
+) -> None:
+    """A PATCH that renames *and* sets an invalid member list must fail atomically —
+    the caller sees 400 for the whole request, so the name must not have moved either.
+    QA found the original handler ran rename-then-members, each independently
+    committing, so a rejected membership change still left the rename applied."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    audience_id = client.get(f"/api/admin/journals/{journal_id}/audiences").json()[0]["id"]
+    stranger = make_person(app_db, name="Stranger")
+
+    response = client.patch(
+        f"/api/admin/audiences/{audience_id}",
+        json={"name": "Renamed", "member_ids": [stranger.id]},
+    )
+
+    assert response.status_code == 400
+    app_db.expire_all()
+    assert app_db.get(Audience, audience_id).name == "Family"
+
+
+# --- QR endpoint boundaries -------------------------------------------------------------
+
+
+def test_qr_endpoint_rejects_an_empty_url(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.post("/api/admin/links/qr", json={"url": ""})
+
+    assert response.status_code == 422
+
+
+def test_qr_endpoint_rejects_a_url_over_the_length_cap(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.post("/api/admin/links/qr", json={"url": "a" * 2049})
+
+    assert response.status_code == 422
+
+
+def test_qr_endpoint_handles_a_unicode_url_within_the_length_cap_kindly(
+    client: TestClient,
+) -> None:
+    """`QrIn.url` bounds *character* count at 2048, but a QR code's real limit is
+    *bytes*. A string of multi-byte unicode characters can sail under the character
+    cap while its UTF-8 encoding blows the QR code's data capacity — this used to be
+    an unhandled 500 from inside `segno`."""
+    steward_client(client)
+
+    response = client.post("/api/admin/links/qr", json={"url": "🎉" * 2048})
+
+    assert response.status_code == 422
+    assert response.status_code != 500
+
+
+def test_qr_endpoint_still_renders_a_reasonable_unicode_url(client: TestClient) -> None:
+    """The fix must not overcorrect into rejecting every non-ASCII URL — only ones
+    that actually exceed QR capacity."""
+    steward_client(client)
+
+    response = client.post(
+        "/api/admin/links/qr", json={"url": "https://example.com/join#Grandmère-💛"}
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")

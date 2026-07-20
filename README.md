@@ -170,6 +170,65 @@ with session_scope() as s:
 "
 ```
 
+### Claim links
+
+Nobody but the Steward ever types a password. Everyone else gets a **single-use link**:
+the Steward creates the person, hands over the URL (copied, texted, or scanned as a QR),
+and one open turns into a device session that lasts about thirteen months.
+
+The token rides in the URL **fragment** — `https://your-host/join#<token>` — which browsers
+never send to a server, so it cannot land in an access log, a proxy log, or a `Referer`
+header. The page reads it from `location.hash`, POSTs it to `/api/auth/claim`, and wipes it
+from the address bar.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/auth/claim` | none | Redeem a link and sign in. `400` when unusable, `429` when rate-limited. |
+
+Rules worth knowing:
+
+- **Single use.** Redeeming stamps the token spent, in the same transaction that mints the
+  session — a failure part-way rolls both back rather than burning someone's only link.
+- **Re-issuing kills the old link.** Sending a fresh link is the recovery path for one that
+  leaked or got lost, so the previous one dies at that moment instead of staying live.
+- **Unknown, already-used, and expired are one answer.** The API says only "unusable" and
+  names the Steward to ask; distinguishing them would let a stranger probe for real tokens.
+- Links expire after `EVERTOLD_LINK_TOKEN_TTL_DAYS` (default 14).
+
+### Steward admin API
+
+Everything under `/api/admin` requires a signed-in **Steward**. A signed-in Journaler or
+Viewer gets `403` (they are already known, so there is nothing to hide); an anonymous caller
+gets the usual `401`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/admin/people` | Everyone, with role, journal, device count, newest link state |
+| `POST` | `/api/admin/people/journaler` | Create a Journaler + their journal + a "Family" audience, and issue a claim link |
+| `POST` | `/api/admin/people/viewer` | Create a Viewer with a grant and audience membership, and issue an invite link |
+| `GET` | `/api/admin/people/{id}/links` | Link history — state only, **never** a token or URL |
+| `POST` | `/api/admin/people/{id}/links` | Re-issue a link (invalidates prior unused ones) |
+| `GET` | `/api/admin/people/{id}/devices` | Devices, including revoked ones |
+| `DELETE` | `/api/admin/devices/{id}` | Revoke a device; idempotent |
+| `GET`/`POST` | `/api/admin/journals/{id}/audiences` | List / create audiences |
+| `PATCH` | `/api/admin/audiences/{id}` | Rename, and/or replace membership |
+| `PUT` | `/api/admin/journals/{id}/default-audience` | Set (or clear) the standing default |
+| `POST` | `/api/admin/links/qr` | Render a claim URL as an SVG QR code |
+
+```sh
+# create Grandma and get her claim link (cookie jar from the bootstrap call above)
+curl -s -b jar -X POST http://localhost:8000/api/admin/people/journaler \
+  -H 'content-type: application/json' -d '{"display_name":"Grandma"}'
+```
+
+The claim URL is returned **once**, by the endpoint that issues it. It is never in the link
+listing: a raw token exists exactly at issue time, and a Steward who loses it re-issues.
+The QR endpoint therefore takes the URL in a POST body rather than a path or query
+parameter — same reasoning as the fragment. Its response carries `Cache-Control: no-store`.
+
+Audiences can be created, renamed, and re-membered, but **not deleted** in v1: entries are
+shared with audiences, and a cascading delete would quietly unshare memories.
+
 ### Journals and entries API
 
 Every route below requires the `evertold_session` cookie; without it the answer is `401`.

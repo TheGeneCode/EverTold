@@ -9,11 +9,21 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from evertold.api.schemas import AuthStatusOut, BootstrapIn, LoginIn, PersonOut
+from evertold.api.schemas import (
+    AuthStatusOut,
+    BootstrapIn,
+    ClaimIn,
+    ClaimOut,
+    ClaimUnusableOut,
+    LoginIn,
+    PersonOut,
+)
 from evertold.auth.deps import CurrentPersonDep, resolve_current_person
+from evertold.auth.links import LinkUnusableError, redeem_link
 from evertold.auth.passwords import hash_password, needs_rehash, verify_password
 from evertold.auth.ratelimit import RateLimit, client_bucket, limiter
 from evertold.auth.sessions import (
@@ -25,7 +35,8 @@ from evertold.auth.sessions import (
 )
 from evertold.config import get_settings
 from evertold.db import get_session
-from evertold.models import Person
+from evertold.models import Journal, LinkPurpose, LinkToken, Person
+from evertold.people import service as people_service
 
 logger = logging.getLogger(__name__)
 
@@ -164,3 +175,92 @@ def logout(
 @router.get("/me")
 def me(current: CurrentPersonDep) -> PersonOut:
     return PersonOut.model_validate(current.person)
+
+
+def _steward_name(db: Session) -> str:
+    """Whose name the claim page tells people to ask for a new link.
+
+    The first Steward by `created_at`. A family with no Steward at all is unreachable in
+    practice, but the page still needs something kind to print.
+    """
+    name = db.execute(
+        select(Person.display_name)
+        .where(Person.is_steward.is_(True))
+        .order_by(Person.created_at.asc())
+        .limit(1)
+    ).scalar_one_or_none()
+    return name or "the person who set this up"
+
+
+def _journal_for_claim(db: Session, token: LinkToken, person: Person) -> Journal | None:
+    """The journal this link is about: the person's own for a claim, the invited one for
+    an invite."""
+    if token.purpose is LinkPurpose.claim:
+        return (
+            db.execute(select(Journal).where(Journal.journaler_person_id == person.id))
+            .scalars()
+            .first()
+        )
+    journal_id = token.grant_payload.get("journal_id")
+    return db.get(Journal, journal_id) if journal_id else None
+
+
+@router.post("/claim", response_model=ClaimOut, responses={400: {"model": ClaimUnusableOut}})
+def claim(
+    payload: ClaimIn,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_session)],
+) -> ClaimOut | JSONResponse:
+    """Turn a single-use link into a durable device session. No password is ever typed.
+
+    Redemption and session creation share one transaction: if the session insert fails,
+    the `used_at` stamp rolls back with it rather than killing a person's only link.
+    """
+    limit = RateLimit(
+        max_attempts=get_settings().claim_attempts_per_hour, window=timedelta(hours=1)
+    )
+    if not limiter.check(client_bucket(request, "claim"), limit):
+        logger.warning("Rate-limited a claim attempt")
+        raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
+
+    try:
+        token = redeem_link(db, payload.token)
+    except LinkUnusableError:
+        # Unknown, used, and expired are one outcome — the page copy is kind either way.
+        return JSONResponse(
+            status_code=400,
+            content=ClaimUnusableOut(steward_name=_steward_name(db)).model_dump(),
+        )
+
+    person = people_service.get_person(db, token.person_id)
+    journal = _journal_for_claim(db, token, person)
+
+    if token.purpose is LinkPurpose.invite and journal is not None:
+        # Normally `create_viewer` already did this at invite time; re-applying is an
+        # idempotent top-up, not the primary path.
+        people_service.grant_viewer(
+            db,
+            journal_id=journal.id,
+            person_id=person.id,
+            audience_ids=token.grant_payload.get("audience_ids", []),
+        )
+
+    _, raw_token = create_device_session(
+        db, person, label=device_label(request.headers.get("user-agent"))
+    )
+    set_session_cookie(response, raw_token, is_steward=person.is_steward)
+
+    is_journaler = token.purpose is LinkPurpose.claim
+    journaler_name = None
+    if not is_journaler and journal is not None:
+        journaler = db.get(Person, journal.journaler_person_id)
+        journaler_name = journaler.display_name if journaler is not None else None
+
+    return ClaimOut(
+        role="journaler" if is_journaler else "viewer",
+        person_name=person.display_name,
+        journal_title=journal.title if journal is not None else "your journal",
+        journaler_name=journaler_name,
+        steward_name=_steward_name(db),
+    )
