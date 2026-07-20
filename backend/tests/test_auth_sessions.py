@@ -160,6 +160,126 @@ def test_login_is_rate_limited(client: TestClient, app_db: Session) -> None:
     assert statuses[0] == 401
 
 
+# --- PATCH /me: the viewer's optional email ------------------------------------------
+
+
+def test_patch_me_saves_an_email(client: TestClient, app_db: Session) -> None:
+    person = make_person(app_db, name="Uncle Ray")
+    login_as(client, app_db, person)
+
+    response = client.patch(_ME, json={"email": "ray@example.com"})
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "ray@example.com"
+    app_db.expire_all()
+    assert app_db.get(Person, person.id).email == "ray@example.com"
+
+
+def test_patch_me_clears_an_email_with_an_explicit_null(
+    client: TestClient, app_db: Session
+) -> None:
+    """ "Actually, don't email me" has to be expressible."""
+    person = make_person(app_db, name="Uncle Ray")
+    person.email = "ray@example.com"
+    app_db.commit()
+    login_as(client, app_db, person)
+
+    assert client.patch(_ME, json={"email": None}).json()["email"] is None
+
+
+def test_patch_me_leaves_the_email_alone_when_omitted(client: TestClient, app_db: Session) -> None:
+    person = make_person(app_db, name="Uncle Ray")
+    person.email = "ray@example.com"
+    app_db.commit()
+    login_as(client, app_db, person)
+
+    assert client.patch(_ME, json={}).json()["email"] == "ray@example.com"
+
+
+def test_patch_me_treats_blank_as_cleared(client: TestClient, app_db: Session) -> None:
+    person = make_person(app_db, name="Uncle Ray")
+    person.email = "ray@example.com"
+    app_db.commit()
+    login_as(client, app_db, person)
+
+    assert client.patch(_ME, json={"email": "   "}).json()["email"] is None
+
+
+def test_patch_me_rejects_something_that_is_not_an_address(
+    client: TestClient, app_db: Session
+) -> None:
+    person = make_person(app_db, name="Uncle Ray")
+    login_as(client, app_db, person)
+
+    assert client.patch(_ME, json={"email": "not-an-address"}).status_code == 422
+
+
+def test_patch_me_requires_a_session(client: TestClient) -> None:
+    assert client.patch(_ME, json={"email": "ray@example.com"}).status_code == 401
+
+
+def test_patch_me_only_ever_edits_the_callers_own_row(client: TestClient, app_db: Session) -> None:
+    """The handler edits `current.person` straight from the session dependency; this pins
+    that there is no path — no shared row, no id confusion — by which signing in as one
+    person can touch another person's email."""
+    person_a = make_person(app_db, name="Alice")
+    person_a.email = "alice@example.com"
+    person_b = make_person(app_db, name="Bob")
+    person_b.email = "bob@example.com"
+    app_db.commit()
+
+    login_as(client, app_db, person_a)
+    response_a = client.patch(_ME, json={"email": "alice-new@example.com"})
+
+    assert response_a.status_code == 200
+    assert response_a.json()["email"] == "alice-new@example.com"
+    app_db.expire_all()
+    assert app_db.get(Person, person_a.id).email == "alice-new@example.com"
+    assert app_db.get(Person, person_b.id).email == "bob@example.com"
+
+    login_as(client, app_db, person_b)
+    response_b = client.patch(_ME, json={"email": None})
+
+    assert response_b.status_code == 200
+    assert response_b.json()["email"] is None
+    app_db.expire_all()
+    assert app_db.get(Person, person_b.id).email is None
+    # B clearing their own email must not touch A's already-changed one.
+    assert app_db.get(Person, person_a.id).email == "alice-new@example.com"
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [
+        pytest.param("a@b@c", "a@b@c", id="multiple-at-signs"),
+        pytest.param("@", "@", id="lone-at-sign"),
+        pytest.param("üñïçødé@example.com", "üñïçødé@example.com", id="unicode-local-part"),
+        pytest.param("  ray@example.com  ", "ray@example.com", id="surrounding-whitespace-trims"),
+        pytest.param(
+            "a" * 10_000 + "@example.com",
+            "a" * 10_000 + "@example.com",
+            id="very-long-address-no-max-length",
+        ),
+    ],
+)
+def test_patch_me_email_shape_check_boundaries(
+    client: TestClient, app_db: Session, email: str, expected: str
+) -> None:
+    """`normalize_optional_email` is a deliberate shape check, not real email validation —
+    pin exactly what it accepts (multiple '@', a lone '@', unicode, and no length ceiling
+    since `Person.email` is an unbounded SQLite TEXT column) so a future tightening of the
+    validator is a decision, not an accident."""
+    person = make_person(app_db, name="Uncle Ray")
+    login_as(client, app_db, person)
+
+    response = client.patch(_ME, json={"email": email})
+
+    assert response.status_code == 200
+    assert response.json()["email"] == expected
+    app_db.expire_all()
+    assert app_db.get(Person, person.id).email == expected
+
+
 # --- session lifetime --------------------------------------------------------------
 
 

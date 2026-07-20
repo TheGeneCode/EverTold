@@ -20,6 +20,7 @@ from evertold.api.schemas import (
     ClaimOut,
     ClaimUnusableOut,
     LoginIn,
+    MePatch,
     PersonOut,
 )
 from evertold.auth.deps import CurrentPersonDep, resolve_current_person
@@ -174,6 +175,24 @@ def logout(
 
 @router.get("/me")
 def me(current: CurrentPersonDep) -> PersonOut:
+    return PersonOut.model_validate(current.person)
+
+
+@router.patch("/me")
+def patch_me(
+    payload: MePatch,
+    current: CurrentPersonDep,
+    db: Annotated[Session, Depends(get_session)],
+) -> PersonOut:
+    """The only self-service edit in v1: the optional email offered on the claim page.
+
+    Only sent fields change, so a client that omits `email` leaves it alone; sending an
+    explicit null clears it, which is how "actually, don't email me" works.
+    """
+    if "email" in payload.model_fields_set:
+        current.person.email = payload.email
+        db.commit()
+        logger.info("Updated the email on person %s", current.person.id)
     return PersonOut.model_validate(current.person)
 
 

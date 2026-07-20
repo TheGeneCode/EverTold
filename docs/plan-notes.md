@@ -34,6 +34,37 @@ one bullet per rule, with the reason. Later plans must respect these.
   `status: "degraded"`). If graceful degradation is ever wanted, that is a deliberate change to
   `api/health.py`, and the two error-path tests encode today's behaviour.
 
+## From accounts-claim-links phase 3 (SPA auth shell, claim pages)
+
+- **`decideBootRoute` (`frontend/src/lib/session.ts`) is the single boot decision** and is
+  pure so it can be unit-tested with no DOM. `+layout.svelte` navigates; it decides. Its
+  first rule — **`/join` is never redirected away from, in any auth state** — is load-bearing:
+  a claim link must work on a fresh instance, a set-up one, and for someone already signed in.
+- **The boot gate runs once per load**, guarded by a plain `let checked = false` (deliberately
+  not `$state`). A redirect changes `page.url`, and without the guard the `$effect` re-enters
+  and re-queries the server on every navigation.
+- **`/join` wipes the token via `history.replaceState` before anything else**, including
+  before the network call — a screenshot or a Back press must not resurrect a live
+  credential. Any future token-bearing route needs the same first line.
+- **Every claim failure renders one page.** Used, expired, and unknown arrive as a single
+  400, so there is no retry button (nothing to retry) and no blame-flavoured styling.
+  `steward_name` is lifted off `ApiError.body`, which is why `ApiError` keeps the whole body.
+- **`request()` in `lib/api/client.ts` is the only place a fetch happens**, and every failure
+  — HTTP or network — arrives as an `ApiError`. Offline is `status: 0` with kind copy, so a
+  page renders it as a state and never as a dialog.
+- **`goto()` targets must be wrapped in `resolve()`** (`svelte/no-navigation-without-resolve`
+  is an ESLint error here), and `resolve()` is typed against routes that actually exist —
+  which is why a placeholder `/admin/+page.svelte` landed in this phase rather than phase 4.
+  Phase 4 replaces its contents; the route itself must keep existing.
+- **`PATCH /api/auth/me` distinguishes "omitted" from "explicitly null"** through
+  `model_fields_set`: omitting leaves the email alone, null clears it. `normalize_optional_email`
+  in `api/schemas.py` is shared by `BootstrapIn` and `MePatch` — extend that one function
+  rather than adding a second email rule.
+- **`decideBootRoute` matches `/join` with `startsWith`**, so a hypothetical `/joinsomething`
+  route would also be let through, and `/setup/` (trailing slash) costs one extra redirect.
+  Neither is reachable while SvelteKit's `trailingSlash` stays `'never'` and no such route
+  exists; both are pinned by tests. Revisit if either assumption changes.
+
 ## From accounts-claim-links phase 2 (claim links, Steward admin API)
 
 - **`redeem_link` consumes a token with one conditional `UPDATE ... WHERE used_at IS NULL

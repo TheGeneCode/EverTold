@@ -15,6 +15,22 @@ from evertold.models import (
 )
 
 
+def normalize_optional_email(value: str | None) -> str | None:
+    """A shape check, not validation.
+
+    Email is optional and never required anywhere in v1, so `email-validator` is not worth a
+    dependency; this only catches an obvious typo. Blank and whitespace mean "not given".
+    """
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if "@" not in cleaned:
+        raise ValueError("That doesn't look like an email address.")
+    return cleaned
+
+
 class AuthStatusOut(BaseModel):
     """What the SPA needs before it can decide which screen to show."""
 
@@ -27,22 +43,7 @@ class BootstrapIn(BaseModel):
     password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=1024)
     email: str | None = None
 
-    @field_validator("email")
-    @classmethod
-    def _looks_like_an_address(cls, value: str | None) -> str | None:
-        """A shape check, not validation.
-
-        Email is optional and never required anywhere in v1, so `email-validator` is not
-        worth a dependency; this only catches an obvious typo.
-        """
-        if value is None:
-            return None
-        cleaned = value.strip()
-        if not cleaned:
-            return None
-        if "@" not in cleaned:
-            raise ValueError("That doesn't look like an email address.")
-        return cleaned
+    _check_email = field_validator("email")(normalize_optional_email)
 
 
 class LoginIn(BaseModel):
@@ -59,6 +60,14 @@ class PersonOut(BaseModel):
     display_name: str
     is_steward: bool
     email: str | None
+
+
+class MePatch(BaseModel):
+    """The only self-service edit in v1: the optional email on the claim page."""
+
+    email: str | None = None
+
+    _check_email = field_validator("email")(normalize_optional_email)
 
 
 class ClaimIn(BaseModel):

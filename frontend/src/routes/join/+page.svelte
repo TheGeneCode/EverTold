@@ -1,0 +1,119 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { ApiError } from '$lib/api/client';
+	import { claim, saveMyEmail, type ClaimResult } from '$lib/api/auth';
+	import { strings } from '$lib/strings';
+
+	type Phase = 'working' | 'journaler' | 'viewer' | 'unusable' | 'missing';
+
+	let phase = $state<Phase>('working');
+	let result = $state<ClaimResult | null>(null);
+	let stewardName = $state('the person who set this up');
+	let email = $state('');
+	let started = false;
+
+	$effect(() => {
+		if (started) return;
+		started = true;
+
+		const token = location.hash.startsWith('#') ? location.hash.slice(1) : '';
+		// Drop the token from the URL and from history before anything else can read it: a
+		// shared screenshot or a back-button press must not resurrect a live credential.
+		history.replaceState(null, '', location.pathname);
+
+		if (!token) {
+			phase = 'missing';
+			return;
+		}
+
+		claim(token)
+			.then((claimed) => {
+				result = claimed;
+				stewardName = claimed.steward_name;
+				phase = claimed.role;
+			})
+			.catch((caught) => {
+				// Used, expired, and unknown all arrive here as one 400 — there is nothing to
+				// tell apart and nothing to retry, so every failure shows the same kind page.
+				if (caught instanceof ApiError) {
+					const body = caught.body as { steward_name?: string } | null;
+					if (body?.steward_name) stewardName = body.steward_name;
+				}
+				phase = 'unusable';
+			});
+	});
+
+	async function keepEmail() {
+		try {
+			await saveMyEmail(email.trim() === '' ? null : email.trim());
+		} catch {
+			// Never block someone from their journal over an optional field.
+		}
+		await goto(resolve('/'));
+	}
+</script>
+
+<main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
+	{#if phase === 'working'}
+		<p data-testid="join-working">{strings.join.working}</p>
+	{:else if phase === 'journaler' && result}
+		<h1 class="text-2xl font-semibold" data-testid="join-greeting">
+			{strings.join.journalerGreeting(result.person_name)}
+		</h1>
+		<p>{strings.join.journalerBody}</p>
+		<button
+			class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
+			onclick={() => goto(resolve('/'))}
+			data-testid="join-action"
+		>
+			{strings.join.journalerAction}
+		</button>
+	{:else if phase === 'viewer' && result}
+		<h1 class="text-2xl font-semibold" data-testid="join-greeting">
+			{strings.join.viewerGreeting(result.journaler_name ?? result.journal_title)}
+		</h1>
+		<p>{strings.join.viewerBody}</p>
+
+		<label class="flex flex-col gap-2">
+			<span>{strings.join.emailPrompt}</span>
+			<span class="text-neutral-700">{strings.join.emailLabel}</span>
+			<input
+				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+				type="email"
+				autocomplete="email"
+				bind:value={email}
+				data-testid="join-email"
+			/>
+		</label>
+
+		<!-- Skipping is exactly as prominent as saving: email is never required. -->
+		<div class="flex flex-col gap-3">
+			<button
+				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
+				onclick={keepEmail}
+				data-testid="join-email-save"
+			>
+				{strings.join.emailSave}
+			</button>
+			<button
+				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 text-lg"
+				onclick={() => goto(resolve('/'))}
+				data-testid="join-email-skip"
+			>
+				{strings.join.emailSkip}
+			</button>
+		</div>
+	{:else if phase === 'missing'}
+		<h1 class="text-2xl font-semibold" data-testid="join-unusable">
+			{strings.join.missingToken}
+		</h1>
+	{:else}
+		<h1 class="text-2xl font-semibold" data-testid="join-unusable">
+			{strings.join.unusableTitle}
+		</h1>
+		<p>{strings.join.unusableBody(stewardName)}</p>
+	{/if}
+
+	<footer class="text-neutral-700">{strings.errors.needHelp(stewardName)}</footer>
+</main>

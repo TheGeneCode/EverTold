@@ -1,0 +1,75 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { ApiError } from '$lib/api/client';
+	import { login } from '$lib/api/auth';
+	import { strings } from '$lib/strings';
+
+	let displayName = $state('');
+	let password = $state('');
+	let working = $state(false);
+	let error = $state('');
+
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		working = true;
+		error = '';
+		try {
+			await login({ display_name: displayName, password });
+			await goto(resolve('/admin'), { replaceState: true });
+		} catch (caught) {
+			if (caught instanceof ApiError) {
+				// 401 gets our own copy so the wording stays warm and identical for a wrong
+				// name and a wrong password; anything else shows what the server said.
+				error = caught.status === 401 ? strings.login.failed : caught.detail;
+			} else {
+				error = strings.errors.generic;
+			}
+		} finally {
+			working = false;
+		}
+	}
+</script>
+
+<main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
+	<h1 class="text-2xl font-semibold">{strings.login.title}</h1>
+
+	<form class="flex flex-col gap-5" onsubmit={submit}>
+		<label class="flex flex-col gap-2">
+			<span>{strings.login.nameLabel}</span>
+			<input
+				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+				type="text"
+				autocomplete="username"
+				bind:value={displayName}
+				data-testid="login-name"
+				required
+			/>
+		</label>
+
+		<label class="flex flex-col gap-2">
+			<span>{strings.login.passwordLabel}</span>
+			<input
+				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+				type="password"
+				autocomplete="current-password"
+				bind:value={password}
+				data-testid="login-password"
+				required
+			/>
+		</label>
+
+		{#if error}
+			<p data-testid="auth-error">{error}</p>
+		{/if}
+
+		<button
+			class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
+			type="submit"
+			disabled={working}
+			data-testid="login-submit"
+		>
+			{working ? strings.login.working : strings.login.submit}
+		</button>
+	</form>
+</main>

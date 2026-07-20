@@ -1,0 +1,58 @@
+import { request } from '$lib/api/client';
+
+/** Mirrors `AuthStatusOut` in backend/src/evertold/api/schemas.py. */
+export interface AuthStatus {
+	setup_complete: boolean;
+	signed_in: boolean;
+}
+
+/** Mirrors `PersonOut` in backend/src/evertold/api/schemas.py. */
+export interface Person {
+	id: string;
+	display_name: string;
+	is_steward: boolean;
+	email: string | null;
+}
+
+/** Mirrors `ClaimOut` in backend/src/evertold/api/schemas.py. */
+export interface ClaimResult {
+	role: 'journaler' | 'viewer';
+	person_name: string;
+	journal_title: string;
+	journaler_name: string | null;
+	steward_name: string;
+}
+
+/** Mirrors `ClaimUnusableOut` — the one body a failed claim ever returns. */
+export interface ClaimUnusable {
+	steward_name: string;
+}
+
+export function fetchAuthStatus(fetchFn?: typeof fetch): Promise<AuthStatus> {
+	return request<AuthStatus>('/auth/status', { fetchFn });
+}
+
+export function bootstrap(input: {
+	display_name: string;
+	password: string;
+	email?: string;
+}): Promise<Person> {
+	return request<Person>('/auth/bootstrap', { method: 'POST', body: input });
+}
+
+export function login(input: { display_name: string; password: string }): Promise<Person> {
+	return request<Person>('/auth/login', { method: 'POST', body: input });
+}
+
+export function logout(): Promise<void> {
+	return request<void>('/auth/logout', { method: 'POST' });
+}
+
+export function claim(token: string): Promise<ClaimResult> {
+	return request<ClaimResult>('/auth/claim', { method: 'POST', body: { token } });
+}
+
+/** The Viewer's optional email capture on the claim page. It exists nowhere else. */
+export function saveMyEmail(email: string | null): Promise<Person> {
+	return request<Person>('/auth/me', { method: 'PATCH', body: { email } });
+}
