@@ -34,6 +34,79 @@ one bullet per rule, with the reason. Later plans must respect these.
   `status: "degraded"`). If graceful degradation is ever wanted, that is a deliberate change to
   `api/health.py`, and the two error-path tests encode today's behaviour.
 
+## From accounts-claim-links phase 5 (groups, standing default, e2e)
+
+- **The UI word is "group"; the code word is `Audience`.** `frontend/src/lib/strings.ts`
+  under `audiences` is the only place the plain-language mapping lives. Do not rename the
+  domain type to match the copy, and do not leak "audience" into a screen.
+- **Audiences cannot be deleted, so the Groups screen offers rename and membership only.**
+  `entry_share` rows and `journal.default_audience_id` point at them (phase-2 note above).
+  A future "remove a group" feature is a soft-delete design problem, not a DELETE route.
+- **A null standing default is a legitimate state, and the screen warns rather than blocks.**
+  `missingDefaultWarning` fires for a journal with no default *and* for one with no groups
+  at all — the latter is the worst case, not an exempt one. The "No one yet" radio maps to
+  `setDefaultAudience(journalId, null)` and must stay reachable: forcing a default would
+  silently publish memories.
+- **`memberSummary` skips a member id with no matching person** instead of rendering a blank
+  or throwing. A membership row can in principle outlive a person, and an admin screen that
+  crashes on stale data is worse than one that under-reports.
+- **`eligibleMembers` excludes the Journaler and the Steward.** The Journaler always sees
+  their own journal, and a Steward's grant confers no reads (phase-6 note above) — listing
+  either as a group member would imply a permission that does not exist.
+- **Membership autosaves on toggle; the group *name* does not.** A checkbox is one
+  reversible tap; a half-typed name committed by a stray blur on a touch screen is not
+  (UX-PRINCIPLES §11–12). Any new admin control needs that same distinction made
+  deliberately.
+- **`frontend/e2e/global-setup.ts` bootstraps the Steward once, before any spec runs**, and
+  every spec then signs in via `steward.ts::signInAsSteward`. Both Playwright projects share
+  one uvicorn server and one SQLite file with `fullyParallel` on, and **bootstrap can only
+  ever succeed once** — letting specs race for it left whoever lost stranded on `/setup`
+  holding a 409. `test.describe.configure({ mode: 'serial' })` does **not** fix this: it
+  orders tests within a file, not across files. Never inline a bootstrap in a new spec, and
+  use `uniqueName()` for any person a spec creates so the two projects cannot collide.
+- **`playwright.config.ts` must set `EVERTOLD_PUBLIC_BASE_URL` to the same origin Playwright
+  navigates to.** Claim links are built from that setting, so the default (`localhost:8000`)
+  minted links pointing at a port nothing was listening on — the failure surfaced as
+  `ERR_CONNECTION_REFUSED` inside the claim journey, not as a config error.
+- **The e2e server runs with `EVERTOLD_COOKIE_SECURE=0`.** The suite is plain http; Chromium
+  treats `127.0.0.1` as a secure context and keeps a `Secure` cookie anyway, but **WebKit
+  (the `mobile-iphone` project) does not**, so the session cookie vanished and every
+  signed-in assertion on mobile failed for a reason unrelated to the product. The `Secure`
+  attribute itself stays pinned in `backend/tests`.
+- **Never fabricate a record just to reuse a label helper.** The people list built a fake
+  `AdminLink` with `expires_at: ''` to feed `linkStatusLabel`, which formats that field with
+  `Intl.DateTimeFormat` — and that **throws `RangeError` on an invalid date**, by design
+  (pinned in `people.test.ts`). The throw happened mid-render for *any person with an active
+  unclaimed link* — the ordinary state right after creating someone — aborting Svelte's flush
+  and freezing the whole page on "Loading…" with nothing shown. `AdminPersonOut` carries only
+  the coarse `latest_link_state`, so `personLinkSummary(state)` maps that enum straight to
+  copy instead. **A partial object that satisfies a type is not a valid value** — QA-found,
+  and invisible to `svelte-check`.
+- **An e2e test that only ever creates and never revisits will miss render crashes.** The bug
+  above survived because no spec returned to `/admin` after adding a person. New admin specs
+  should reload the list they just wrote to.
+- **The e2e server raises `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR`.** The rate limiter buckets by
+  `request.client.host`, which is correct in production (one family, one address) but means
+  both Playwright projects share a single bucket; the production default of 10/hour is sized
+  for a family, not ~25 specs signing in. Raised for that webServer only. **Any new spec that
+  signs in spends from that shared bucket** — a suite that suddenly 429s has outgrown the
+  number, it has not found a product bug.
+- **Assert against `strings.*`, not a bare substring, when copy contains a name.** Matching
+  `'Sam'` on the unusable-link page hit both the explanation and the "Need help? Ask Sam."
+  footer — a strict-mode violation, and matching either one would have let the actual
+  explanation go missing unnoticed.
+- **The claiming device always gets `browser.newContext()`.** Reusing the Steward's context
+  would let their session mask a completely broken claim flow — the empty cookie jar *is*
+  the test.
+- **The revoke spec asserts on reaching `/login` with the sign-in form visible**, never on a
+  401 body. What a locked-out person actually sees is the product requirement; the status
+  code is an implementation detail that phase 11 may well change.
+- **`/` is behind the boot gate**, so `health.spec.ts` had to start signing in. Any future
+  spec touching an app route needs the same first line.
+- **The e2e suite passes against both a cold and a warm `frontend/test-results/e2e-data`**
+  (global setup treats a 409 as success). Delete that directory when a change touches
+  bootstrap or migrations and you want the cold path exercised.
+
 ## From accounts-claim-links phase 4 (Steward admin: people, links, devices)
 
 - **The raw claim URL is handed between screens in memory only**

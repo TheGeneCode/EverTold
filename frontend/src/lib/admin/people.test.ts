@@ -3,6 +3,7 @@ import {
 	deviceStatusLabel,
 	lastSeenLabel,
 	linkStatusLabel,
+	personLinkSummary,
 	roleLabel,
 	sortPeople
 } from '$lib/admin/people';
@@ -141,6 +142,29 @@ describe('linkStatusLabel', () => {
 
 	it('throws a RangeError formatting an empty-string expires_at', () => {
 		expect(() => linkStatusLabel(link({ expires_at: '' }), now)).toThrow(RangeError);
+	});
+});
+
+describe('personLinkSummary', () => {
+	// The people list only ever has `latest_link_state`, never a real link record — this must
+	// stay date-free. `admin/+page.svelte` used to fake an `AdminLink` with `expires_at: ''`
+	// and feed it to `linkStatusLabel` for the 'active' case, which threw the exact RangeError
+	// pinned above (`linkStatusLabel` on an empty `expires_at`) on every render of a person
+	// with an active, unclaimed link — the ordinary state right after creating anyone.
+	it('reports no link', () => {
+		expect(personLinkSummary(null)).toBe(strings.admin.linkNone);
+	});
+
+	it('reports an active link without needing (or faking) a date', () => {
+		expect(personLinkSummary('active')).toBe(strings.admin.linkWaiting);
+	});
+
+	it('reports a used link', () => {
+		expect(personLinkSummary('used')).toBe(strings.admin.linkUsed);
+	});
+
+	it('reports an expired link', () => {
+		expect(personLinkSummary('expired')).toBe(strings.admin.linkExpired);
 	});
 });
 

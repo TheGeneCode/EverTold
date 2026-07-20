@@ -64,6 +64,10 @@ export const strings = {
 		reissue: 'Make a new link',
 		reissueWarning: 'Making a new link stops the old one from working.',
 		linkActive: (date: string) => `Link works until ${date}`,
+		// The people list only knows the link's state, never its real expiry date (only the
+		// person's own page fetches the actual link record) — a date-free phrasing for the
+		// same "active" state shown there.
+		linkWaiting: 'Waiting for them to open it',
 		linkUsed: 'Link already used',
 		linkExpired: 'Link expired',
 		linkNone: 'No link yet',
@@ -78,6 +82,31 @@ export const strings = {
 		revoking: 'Signing out…',
 		revokeExplain: 'They will need a new link to get back in.',
 		revokeCurrent: "This is the device you're using right now."
+	},
+	audiences: {
+		title: 'Groups',
+		intro:
+			'Groups decide who can read new stories. Everyone in the standing group sees them automatically.',
+		journalHeading: (journaler: string) => `${journaler}'s journal`,
+		noJournals: 'No journals yet. Add someone who writes first.',
+		newGroupLabel: 'Name for a new group',
+		newGroupCreate: 'Create group',
+		renameLabel: 'Group name',
+		save: 'Save',
+		saving: 'Saving…',
+		saved: 'Saved',
+		membersHeading: 'Who is in this group',
+		noEligible: 'No one can read this journal yet. Add someone who reads first.',
+		noMembers: 'No one yet',
+		memberJust: (name: string) => `Just ${name}`,
+		memberPair: (a: string, b: string) => `${a} and ${b}`,
+		memberMany: (a: string, b: string, rest: number) =>
+			`${a}, ${b} and ${rest} ${rest === 1 ? 'other' : 'others'}`,
+		defaultHeading: 'Who sees new stories by default',
+		defaultExplain: 'When a story is written without choosing anyone, this group can read it.',
+		defaultIsSet: 'Everyone in this group sees new stories',
+		defaultNone: 'No one yet',
+		defaultMissingWarning: 'No group is set, so new stories stay private until someone is chosen.'
 	},
 	join: {
 		working: 'Opening your journal…',

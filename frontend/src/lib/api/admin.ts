@@ -99,6 +99,31 @@ export function listAudiences(journalId: string, fetchFn?: typeof fetch): Promis
 	return request<AdminAudience[]>(`/admin/journals/${journalId}/audiences`, { fetchFn });
 }
 
+export function createAudience(journalId: string, name: string): Promise<AdminAudience> {
+	return request<AdminAudience>(`/admin/journals/${journalId}/audiences`, {
+		method: 'POST',
+		body: { name }
+	});
+}
+
+export function updateAudience(
+	audienceId: string,
+	patch: { name?: string; member_ids?: string[] }
+): Promise<AdminAudience> {
+	return request<AdminAudience>(`/admin/audiences/${audienceId}`, {
+		method: 'PATCH',
+		body: patch
+	});
+}
+
+/** `null` clears the standing default, which is a real (if discouraged) state. */
+export function setDefaultAudience(journalId: string, audienceId: string | null): Promise<void> {
+	return request<void>(`/admin/journals/${journalId}/default-audience`, {
+		method: 'PUT',
+		body: { audience_id: audienceId }
+	});
+}
+
 /**
  * Renders a claim URL as a QR code and returns a `data:` URI for `<img src>`.
  *

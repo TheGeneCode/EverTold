@@ -4,6 +4,10 @@ import { defineConfig, devices } from '@playwright/test';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+// One origin for the whole suite: Playwright navigates to it, and the backend builds claim
+// link URLs from it. They must agree — a claim link pointing anywhere else is unopenable.
+const origin = 'http://127.0.0.1:8173';
+
 // Absolute paths so the backend resolves them the same way no matter which
 // directory uvicorn is launched from.
 const staticDir = path.join(here, 'build');
@@ -13,8 +17,11 @@ export default defineConfig({
 	testDir: 'e2e',
 	fullyParallel: true,
 	reporter: 'list',
+	// Bootstraps the Steward once, before any spec, so the parallel specs never race for the
+	// one bootstrap this instance will ever accept. See e2e/global-setup.ts.
+	globalSetup: './e2e/global-setup.ts',
 	use: {
-		baseURL: 'http://127.0.0.1:8173'
+		baseURL: origin
 	},
 	projects: [
 		{ name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
@@ -33,7 +40,24 @@ export default defineConfig({
 		reuseExistingServer: false,
 		env: {
 			EVERTOLD_STATIC_DIR: staticDir,
-			EVERTOLD_DATA_DIR: dataDir
+			EVERTOLD_DATA_DIR: dataDir,
+			// Without this the backend falls back to its default (localhost:8000) and every
+			// claim link it mints points at a port nothing is listening on.
+			EVERTOLD_PUBLIC_BASE_URL: origin,
+			// The suite runs over plain http. Chromium treats 127.0.0.1 as a secure context and
+			// keeps a `Secure` cookie anyway, but WebKit — which is what the mobile-iphone
+			// project runs — does not, so the session cookie was silently dropped and every
+			// signed-in assertion failed there for a reason that had nothing to do with the
+			// product. The `Secure` attribute itself is pinned in backend/tests.
+			EVERTOLD_COOKIE_SECURE: '0',
+			// The rate limiter buckets by `request.client.host` (backend/src/evertold/auth/
+			// ratelimit.py) — correct in production, where that is one family's real address,
+			// but here both Playwright projects run from 127.0.0.1 and share one bucket. Every
+			// spec that signs in adds an attempt to that shared bucket, and the production
+			// default (10/hour) is sized for a family, not ~25 e2e specs across two projects
+			// hitting the same address. Raised for this webServer only; the default and its
+			// production behaviour are untouched and covered in backend/tests.
+			EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR: '500'
 		}
 	}
 });

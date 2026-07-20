@@ -128,8 +128,13 @@ Alembic's, and the tests' — gets `journal_mode=WAL`, `foreign_keys=ON`, and a 
 A fresh instance has no accounts. The Steward creates their own by calling `bootstrap`,
 which is open until the first Steward exists and answers `409` forever after — a
 self-hosted family stands the instance up themselves, so there is no setup code to fetch
-from a log. Everyone else (Journalers and Viewers) gets in by claim link instead; those
-land in phase 2.
+from a log. Everyone else (Journalers and Viewers) gets in by [claim link](#claim-links)
+instead — they never have a password at all.
+
+`EVERTOLD_DEV_SEED` predates all of this. It exists only to make the API exercisable before
+real sessions were available, and real bootstrap/claim flows have superseded it: **leave it
+at `0`**. When enabled it creates a live session credential whose cookie value is public
+knowledge in this repo.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
@@ -272,6 +277,36 @@ SSR and prerendering are both off in `src/routes/+layout.ts`). Elder-first desig
 from [docs/UX-PRINCIPLES.md](docs/UX-PRINCIPLES.md) — 18px base type, 48px touch targets,
 56px primary actions — live as Tailwind v4 `@theme` variables in `src/routes/layout.css`,
 so every future screen inherits them. All user-facing copy belongs in `src/lib/strings.ts`.
+
+### Steward screens
+
+The Steward does everything from the browser; no one else sees these pages.
+
+| Route | What it is for |
+|---|---|
+| `/setup` | First run only. Names the Steward and sets their password, then signs them in. Once an instance is set up this route is gone — `/` sends a signed-out visitor to `/login`. |
+| `/login` | Steward password sign-in. The only login screen in the product. |
+| `/join` | Where a claim link lands. Never redirected away from, in any auth state. |
+| `/admin` | Everyone in the family: role, journal, device count, link state. Add a Journaler or a Viewer from here. |
+| `/admin/people/[id]` | One person: issue or re-issue their link, and see or revoke their devices. |
+| `/admin/audiences` | Groups, and who sees new stories by default. |
+
+**Handing over a link.** Create the person on `/admin`; the next screen shows their claim
+URL and a QR code **once**. Copy it, or let them scan it. There is no way to see it again —
+if it is lost, re-issue, which invalidates the previous one. Until MVP phase 11 adds email,
+links are delivered by hand (text, chat, or a phone held up to a QR code).
+
+**Revoking a device.** Open `/admin/people/[id]`, find the device row, and revoke it. The
+effect is immediate: the next thing that device does lands it on `/login`, which — since
+only a Steward has a password — means it is simply out. Getting back in takes a new link.
+
+**Groups** (`Audience` in the code; the screens say "group") decide who can read new
+stories. Each group holds people who already have access to that journal, and one group per
+journal is the **standing default**: the group a story reaches when it is published without
+choosing anyone. A journal with no default is a real state, and the screen says so plainly —
+until a default is chosen, published stories stay visible to the Journaler alone. Groups can
+be renamed and re-membered but never deleted; see the note under
+[Steward admin API](#steward-admin-api).
 
 ### Production shape
 

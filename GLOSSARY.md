@@ -45,8 +45,14 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 ## Sharing
 
 - **Audience** — a named group of Viewers within a journal ("Whole family", "My kids").
-- **Standing audience** — the journal's default audience; every published entry goes there
-  unless overridden.
+  **The UI never says "audience": it says "group".** Code, docs, and this glossary keep
+  `Audience`; the Steward's screens use plain language (UX-PRINCIPLES §9). Both names refer
+  to exactly the same thing — do not introduce a third.
+- **Standing audience** (a.k.a. *standing default audience*) — the journal's default
+  audience, stored as `journal.default_audience_id`; every published entry goes there unless
+  overridden. It may be null, and a null default means **no one but the Journaler sees
+  standing entries** — a real state the Groups screen warns about rather than forbids.
+  Audiences are never deleted in v1: `entry_share` rows and this pointer refer to them.
 - **Override** — per-entry visibility change: private, or a custom set of audiences and/or
   individual Viewers.
 
@@ -57,7 +63,9 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Invite link** — a claim link that also carries a role + journal grant for a new Viewer.
 - **Device session** — a long-lived, per-device login (cookie). Listed and revocable by
   the Steward. Elder devices never see a login screen again.
-- **Grant** — a person's access to a journal (viewer or steward level).
+- **Grant** — a person's access to a journal (viewer or steward level). A **grant payload**
+  is the role + journal pair an invite link carries, applied at the moment the link is
+  claimed rather than when it is issued.
 
 ## Sync & offline
 

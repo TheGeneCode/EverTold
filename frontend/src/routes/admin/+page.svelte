@@ -10,7 +10,7 @@
 		type AdminPerson
 	} from '$lib/api/admin';
 	import { holdIssued } from '$lib/admin/issued.svelte';
-	import { linkStatusLabel, roleLabel, sortPeople } from '$lib/admin/people';
+	import { personLinkSummary, roleLabel, sortPeople } from '$lib/admin/people';
 	import { strings } from '$lib/strings';
 
 	let people = $state<AdminPerson[] | null>(null);
@@ -105,18 +105,7 @@
 						<span class="text-neutral-700">
 							{roleLabel(person)} · {strings.admin.deviceCount(person.device_count)}
 							{#if !person.is_steward}
-								· {linkStatusLabel(
-									person.latest_link_state
-										? {
-												id: '',
-												purpose: 'claim',
-												state: person.latest_link_state,
-												created_at: '',
-												expires_at: '',
-												used_at: null
-											}
-										: null
-								)}
+								· {personLinkSummary(person.latest_link_state)}
 							{/if}
 						</span>
 					</a>

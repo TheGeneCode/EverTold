@@ -27,6 +27,26 @@ export function roleLabel(person: AdminPerson): string {
 	return person.role === 'journaler' ? strings.admin.roleJournaler : strings.admin.roleViewer;
 }
 
+/**
+ * The people list's one-line summary: `AdminPersonOut` only carries the coarse
+ * `latest_link_state`, never a real link record, so this must never fabricate one to feed
+ * `linkStatusLabel` — that function formats `expires_at` with `Intl.DateTimeFormat`, which
+ * throws on the empty/placeholder date a fake link would carry (pinned in
+ * `linkStatusLabel`'s own tests below). A person's own page has the real record and dates.
+ */
+export function personLinkSummary(state: AdminPerson['latest_link_state']): string {
+	switch (state) {
+		case null:
+			return strings.admin.linkNone;
+		case 'used':
+			return strings.admin.linkUsed;
+		case 'expired':
+			return strings.admin.linkExpired;
+		case 'active':
+			return strings.admin.linkWaiting;
+	}
+}
+
 export function linkStatusLabel(link: AdminLink | null, now: Date = new Date()): string {
 	if (link === null) return strings.admin.linkNone;
 	if (link.state === 'used' || link.used_at !== null) return strings.admin.linkUsed;
