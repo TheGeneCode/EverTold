@@ -1,8 +1,193 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { ApiError } from '$lib/api/client';
+	import {
+		createJournaler,
+		createViewer,
+		listAudiences,
+		listPeople,
+		type AdminPerson
+	} from '$lib/api/admin';
+	import { holdIssued } from '$lib/admin/issued.svelte';
+	import { linkStatusLabel, roleLabel, sortPeople } from '$lib/admin/people';
 	import { strings } from '$lib/strings';
+
+	let people = $state<AdminPerson[] | null>(null);
+	let error = $state('');
+	let working = $state(false);
+
+	let journalerName = $state('');
+	let viewerName = $state('');
+	let viewerJournalId = $state('');
+
+	const journalers = $derived(
+		(people ?? []).filter((person) => person.role === 'journaler' && person.journal_id)
+	);
+
+	$effect(() => {
+		void refresh();
+	});
+
+	async function refresh() {
+		try {
+			people = sortPeople(await listPeople());
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		}
+	}
+
+	/** Both create flows end the same way: hold the one-time link, then show it. */
+	async function created(personId: string, link: Parameters<typeof holdIssued>[1]) {
+		holdIssued(personId, link);
+		await goto(resolve('/admin/people/[id]', { id: personId }));
+	}
+
+	async function addJournaler(event: SubmitEvent) {
+		event.preventDefault();
+		working = true;
+		error = '';
+		try {
+			const result = await createJournaler({ display_name: journalerName });
+			await created(result.person.id, result.link);
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			working = false;
+		}
+	}
+
+	async function addViewer(event: SubmitEvent) {
+		event.preventDefault();
+		working = true;
+		error = '';
+		try {
+			// Default them into the journal's standing audience, so a new Viewer can actually
+			// see something the moment they claim their link.
+			const audiences = await listAudiences(viewerJournalId);
+			const standing = audiences.find((audience) => audience.is_default) ?? audiences[0];
+			const result = await createViewer({
+				display_name: viewerName,
+				journal_id: viewerJournalId,
+				audience_ids: standing ? [standing.id] : []
+			});
+			await created(result.person.id, result.link);
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			working = false;
+		}
+	}
 </script>
 
-<main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
-	<h1 class="text-2xl font-semibold" data-testid="admin-title">{strings.admin.title}</h1>
-	<p>{strings.admin.comingSoon}</p>
+<main class="mx-auto flex max-w-3xl flex-col gap-6 p-6">
+	<h1 class="text-2xl font-semibold">{strings.admin.title}</h1>
+
+	{#if error}
+		<p data-testid="admin-error">{error}</p>
+	{/if}
+
+	{#if people === null}
+		<p>{strings.admin.loading}</p>
+	{:else if people.length === 0}
+		<p data-testid="admin-people">{strings.admin.noPeople}</p>
+	{:else}
+		<ul class="flex flex-col gap-3" data-testid="admin-people">
+			{#each people as person (person.id)}
+				<li>
+					<!-- The whole row is one target: no icon-only buttons, labels are words. -->
+					<a
+						class="flex min-h-touch-lg flex-col justify-center rounded-xl border border-neutral-300 p-4"
+						href={resolve('/admin/people/[id]', { id: person.id })}
+						data-testid="admin-person-row"
+					>
+						<span class="text-lg font-semibold">{person.display_name}</span>
+						<span class="text-neutral-700">
+							{roleLabel(person)} · {strings.admin.deviceCount(person.device_count)}
+							{#if !person.is_steward}
+								· {linkStatusLabel(
+									person.latest_link_state
+										? {
+												id: '',
+												purpose: 'claim',
+												state: person.latest_link_state,
+												created_at: '',
+												expires_at: '',
+												used_at: null
+											}
+										: null
+								)}
+							{/if}
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
+	<!-- Plain disclosures, not modals: modals are hostile to keyboards and to a phone. -->
+	<details class="rounded-xl border border-neutral-300 p-4">
+		<summary class="flex min-h-touch items-center text-lg" data-testid="admin-add-journaler">
+			{strings.admin.addJournaler}
+		</summary>
+		<form class="mt-4 flex flex-col gap-4" onsubmit={addJournaler}>
+			<label class="flex flex-col gap-2">
+				<span>{strings.admin.nameLabel}</span>
+				<input
+					class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+					type="text"
+					bind:value={journalerName}
+					data-testid="admin-journaler-name"
+					required
+				/>
+			</label>
+			<button
+				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
+				type="submit"
+				disabled={working}
+				data-testid="admin-journaler-submit"
+			>
+				{working ? strings.admin.creating : strings.admin.create}
+			</button>
+		</form>
+	</details>
+
+	<details class="rounded-xl border border-neutral-300 p-4">
+		<summary class="flex min-h-touch items-center text-lg" data-testid="admin-add-viewer">
+			{strings.admin.addViewer}
+		</summary>
+		<form class="mt-4 flex flex-col gap-4" onsubmit={addViewer}>
+			<label class="flex flex-col gap-2">
+				<span>{strings.admin.nameLabel}</span>
+				<input
+					class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+					type="text"
+					bind:value={viewerName}
+					data-testid="admin-viewer-name"
+					required
+				/>
+			</label>
+			<label class="flex flex-col gap-2">
+				<span>{strings.admin.journalLabel}</span>
+				<select
+					class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+					bind:value={viewerJournalId}
+					data-testid="admin-viewer-journal"
+					required
+				>
+					{#each journalers as person (person.id)}
+						<option value={person.journal_id}>{person.display_name}</option>
+					{/each}
+				</select>
+			</label>
+			<button
+				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
+				type="submit"
+				disabled={working || journalers.length === 0}
+				data-testid="admin-viewer-submit"
+			>
+				{working ? strings.admin.creating : strings.admin.create}
+			</button>
+		</form>
+	</details>
 </main>

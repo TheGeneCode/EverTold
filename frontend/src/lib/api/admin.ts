@@ -1,0 +1,126 @@
+import { ApiError, request } from '$lib/api/client';
+import { strings } from '$lib/strings';
+
+/** Mirrors `AdminPersonOut` in backend/src/evertold/api/schemas.py. */
+export interface AdminPerson {
+	id: string;
+	display_name: string;
+	is_steward: boolean;
+	email: string | null;
+	role: 'steward' | 'journaler' | 'viewer';
+	journal_id: string | null;
+	device_count: number;
+	latest_link_state: 'active' | 'used' | 'expired' | null;
+}
+
+/** Mirrors `LinkOut`. Deliberately carries NO token and NO url. */
+export interface AdminLink {
+	id: string;
+	purpose: 'claim' | 'invite';
+	state: 'active' | 'used' | 'expired';
+	created_at: string;
+	expires_at: string;
+	used_at: string | null;
+}
+
+/** Mirrors `IssuedLinkOut`. The only shape that ever carries a live url. */
+export interface IssuedLink {
+	id: string;
+	purpose: 'claim' | 'invite';
+	url: string;
+	expires_at: string;
+}
+
+/** Mirrors `NewPersonOut`. */
+export interface NewPerson {
+	person: AdminPerson;
+	link: IssuedLink;
+}
+
+/** Mirrors `DeviceOut`. */
+export interface AdminDevice {
+	id: string;
+	label: string;
+	created_at: string;
+	last_seen_at: string;
+	revoked_at: string | null;
+	is_current: boolean;
+}
+
+/** Mirrors `AudienceOut`. */
+export interface AdminAudience {
+	id: string;
+	journal_id: string;
+	name: string;
+	member_ids: string[];
+	is_default: boolean;
+}
+
+export function listPeople(fetchFn?: typeof fetch): Promise<AdminPerson[]> {
+	return request<AdminPerson[]>('/admin/people', { fetchFn });
+}
+
+export function createJournaler(input: {
+	display_name: string;
+	email?: string;
+}): Promise<NewPerson> {
+	return request<NewPerson>('/admin/people/journaler', { method: 'POST', body: input });
+}
+
+export function createViewer(input: {
+	display_name: string;
+	journal_id: string;
+	audience_ids: string[];
+	email?: string;
+}): Promise<NewPerson> {
+	return request<NewPerson>('/admin/people/viewer', { method: 'POST', body: input });
+}
+
+export function listLinks(personId: string, fetchFn?: typeof fetch): Promise<AdminLink[]> {
+	return request<AdminLink[]>(`/admin/people/${personId}/links`, { fetchFn });
+}
+
+export function issueLink(personId: string, purpose: 'claim' | 'invite'): Promise<IssuedLink> {
+	return request<IssuedLink>(`/admin/people/${personId}/links`, {
+		method: 'POST',
+		body: { purpose }
+	});
+}
+
+export function listDevices(personId: string, fetchFn?: typeof fetch): Promise<AdminDevice[]> {
+	return request<AdminDevice[]>(`/admin/people/${personId}/devices`, { fetchFn });
+}
+
+export function revokeDevice(deviceId: string): Promise<void> {
+	return request<void>(`/admin/devices/${deviceId}`, { method: 'DELETE' });
+}
+
+export function listAudiences(journalId: string, fetchFn?: typeof fetch): Promise<AdminAudience[]> {
+	return request<AdminAudience[]>(`/admin/journals/${journalId}/audiences`, { fetchFn });
+}
+
+/**
+ * Renders a claim URL as a QR code and returns a `data:` URI for `<img src>`.
+ *
+ * The URL goes in the POST body, never the request line, because it carries the raw token
+ * in its fragment. A `data:` URI rather than `URL.createObjectURL` — an object URL would
+ * need manual revocation and leaks on every re-render.
+ */
+export async function qrUrl(url: string, fetchFn: typeof fetch = fetch): Promise<string> {
+	// Hand-rolled rather than routed through `request()` because the response is SVG text,
+	// not JSON — but it still fails as an `ApiError`, so callers have one error type here
+	// like everywhere else.
+	let response: Response;
+	try {
+		response = await fetchFn('/api/admin/links/qr', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ url })
+		});
+	} catch {
+		throw new ApiError(0, strings.errors.offline);
+	}
+	if (!response.ok) throw new ApiError(response.status, strings.errors.generic);
+	return `data:image/svg+xml,${encodeURIComponent(await response.text())}`;
+}

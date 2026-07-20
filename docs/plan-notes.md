@@ -34,6 +34,41 @@ one bullet per rule, with the reason. Later plans must respect these.
   `status: "degraded"`). If graceful degradation is ever wanted, that is a deliberate change to
   `api/health.py`, and the two error-path tests encode today's behaviour.
 
+## From accounts-claim-links phase 4 (Steward admin: people, links, devices)
+
+- **The raw claim URL is handed between screens in memory only**
+  (`frontend/src/lib/admin/issued.svelte.ts`, read-and-clear and scoped to one person id).
+  It must never reach localStorage, sessionStorage, the address bar, or a `console.log` —
+  the server returns it exactly once. "Make the link survive a refresh" is not a feature to
+  add; re-issuing is the answer, and the copy says so.
+- **`issued.svelte.ts` must keep the `.svelte.ts` extension** — runes only compile in
+  `.svelte` and `.svelte.ts` files, so renaming it to `.ts` breaks the build.
+- **`qrUrl` hand-rolls its fetch** (the response is SVG, not JSON) **but still throws
+  `ApiError`**, because "every failure arrives as an ApiError" is the phase-3 rule and a
+  caller branching on `instanceof ApiError` must not silently miss a QR failure. It returns
+  a `data:` URI, never `URL.createObjectURL` — an object URL needs manual revocation and
+  leaks on re-render.
+- **Date labels compare calendar fields, never elapsed milliseconds.** 23:30 yesterday seen
+  at 00:30 today is "yesterday" to a human, and the field comparison is also inherently
+  DST-safe. A test crossing the US spring-forward boundary guards against a "helpful"
+  refactor to epoch arithmetic.
+- **`formatDate` (`Intl.DateTimeFormat`) throws `RangeError` on an unparseable date** rather
+  than degrading, reached from `linkStatusLabel` and `lastSeenLabel`. Left as a documented
+  deferral, matching `health.ts`'s precedent — these values come from our own backend. **Any
+  new date-rendering helper inherits this**; decide deliberately rather than by accident.
+- **`linkStatusLabel` prefers "used" over "expired"** and treats `expires_at === now` as
+  expired, matching the backend's exclusive boundary.
+- **The re-issue warning is always visible, before the tap** — the action is irreversible, so
+  a confirm dialog after the fact would be the wrong shape (UX-PRINCIPLES §12).
+- **Create flows use `<details>` disclosures, never modals** — modals are hostile to keyboard
+  operability and to the iPhone viewport the e2e suite tests.
+- **`resolve()` is typed against routes that exist**, so a nav link to a not-yet-built screen
+  needs a placeholder route to land in the *earlier* phase. That is why `/admin` shipped in
+  phase 3 and `/admin/audiences` ships here; phase 5 replaces the audiences stub's contents
+  but must keep the route.
+- **`localeCompare` collates by locale, not code point** (`Ánge` sorts before `Zoe`). Verify
+  ordering assumptions in the actual Node/ICU build rather than reasoning from UTF-16.
+
 ## From accounts-claim-links phase 3 (SPA auth shell, claim pages)
 
 - **`decideBootRoute` (`frontend/src/lib/session.ts`) is the single boot decision** and is

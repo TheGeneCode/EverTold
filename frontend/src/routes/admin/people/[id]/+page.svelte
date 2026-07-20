@@ -1,0 +1,215 @@
+<script lang="ts">
+	// The raw claim URL on this screen is a live credential. It must NEVER be written to
+	// localStorage, sessionStorage, the address bar, or a console.log — the server hands it
+	// back exactly once, and anywhere it is persisted is somewhere it can leak. If you are
+	// here to "make the link survive a refresh": that is the thing re-issuing exists for.
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { ApiError } from '$lib/api/client';
+	import {
+		issueLink,
+		listDevices,
+		listLinks,
+		listPeople,
+		qrUrl,
+		revokeDevice,
+		type AdminDevice,
+		type AdminLink,
+		type AdminPerson,
+		type IssuedLink
+	} from '$lib/api/admin';
+	import { takeIssued } from '$lib/admin/issued.svelte';
+	import { deviceStatusLabel, linkStatusLabel, roleLabel } from '$lib/admin/people';
+	import { strings } from '$lib/strings';
+
+	const personId = page.params.id ?? '';
+
+	let person = $state<AdminPerson | null>(null);
+	let links = $state<AdminLink[]>([]);
+	let devices = $state<AdminDevice[]>([]);
+	let fresh = $state<IssuedLink | null>(null);
+	let qr = $state<string | null>(null);
+	let copied = $state(false);
+	let working = $state(false);
+	let revoking = $state('');
+	let error = $state('');
+	let loaded = false;
+
+	$effect(() => {
+		if (loaded) return;
+		loaded = true;
+		// Read-and-clear: if the previous screen just created this person, their one-time
+		// link is waiting in memory.
+		showIssued(takeIssued(personId));
+		void refresh();
+	});
+
+	async function refresh() {
+		try {
+			const [people, personLinks, personDevices] = await Promise.all([
+				listPeople(),
+				listLinks(personId),
+				listDevices(personId)
+			]);
+			person = people.find((candidate) => candidate.id === personId) ?? null;
+			links = personLinks;
+			devices = personDevices;
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		}
+	}
+
+	function showIssued(link: IssuedLink | null) {
+		fresh = link;
+		qr = null;
+		copied = false;
+		if (link === null) return;
+		qrUrl(link.url)
+			.then((dataUri) => (qr = dataUri))
+			.catch(() => (qr = null));
+	}
+
+	async function makeLink() {
+		working = true;
+		error = '';
+		try {
+			showIssued(await issueLink(personId, person?.role === 'viewer' ? 'invite' : 'claim'));
+			await refresh();
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			working = false;
+		}
+	}
+
+	async function copyLink() {
+		if (fresh === null) return;
+		try {
+			await navigator.clipboard.writeText(fresh.url);
+		} catch {
+			// Older WebKit has no clipboard API in an insecure context; selecting the text is
+			// the fallback so the Steward can still copy by hand.
+			const field = document.querySelector<HTMLInputElement>('[data-testid="link-url"]');
+			field?.select();
+		}
+		copied = true;
+	}
+
+	async function signOutDevice(deviceId: string) {
+		revoking = deviceId;
+		error = '';
+		try {
+			await revokeDevice(deviceId);
+			await refresh();
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			revoking = '';
+		}
+	}
+</script>
+
+<main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
+	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
+		{strings.admin.back}
+	</a>
+
+	{#if error}
+		<p data-testid="admin-error">{error}</p>
+	{/if}
+
+	{#if person === null}
+		<p>{strings.admin.loading}</p>
+	{:else}
+		<header class="flex flex-col gap-1">
+			<h1 class="text-2xl font-semibold" data-testid="person-name">{person.display_name}</h1>
+			<p class="text-neutral-700">{roleLabel(person)}</p>
+		</header>
+	{/if}
+
+	<section class="flex flex-col gap-4">
+		<h2 class="text-xl font-semibold">{strings.admin.linkHeading}</h2>
+
+		{#if fresh}
+			<p>{strings.admin.linkExplain}</p>
+			<!-- A readonly input, not a <code> block: this is selectable and copyable on iOS. -->
+			<input
+				class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
+				type="text"
+				readonly
+				value={fresh.url}
+				data-testid="link-url"
+			/>
+			<button
+				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
+				onclick={copyLink}
+				data-testid="link-copy"
+			>
+				{copied ? strings.admin.copied : strings.admin.copy}
+			</button>
+			<p>{strings.admin.linkOnlyShownNow}</p>
+			{#if qr}
+				<img class="h-52 w-52" src={qr} alt={strings.admin.qrAlt} data-testid="link-qr" />
+			{/if}
+		{:else}
+			{#if links.length === 0}
+				<p>{strings.admin.linkNone}</p>
+			{:else}
+				<ul class="flex flex-col gap-2">
+					{#each links as link (link.id)}
+						<li data-testid="link-history-row">{linkStatusLabel(link)}</li>
+					{/each}
+				</ul>
+			{/if}
+			<!-- The warning is always visible, before the tap: this action cannot be undone,
+				 so a confirm dialog after the fact would be the wrong shape. -->
+			{#if links.length > 0}
+				<p>{strings.admin.reissueWarning}</p>
+			{/if}
+			<button
+				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
+				onclick={makeLink}
+				disabled={working}
+				data-testid={links.length > 0 ? 'link-reissue' : 'link-issue'}
+			>
+				{links.length > 0 ? strings.admin.reissue : strings.admin.issue}
+			</button>
+		{/if}
+	</section>
+
+	<section class="flex flex-col gap-4">
+		<h2 class="text-xl font-semibold">{strings.admin.devicesHeading}</h2>
+
+		{#if devices.length === 0}
+			<p data-testid="device-empty">{strings.admin.noDevices}</p>
+		{:else}
+			<ul class="flex flex-col gap-3">
+				{#each devices as device (device.id)}
+					<li
+						class="flex flex-col gap-2 rounded-xl border border-neutral-300 p-4"
+						data-testid="device-row"
+					>
+						<span class="text-lg">{device.label}</span>
+						<span class="text-neutral-700">{deviceStatusLabel(device)}</span>
+						{#if device.is_current}
+							<span>{strings.admin.revokeCurrent}</span>
+						{/if}
+						{#if device.revoked_at}
+							<span data-testid="device-revoked">{strings.admin.deviceRevoked}</span>
+						{:else}
+							<button
+								class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+								onclick={() => signOutDevice(device.id)}
+								disabled={revoking === device.id}
+								data-testid="device-revoke"
+							>
+								{revoking === device.id ? strings.admin.revoking : strings.admin.revoke}
+							</button>
+							<span class="text-neutral-700">{strings.admin.revokeExplain}</span>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+</main>
