@@ -93,6 +93,8 @@ All settings are read from the environment with the `EVERTOLD_` prefix.
 | `EVERTOLD_STATIC_DIR` | optional | unset | Directory of the built SPA (`frontend/build`) that the API serves in production. Unset, blank, or not a directory → the app serves the API only. |
 | `EVERTOLD_DEV_SEED` | optional | `0` | Dev only. Creates a Steward and a device session at boot so the API is usable before claim/invite links exist. **Never enable in production** — it mints a live credential whose value is public. |
 | `EVERTOLD_DEV_SESSION_TOKEN` | optional | `dev-steward-token` | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`. Changing it between boots seeds an *additional* Steward (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
+| `EVERTOLD_PURGE_ENABLED` | optional | `0` | Allows `purge_expired_trash` to hard-delete entries past the retention window. **Off in v1, and nothing schedules the job** — this is the single irreversible operation in the app. |
+| `EVERTOLD_PURGE_RETENTION_DAYS` | optional | `30` | How long trashed entries survive before that job would consider them expired. |
 
 ### Health check
 

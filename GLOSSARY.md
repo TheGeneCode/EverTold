@@ -66,6 +66,9 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Outbox** — locally queued writes made while offline, replayed idempotently on reconnect.
 - **Tombstone** — a sync record that tells other devices something was (soft-)deleted.
 - **Cursor** — the per-device high-water mark for incremental sync pulls.
+- **Rev** — a per-row revision number drawn from one server-wide counter and stamped on
+  every write to a syncable row. Strictly increasing, so a device asks for "everything
+  above my cursor". Not a version count: a single save consumes one rev per row it touches.
 
 ## Life facts
 

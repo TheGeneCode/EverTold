@@ -60,6 +60,32 @@ one bullet per rule, with the reason. Later plans must respect these.
   exist but no migration reflects them yet, so `create_all` and `alembic upgrade head` produce
   different schemas until then.
 
+## From data-model-api-core phase 6 (hardening, purge stub)
+
+- **`jobs/purge.py::purge_expired_trash` is the only hard-delete path for entries** and is
+  disabled by default (`EVERTOLD_PURGE_ENABLED=0`). Nothing schedules it in v1 — wiring it to
+  APScheduler is a later, deliberate ops decision. The flag check lives *inside* the function
+  so a future scheduler can call it unconditionally. The cutoff comparison is strictly `<`,
+  so an entry trashed exactly at the retention edge is kept.
+- **The purge commits per entry, not per batch.** QA found that a single incoming reference
+  (`Prompt.about_entry_id` — reachable whenever a family answers a follow-up prompt about a
+  memory that later ages out) raised `IntegrityError` and rolled back the *entire* run, so a
+  scheduled job would have silently stopped purging forever. Each entry now gets its own
+  transaction, its referencing pointers are cleared first (`_detach_references`), and an
+  unexpected failure logs and skips that one row. **Any new FK pointing at `entry.id` must be
+  added to `_detach_references`.**
+- **`purge_retention_days` is bounded `1..36500`.** 0 or negative made the cutoff land on or
+  after "now" — trash deleted the instant the job ran, voiding the 30-day promise on a typo —
+  and an unbounded value overflowed `timedelta`. Bound any future duration setting the same way.
+- **`tests/test_visibility_property.py` holds a second, independent implementation of the
+  visibility rule**, written from the ARCHITECTURE prose rather than from `visibility.py`. If
+  you change the predicate, change the oracle from the doc too — never by copying the SQL, or
+  the two can agree while both being wrong. It asserts set *equality*, so it catches
+  over-hiding as well as leaks.
+- **A Steward's grant confers no reads.** Being in the default audience is what makes an entry
+  visible, so most entries answer 404 (not 403) to a Steward — the 403/404 split turns on
+  visibility, not on role. Corrected against the phase-6 plan's own table, which assumed 403.
+
 ## From data-model-api-core phase 5 (entry service + REST API)
 
 - **All entry writes go through `journals/service.py`** — the MVP phase-5 sync push path

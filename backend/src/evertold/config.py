@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     static_dir: Path | None = None
     session_cookie_name: str = "evertold_session"
+    # The only hard-delete path for entries. Off in v1; nothing schedules it.
+    purge_enabled: bool = False
+    # Bounded deliberately: 0 or a negative value would make "trash" mean "delete now",
+    # silently voiding the 30-day promise on a typo, and an unbounded value overflows
+    # timedelta. The ceiling is 100 years — far past any real retention policy.
+    purge_retention_days: int = Field(default=30, ge=1, le=36_500)
     # Dev convenience only: real session and link-token creation is MVP phase 3.
     dev_seed: bool = False
     dev_session_token: str = "dev-steward-token"

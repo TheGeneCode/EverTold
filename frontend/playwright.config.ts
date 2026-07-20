@@ -23,7 +23,12 @@ export default defineConfig({
 	// e2e runs against uvicorn serving the built SPA — the exact production shape the
 	// container uses — not the Vite dev server.
 	webServer: {
-		command: 'uv run --project ../backend uvicorn evertold.main:app --port 8173',
+		// Migrate before serving, exactly as scripts/entrypoint.sh does in production.
+		// Without this the e2e server runs on an empty database: health degrades to a null
+		// schema_revision and any future entry-driven scenario would have no tables at all.
+		command:
+			'uv run --project ../backend alembic -c ../backend/alembic.ini upgrade head && ' +
+			'uv run --project ../backend uvicorn evertold.main:app --port 8173',
 		port: 8173,
 		reuseExistingServer: false,
 		env: {

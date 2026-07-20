@@ -2,6 +2,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from evertold.config import Settings, get_settings
 
@@ -89,3 +90,61 @@ def test_static_dir_reads_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     settings = get_settings()
 
     assert settings.static_dir == tmp_path / "static"
+
+
+def test_purge_defaults_are_off_and_thirty_days(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The only hard-delete path in v1 must be inert unless explicitly turned on."""
+    monkeypatch.delenv("EVERTOLD_PURGE_ENABLED", raising=False)
+    monkeypatch.delenv("EVERTOLD_PURGE_RETENTION_DAYS", raising=False)
+
+    settings = Settings()
+
+    assert settings.purge_enabled is False
+    assert settings.purge_retention_days == 30
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("true", True), ("1", True), ("false", False), ("0", False)],
+)
+def test_purge_enabled_env_var_bool_coercion(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+) -> None:
+    monkeypatch.setenv("EVERTOLD_PURGE_ENABLED", raw)
+
+    assert Settings().purge_enabled is expected
+
+
+def test_purge_retention_days_non_numeric_string_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No silent fallback: a typo'd env var must fail loudly at settings construction,
+    not surface later as a confusing `TypeError`/`OverflowError` inside the purge job."""
+    monkeypatch.setenv("EVERTOLD_PURGE_RETENTION_DAYS", "not-a-number")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("bad_value", ["0", "-5", "1000000000"])
+def test_purge_retention_days_out_of_range_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, bad_value: str
+) -> None:
+    """The retention window is bounded, for the same reason `EVERTOLD_STATIC_DIR=""` is.
+
+    0 or negative would make the cutoff land on or after "now", deleting trash the moment
+    the job ran and voiding the 30-day promise on a typo. A value past `timedelta`'s
+    ~999,999,999-day ceiling used to surface as an uncaught OverflowError inside the purge
+    job. Both now fail loudly at settings construction.
+    """
+    monkeypatch.setenv("EVERTOLD_PURGE_RETENTION_DAYS", bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("good_value", ["1", "30", "36500"])
+def test_purge_retention_days_accepts_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, good_value: str
+) -> None:
+    monkeypatch.setenv("EVERTOLD_PURGE_RETENTION_DAYS", good_value)
+
+    assert Settings().purge_retention_days == int(good_value)
