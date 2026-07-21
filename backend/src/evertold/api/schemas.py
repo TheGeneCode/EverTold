@@ -173,6 +173,29 @@ class AudienceOut(BaseModel):
     is_default: bool
 
 
+class JournalAudienceOut(BaseModel):
+    """An audience as the Journaler's own visibility picker sees it.
+
+    Deliberately leaner than `AudienceOut`: the elder picking who reads a story needs the
+    group's name, not its membership roster. Withholding `member_ids` keeps this
+    non-privileged route from becoming a way to enumerate people.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+
+
+class JournalReaderOut(BaseModel):
+    """A person the Journaler may share a single entry with."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    display_name: str
+
+
 class AudienceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 

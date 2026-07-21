@@ -3,6 +3,150 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From journaler-writing-experience phase 5 (e2e + axe sweep)
+
+- **The boot gate's answer goes stale the moment someone claims a link.** `+layout.svelte`
+  ran `decideLandingRoute` only inside the once-per-load boot effect, and `/join` runs while
+  the claimer is still *signed out* — so a freshly claimed Journaler tapping "Start writing"
+  (`goto('/')`) was stranded on the root health placeholder, the first screen they ever saw.
+  A second effect now re-checks `fetchAuthStatus()` on every arrival at `/`. **Any future
+  flow that ends by navigating to `/` relies on this**; do not fold it back into the boot
+  effect. Caught only because a spec followed the claim through to the app — the phase-4 note
+  about specs that create and never revisit, again.
+- **When phase 8 gives Viewers a screen, `routeFromRoot` needs a staleness check.** It awaits
+  `fetchMe()` + `listJournals()` before deciding, and does not re-check that the pathname is
+  still `/` when they resolve. A Viewer legitimately *stays* on `/` today, so nothing can
+  navigate away mid-flight and the race is unreachable — the moment there is somewhere for
+  them to go, a late response could yank them back. `e2e/viewer-landing.spec.ts` pins the
+  branch as it stands (QA-found: it was the one landing branch no spec exercised).
+- **Every route page sets its own `<title>` from `strings.titles`.** The app had none at all,
+  which axe reports as a *serious* `document-title` violation on every screen (WCAG 2.4.2) —
+  a screen-reader user hears the title before anything else. There is deliberately **no
+  fallback `<title>` in `app.html`**: it would sit alongside the page's own and win by
+  document order, so every screen would announce itself as "Evertold". A new route needs a
+  new `titles` entry.
+- **`playwright.config.ts` must raise `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` as well as the login
+  one.** Claim redemption has its own bucket (also 10/hour, also keyed on
+  `request.client.host`, which both projects share). Past ten claims per run the eleventh got
+  a 429 — and the claim page renders *any* `ApiError` as its ordinary "this link has already
+  been used" copy, so the failure looked exactly like a broken claim flow. **A new spec that
+  claims a link spends from that bucket**; a suite that suddenly shows "already used" on
+  links that were never opened has outgrown the number.
+- **`e2e/journaler.ts::signInAsNewJournaler` is how a spec becomes a Journaler** — Steward
+  creates them, then a **fresh `browser.newContext()`** claims the link, for the same reason
+  `claim.spec.ts` does it: one cookie jar cannot hold two identities. Each call makes its own
+  `uniqueName` Journaler, which is what keeps `fullyParallel` safe.
+- **Never `page.reload()` while the request under test is in flight** — a reload aborts every
+  pending fetch (`net::ERR_ABORTED`), so a poll-and-reload loop around a fire-and-forget save
+  kills the save it is waiting for and reports a phantom data-loss bug. Wait on
+  `page.waitForResponse` first, *then* reload.
+- **The `beforeNavigate` flush does reach the server**, and the spec now pins that. Note the
+  body arrives on the lazy `POST` (`createEntry` sends it), so even a `PATCH` lost to a hard
+  reload leaves the text safe; title and memory date would not be.
+- **`entry-body-read` is asserted with `textContent()`, not `toHaveText`.** Playwright
+  normalises whitespace for `toHaveText`, which would pass happily on a body whose paragraph
+  breaks had been collapsed — the exact regression `white-space: pre-wrap` exists to prevent.
+- **The axe sweep filters to `serious` and `critical` impact.** Asserting zero violations at
+  every level makes the gate noisy enough that people switch it off; this is the band where an
+  elder genuinely cannot use the screen. Do not widen it without a reason.
+- **The settings sheet closes on navigation** (`afterNavigate` in `(journaler)/+layout.svelte`).
+  Its own trash link navigates, `showModal()` makes everything behind a dialog inert, and the
+  layout survives navigation within the group — so left open it rendered the trash and then
+  refused every tap on it. Any future modal in a persistent layout needs the same.
+- **`/` is a page for no one, so `health.spec.ts` no longer asserts the health *screen*.** A
+  signed-in person is routed off it and a signed-out one never reaches it; the report is
+  asserted against `GET /api/health` instead, where it actually lives.
+
+## From journaler-writing-experience phase 4 (publish, visibility override, My Journal)
+
+- **"Picking individuals" is a UI state, not a visibility value** — `customMode` in
+  `VisibilityOverride.svelte`. Driving the checkbox list off `entry.visibility === 'custom'`
+  instead was a real bug (QA-found): tapping "Only the people I pick" ran the empty-selection
+  fallback, flipped the entry back to `private`, and thereby hid the very list it had just
+  opened, so custom sharing was unreachable in-product. **The fallback must never also close
+  the picking state.**
+- **`decideVisibility` (`journaler/visibilityChoice.ts`) owns every radio tap and checkbox
+  toggle**, and the component only applies its verdict. It is pure because a bug here shares a
+  memory with the wrong people in silence, and there is still no component test harness — do
+  not inline this logic back into the `.svelte` file to "simplify" it.
+- **`custom` with zero targets is never saved.** It would publish to nobody while the badge
+  claimed it was shared, so the decision falls back to `private` with
+  `strings.publish.emptyCustomFallback`. The fallback is **skipped when the entry is already
+  private** — a no-op PUT burns a rev and pushes a phantom change to every synced client (same
+  rule as the phase-5 idempotency tests).
+- **`custom → custom` always saves, `standing → standing` never does.** `set_visibility` is
+  replace-all, so a changed target set must reach the server even though the visibility value
+  did not change.
+- **The picker cannot pre-tick an entry's existing share targets** — the entry API returns no
+  share list, so selection starts empty and a fresh pick replaces the old set wholesale. If
+  pre-ticking is ever wanted, `EntryOut` needs the targets first; do not infer them client-side.
+- **The Journaler cannot use the Steward's audience listing.** `GET /journals/{id}/audiences`
+  and `/readers` (`api/journals.py`) are the read-only journaler-scoped counterparts, guarded by
+  the same `_require_journaler` as every entry write, so a foreign or unknown journal is **404,
+  not 403**. `list_journal_readers` returns **only `GrantRole.viewer` people** — a Steward's
+  grant confers no reads, and offering them as a share target would imply a permission that does
+  not exist.
+- **`SaveBar` flushes autosave *before* `publishEntry`**, so the text on screen is the text that
+  gets published. That ordering is load-bearing; see the phase-3 autosave rules below.
+- **The save confirmation never auto-hides** (§13) and trash appears on **no** editor surface
+  (§12) — it lives on the read view, visually separated from the edit action, and in the
+  settings trash view. There is no confirmation dialog before trashing, because the trash *is*
+  the undo.
+- **`entryBadge` ranks draft above visibility, and an ordinary standing entry gets no badge** —
+  badging the normal case would make it look like an exception. Pinned by tests.
+- **`pytest-xdist` is not installed**, so `pytest -n auto` (as several plan Verification blocks
+  say) fails outright. Use `just test-api`; the justfile is the entry point for every command.
+
+## From journaler-writing-experience phase 3 (editor: autosave + memory date)
+
+- **`createAutosave` has exactly two safety rules, and both are pinned by tests.** (1) `flush()`
+  *coalesces*, never cancels — a change landing during an in-flight save is queued and saved
+  after it settles, so the last keystroke always reaches the server. (2) A rejected `saveFn`
+  leaves the value **dirty** (re-queued) and sets `failed`; it is never marked saved. Phase 5
+  swaps `saveFn` for the Dexie outbox — **swap the callback, not the engine**, and do not
+  "simplify" either rule away.
+- **`dispose()` cancels the debounce timer only.** It does not flush and does not abort an
+  in-flight save, and the instance stays usable afterwards. Any caller that needs the value on
+  the server must `await flush()` itself — `EntryEditor` does this on blur, `beforeNavigate`,
+  and `visibilitychange`.
+- **`beforeNavigate` flushes fire-and-forget and must stay that way.** It cannot delay a
+  navigation, and UX-PRINCIPLES §11 forbids a `beforeunload` prompt outright. The localStorage
+  mirror is written *before* the network call precisely so a save that loses that race is still
+  recoverable on the next load. **Never add an unsaved-changes dialog to recover this case.**
+- **`visibilitychange → hidden` is the iOS app-switch signal.** Neither `unload` nor `pagehide`
+  fires dependably there. Any future screen holding unsaved state needs the same listener.
+- **All device-local storage goes through `safeStorage()` in `journaler/storage.ts`** — lifted
+  out of `prefs.ts` this phase, which now imports it. `draftCache` reads are *total*: a missing
+  key, malformed JSON, wrong-shape JSON, or a throwing `localStorage` all return `null`.
+  `isCachedDraft` shape-checks after `JSON.parse` because a partial object that merely parses
+  would put `undefined` into the editor's body.
+- **The server draft is created on the first change, never on mount**, and `ensureEntryId`
+  holds a single in-flight `creating` promise so two fast keystrokes cannot create two rows.
+  The cache key is captured *before* the create, so the `new` slot is the one cleared on the
+  first successful save.
+- **`parseYear` (`journaler/fields.ts`) accepts only `/^\d{4}$/` after trim** — a half-typed
+  "19" must never be saved as the year 19. `yearStart`/`yearEnd` expand a year to its full span
+  because `occurred_start` is a date column the timeline sorts on. **`yearStart(-5)` produces a
+  malformed string**; the regex makes it unreachable through the picker, and that boundary is
+  documented by a test rather than guarded. Add a guard if a non-UI caller ever appears.
+- **The memory date picker never blocks saving.** Switching mode emits immediately (a
+  precision with no value yet is legitimate); a *typed* value emits only once it parses; a
+  `range` with from > to is **swapped silently** rather than rejected (§12). `era_label` is
+  rebuilt on every emit, so any non-`era` mode clears it.
+- **Number inputs in the picker deliberately avoid `bind:value`** — Svelte coerces a bound
+  number input to `number | null`, which destroys the raw text and with it the "still being
+  typed" state. Props are snapshotted once with `untrack()`; that is also what keeps
+  `svelte-check` at zero `state_referenced_locally` warnings, which the lint gate requires.
+- **`autocorrect` is spread in as an object** (`{...AUTOCORRECT}`) because it is a real iOS
+  Safari attribute absent from Svelte's HTML typings. Do not drop it to satisfy the type
+  checker — someone is typing a long memory on a phone keyboard.
+- **The `/write` placeholder seam is retired.** `(journaler)/+layout.svelte` and Home now use
+  `resolve('/write')`; the `eslint-disable svelte/no-navigation-without-resolve` blocks are
+  gone. `/journal` still carries its seam — **phase 4 must delete it the same way.**
+- **There is still no component test harness** (Vitest runs in the `node` environment). Every
+  new pure module gets a unit test; `.svelte` behaviour is phase 5's Playwright job. Stub
+  `localStorage`/`document` with `vi.stubGlobal` — see `prefs.test.ts` / `draftCache.test.ts`.
+
 ## From journaler-writing-experience phase 2 (Journaler shell + Home)
 
 - **The `(journaler)` tab bar links `/write` and `/journal` with a raw `href` + an

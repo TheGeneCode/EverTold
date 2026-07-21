@@ -12,6 +12,39 @@ export interface Journal {
 	created_at: string;
 }
 
+/** Mirrors `JournalAudienceOut`. Leaner than the Steward's `AdminAudience` on purpose. */
+export interface JournalAudience {
+	id: string;
+	name: string;
+}
+
+/** Mirrors `JournalReaderOut`. */
+export interface JournalReader {
+	id: string;
+	display_name: string;
+}
+
 export function listJournals(fetchFn?: typeof fetch): Promise<Journal[]> {
 	return request<Journal[]>('/journals', { fetchFn });
+}
+
+/**
+ * The groups the Journaler can share an entry with.
+ *
+ * Not `listAudiences` from `$lib/api/admin.ts` — every `/admin` route is Steward-only, so
+ * the Journaler would get a 403 from their own visibility picker.
+ */
+export function listJournalAudiences(
+	journalId: string,
+	fetchFn?: typeof fetch
+): Promise<JournalAudience[]> {
+	return request<JournalAudience[]>(`/journals/${journalId}/audiences`, { fetchFn });
+}
+
+/** The individual people the Journaler can share an entry with. */
+export function listJournalReaders(
+	journalId: string,
+	fetchFn?: typeof fetch
+): Promise<JournalReader[]> {
+	return request<JournalReader[]>(`/journals/${journalId}/readers`, { fetchFn });
 }

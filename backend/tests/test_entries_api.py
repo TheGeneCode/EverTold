@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from evertold.journals import service
-from evertold.models import EntryShare, Journal, Person
+from evertold.models import EntryShare, GrantRole, Journal, Person
 
 
 @dataclass
@@ -304,9 +304,7 @@ def test_list_entries_written_order_respects_date_filters(
 ) -> None:
     """`order=written` must compose with `occurred_from`/`occurred_to`, which still
     filter on `occurred_start` regardless of which column decides the sort."""
-    in_range = _create(
-        client, owned.journal.id, body="in range", occurred_start="1970-01-01"
-    )
+    in_range = _create(client, owned.journal.id, body="in range", occurred_start="1970-01-01")
     _create(client, owned.journal.id, body="out of range", occurred_start="2020-01-01")
 
     listed = client.get(
@@ -338,9 +336,7 @@ def test_list_entries_written_order_hides_drafts_and_private_from_viewer(
     assert [e["id"] for e in listed] == [standing["id"]]
 
 
-def test_list_entries_written_order_ties_break_by_id_desc(
-    app_db: Session, owned: Fixture
-) -> None:
+def test_list_entries_written_order_ties_break_by_id_desc(app_db: Session, owned: Fixture) -> None:
     """Two entries written in the same second must still sort deterministically:
     `Entry.id` (UUIDv7, time-ordered) is the tiebreak, not insertion order or created_at
     alone -- `created_at` is only second-resolution in the sort's intent."""
@@ -377,3 +373,293 @@ def test_list_as_viewer_hides_drafts_and_private(
     listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
 
     assert [e["id"] for e in listed] == [standing["id"]]
+
+
+# --- draft -> publish -> visibility -> trash transitions -------------------------------
+# These lock the state machine the journaler screens drive. Each screen assumes one of
+# these outcomes, so a regression here breaks the writing experience, not just a route.
+
+
+def test_publish_moves_draft_to_published(client: TestClient, owned: Fixture) -> None:
+    draft = _create(client, owned.journal.id, body="the barn fire")
+
+    response = client.post(f"/api/entries/{draft['id']}/publish")
+
+    assert response.status_code == 200, response.text
+    published = response.json()
+    assert published["status"] == "published"
+    # Publishing shares to the standing audience; it never silently changes who can read.
+    assert published["visibility"] == "standing"
+
+
+def test_publish_rejects_a_trashed_entry(client: TestClient, owned: Fixture) -> None:
+    draft = _create(client, owned.journal.id, body="in the trash")
+    client.post(f"/api/entries/{draft['id']}/trash")
+
+    response = client.post(f"/api/entries/{draft['id']}/publish")
+
+    assert response.status_code == 409
+
+
+def test_visibility_override_to_private_after_publish(client: TestClient, owned: Fixture) -> None:
+    draft = _create(client, owned.journal.id, body="second thoughts")
+    client.post(f"/api/entries/{draft['id']}/publish")
+
+    response = client.put(
+        f"/api/entries/{draft['id']}/visibility",
+        json={"visibility": "private", "audience_ids": [], "person_ids": []},
+    )
+
+    assert response.status_code == 200, response.text
+    entry = response.json()
+    # Changing the audience is not un-publishing: it stays published, merely unshared.
+    assert entry["status"] == "published"
+    assert entry["visibility"] == "private"
+
+
+def test_visibility_non_custom_rejects_targets(client: TestClient, owned: Fixture) -> None:
+    entry = _create(client, owned.journal.id, body="mismatched")
+
+    response = client.put(
+        f"/api/entries/{entry['id']}/visibility",
+        json={"visibility": "private", "audience_ids": ["some-audience"], "person_ids": []},
+    )
+
+    assert response.status_code == 422
+
+
+def test_trash_round_trip_preserves_the_body(client: TestClient, owned: Fixture) -> None:
+    """`test_trash_restore_cycle` covers the lifecycle flags; this covers the text itself.
+
+    Memories are sacred (CLAUDE.md): a trash round-trip must not touch a character, and
+    the trash view is the only place the writer can get an entry back.
+    """
+    body = "the orchard in 1962\n\nwe picked apples until it got dark"
+    entry = _create(client, owned.journal.id, title="The orchard", body=body)
+    client.post(f"/api/entries/{entry['id']}/publish")
+
+    client.post(f"/api/entries/{entry['id']}/trash")
+    trashed = client.get(f"/api/journals/{owned.journal.id}/entries?status=trashed").json()
+    assert [item["id"] for item in trashed] == [entry["id"]]
+
+    restored = client.post(f"/api/entries/{entry['id']}/restore").json()
+
+    assert restored["body"] == body
+    assert restored["title"] == "The orchard"
+
+
+def test_journal_audiences_visible_to_the_journaler(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """The visibility picker's data source. The Steward-only `/admin` listing 403s for a
+    Journaler, so this non-privileged route is what the elder's picker actually reads."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="close family")
+
+    response = client.get(f"/api/journals/{owned.journal.id}/audiences")
+
+    assert response.status_code == 200, response.text
+    assert [item["name"] for item in response.json()] == ["close family"]
+    # Names only: this route must not become a way to enumerate who is in a group.
+    assert "member_ids" not in response.json()[0]
+
+
+def test_journal_readers_lists_viewers_only(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """A Steward holds a grant to administer the journal, not to read it — offering them
+    as a share target would misrepresent what the Steward is for."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    steward = make_person(app_db, name="steward")
+    make_grant(app_db, owned.journal, steward, role=GrantRole.steward)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/readers")
+
+    assert response.status_code == 200, response.text
+    assert [item["display_name"] for item in response.json()] == ["viewer"]
+
+
+def test_journal_audiences_hidden_from_a_viewer(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """A Viewer can read the journal but never sets visibility, so the picker's data is
+    not theirs. They hold a grant, so the guard tells them it is not their journal."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    login_as(client, app_db, viewer)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/audiences")
+
+    assert response.status_code == 403
+
+
+def test_journal_audiences_of_a_foreign_journal_are_not_found(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """No existence oracle: a journal the caller has no grant on is indistinguishable
+    from one that does not exist."""
+    stranger = make_person(app_db, name="stranger")
+    other = make_journal(app_db, stranger)
+
+    response = client.get(f"/api/journals/{other.id}/audiences")
+
+    assert response.status_code == 404
+
+
+def test_journal_audiences_of_a_nonexistent_journal_are_not_found(
+    client: TestClient, owned: Fixture
+) -> None:
+    """A different branch of `_require_journaler` than the foreign-journal case above:
+    `session.get` returns None outright rather than finding a journal with no grant."""
+    response = client.get("/api/journals/does-not-exist/audiences")
+
+    assert response.status_code == 404
+
+
+def test_journal_readers_hidden_from_a_viewer(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Same guard as the audiences route: a Viewer holds a grant, so they are told this
+    is not their journal rather than getting a no-oracle 404."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    login_as(client, app_db, viewer)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/readers")
+
+    assert response.status_code == 403
+
+
+def test_journal_readers_of_a_foreign_journal_are_not_found(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    stranger = make_person(app_db, name="stranger")
+    other = make_journal(app_db, stranger)
+
+    response = client.get(f"/api/journals/{other.id}/readers")
+
+    assert response.status_code == 404
+
+
+def test_journal_readers_of_a_nonexistent_journal_are_not_found(
+    client: TestClient, owned: Fixture
+) -> None:
+    response = client.get("/api/journals/does-not-exist/readers")
+
+    assert response.status_code == 404
+
+
+def test_journal_readers_empty_when_only_a_steward_holds_a_grant(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """A Steward's grant is administrative, not a reading grant — it must never surface
+    as a share target, and an all-Steward journal must return an empty list, not 404 or
+    a crash."""
+    steward = make_person(app_db, name="steward")
+    make_grant(app_db, owned.journal, steward, role=GrantRole.steward)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/readers")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+
+def test_journal_audiences_empty_when_none_exist(client: TestClient, owned: Fixture) -> None:
+    """A fresh journal with no groups yet must return an empty list, not 404 or a crash —
+    the picker's "no groups yet" copy depends on getting `[]` back, not an error."""
+    response = client.get(f"/api/journals/{owned.journal.id}/audiences")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+
+def test_journal_audiences_ordered_by_name_not_creation_order(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """The service sorts by `Audience.name`; creating them out of alphabetical order is
+    the only way a creation-order regression (e.g. sorting by `created_at` instead) would
+    show up in a test."""
+    make_audience(app_db, owned.journal, [], name="Zebras")
+    make_audience(app_db, owned.journal, [], name="Alpacas")
+    make_audience(app_db, owned.journal, [], name="Marmots")
+
+    response = client.get(f"/api/journals/{owned.journal.id}/audiences")
+
+    assert response.status_code == 200, response.text
+    assert [item["name"] for item in response.json()] == ["Alpacas", "Marmots", "Zebras"]
+
+
+def test_journal_audiences_of_one_journal_never_include_another_journals(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """The lone-audience fixture in `test_journal_audiences_visible_to_the_journaler` can't
+    tell a correct `journal_id` filter from a missing one — there is only ever one row to
+    return either way. A second journal's audience makes that filter's absence visible."""
+    make_audience(app_db, owned.journal, [], name="mine")
+    other_journal = make_journal(app_db, owned.journaler, title="second journal")
+    make_audience(app_db, other_journal, [], name="not mine")
+
+    response = client.get(f"/api/journals/{owned.journal.id}/audiences")
+
+    assert response.status_code == 200, response.text
+    assert [item["name"] for item in response.json()] == ["mine"]
+
+
+def test_journal_audiences_hidden_from_a_steward_grant_caller(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """The journaler guard cares about ownership, not grant role: a Steward's grant is no
+    more a pass to the picker's data than a Viewer's is."""
+    steward = make_person(app_db, name="steward")
+    make_grant(app_db, owned.journal, steward, role=GrantRole.steward)
+    login_as(client, app_db, steward)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/audiences")
+
+    assert response.status_code == 403
+
+
+def test_journal_readers_ordered_by_display_name_not_creation_order(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    zed = make_person(app_db, name="Zed")
+    amy = make_person(app_db, name="Amy")
+    moe = make_person(app_db, name="Moe")
+    for person in (zed, amy, moe):
+        make_grant(app_db, owned.journal, person)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/readers")
+
+    assert response.status_code == 200, response.text
+    assert [item["display_name"] for item in response.json()] == ["Amy", "Moe", "Zed"]
+
+
+def test_journal_readers_of_one_journal_never_include_another_journals(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Same isolation concern as the audiences test above: a viewer granted on a second
+    journal must never leak into this journal's reader list."""
+    mine = make_person(app_db, name="mine")
+    make_grant(app_db, owned.journal, mine)
+    other_journal = make_journal(app_db, owned.journaler, title="second journal")
+    elsewhere = make_person(app_db, name="elsewhere")
+    make_grant(app_db, other_journal, elsewhere)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/readers")
+
+    assert response.status_code == 200, response.text
+    assert [item["display_name"] for item in response.json()] == ["mine"]
+
+
+def test_journal_readers_hidden_from_a_steward_grant_caller(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    steward = make_person(app_db, name="steward")
+    make_grant(app_db, owned.journal, steward, role=GrantRole.steward)
+    login_as(client, app_db, steward)
+
+    response = client.get(f"/api/journals/{owned.journal.id}/readers")
+
+    assert response.status_code == 403

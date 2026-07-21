@@ -92,17 +92,13 @@
 		<section class="mt-6">
 			<h3 class="text-lg font-semibold">{strings.settings.trashHeading}</h3>
 			<p class="mt-1 text-neutral-600">{strings.settings.trashExplain}</p>
-			<!-- Phase 4 builds the /journal trash view; the route does not resolve yet, so the
-				 typed resolve() cannot be used here. -->
-			<!-- eslint-disable svelte/no-navigation-without-resolve -->
 			<a
 				class="mt-2 inline-flex min-h-touch items-center underline"
-				href="/journal?view=trash"
+				href="{resolve('/journal')}?view=trash"
 				data-testid="settings-trash-link"
 			>
 				{strings.settings.trashOpen}
 			</a>
-			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		</section>
 
 		<button

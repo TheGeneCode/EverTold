@@ -247,12 +247,20 @@ content.
 | `GET` | `/api/journals` | Journals you write or have been granted |
 | `POST` | `/api/journals/{journal_id}/entries` | Create an entry (always starts as a draft) → `201` |
 | `GET` | `/api/journals/{journal_id}/entries` | List visible entries; filters below |
+| `GET` | `/api/journals/{journal_id}/audiences` | Journaler-only: group names for the visibility picker |
+| `GET` | `/api/journals/{journal_id}/readers` | Journaler-only: people (viewer grants only) who can be named on one entry |
 | `GET` | `/api/entries/{entry_id}` | One entry |
 | `PATCH` | `/api/entries/{entry_id}` | Edit `title`/`body`/`occurred_*`/`era_label`; only fields you send change |
 | `POST` | `/api/entries/{entry_id}/publish` | Draft → published (idempotent) |
 | `PUT` | `/api/entries/{entry_id}/visibility` | Set visibility, replacing all shares |
 | `POST` | `/api/entries/{entry_id}/trash` | Soft-delete (idempotent) |
 | `POST` | `/api/entries/{entry_id}/restore` | Restore from trash (idempotent) |
+
+The two listing routes above are read-only and exist because the Steward's `/api/admin/...`
+audience routes are privilege-gated, while the Journaler is the only person who ever sets an
+entry's visibility. They answer `404` (never `403`) for a journal you do not write, and
+`/readers` lists **viewer grants only** — a Steward's grant administers a journal, it does not
+read it.
 
 List filters (all optional, all combinable): `status=draft|published|trashed` (omitted means
 everything except the trash), `visibility=standing|private|custom`, and `occurred_from` /
@@ -321,17 +329,57 @@ bottom tab bar, a settings sheet, and the "Need help? Call ⟨Steward⟩" footer
 [`/api/auth/help-contact`](#accounts-and-sessions)) that every writing screen inherits. A
 signed-in person who lands on `/` is routed by `decideLandingRoute`: a Steward to `/admin`,
 someone who writes a journal to `/home`, and anyone else (a Viewer, whose screens arrive in a
-later phase) is left on `/`.
+later phase) is left on `/`. That decision is re-made whenever someone arrives at `/`, not
+only on first load — claiming a link ends there, and at first load the claimer was still
+signed out.
 
 | Route | What it is for |
 |---|---|
 | `/home` | The Journaler's landing screen: a greeting, the question slot (filled with real prompts in a later phase), and one big "Write something" action. |
+| `/write` | The editor, for a story that does not exist yet. |
+| `/entries/[id]/edit` | The same editor, opened on a story already written. |
+| `/journal` | My Journal: every story newest-written first, each with its badge. `?view=trash` shows the trash instead. |
+| `/entries/[id]` | One story, read as written — paragraph breaks intact — with the way to change it, and, well away from it, the way to move it to the trash. |
 
 **Larger text.** The settings sheet holds a Normal/Larger text-size toggle. The choice is
 stored in `localStorage` (never server-side — it belongs to the device someone reads on) and
 applied by toggling one `data-text-size="xl"` attribute on `<html>`, which rescales the whole
 rem-based type scale. It takes effect instantly and survives a reload with no network round
-trip. The `/write` and `/journal` tabs are wired to routes that later phases build.
+trip. The sheet is also the only way into the trash.
+
+**Writing and autosave.** There is no Save button and no unsaved-changes dialog, anywhere.
+Typing starts a short quiet period; when it elapses the story is written to the server, and a
+small chip says "Saving…" and then "Saved". It also saves when a field loses focus, when the
+screen is navigated away from, and when the app is switched away from on a phone. The story is
+mirrored to `localStorage` **before** each request goes out, so a save that never lands is
+recovered on the next load rather than lost. A failed save says so quietly and keeps trying —
+it never interrupts with a dialog. The first keystroke (not opening the screen) is what creates
+the story, so opening `/write` and backing out leaves nothing behind.
+
+**When did this happen?** A memory rarely comes with a date attached, so the editor asks in
+five ways and accepts any of them: *I'm not sure* (the default), a particular day, a year,
+between two years, or a time in my life. The last one offers decade shortcuts today and real
+life stages once birth year is known in a later phase. Two years entered backwards are simply
+swapped. Nothing here can ever block a save.
+
+**Saving and who can read it.** "Save" publishes the story to whoever the journal's standing
+group is, and says so in plain words: *"Saved. Your family can read this."* One control under
+that message flips it — *Keep this private* / *Let my family read this* — and a second, quieter
+link opens the full picker (everyone, only me, or only the people I pick). Picking nobody is
+never saved as "shared with nobody": it falls back to private and says why.
+
+**Nothing is ever deleted.** A story is moved to the trash from its read view, deliberately far
+from the button that opens it for editing, and with no confirmation dialog — the trash *is* the
+undo, and it holds for 30 days. Restoring returns the story byte-for-byte.
+
+**Proving all of it.** `.svelte` components have no unit harness in this project, so the
+guarantees that only exist in a browser are covered by Playwright across both a desktop and an
+iPhone viewport: autosave surviving a reload, navigating away mid-sentence without a prompt and
+without losing text, publish and the private override committing server-side, and trash →
+restore returning an identical body. `frontend/e2e/a11y.spec.ts` runs axe-core over ten screen
+states and fails on any serious or critical violation, and checks the two rules axe cannot —
+every bottom tab at least 48px tall, and the editor's type at least 16px so iOS Safari does not
+zoom the viewport when the writer taps into it.
 
 ### Production shape
 

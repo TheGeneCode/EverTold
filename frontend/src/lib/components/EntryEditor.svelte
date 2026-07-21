@@ -1,0 +1,193 @@
+<script lang="ts">
+	import { onMount, untrack } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
+	import { createEntry, patchEntry, type Entry } from '$lib/api/entries';
+	import MemoryDatePicker from '$lib/components/MemoryDatePicker.svelte';
+	import SaveBar from '$lib/components/SaveBar.svelte';
+	import { createAutosave, type AutosaveStatus } from '$lib/journaler/autosave';
+	import { clearDraft, draftKey, readDraft, writeDraft } from '$lib/journaler/draftCache';
+	import type { EntryFields, MemoryDate } from '$lib/journaler/fields';
+	import { strings } from '$lib/strings';
+
+	let { entry = null, journalId }: { entry?: Entry | null; journalId: string } = $props();
+
+	// The editor takes ownership of the text the moment it mounts: from here on the autosave
+	// engine is the only writer, so the prop is a starting point and never a live source.
+	// `untrack` states that intent rather than leaving it to be inferred.
+	const seed = untrack(() => entry);
+
+	let entryId = $state<string | null>(seed?.id ?? null);
+	let title = $state(seed?.title ?? '');
+	let body = $state(seed?.body ?? '');
+	let memoryDate = $state<MemoryDate>({
+		occurred_precision: seed?.occurred_precision ?? 'unknown',
+		occurred_start: seed?.occurred_start ?? null,
+		occurred_end: seed?.occurred_end ?? null,
+		era_label: seed?.era_label ?? null
+	});
+	let saveStatus = $state<AutosaveStatus>('idle');
+	// The last entry the server confirmed. The save bar publishes *this* row, so it has to
+	// survive the lazy create — before the first change there is nothing to publish.
+	let current = $state<Entry | null>(seed);
+
+	/** Serialises draft creation: two fast keystrokes must not create two entry rows. */
+	let creating: Promise<string> | null = null;
+
+	// `autocorrect` is a real, useful attribute on iOS Safari but is absent from Svelte's HTML
+	// typings, so it is spread in rather than dropped. Turning it off would be a disservice to
+	// someone typing a long memory on a phone keyboard.
+	const AUTOCORRECT = { autocorrect: 'on' };
+
+	function fields(): EntryFields {
+		return {
+			// An untouched title is absent, not empty — the column is nullable and "" would render
+			// as a blank heading rather than falling back to the body's first words.
+			title: title.trim() === '' ? null : title,
+			body,
+			...memoryDate
+		};
+	}
+
+	async function ensureEntryId(value: EntryFields): Promise<string> {
+		if (entryId !== null) return entryId;
+		if (creating === null) {
+			// Created on the first change rather than on mount, so tapping Write and backing out
+			// leaves no empty rows behind.
+			creating = createEntry(journalId, { body: value.body })
+				.then((created) => {
+					entryId = created.id;
+					current = created;
+					return created.id;
+				})
+				.finally(() => {
+					creating = null;
+				});
+		}
+		return creating;
+	}
+
+	const autosave = createAutosave<EntryFields>({
+		saveFn: async (value) => {
+			// The local mirror is written *before* the network call on purpose: if the request never
+			// lands, the text is already on disk and a reload recovers it.
+			const key = draftKey(entryId);
+			writeDraft(key, { entryId, title: value.title, body: value.body, savedAt: Date.now() });
+			const id = await ensureEntryId(value);
+			current = await patchEntry(id, value);
+			clearDraft(key);
+		},
+		onStatus: (next) => (saveStatus = next)
+	});
+
+	function change(): void {
+		autosave.change(fields());
+	}
+
+	function onMemoryDateChange(value: MemoryDate): void {
+		memoryDate = value;
+		change();
+	}
+
+	onMount(() => {
+		restoreCachedDraft();
+
+		// visibilitychange is the only reliable signal on iOS when someone switches apps: neither
+		// unload nor pagehide fires dependably there. Never `beforeunload` with a prompt —
+		// UX-PRINCIPLES §11 forbids the unsaved-changes dialog outright.
+		const onHide = () => {
+			if (document.visibilityState === 'hidden') void autosave.flush();
+		};
+		document.addEventListener('visibilitychange', onHide);
+		return () => {
+			document.removeEventListener('visibilitychange', onHide);
+			autosave.dispose();
+		};
+	});
+
+	// Fire-and-forget: flush cannot delay the navigation, but the local mirror was written before
+	// the request went out, so a save that loses the race is still recoverable on the next load.
+	beforeNavigate(() => {
+		void autosave.flush();
+	});
+
+	/**
+	 * A cached draft that is newer than what the server last told us about wins, because it is by
+	 * definition text that never reached the server. It is restored into the fields and marked
+	 * dirty immediately so it re-saves; it is never discarded silently.
+	 */
+	function restoreCachedDraft(): void {
+		const cached = readDraft(draftKey(entryId));
+		if (cached === null) return;
+
+		const serverTime = seed == null ? 0 : Date.parse(seed.updated_at);
+		if (!Number.isNaN(serverTime) && cached.savedAt <= serverTime) return;
+
+		title = cached.title ?? '';
+		body = cached.body;
+		change();
+	}
+
+	const statusText = $derived(
+		{
+			idle: strings.editor.savingIdle,
+			pending: strings.editor.savingPending,
+			saved: strings.editor.savingSaved,
+			failed: strings.editor.savingFailed
+		}[saveStatus]
+	);
+</script>
+
+<div data-testid="entry-editor">
+	<!-- aria-live="polite" so the chip is announced without stealing focus, and it stays a chip:
+		 a failed save is a status, never a dialog (UX-PRINCIPLES §13). -->
+	<p class="min-h-6 text-neutral-600" aria-live="polite" data-testid="save-status">{statusText}</p>
+
+	<label class="mt-2 flex flex-col gap-1">
+		<span>{strings.editor.titleLabel}</span>
+		<input
+			type="text"
+			class="min-h-touch w-full rounded-xl border border-neutral-400 px-3 text-lg"
+			placeholder={strings.editor.titlePlaceholder}
+			bind:value={title}
+			oninput={change}
+			onblur={() => void autosave.flush()}
+			data-testid="entry-title"
+		/>
+	</label>
+
+	<label class="mt-4 flex flex-col gap-1">
+		<span>{strings.editor.bodyLabel}</span>
+		<!-- The 1.125rem floor is not decoration: below 16px iOS Safari zooms the viewport on
+			 focus and the writer loses their place mid-sentence. No formatting toolbar — v1
+			 entries are plain paragraphs. -->
+		<textarea
+			class="min-h-[50vh] w-full rounded-xl border border-neutral-400 p-3 text-lg leading-relaxed"
+			style="font-size: 1.125rem"
+			placeholder={strings.editor.bodyPlaceholder}
+			autocapitalize="sentences"
+			spellcheck="true"
+			{...AUTOCORRECT}
+			bind:value={body}
+			oninput={change}
+			onblur={() => void autosave.flush()}
+			data-testid="entry-body"></textarea>
+	</label>
+
+	<MemoryDatePicker
+		precision={memoryDate.occurred_precision}
+		start={memoryDate.occurred_start}
+		end={memoryDate.occurred_end}
+		eraLabel={memoryDate.era_label}
+		birthYear={null}
+		onchange={onMemoryDateChange}
+	/>
+
+	<div data-testid="entry-save-bar-slot">
+		<SaveBar
+			entry={current}
+			{journalId}
+			onsaved={(updated) => (current = updated)}
+			flush={() => autosave.flush()}
+		/>
+	</div>
+</div>

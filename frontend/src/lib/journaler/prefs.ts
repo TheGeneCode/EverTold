@@ -3,22 +3,11 @@
  * property of the device someone reads on, and an elder must never wait on a network round
  * trip to make words bigger.
  */
+import { safeStorage } from '$lib/journaler/storage';
+
 export type TextSize = 'normal' | 'xl';
 
 const STORAGE_KEY = 'evertold.textSize';
-
-/**
- * Storage can throw outright — Safari private mode, and any browser with site data blocked.
- * A thrown preference must never take the app down, so every access is guarded and the
- * failure degrades to the default.
- */
-function safeStorage(): Storage | null {
-	try {
-		return typeof localStorage === 'undefined' ? null : localStorage;
-	} catch {
-		return null;
-	}
-}
 
 export function readTextSize(): TextSize {
 	try {

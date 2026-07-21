@@ -3,14 +3,29 @@ import { signInAsSteward } from './steward';
 
 test.describe.configure({ mode: 'serial' });
 
-test('renders live health data from the API', async ({ page }) => {
-	// `/` is behind the boot gate now, so a signed-out visitor never reaches this page —
-	// they are sent to /setup or /login. Signing in first is what the real path looks like.
+test('the API reports live health', async ({ request }) => {
+	// The root screen used to carry this assertion, but `/` is now a page for no one: every
+	// signed-in person is routed off it (see the next test), and signed-out visitors never
+	// get there at all. The report itself is still the deploy smoke signal, so it is asserted
+	// where it actually lives.
+	const response = await request.get('/api/health');
+
+	expect(response.ok()).toBe(true);
+	const report = await response.json();
+	expect(report.status).toBe('ok');
+	expect(report.version).toBe('0.1.0');
+	expect(report.database.connected).toBe(true);
+	// WAL is not a detail: without it the family's journal loses its concurrency guarantees.
+	expect(report.database.journal_mode).toBe('wal');
+	expect(report.database.schema_revision).not.toBeNull();
+});
+
+test('a signed-in steward is taken to their own screen, not the root page', async ({ page }) => {
 	await signInAsSteward(page);
 
 	await page.goto('/');
-	await expect(page.getByTestId('health-headline')).toContainText('Evertold v0.1.0');
-	await expect(page.getByTestId('health-detail')).toContainText('Your memories are stored safely.');
+
+	await expect(page).toHaveURL(/\/admin$/);
 });
 
 test('a signed-out visitor is sent to sign in rather than seeing the app', async ({ browser }) => {
@@ -36,10 +51,9 @@ test('deep links fall back to the SPA shell', async ({ page }) => {
 	expect(response?.status()).toBe(200);
 	await expect(page.locator('link[href*="_app/immutable"]').first()).toBeAttached();
 
-	// Prove the booted app really is Evertold: client-side navigation reaches the page.
+	// Prove the booted app really is Evertold: signing in reaches a real screen of it.
 	await signInAsSteward(page);
-	await page.goto('/');
-	await expect(page.getByTestId('health-headline')).toBeVisible();
+	await expect(page.getByTestId('admin-add-journaler')).toBeVisible();
 });
 
 test('unknown API paths stay JSON 404s', async ({ request }) => {

@@ -54,6 +54,8 @@
 	}
 </script>
 
+<svelte:head><title>{strings.titles.join}</title></svelte:head>
+
 <main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
 	{#if phase === 'working'}
 		<p data-testid="join-working">{strings.join.working}</p>

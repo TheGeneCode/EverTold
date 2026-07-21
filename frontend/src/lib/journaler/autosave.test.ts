@@ -83,7 +83,9 @@ describe('createAutosave flush', () => {
 
 	it('does not drop a change that lands during an in-flight save', async () => {
 		const deferreds: Array<Deferred<unknown>> = [];
-		const saveFn = vi.fn((_value: string) => {
+		// The signature is declared rather than inferred from the implementation, so the argument
+		// assertions below stay type-checked without an unused parameter.
+		const saveFn = vi.fn<(value: string) => Promise<unknown>>(() => {
 			const d = deferred<unknown>();
 			deferreds.push(d);
 			return d.promise;
@@ -158,5 +160,164 @@ describe('createAutosave dispose', () => {
 		await vi.advanceTimersByTimeAsync(DEFAULT_DELAY_MS);
 
 		expect(saveFn).not.toHaveBeenCalled();
+	});
+
+	it('is a no-op when nothing was ever pending', () => {
+		const saveFn = vi.fn().mockResolvedValue(undefined);
+		const autosave = createAutosave<string>({ saveFn });
+
+		expect(() => autosave.dispose()).not.toThrow();
+		expect(autosave.status()).toBe('idle');
+	});
+
+	it('does not stop a save already in flight, and a later change still schedules normally', async () => {
+		const d = deferred<unknown>();
+		const saveFn = vi.fn().mockReturnValue(d.promise);
+		const autosave = createAutosave<string>({ saveFn });
+
+		autosave.change('x');
+		const flushed = autosave.flush(); // 'x' is now in flight
+		await Promise.resolve();
+
+		// dispose() only clears the debounce timer; it deliberately does not touch the in-flight
+		// save (per the doc comment: "callers that need the value saved must await flush() first").
+		autosave.dispose();
+		d.resolve(undefined);
+		await flushed;
+
+		expect(saveFn).toHaveBeenCalledTimes(1);
+		expect(autosave.status()).toBe('saved');
+
+		// dispose() does not permanently disable the instance — a subsequent change still debounces
+		// and saves normally.
+		autosave.change('y');
+		await vi.advanceTimersByTimeAsync(DEFAULT_DELAY_MS);
+		expect(saveFn).toHaveBeenNthCalledWith(2, 'y');
+	});
+});
+
+describe('createAutosave overlapping flush calls', () => {
+	it('calling flush() twice back-to-back saves the pending value exactly once', async () => {
+		const saveFn = vi.fn().mockResolvedValue(undefined);
+		const autosave = createAutosave<string>({ saveFn });
+
+		autosave.change('only');
+		const first = autosave.flush();
+		const second = autosave.flush(); // fires before the first flush's save settles
+		await Promise.all([first, second]);
+
+		expect(saveFn).toHaveBeenCalledTimes(1);
+		expect(saveFn).toHaveBeenCalledWith('only');
+		expect(autosave.status()).toBe('saved');
+	});
+
+	it('a flush() that starts after a save already began also waits for it to settle', async () => {
+		const d = deferred<unknown>();
+		const saveFn = vi.fn().mockReturnValueOnce(d.promise).mockResolvedValue(undefined);
+		const autosave = createAutosave<string>({ saveFn });
+
+		autosave.change('a');
+		await vi.advanceTimersByTimeAsync(DEFAULT_DELAY_MS); // timer-driven save of 'a' begins
+		expect(saveFn).toHaveBeenCalledTimes(1);
+
+		const flushed = autosave.flush(); // nothing new pending — just awaits the in-flight save
+		let resolved = false;
+		void flushed.then(() => {
+			resolved = true;
+		});
+		await Promise.resolve();
+		expect(resolved).toBe(false); // still waiting on 'a'
+
+		d.resolve(undefined);
+		await flushed;
+		expect(resolved).toBe(true);
+		expect(saveFn).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('createAutosave repeated failures', () => {
+	it('stays failed across consecutive rejections and only recovers once saveFn succeeds', async () => {
+		const saveFn = vi.fn().mockRejectedValue(new Error('still down'));
+		const autosave = createAutosave<string>({ saveFn });
+
+		autosave.change('x');
+		await autosave.flush();
+		expect(autosave.status()).toBe('failed');
+
+		await autosave.flush();
+		expect(autosave.status()).toBe('failed');
+		expect(saveFn).toHaveBeenCalledTimes(2);
+		// Every retry still carries the same dirty value — it was never dropped.
+		expect(saveFn).toHaveBeenLastCalledWith('x');
+
+		await autosave.flush();
+		expect(autosave.status()).toBe('failed');
+		expect(saveFn).toHaveBeenCalledTimes(3);
+	});
+});
+
+describe('createAutosave status transitions', () => {
+	it('does not emit duplicate onStatus callbacks for an unchanged status', async () => {
+		const saveFn = vi.fn().mockResolvedValue(undefined);
+		const onStatus = vi.fn();
+		const autosave = createAutosave<string>({ saveFn, onStatus });
+
+		autosave.change('a'); // idle -> pending
+		autosave.change('b'); // still pending, resets the timer but must not re-emit
+		autosave.change('c'); // still pending
+		expect(onStatus).toHaveBeenCalledTimes(1);
+		expect(onStatus).toHaveBeenLastCalledWith('pending');
+
+		await vi.advanceTimersByTimeAsync(DEFAULT_DELAY_MS);
+		expect(onStatus).toHaveBeenCalledTimes(2);
+		expect(onStatus).toHaveBeenLastCalledWith('saved');
+
+		// A second successful save from an already-'saved' state must not re-emit 'saved'.
+		autosave.change('d');
+		await vi.advanceTimersByTimeAsync(DEFAULT_DELAY_MS);
+		expect(onStatus).toHaveBeenCalledTimes(4); // pending, then saved
+		expect(onStatus.mock.calls.map((call) => call[0])).toEqual([
+			'pending',
+			'saved',
+			'pending',
+			'saved'
+		]);
+	});
+
+	it('works with no onStatus callback supplied at all', async () => {
+		const saveFn = vi.fn().mockResolvedValue(undefined);
+		const autosave = createAutosave<string>({ saveFn });
+
+		autosave.change('x');
+		await expect(autosave.flush()).resolves.toBeUndefined();
+		expect(autosave.status()).toBe('saved');
+	});
+});
+
+describe('createAutosave delayMs boundary', () => {
+	it('delayMs of 0 still defers to the next timer tick rather than saving synchronously', async () => {
+		const saveFn = vi.fn().mockResolvedValue(undefined);
+		const autosave = createAutosave<string>({ saveFn, delayMs: 0 });
+
+		autosave.change('x');
+		expect(saveFn).not.toHaveBeenCalled(); // setTimeout(0) is still async, not synchronous
+
+		await vi.advanceTimersByTimeAsync(0);
+		expect(saveFn).toHaveBeenCalledWith('x');
+	});
+
+	it('resets the debounce window on every change rather than saving on the first', async () => {
+		const saveFn = vi.fn().mockResolvedValue(undefined);
+		const autosave = createAutosave<string>({ saveFn });
+
+		autosave.change('a');
+		await vi.advanceTimersByTimeAsync(DEFAULT_DELAY_MS - 1);
+		autosave.change('b'); // restarts the window just before it would have fired
+		await vi.advanceTimersByTimeAsync(DEFAULT_DELAY_MS - 1);
+		expect(saveFn).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(saveFn).toHaveBeenCalledTimes(1);
+		expect(saveFn).toHaveBeenCalledWith('b');
 	});
 });

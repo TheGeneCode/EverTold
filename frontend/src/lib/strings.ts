@@ -1,6 +1,26 @@
 // All user-facing copy lives here (CLAUDE.md frontend standards; eases future i18n).
 export const strings = {
 	appName: 'Evertold',
+	// Document titles. WCAG 2.4.2 (and the axe sweep in e2e/a11y.spec.ts) requires every screen
+	// to have one, and a screen-reader user hears it before anything else — so it names the
+	// screen, not just the app. Every route page sets one; there is no shell fallback, because
+	// a fallback in app.html would sit alongside the page's own <title> and win by document
+	// order, leaving every screen called "Evertold".
+	titles: {
+		app: 'Evertold',
+		setup: 'Welcome — Evertold',
+		login: 'Sign in — Evertold',
+		join: 'Your invitation — Evertold',
+		admin: 'Your family — Evertold',
+		groups: 'Groups — Evertold',
+		person: 'Their details — Evertold',
+		home: 'Home — Evertold',
+		write: 'Write — Evertold',
+		journal: 'My Journal — Evertold',
+		trash: 'Trash — Evertold',
+		entry: 'A story — Evertold',
+		entryEdit: 'Change this story — Evertold'
+	},
 	health: {
 		loading: 'Checking the connection…',
 		connected: (version: string) => `Connected — Evertold v${version}`,
@@ -184,5 +204,46 @@ export const strings = {
 		summaryYear: (year: number) => `${year}`,
 		summaryRange: (from: number, to: number) => `${from} to ${to}`,
 		summaryEra: (era: string) => era
+	},
+	publish: {
+		save: 'Save',
+		saving: 'Saving…',
+		// §13: loud and warm, and it says what actually happened in plain words.
+		confirmShared: 'Saved. Your family can read this.',
+		confirmPrivate: 'Saved. This one is just for you.',
+		confirmCustom: (who: string) => `Saved. ${who} can read this.`,
+		keepPrivate: 'Keep this private',
+		makeShared: 'Let my family read this',
+		chooseWho: 'Choose who can see this',
+		chooseWhoHeading: 'Who can see this story?',
+		chooseWhoStanding: 'Everyone who normally reads my journal',
+		chooseWhoPrivate: 'Only me',
+		chooseWhoCustom: 'Only the people I pick',
+		chooseWhoDone: 'Done',
+		noAudiences: 'No groups yet. Ask your helper to set one up.',
+		// Custom with nothing ticked would publish to nobody while looking shared, so it
+		// falls back to private and says so rather than failing.
+		emptyCustomFallback: 'No one is picked yet, so this stays just for you.',
+		retry: 'Try again'
+	},
+	journal: {
+		title: 'My Journal',
+		empty: 'Nothing here yet. Your first story is waiting to be written.',
+		emptyAction: 'Write something',
+		badgeDraft: 'Not saved yet',
+		badgePrivate: 'Just for you',
+		badgeCustom: 'Some people',
+		untitled: 'Untitled',
+		open: 'Read',
+		edit: 'Change this',
+		writtenOn: (date: string) => `Written ${date}`,
+		trashTitle: 'Trash',
+		trashEmpty: 'The trash is empty.',
+		trashExplain: 'These wait here for 30 days. Nothing is ever lost.',
+		remove: 'Move to trash',
+		removed: 'Moved to the trash.',
+		restore: 'Put this back',
+		restored: 'Put back in your journal.',
+		backToJournal: 'Back to My Journal'
 	}
 } as const;

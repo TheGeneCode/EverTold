@@ -12,6 +12,8 @@
 	});
 </script>
 
+<svelte:head><title>{strings.titles.app}</title></svelte:head>
+
 <main class="mx-auto flex min-h-screen max-w-xl flex-col items-center justify-center gap-6 p-6">
 	<h1 class="text-2xl font-semibold">{strings.appName}</h1>
 	{#if failed}

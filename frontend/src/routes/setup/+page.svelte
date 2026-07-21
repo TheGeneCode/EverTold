@@ -36,6 +36,8 @@
 	}
 </script>
 
+<svelte:head><title>{strings.titles.setup}</title></svelte:head>
+
 <main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
 	<h1 class="text-2xl font-semibold">{strings.setup.title}</h1>
 	<p>{strings.setup.intro}</p>

@@ -20,8 +20,10 @@ from evertold.models import (
     EntryShare,
     EntryStatus,
     Grant,
+    GrantRole,
     Journal,
     OccurredPrecision,
+    Person,
     Visibility,
 )
 from evertold.sync.revision import restore, soft_delete
@@ -118,6 +120,37 @@ def list_journals(session: Session, person_id: str) -> list[Journal]:
         .order_by(Journal.created_at)
     ).scalars()
     return list(journals)
+
+
+def list_journal_audiences(session: Session, person_id: str, journal_id: str) -> list[Audience]:
+    """Audiences the Journaler may name when overriding an entry's visibility.
+
+    The Steward's `/admin` listing is privilege-gated, so the Journaler — the only person
+    who ever sets entry visibility — cannot use it. This is the read-only counterpart:
+    same journaler guard as every entry write, names only, no membership.
+    """
+    _require_journaler(session, person_id, journal_id)
+    audiences = session.execute(
+        sa.select(Audience).where(Audience.journal_id == journal_id).order_by(Audience.name)
+    ).scalars()
+    return list(audiences)
+
+
+def list_journal_readers(session: Session, person_id: str, journal_id: str) -> list[Person]:
+    """People the Journaler may share a single entry with directly.
+
+    Only `viewer` grants: the Steward holds a grant to administer the journal, not to read
+    it, and offering them as a share target in the elder's picker would misrepresent what
+    the Steward is for.
+    """
+    _require_journaler(session, person_id, journal_id)
+    readers = session.execute(
+        sa.select(Person)
+        .join(Grant, Grant.person_id == Person.id)
+        .where(Grant.journal_id == journal_id, Grant.role == GrantRole.viewer)
+        .order_by(Person.display_name)
+    ).scalars()
+    return list(readers)
 
 
 def create_entry(

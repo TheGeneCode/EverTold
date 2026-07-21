@@ -57,7 +57,13 @@ export default defineConfig({
 			// default (10/hour) is sized for a family, not ~25 e2e specs across two projects
 			// hitting the same address. Raised for this webServer only; the default and its
 			// production behaviour are untouched and covered in backend/tests.
-			EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR: '500'
+			EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR: '500',
+			// Same reasoning, different bucket: claim redemption has its own limit
+			// (`claim_attempts_per_hour`, also 10/hour by default), and every journaler spec
+			// claims a fresh link. Once the suite grew past ten claims per run the eleventh got
+			// a 429 — which the claim page renders as its ordinary "this link has already been
+			// used" copy, so the failure looked like a broken claim flow rather than a limit.
+			EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR: '500'
 		}
 	}
 });

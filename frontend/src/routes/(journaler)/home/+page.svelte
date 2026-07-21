@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { fetchMe, type Person } from '$lib/api/auth';
 	import { strings } from '$lib/strings';
 
@@ -12,6 +13,8 @@
 	});
 </script>
 
+<svelte:head><title>{strings.titles.home}</title></svelte:head>
+
 {#if person}
 	<h1 class="mt-4 text-2xl font-semibold">{strings.home.greeting(person.display_name)}</h1>
 
@@ -22,17 +25,14 @@
 		<p class="mt-2 text-neutral-600">{strings.home.questionPlaceholder}</p>
 	</section>
 
-	<!-- One primary action (UX-PRINCIPLES §7): nothing else on the screen competes with it.
-		 Phase 3 creates /write; the route does not resolve yet, so resolve() cannot be used. -->
-	<!-- eslint-disable svelte/no-navigation-without-resolve -->
+	<!-- One primary action (UX-PRINCIPLES §7): nothing else on the screen competes with it. -->
 	<a
-		href="/write"
+		href={resolve('/write')}
 		class="mt-6 flex min-h-touch-lg w-full items-center justify-center rounded-xl bg-neutral-800 text-lg text-white"
 		data-testid="home-write"
 	>
 		{strings.home.write}
 	</a>
-	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {:else if failed}
 	<p class="mt-4" data-testid="home-error">{strings.errors.offline}</p>
 {:else}

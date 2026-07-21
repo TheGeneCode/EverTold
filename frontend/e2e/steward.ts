@@ -40,3 +40,24 @@ export async function createJournaler(page: Page, name: string): Promise<string>
 export function uniqueName(prefix: string): string {
 	return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+/**
+ * Create a Viewer for an existing Journaler's journal and return the claim URL, the same
+ * shape as `createJournaler`.
+ *
+ * Requires the Steward to already be on `/admin` with `journalerName` present in the people
+ * list — the journal picker only lists people who already write a journal.
+ */
+export async function createViewerLink(
+	page: Page,
+	name: string,
+	journalerName: string
+): Promise<string> {
+	await page.getByTestId('admin-add-viewer').click();
+	await page.getByTestId('admin-viewer-name').fill(name);
+	await page.getByTestId('admin-viewer-journal').selectOption({ label: journalerName });
+	await page.getByTestId('admin-viewer-submit').click();
+
+	await expect(page.getByTestId('person-name')).toContainText(name);
+	return page.getByTestId('link-url').inputValue();
+}

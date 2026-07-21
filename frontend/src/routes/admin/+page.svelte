@@ -80,6 +80,8 @@
 	}
 </script>
 
+<svelte:head><title>{strings.titles.admin}</title></svelte:head>
+
 <main class="mx-auto flex max-w-3xl flex-col gap-6 p-6">
 	<h1 class="text-2xl font-semibold">{strings.admin.title}</h1>
 

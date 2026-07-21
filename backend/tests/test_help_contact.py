@@ -59,9 +59,7 @@ def test_patch_me_explicit_null_clears_phone(client: TestClient, app_db: Session
     assert response.json()["phone"] is None
 
 
-def test_help_contact_returns_steward_name_and_phone(
-    client: TestClient, app_db: Session
-) -> None:
+def test_help_contact_returns_steward_name_and_phone(client: TestClient, app_db: Session) -> None:
     steward = make_steward(app_db, name="Sam")
     steward.phone = "555-0134"
     app_db.commit()
@@ -191,15 +189,11 @@ def test_patch_me_phone_wrong_json_type_is_rejected(client: TestClient, app_db: 
     assert response.status_code == 422
 
 
-def test_patch_me_sets_email_and_phone_in_one_request(
-    client: TestClient, app_db: Session
-) -> None:
+def test_patch_me_sets_email_and_phone_in_one_request(client: TestClient, app_db: Session) -> None:
     steward = make_steward(app_db, name="Sam")
     login_as(client, app_db, steward)
 
-    response = client.patch(
-        "/api/auth/me", json={"email": "sam@example.com", "phone": "555-0134"}
-    )
+    response = client.patch("/api/auth/me", json={"email": "sam@example.com", "phone": "555-0134"})
 
     assert response.status_code == 200, response.text
     assert response.json()["email"] == "sam@example.com"

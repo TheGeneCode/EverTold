@@ -1,0 +1,60 @@
+import { expect, type Browser, type Page } from '@playwright/test';
+import { createJournaler, signInAsSteward, uniqueName } from './steward';
+import { strings } from '../src/lib/strings';
+
+export interface JournalerSession {
+	page: Page;
+	name: string;
+	/** Close the context this helper opened. Always call it at the end of the test. */
+	dispose: () => Promise<void>;
+}
+
+/**
+ * Create a Journaler and sign in as them on a fresh context.
+ *
+ * A fresh context is essential: claiming sets a session cookie, and reusing the Steward's page
+ * would leave two identities in one cookie jar — whichever the server saw last would win, and
+ * the resulting failures look like product bugs rather than harness bugs. It is the same rule
+ * `claim.spec.ts` follows, and the empty cookie jar *is* the test.
+ *
+ * Each call makes its own uniquely named Journaler, so specs stay parallel-safe against the
+ * single SQLite file both Playwright projects share.
+ */
+export async function signInAsNewJournaler(
+	browser: Browser,
+	stewardPage: Page,
+	prefix = 'Jo'
+): Promise<JournalerSession> {
+	await signInAsSteward(stewardPage);
+	const name = uniqueName(prefix);
+	const claimUrl = await createJournaler(stewardPage, name);
+
+	const context = await browser.newContext();
+	const page = await context.newPage();
+	await page.goto(claimUrl);
+
+	// The claim landing page greets them by name, then hands off to the journaler shell.
+	await expect(page.getByTestId('join-greeting')).toHaveText(strings.join.journalerGreeting(name));
+	await page.getByTestId('join-action').click();
+	await expect(page.getByTestId('tab-home')).toBeVisible();
+
+	return { page, name, dispose: () => context.close() };
+}
+
+/**
+ * Type a body into the editor and wait for autosave to confirm it reached the server.
+ *
+ * Waiting on the "Saved" chip rather than a fixed timeout is what keeps these specs honest
+ * about the debounce (`createAutosave`, 1200ms) instead of racing it.
+ */
+export async function writeBody(page: Page, body: string): Promise<void> {
+	await page.getByTestId('entry-body').fill(body);
+	await expect(page.getByTestId('save-status')).toHaveText(strings.editor.savingSaved);
+}
+
+/** Open the single entry listed in My Journal. */
+export async function openOnlyEntry(page: Page): Promise<void> {
+	await expect(page.getByTestId('journal-entry')).toHaveCount(1);
+	await page.getByRole('link', { name: strings.journal.open }).click();
+	await expect(page.getByTestId('entry-read')).toBeVisible();
+}

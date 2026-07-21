@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
@@ -22,6 +23,13 @@
 				// A missing help footer must never block writing (UX-PRINCIPLES §14): stay null and
 				// render nothing rather than surfacing an error the elder cannot act on.
 			});
+	});
+
+	// The sheet's own trash link navigates, and `showModal()` makes everything behind a dialog
+	// inert — left open, it would render the trash and then refuse every tap on it. The layout
+	// survives navigation within the group, so nothing else would ever close it.
+	afterNavigate(() => {
+		settingsOpen = false;
 	});
 
 	function isActive(path: string): boolean {
@@ -90,11 +98,8 @@
 			</svg>
 			<span>{strings.journaler.tabHome}</span>
 		</a>
-		<!-- Phase 3 creates the /write route; until then this links to a path that does not yet
-			 resolve, so the typed resolve() cannot be used here. -->
-		<!-- eslint-disable svelte/no-navigation-without-resolve -->
 		<a
-			href="/write"
+			href={resolve('/write')}
 			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/write') ? 'page' : undefined}
 			data-testid="tab-write"
@@ -115,12 +120,8 @@
 			</svg>
 			<span>{strings.journaler.tabWrite}</span>
 		</a>
-		<!-- eslint-enable svelte/no-navigation-without-resolve -->
-		<!-- Phase 4 creates the /journal route; until then this links to a path that does not yet
-			 resolve, so the typed resolve() cannot be used here. -->
-		<!-- eslint-disable svelte/no-navigation-without-resolve -->
 		<a
-			href="/journal"
+			href={resolve('/journal')}
 			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/journal') ? 'page' : undefined}
 			data-testid="tab-journal"
@@ -141,7 +142,6 @@
 			</svg>
 			<span>{strings.journaler.tabJournal}</span>
 		</a>
-		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</nav>
 </div>
 

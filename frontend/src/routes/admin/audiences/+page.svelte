@@ -113,6 +113,8 @@
 	}
 </script>
 
+<svelte:head><title>{strings.titles.groups}</title></svelte:head>
+
 <main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
 	<h1 class="text-2xl font-semibold">{strings.audiences.title}</h1>
 	<p>{strings.audiences.intro}</p>
