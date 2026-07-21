@@ -3,6 +3,35 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From journaler-writing-experience phase 2 (Journaler shell + Home)
+
+- **The `(journaler)` tab bar links `/write` and `/journal` with a raw `href` + an
+  `eslint-disable svelte/no-navigation-without-resolve` block**, because `resolve()` is typed
+  against routes that exist and neither exists yet. Phase 3 creates `/write`, phase 4 creates
+  `/journal`/`?view=trash`; **when each route lands, delete its disable block and switch the
+  link to `resolve()`** (same rule as the phase-3-auth and phase-4-admin placeholder-route
+  notes). Home's primary action and the Settings trash link carry the same temporary seam.
+- **`decideLandingRoute(person, journals)` is pure, beside `decideBootRoute`** — Steward →
+  `/admin` (even when they also own a journal), a person who owns a journal → `/home`,
+  everyone else → `/` (Viewer screens are phase 8). `+layout.svelte` fetches `fetchMe()` +
+  `listJournals()` only when signed-in on `/`, still guarded by the one-shot `checked` flag; a
+  failure sets `failed` like every other boot error. Do not route a Viewer anywhere that does
+  not exist yet.
+- **XL text is one attribute, `data-text-size="xl"` on `<html>`, driving `font-size:125%`**
+  (`prefs.ts` + `layout.css`). `normal` *removes* the attribute rather than setting a value, so
+  the default path carries no override. Storage is fully guarded (`safeStorage()`); a throwing
+  or absent `localStorage` degrades to `normal` and never throws. Reuse that guarded shape for
+  any new device-local preference — never a bare `localStorage` access.
+- **The help footer renders nothing on fetch failure** (UX-PRINCIPLES §14) — a missing footer
+  must never block writing, so `fetchHelpContact()` failures stay silent, not an error state.
+- **`SettingsSheet` is a native `<dialog>` via `showModal()`** — that gives focus trapping,
+  focus restore to the trigger, and Escape-to-close for free. Text-size radios autosave on
+  change (no Save button). Any future elder-facing modal should follow the same `<dialog>`
+  shape rather than a hand-rolled overlay.
+- **`frontend/.prettierignore` now excludes `graphify-out/`** — the generated graph is
+  git-ignored, but Prettier 3 does not read `.gitignore`, so without this the lint gate fails
+  on the graph artifacts. Keep it ignored; never format that directory.
+
 ## From journaler-writing-experience phase 1 (help contact + list ordering)
 
 - **`Person.phone` is free text, never parsed** — the "Need help? Call ⟨Steward⟩" footer

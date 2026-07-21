@@ -153,5 +153,36 @@ export const strings = {
 		trashHeading: 'Trash',
 		trashExplain: 'Anything you remove waits here for 30 days. Nothing is ever lost.',
 		trashOpen: 'Open the trash'
+	},
+	editor: {
+		titleLabel: 'Give it a title (optional)',
+		titlePlaceholder: 'Untitled',
+		bodyLabel: 'Your story',
+		bodyPlaceholder: 'Start anywhere. There is no wrong way to begin.',
+		savingIdle: '',
+		savingPending: 'Saving…',
+		savingSaved: 'Saved',
+		// §13: quiet failure. This is a chip, never a dialog, and it promises a retry.
+		savingFailed: "We couldn't save that yet. We'll keep trying.",
+		back: 'Back'
+	},
+	memoryDate: {
+		heading: 'When did this happen?',
+		explain: "If you're not sure, that's fine — you can leave it or change it later.",
+		unknown: "I'm not sure",
+		exact: 'A particular day',
+		year: 'A year',
+		range: 'Between two years',
+		era: 'A time in my life',
+		dayLabel: 'The day',
+		yearLabel: 'The year',
+		fromLabel: 'From year',
+		toLabel: 'To year',
+		eraLabel: 'Which time?',
+		summaryUnknown: 'No date yet',
+		summaryExact: (day: string) => day,
+		summaryYear: (year: number) => `${year}`,
+		summaryRange: (from: number, to: number) => `${from} to ${to}`,
+		summaryEra: (era: string) => era
 	}
 } as const;
