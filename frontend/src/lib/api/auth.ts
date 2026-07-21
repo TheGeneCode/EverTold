@@ -12,6 +12,7 @@ export interface Person {
 	display_name: string;
 	is_steward: boolean;
 	email: string | null;
+	phone: string | null;
 }
 
 /** Mirrors `ClaimOut` in backend/src/evertold/api/schemas.py. */
@@ -55,4 +56,18 @@ export function claim(token: string): Promise<ClaimResult> {
 /** The Viewer's optional email capture on the claim page. It exists nowhere else. */
 export function saveMyEmail(email: string | null): Promise<Person> {
 	return request<Person>('/auth/me', { method: 'PATCH', body: { email } });
+}
+
+/** Mirrors `HelpContactOut` — what the elder-facing help footer renders. */
+export interface HelpContact {
+	steward_name: string;
+	phone: string | null;
+}
+
+export function fetchMe(fetchFn?: typeof fetch): Promise<Person> {
+	return request<Person>('/auth/me', { fetchFn });
+}
+
+export function fetchHelpContact(fetchFn?: typeof fetch): Promise<HelpContact> {
+	return request<HelpContact>('/auth/help-contact', { fetchFn });
 }

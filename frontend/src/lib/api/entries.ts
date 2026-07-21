@@ -1,0 +1,95 @@
+import { request } from '$lib/api/client';
+
+export type EntryStatus = 'draft' | 'published';
+export type Visibility = 'standing' | 'private' | 'custom';
+export type OccurredPrecision = 'exact' | 'year' | 'range' | 'era' | 'unknown';
+
+/** Mirrors `EntryOut` in backend/src/evertold/api/schemas.py. */
+export interface Entry {
+	id: string;
+	journal_id: string;
+	title: string | null;
+	body: string;
+	status: EntryStatus;
+	visibility: Visibility;
+	occurred_precision: OccurredPrecision;
+	occurred_start: string | null;
+	occurred_end: string | null;
+	era_label: string | null;
+	answered_prompt_id: string | null;
+	conflict_of_entry_id: string | null;
+	created_at: string;
+	updated_at: string;
+	deleted_at: string | null;
+	rev: number;
+}
+
+/** Mirrors `EntryCreate`. Every field is optional; the server defaults the rest. */
+export interface EntryDraft {
+	title?: string | null;
+	body?: string;
+	visibility?: Visibility;
+	occurred_precision?: OccurredPrecision;
+	occurred_start?: string | null;
+	occurred_end?: string | null;
+	era_label?: string | null;
+}
+
+/**
+ * Mirrors `EntryPatch`. Omitting a key means "leave alone" — the backend uses
+ * `exclude_unset`, so never send a key you do not intend to change. `body` and
+ * `occurred_precision` reject explicit null server-side.
+ */
+export type EntryPatchBody = EntryDraft;
+
+export type ListOrder = 'occurred' | 'written';
+
+export function createEntry(journalId: string, draft: EntryDraft): Promise<Entry> {
+	return request<Entry>(`/journals/${journalId}/entries`, { method: 'POST', body: draft });
+}
+
+export function listEntries(
+	journalId: string,
+	options: { status?: 'draft' | 'published' | 'trashed'; order?: ListOrder } = {}
+): Promise<Entry[]> {
+	const params = new URLSearchParams();
+	if (options.status) params.set('status', options.status);
+	if (options.order) params.set('order', options.order);
+	const query = params.toString();
+	return request<Entry[]>(`/journals/${journalId}/entries${query ? `?${query}` : ''}`);
+}
+
+export function getEntry(entryId: string): Promise<Entry> {
+	return request<Entry>(`/entries/${entryId}`);
+}
+
+export function patchEntry(entryId: string, patch: EntryPatchBody): Promise<Entry> {
+	return request<Entry>(`/entries/${entryId}`, { method: 'PATCH', body: patch });
+}
+
+export function publishEntry(entryId: string): Promise<Entry> {
+	return request<Entry>(`/entries/${entryId}/publish`, { method: 'POST' });
+}
+
+export function setVisibility(
+	entryId: string,
+	visibility: Visibility,
+	targets: { audience_ids?: string[]; person_ids?: string[] } = {}
+): Promise<Entry> {
+	return request<Entry>(`/entries/${entryId}/visibility`, {
+		method: 'PUT',
+		body: {
+			visibility,
+			audience_ids: targets.audience_ids ?? [],
+			person_ids: targets.person_ids ?? []
+		}
+	});
+}
+
+export function trashEntry(entryId: string): Promise<Entry> {
+	return request<Entry>(`/entries/${entryId}/trash`, { method: 'POST' });
+}
+
+export function restoreEntry(entryId: string): Promise<Entry> {
+	return request<Entry>(`/entries/${entryId}/restore`, { method: 'POST' });
+}

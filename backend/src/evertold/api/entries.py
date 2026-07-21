@@ -48,6 +48,7 @@ def list_entries(
     visibility: Annotated[Visibility | None, Query()] = None,
     occurred_from: Annotated[date | None, Query()] = None,
     occurred_to: Annotated[date | None, Query()] = None,
+    order: Annotated[Literal["occurred", "written"], Query()] = "occurred",
 ) -> list[EntryOut]:
     entries = service.list_entries(
         db,
@@ -57,6 +58,7 @@ def list_entries(
         visibility=visibility,
         occurred_from=occurred_from,
         occurred_to=occurred_to,
+        order=order,
     )
     return [EntryOut.model_validate(entry) for entry in entries]
 

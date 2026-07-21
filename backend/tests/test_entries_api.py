@@ -1,11 +1,13 @@
 """Entry API happy paths and lifecycle. The error matrix and leak tests are phase 6."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import pytest
 from factories import (
     login_as,
     make_audience,
+    make_entry,
     make_grant,
     make_journal,
     make_person,
@@ -14,6 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from evertold.journals import service
 from evertold.models import EntryShare, Journal, Person
 
 
@@ -247,6 +250,114 @@ def test_list_orders_by_when_it_happened(client: TestClient, owned: Fixture) -> 
     listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
 
     assert [e["id"] for e in listed] == [new["id"], old["id"], undated["id"]]
+
+
+def test_list_entries_written_order(client: TestClient, owned: Fixture) -> None:
+    """`order=written` lists newest-typed first, so the dated entry (typed first) sinks last."""
+    dated = _create(client, owned.journal.id, body="dated", occurred_start="1980-01-01")
+    mid = _create(client, owned.journal.id, body="mid")
+    newest = _create(client, owned.journal.id, body="newest")
+
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries?order=written").json()
+
+    assert [e["id"] for e in listed] == [newest["id"], mid["id"], dated["id"]]
+
+
+def test_list_entries_default_order_unchanged(client: TestClient, owned: Fixture) -> None:
+    """No `order` param keeps the memory timeline: the dated entry leads, undated trail."""
+    dated = _create(client, owned.journal.id, body="dated", occurred_start="1980-01-01")
+    mid = _create(client, owned.journal.id, body="mid")
+    newest = _create(client, owned.journal.id, body="newest")
+
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
+
+    assert listed[0]["id"] == dated["id"]
+    assert {e["id"] for e in listed[1:]} == {mid["id"], newest["id"]}
+
+
+def test_list_entries_rejects_unknown_order(client: TestClient, owned: Fixture) -> None:
+    response = client.get(f"/api/journals/{owned.journal.id}/entries?order=sideways")
+
+    assert response.status_code == 422
+
+
+def test_list_entries_written_order_respects_status_filter(
+    client: TestClient, owned: Fixture
+) -> None:
+    """`order=written` must compose with `status`, not just replace the default sort."""
+    draft = _create(client, owned.journal.id, body="draft")
+    published = _create(client, owned.journal.id, body="published")
+    client.post(f"/api/entries/{published['id']}/publish")
+
+    listed = client.get(
+        f"/api/journals/{owned.journal.id}/entries?order=written&status=published"
+    ).json()
+
+    assert [e["id"] for e in listed] == [published["id"]]
+    # Sanity: the draft is still there under the default status filter, just excluded above.
+    default_ids = {e["id"] for e in client.get(f"/api/journals/{owned.journal.id}/entries").json()}
+    assert draft["id"] in default_ids
+
+
+def test_list_entries_written_order_respects_date_filters(
+    client: TestClient, owned: Fixture
+) -> None:
+    """`order=written` must compose with `occurred_from`/`occurred_to`, which still
+    filter on `occurred_start` regardless of which column decides the sort."""
+    in_range = _create(
+        client, owned.journal.id, body="in range", occurred_start="1970-01-01"
+    )
+    _create(client, owned.journal.id, body="out of range", occurred_start="2020-01-01")
+
+    listed = client.get(
+        f"/api/journals/{owned.journal.id}/entries"
+        "?order=written&occurred_from=1960-01-01&occurred_to=1980-01-01"
+    ).json()
+
+    assert [e["id"] for e in listed] == [in_range["id"]]
+
+
+def test_list_entries_written_order_hides_drafts_and_private_from_viewer(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Switching to written order must not bypass visibility scoping: a Viewer still
+    sees only what the standing predicate allows, merely sorted differently."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+
+    standing = _create(client, owned.journal.id, body="standing")
+    client.post(f"/api/entries/{standing['id']}/publish")
+    private = _create(client, owned.journal.id, body="private", visibility="private")
+    client.post(f"/api/entries/{private['id']}/publish")
+    _create(client, owned.journal.id, body="still a draft")
+
+    login_as(client, app_db, viewer)
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries?order=written").json()
+
+    assert [e["id"] for e in listed] == [standing["id"]]
+
+
+def test_list_entries_written_order_ties_break_by_id_desc(
+    app_db: Session, owned: Fixture
+) -> None:
+    """Two entries written in the same second must still sort deterministically:
+    `Entry.id` (UUIDv7, time-ordered) is the tiebreak, not insertion order or created_at
+    alone -- `created_at` is only second-resolution in the sort's intent."""
+    first = make_entry(app_db, owned.journal, body="first")
+    second = make_entry(app_db, owned.journal, body="second")
+    # Force an identical created_at to simulate a same-second collision; real traffic
+    # can produce this under load even though these two factory calls did not.
+    tied_at = datetime(2020, 1, 1, tzinfo=UTC)
+    first.created_at = tied_at
+    second.created_at = tied_at
+    app_db.commit()
+
+    listed = service.list_entries(app_db, owned.journaler.id, owned.journal.id, order="written")
+
+    # UUIDv7 ids are time-ordered, so `second` (created after `first`) has the larger id
+    # and must sort first under `Entry.id.desc()`.
+    assert [e.id for e in listed] == [second.id, first.id]
 
 
 def test_list_as_viewer_hides_drafts_and_private(

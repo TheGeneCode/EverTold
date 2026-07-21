@@ -60,14 +60,26 @@ class PersonOut(BaseModel):
     display_name: str
     is_steward: bool
     email: str | None
+    phone: str | None
 
 
 class MePatch(BaseModel):
-    """The only self-service edit in v1: the optional email on the claim page."""
+    """Self-service edits: the optional email on the claim page, and the Steward's
+    help-line phone number."""
 
     email: str | None = None
+    phone: str | None = Field(default=None, max_length=64)
 
     _check_email = field_validator("email")(normalize_optional_email)
+
+    @field_validator("phone")
+    @classmethod
+    def _blank_phone_is_none(cls, value: str | None) -> str | None:
+        """Blank and whitespace mean "no number", not an empty footer link."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
 class ClaimIn(BaseModel):
@@ -188,6 +200,17 @@ class ClaimUnusableOut(BaseModel):
     """
 
     steward_name: str
+
+
+class HelpContactOut(BaseModel):
+    """Who an elder calls when they are stuck (UX-PRINCIPLES §14).
+
+    Every signed-in person may read this — a Journaler needs the footer without any
+    admin scope — and it deliberately carries nothing but a name and a number.
+    """
+
+    steward_name: str
+    phone: str | None
 
 
 class EntryCreate(BaseModel):

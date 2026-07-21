@@ -19,6 +19,10 @@ class Person(Base):
     is_steward: Mapped[bool] = mapped_column(nullable=False, default=False)
     email: Mapped[str | None] = mapped_column(String)
     email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # The number the "Need help? Call ⟨Steward⟩" footer dials (UX-PRINCIPLES §14). Free
+    # text, never parsed: families write "555-0134", "+44 7700 900123", or "Sam's mobile"
+    # and any of those is a fine thing to show an 80-year-old.
+    phone: Mapped[str | None] = mapped_column(String)
     # Argon2 hash. Only a Steward has one: everyone else authenticates by claim link and
     # never has a password (ARCHITECTURE.md §Auth flows).
     password_hash: Mapped[str | None] = mapped_column(String)

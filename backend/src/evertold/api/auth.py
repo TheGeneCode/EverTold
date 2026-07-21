@@ -19,6 +19,7 @@ from evertold.api.schemas import (
     ClaimIn,
     ClaimOut,
     ClaimUnusableOut,
+    HelpContactOut,
     LoginIn,
     MePatch,
     PersonOut,
@@ -187,13 +188,45 @@ def patch_me(
     """The only self-service edit in v1: the optional email offered on the claim page.
 
     Only sent fields change, so a client that omits `email` leaves it alone; sending an
-    explicit null clears it, which is how "actually, don't email me" works.
+    explicit null clears it, which is how "actually, don't email me" works. The Steward's
+    help-line phone follows the same set-only rule.
     """
+    changed = False
     if "email" in payload.model_fields_set:
         current.person.email = payload.email
+        changed = True
+    if "phone" in payload.model_fields_set:
+        current.person.phone = payload.phone
+        changed = True
+    if changed:
         db.commit()
-        logger.info("Updated the email on person %s", current.person.id)
+        logger.info("Updated contact details on person %s", current.person.id)
     return PersonOut.model_validate(current.person)
+
+
+@router.get("/help-contact")
+def help_contact(
+    current: CurrentPersonDep,
+    db: Annotated[Session, Depends(get_session)],
+) -> HelpContactOut:
+    """The name and number the elder-facing help footer shows.
+
+    Signed-in but not Steward-only on purpose: the Journaler whose screens carry this
+    footer has no admin scope, and a footer that 403s is worse than no footer.
+    """
+    steward = (
+        db.execute(
+            select(Person)
+            .where(Person.is_steward.is_(True))
+            .order_by(Person.created_at.asc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+    if steward is None:
+        return HelpContactOut(steward_name=_steward_name(db), phone=None)
+    return HelpContactOut(steward_name=steward.display_name, phone=steward.phone)
 
 
 def _steward_name(db: Session) -> str:

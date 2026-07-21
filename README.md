@@ -143,6 +143,8 @@ knowledge in this repo.
 | `POST` | `/api/auth/login` | none | Steward password login. `401` on failure, `429` when rate-limited. |
 | `POST` | `/api/auth/logout` | session | Revoke this device session and clear the cookie → `204`. |
 | `GET` | `/api/auth/me` | session | The signed-in person. |
+| `PATCH` | `/api/auth/me` | session | Self-edit contact details (`email`, `phone`); only fields you send change, and an explicit `null` clears one. |
+| `GET` | `/api/auth/help-contact` | session | `{"steward_name", "phone"}` for the "Need help? Call ⟨Steward⟩" footer. Signed-in, **not** Steward-only — the Journaler who sees the footer has no admin scope. |
 
 ```sh
 curl -i -X POST http://localhost:8000/api/auth/bootstrap \
@@ -255,8 +257,12 @@ content.
 List filters (all optional, all combinable): `status=draft|published|trashed` (omitted means
 everything except the trash), `visibility=standing|private|custom`, and `occurred_from` /
 `occurred_to` as `YYYY-MM-DD`. The date bounds are inclusive and filter on **when the memory
-happened**, not when it was typed, so undated entries drop out once a bound is given. Results
-are newest-memory-first with undated entries last.
+happened**, not when it was typed, so undated entries drop out once a bound is given.
+
+`order` picks the sort (default `occurred`): `occurred` is the memory timeline — newest-memory-first
+with undated entries last — while `order=written` lists newest-*typed*-first, which is what the
+Journaler's "My Journal" shows so a just-written, still-undated entry does not sink below every
+dated one.
 
 ```sh
 # with EVERTOLD_DEV_SEED=1 and a journal owned by the signed-in person
@@ -307,6 +313,25 @@ choosing anyone. A journal with no default is a real state, and the screen says 
 until a default is chosen, published stories stay visible to the Journaler alone. Groups can
 be renamed and re-membered but never deleted; see the note under
 [Steward admin API](#steward-admin-api).
+
+### Journaler screens
+
+The Journaler lives inside the `(journaler)` route group — one shared shell (word-labelled
+bottom tab bar, a settings sheet, and the "Need help? Call ⟨Steward⟩" footer from
+[`/api/auth/help-contact`](#accounts-and-sessions)) that every writing screen inherits. A
+signed-in person who lands on `/` is routed by `decideLandingRoute`: a Steward to `/admin`,
+someone who writes a journal to `/home`, and anyone else (a Viewer, whose screens arrive in a
+later phase) is left on `/`.
+
+| Route | What it is for |
+|---|---|
+| `/home` | The Journaler's landing screen: a greeting, the question slot (filled with real prompts in a later phase), and one big "Write something" action. |
+
+**Larger text.** The settings sheet holds a Normal/Larger text-size toggle. The choice is
+stored in `localStorage` (never server-side — it belongs to the device someone reads on) and
+applied by toggling one `data-text-size="xl"` attribute on `<html>`, which rescales the whole
+rem-based type scale. It takes effect instantly and survives a reload with no network round
+trip. The `/write` and `/journal` tabs are wired to routes that later phases build.
 
 ### Production shape
 

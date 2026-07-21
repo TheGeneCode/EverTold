@@ -3,6 +3,31 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From journaler-writing-experience phase 1 (help contact + list ordering)
+
+- **`Person.phone` is free text, never parsed** — the "Need help? Call ⟨Steward⟩" footer
+  number (UX-PRINCIPLES §14). "555-0134", "+44 7700 900123", or "Sam's mobile" are all
+  valid; no screen may validate or reformat it.
+- **`patch_me` applies `email` and `phone` with identical set-only semantics** keyed on
+  `payload.model_fields_set`: omitted = leave alone, explicit null = clear. Any new
+  self-service field on `MePatch` must follow that same three-way (omit / null / value)
+  shape, not a truthiness check.
+- **`GET /auth/help-contact` is signed-in but deliberately NOT Steward-only.** The
+  Journaler whose screens carry the footer has no admin scope, and a footer that 403s is
+  worse than no footer. It returns the **first Steward by `created_at` asc** (stable when a
+  family later adds a co-Steward), falling back to `_steward_name(db)` with `phone=None`
+  when no Steward exists.
+- **`MePatch.phone` enforces `max_length=64` against the RAW value**, before the
+  blank-to-None `field_validator` (Pydantic v2 defaults `mode="after"`). So 64 spaces pass
+  the length check and only then collapse to null. Any future "blank means None" +
+  `max_length` field inherits this ordering — pinned by a test.
+- **`list_entries` default order is unchanged** (`occurred`: dated newest-first, undated
+  last). The new `order="written"` (`created_at desc, id desc`) is My Journal's sort only —
+  a just-written entry has `occurred_precision=unknown` and would otherwise sink below every
+  dated one. The `id.desc()` tiebreak is stable because `new_id()` is **UUIDv7 (time-ordered)**,
+  so same-second writes still return in creation order. `order` composes with all existing
+  filters and does not touch `visible_entry_filter` — sort and visibility stay decoupled.
+
 ## From walking-skeleton phase 1 (backend skeleton)
 
 - **Never build a SQLAlchemy engine outside `evertold.db.build_engine()`.** WAL, `foreign_keys=ON`,

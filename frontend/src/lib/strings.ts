@@ -13,7 +13,8 @@ export const strings = {
 	errors: {
 		generic: 'Something went wrong. Please try again in a moment.',
 		offline: "We can't reach Evertold right now. Please check your connection.",
-		needHelp: (steward: string) => `Need help? Ask ${steward}.`
+		needHelp: (steward: string) => `Need help? Ask ${steward}.`,
+		loading: 'Loading…'
 	},
 	setup: {
 		title: 'Welcome to Evertold',
@@ -124,5 +125,33 @@ export const strings = {
 		unusableBody: (steward: string) =>
 			`Links work once, and they expire after two weeks. Ask ${steward} to send you a new one — it only takes a moment.`,
 		missingToken: 'This link looks incomplete. Ask for a new one.'
+	},
+	journaler: {
+		tabHome: 'Home',
+		tabWrite: 'Write',
+		tabJournal: 'My Journal',
+		settings: 'Settings',
+		close: 'Close',
+		// UX-PRINCIPLES §14. Rendered as a tel: link when a number exists.
+		needHelpCall: (steward: string) => `Need help? Call ${steward}`,
+		needHelpNoPhone: (steward: string) => `Need help? Ask ${steward}.`,
+		signOut: 'Sign out'
+	},
+	home: {
+		// Phase 6 replaces this placeholder with the real question. The slot stays.
+		questionHeading: "Today's question",
+		questionPlaceholder: 'Your questions will start arriving here soon.',
+		write: 'Write something',
+		greeting: (name: string) => `Hello, ${name}`
+	},
+	settings: {
+		title: 'Settings',
+		textSizeHeading: 'Text size',
+		textSizeNormal: 'Normal',
+		textSizeLarge: 'Larger',
+		textSizeExplain: 'Make every word on every screen bigger.',
+		trashHeading: 'Trash',
+		trashExplain: 'Anything you remove waits here for 30 days. Nothing is ever lost.',
+		trashOpen: 'Open the trash'
 	}
 } as const;

@@ -4,8 +4,9 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { fetchAuthStatus } from '$lib/api/auth';
-	import { decideBootRoute } from '$lib/session';
+	import { fetchAuthStatus, fetchMe } from '$lib/api/auth';
+	import { listJournals } from '$lib/api/journals';
+	import { decideBootRoute, decideLandingRoute } from '$lib/session';
 	import { strings } from '$lib/strings';
 
 	let { children } = $props();
@@ -19,9 +20,19 @@
 		if (checked) return;
 		checked = true;
 		fetchAuthStatus()
-			.then((status) => {
+			.then(async (status) => {
 				const route = decideBootRoute(status, page.url.pathname);
-				if (route.kind === 'redirect') return goto(resolve(route.to), { replaceState: true });
+				if (route.kind === 'redirect') {
+					await goto(resolve(route.to), { replaceState: true });
+					return;
+				}
+				// decideBootRoute leaves a signed-in person on '/', which is a page for no one.
+				// Route them to the app they belong in: Steward admin, or the Journaler home.
+				if (status.signed_in && page.url.pathname === '/') {
+					const [person, journals] = await Promise.all([fetchMe(), listJournals()]);
+					const landing = decideLandingRoute(person, journals);
+					if (landing !== '/') await goto(resolve(landing), { replaceState: true });
+				}
 			})
 			.then(() => (ready = true))
 			.catch(() => (failed = true));

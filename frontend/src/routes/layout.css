@@ -26,4 +26,11 @@
 	body {
 		@apply text-base;
 	}
+
+	/* XL text toggle (UX-PRINCIPLES §1): one attribute rescales everything, because the
+	   type scale is defined in rem and the root font size is what moves. Percentages, not
+	   pixels, so OS-level font scaling still compounds on top — never lock font size. */
+	html[data-text-size='xl'] {
+		font-size: 125%;
+	}
 }

@@ -1,9 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { decideBootRoute } from '$lib/session';
-import type { AuthStatus } from '$lib/api/auth';
+import { decideBootRoute, decideLandingRoute } from '$lib/session';
+import type { AuthStatus, Person } from '$lib/api/auth';
+import type { Journal } from '$lib/api/journals';
 
 function status(setup_complete: boolean, signed_in: boolean): AuthStatus {
 	return { setup_complete, signed_in };
+}
+
+function person(overrides: Partial<Person> = {}): Person {
+	return {
+		id: 'p1',
+		display_name: 'Grandma',
+		is_steward: false,
+		email: null,
+		phone: null,
+		...overrides
+	};
+}
+
+function journal(overrides: Partial<Journal> = {}): Journal {
+	return {
+		id: 'j1',
+		journaler_person_id: 'p1',
+		title: "Grandma's journal",
+		default_audience_id: null,
+		cadence: 'off',
+		cadence_n: null,
+		timezone: 'UTC',
+		created_at: '2026-07-01T00:00:00Z',
+		...overrides
+	};
 }
 
 describe('decideBootRoute — /join is always allowed through', () => {
@@ -119,4 +145,27 @@ describe('decideBootRoute — signed_in=true overrides an incomplete setup on ev
 			expect(decideBootRoute(status(false, true), pathname)).toEqual({ kind: 'stay' });
 		}
 	);
+});
+
+describe('decideLandingRoute', () => {
+	it('sends a Steward to admin', () => {
+		expect(decideLandingRoute(person({ is_steward: true }), [])).toBe('/admin');
+	});
+
+	it('sends a Steward to admin even when they also write a journal', () => {
+		const steward = person({ id: 's1', is_steward: true });
+		expect(decideLandingRoute(steward, [journal({ journaler_person_id: 's1' })])).toBe('/admin');
+	});
+
+	it('sends a Journaler home when they own a journal', () => {
+		expect(decideLandingRoute(person(), [journal({ journaler_person_id: 'p1' })])).toBe('/home');
+	});
+
+	it('leaves a Viewer at root when the journal belongs to someone else', () => {
+		expect(decideLandingRoute(person(), [journal({ journaler_person_id: 'other' })])).toBe('/');
+	});
+
+	it('leaves a person with no journals at root', () => {
+		expect(decideLandingRoute(person(), [])).toBe('/');
+	});
 });

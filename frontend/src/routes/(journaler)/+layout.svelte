@@ -1,0 +1,148 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
+	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
+	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
+	import { strings } from '$lib/strings';
+
+	let { children } = $props();
+
+	let help = $state<HelpContact | null>(null);
+	let settingsOpen = $state(false);
+
+	onMount(() => {
+		// Apply the stored text size before first paint of any journaler screen, so an elder who
+		// chose Larger never sees a flash of small type.
+		applyTextSize(readTextSize(), document.documentElement);
+		fetchHelpContact()
+			.then((contact) => (help = contact))
+			.catch(() => {
+				// A missing help footer must never block writing (UX-PRINCIPLES §14): stay null and
+				// render nothing rather than surfacing an error the elder cannot act on.
+			});
+	});
+
+	function isActive(path: string): boolean {
+		return page.url.pathname === path;
+	}
+</script>
+
+<header class="mx-auto flex w-full max-w-2xl items-center justify-end px-4 py-2">
+	<button
+		type="button"
+		class="min-h-touch rounded-xl border border-neutral-400 px-4"
+		onclick={() => (settingsOpen = true)}
+		data-testid="settings-open"
+	>
+		{strings.journaler.settings}
+	</button>
+</header>
+
+<main class="mx-auto w-full max-w-2xl px-4 pb-40">
+	{@render children()}
+</main>
+
+<!-- The help footer and the tab bar share one fixed region pinned to the bottom of the
+	 viewport; `pb-40` on <main> reserves room so content never hides behind it. The bottom
+	 inset keeps both clear of the iPhone home indicator (app.html sets viewport-fit=cover). -->
+<div
+	class="fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
+>
+	{#if help}
+		<div
+			class="mx-auto flex max-w-2xl justify-center px-4 py-1 text-center"
+			data-testid="help-footer"
+		>
+			{#if help.phone}
+				<a class="flex min-h-touch items-center underline" href={`tel:${help.phone}`}>
+					{strings.journaler.needHelpCall(help.steward_name)}
+				</a>
+			{:else}
+				<span class="flex min-h-touch items-center">
+					{strings.journaler.needHelpNoPhone(help.steward_name)}
+				</span>
+			{/if}
+		</div>
+	{/if}
+
+	<nav aria-label="Main" class="mx-auto flex max-w-2xl">
+		<a
+			href={resolve('/home')}
+			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			aria-current={isActive('/home') ? 'page' : undefined}
+			data-testid="tab-home"
+		>
+			<svg
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M3 10.5 12 3l9 7.5" />
+				<path d="M5 9.5V21h14V9.5" />
+			</svg>
+			<span>{strings.journaler.tabHome}</span>
+		</a>
+		<!-- Phase 3 creates the /write route; until then this links to a path that does not yet
+			 resolve, so the typed resolve() cannot be used here. -->
+		<!-- eslint-disable svelte/no-navigation-without-resolve -->
+		<a
+			href="/write"
+			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			aria-current={isActive('/write') ? 'page' : undefined}
+			data-testid="tab-write"
+		>
+			<svg
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M12 20h9" />
+				<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+			</svg>
+			<span>{strings.journaler.tabWrite}</span>
+		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		<!-- Phase 4 creates the /journal route; until then this links to a path that does not yet
+			 resolve, so the typed resolve() cannot be used here. -->
+		<!-- eslint-disable svelte/no-navigation-without-resolve -->
+		<a
+			href="/journal"
+			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			aria-current={isActive('/journal') ? 'page' : undefined}
+			data-testid="tab-journal"
+		>
+			<svg
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
+				<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
+			</svg>
+			<span>{strings.journaler.tabJournal}</span>
+		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+	</nav>
+</div>
+
+<SettingsSheet open={settingsOpen} onclose={() => (settingsOpen = false)} />

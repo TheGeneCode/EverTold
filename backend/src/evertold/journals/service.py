@@ -299,6 +299,7 @@ def list_entries(
     visibility: Visibility | None = None,
     occurred_from: date | None = None,
     occurred_to: date | None = None,
+    order: str = "occurred",
 ) -> list[Entry]:
     """List visible entries in a journal.
 
@@ -310,6 +311,11 @@ def list_entries(
     `status` is a lifecycle selector, not a column filter: None means "everything except
     the trash", an explicit status means that status and not trashed, and "trashed" means
     only the trash (which the predicate already restricts to the journaler).
+
+    `order` picks the sort. "occurred" (the default) is a memory timeline: dated entries
+    newest-first, undated last. "written" is newest-typed-first, which is what My Journal
+    shows — `occurred_precision` defaults to `unknown`, so under "occurred" the entry
+    someone just wrote would sort below every dated one.
     """
     journal = session.get(Journal, journal_id)
     if journal is None:
@@ -337,9 +343,14 @@ def list_entries(
     if occurred_to is not None:
         query = query.where(Entry.occurred_start.is_not(None), Entry.occurred_start <= occurred_to)
 
-    query = query.order_by(
-        sa.case((Entry.occurred_start.is_(None), 1), else_=0),
-        Entry.occurred_start.desc(),
-        Entry.created_at.desc(),
-    )
+    if order == "written":
+        # The Entry.id tiebreak matters: created_at is second-resolution, and two entries
+        # written in the same second must still have a stable order across requests.
+        query = query.order_by(Entry.created_at.desc(), Entry.id.desc())
+    else:
+        query = query.order_by(
+            sa.case((Entry.occurred_start.is_(None), 1), else_=0),
+            Entry.occurred_start.desc(),
+            Entry.created_at.desc(),
+        )
     return list(session.execute(query).scalars())
