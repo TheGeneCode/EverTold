@@ -36,6 +36,9 @@ _PATCHABLE_FIELDS = frozenset(
     {"title", "body", "occurred_precision", "occurred_start", "occurred_end", "era_label"}
 )
 
+# Public alias: the sync push path filters op payloads against the same set the router does.
+PATCHABLE_FIELDS = _PATCHABLE_FIELDS
+
 
 class NotFoundError(Exception):
     """The row does not exist, or the caller may not see it — deliberately the same case."""
@@ -158,6 +161,7 @@ def create_entry(
     person_id: str,
     journal_id: str,
     *,
+    entry_id: str | None = None,
     title: str | None = None,
     body: str = "",
     visibility: Visibility = Visibility.standing,
@@ -169,6 +173,10 @@ def create_entry(
     """Create a draft entry. Entries always start as drafts; publishing is explicit."""
     _require_journaler(session, person_id, journal_id)
     entry = Entry(
+        # Phase-5 clients mint a UUIDv7 offline and the server accepts it as-is, so a row
+        # keeps one identity from the first keystroke through the sync that lands it (see
+        # models/base.py:new_id). None falls through to the column default.
+        **({"id": entry_id} if entry_id is not None else {}),
         journal_id=journal_id,
         title=title,
         body=body,
@@ -187,6 +195,17 @@ def create_entry(
 
 def get_entry(session: Session, person_id: str, entry_id: str) -> Entry:
     return _get_visible_entry(session, person_id, entry_id)
+
+
+def get_writable_entry(session: Session, person_id: str, entry_id: str) -> Entry:
+    """Public form of the write guard, for callers that must check before they decide.
+
+    The REST routers never need this — every one of them calls a write function that
+    guards internally. The sync push path does: it has to know whether the caller may
+    write *before* it chooses between applying an update and storing a conflict copy,
+    and a conflict copy is itself a write into the journaler's journal.
+    """
+    return _require_writable_entry(session, person_id, entry_id)
 
 
 def update_entry(
@@ -387,3 +406,34 @@ def list_entries(
             Entry.created_at.desc(),
         )
     return list(session.execute(query).scalars())
+
+
+def create_conflict_copy(session: Session, entry: Entry, *, fields: dict[str, Any]) -> Entry:
+    """Store a losing offline edit beside the winner instead of merging it away.
+
+    CLAUDE.md: "Nothing in sync may overwrite an entry body destructively." The server row
+    the client raced is left completely untouched — this only *adds* a row.
+
+    The copy is `private` and `draft` on purpose, and that is load-bearing rather than
+    cautious: `visible_entry_filter` has no steward branch, and its viewer branch excludes
+    both drafts and private entries, so a conflict copy is reachable by the Journaler alone
+    through the `is_journaler` leg. Half-finished text never reaches a reader because two
+    devices disagreed.
+    """
+    copy = Entry(
+        journal_id=entry.journal_id,
+        title=fields.get("title", entry.title),
+        body=fields.get("body", entry.body),
+        status=EntryStatus.draft,
+        visibility=Visibility.private,
+        occurred_precision=fields.get("occurred_precision", entry.occurred_precision),
+        occurred_start=fields.get("occurred_start", entry.occurred_start),
+        occurred_end=fields.get("occurred_end", entry.occurred_end),
+        era_label=fields.get("era_label", entry.era_label),
+        answered_prompt_id=entry.answered_prompt_id,
+        conflict_of_entry_id=entry.id,
+    )
+    session.add(copy)
+    session.commit()
+    logger.info("Stored conflict copy %s of entry %s", copy.id, entry.id)
+    return copy

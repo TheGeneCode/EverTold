@@ -284,6 +284,81 @@ Status codes follow one rule: an entry you cannot **see** is `404` (never `403`,
 confirm it exists), one you can see but cannot **write** is `403`, and an operation blocked by
 the entry's state — editing something in the trash — is `409`.
 
+### Sync API
+
+The two routes an offline device talks to. Both need the `evertold_session` cookie (`401`
+without it), and both are `POST` — the cursor and the op batch are request state, not
+addressable resources, and a `GET` would be eligible for service-worker caching.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/sync/pull` | Everything visible to you with `rev > cursor`, plus tombstones |
+| `POST` | `/api/sync/push` | Apply a batch of queued client ops, idempotently |
+
+**Pull** takes `{"cursor": 0, "limit": 200}` (`cursor` defaults to `0` = "send me
+everything"; `limit` is 1–1000, default 200) and answers:
+
+```json
+{
+  "entries": [{ "id": "…", "body": "…", "rev": 42, "…": "…" }],
+  "tombstones": [{ "id": "…", "rev": 43 }],
+  "new_cursor": 43,
+  "has_more": false
+}
+```
+
+A **tombstone means "drop this id from your mirror"** — the row was trashed *or* it is no
+longer visible to you (the Journaler made it private). It carries an id and a rev, never any
+content. Keep pulling with the returned `new_cursor` while `has_more` is true; `new_cursor`
+never advances past a row that the limit cut off, so no rev is ever skipped.
+
+**Push** takes a batch of at most 200 ops:
+
+```json
+{
+  "ops": [
+    {
+      "op_id": "0197…",
+      "entity": "entry",
+      "action": "create",
+      "entity_id": "0197…",
+      "payload": { "journal_id": "…", "body": "written on the train" },
+      "base_rev": null
+    }
+  ]
+}
+```
+
+- `action` is one of `create | update | publish | trash | restore | set_visibility`.
+- `op_id` is the **idempotency key** and is always client-minted. Every settled op is
+  recorded in `sync_op` and the ledger is never purged, so replaying a push after a dropped
+  response is a no-op rather than a second memory.
+- `entity_id` is a client-minted UUIDv7 — required for `create` too, so an entry keeps one
+  identity from the first offline keystroke.
+- `base_rev` matters **only** for `update`; `null` skips the conflict check. Publish, trash,
+  restore, and visibility are idempotent state-sets where a stale rev means nothing.
+
+Each op is applied in its own transaction and gets its own result, so one bad op never rolls
+back the ops around it:
+
+| `status` | Meaning | Client action |
+|---|---|---|
+| `applied` | The op ran; `entry` is the authoritative row | Update the mirror, drop the op |
+| `duplicate` | Already applied (replayed `op_id`, or the row already exists) | Drop the op |
+| `conflict` | `base_rev` did not match; `entry` is the untouched winner and `conflict_entry` is your text, saved as a private draft | Drop the op, surface the conflict |
+| `rejected` | The op can never succeed (entry trashed, journal not yours, unreadable payload); `detail` carries plain-language copy | Drop the op, log only — never a dialog |
+
+`rejected` is why the outbox cannot wedge: without it, a permanently-invalid op would sit at
+the head of the queue retrying forever and block every write behind it.
+
+```sh
+# with EVERTOLD_DEV_SEED=1; re-run with the returned new_cursor and both lists come back empty
+curl -s -b evertold_session=dev-steward-token \
+  -H 'content-type: application/json' \
+  -d '{"cursor":0}' \
+  http://localhost:8000/api/sync/pull
+```
+
 ### Frontend shape
 
 `frontend/` is a SvelteKit **static SPA** (`adapter-static` with an `index.html` fallback;

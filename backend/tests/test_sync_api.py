@@ -1,0 +1,947 @@
+"""Sync pull/push: cursor correctness, idempotency, and the conflict-copy rule."""
+
+from dataclasses import dataclass
+
+import pytest
+from factories import (
+    login_as,
+    make_audience,
+    make_grant,
+    make_journal,
+    make_person,
+)
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from evertold.models import Entry, Journal, Person
+from evertold.models.base import new_id
+
+
+@dataclass
+class Fixture:
+    journaler: Person
+    journal: Journal
+
+
+@pytest.fixture
+def owned(client: TestClient, app_db: Session) -> Fixture:
+    """A journaler signed in on `client`, with one journal."""
+    journaler = make_person(app_db, name="journaler")
+    journal = make_journal(app_db, journaler)
+    login_as(client, app_db, journaler)
+    return Fixture(journaler=journaler, journal=journal)
+
+
+def _create(client: TestClient, journal_id: str, **body: object) -> dict:
+    response = client.post(f"/api/journals/{journal_id}/entries", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _pull(client: TestClient, **body: object) -> dict:
+    response = client.post("/api/sync/pull", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _op(action: str, entity_id: str, **extra: object) -> dict:
+    """One push op with a fresh idempotency key unless the test pins its own."""
+    return {"op_id": new_id(), "entity": "entry", "action": action, "entity_id": entity_id, **extra}
+
+
+def _push(client: TestClient, *ops: dict) -> list[dict]:
+    response = client.post("/api/sync/push", json={"ops": list(ops)})
+    assert response.status_code == 200, response.text
+    return response.json()["results"]
+
+
+def _conflict_copies(session: Session, journal_id: str) -> int:
+    session.rollback()
+    return session.execute(
+        select(func.count())
+        .select_from(Entry)
+        .where(Entry.journal_id == journal_id, Entry.conflict_of_entry_id.is_not(None))
+    ).scalar_one()
+
+
+# --------------------------------------------------------------------------- pull
+
+
+def test_pull_from_zero_returns_all_the_journalers_entries(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = [_create(client, owned.journal.id, body=f"memory {n}") for n in range(3)]
+
+    page = _pull(client, cursor=0)
+
+    assert {entry["id"] for entry in page["entries"]} == {entry["id"] for entry in created}
+    assert page["tombstones"] == []
+    assert page["new_cursor"] == max(entry["rev"] for entry in created)
+    assert page["has_more"] is False
+
+
+def test_pull_with_cursor_returns_only_newer_revs(client: TestClient, owned: Fixture) -> None:
+    first = _create(client, owned.journal.id, body="one")
+    _create(client, owned.journal.id, body="two")
+    caught_up = _pull(client, cursor=0)
+
+    client.patch(f"/api/entries/{first['id']}", json={"body": "one, edited"})
+    page = _pull(client, cursor=caught_up["new_cursor"])
+
+    assert [entry["id"] for entry in page["entries"]] == [first["id"]]
+    assert page["new_cursor"] > caught_up["new_cursor"]
+
+
+def test_pull_returns_a_trashed_entry_as_a_tombstone(client: TestClient, owned: Fixture) -> None:
+    created = _create(client, owned.journal.id, body="regrettable")
+    client.post(f"/api/entries/{created['id']}/trash")
+
+    page = _pull(client, cursor=0)
+
+    assert [tombstone["id"] for tombstone in page["tombstones"]] == [created["id"]]
+    assert created["id"] not in {entry["id"] for entry in page["entries"]}
+
+
+def test_pull_hides_another_journalers_entries_entirely(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Not even the id: a stranger's row must not surface as a tombstone either."""
+    mine = _create(client, owned.journal.id, body="mine")
+    stranger = make_person(app_db, name="stranger")
+    stranger_journal = make_journal(app_db, stranger)
+    login_as(client, app_db, stranger)
+    theirs = _create(client, stranger_journal.id, body="theirs")
+
+    their_page = _pull(client, cursor=0)
+    login_as(client, app_db, owned.journaler)
+    my_page = _pull(client, cursor=0)
+
+    assert _ids(their_page) == {theirs["id"]}
+    assert _ids(my_page) == {mine["id"]}
+
+
+def _ids(page: dict) -> set[str]:
+    """Every id the page names, in either list."""
+    return {entry["id"] for entry in page["entries"]} | {
+        tombstone["id"] for tombstone in page["tombstones"]
+    }
+
+
+def test_pull_gives_a_viewer_a_tombstone_for_a_newly_private_entry(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    created = _create(client, owned.journal.id, body="the orchard summer")
+    client.post(f"/api/entries/{created['id']}/publish")
+
+    login_as(client, app_db, viewer)
+    seen = _pull(client, cursor=0)
+    assert [entry["id"] for entry in seen["entries"]] == [created["id"]]
+
+    login_as(client, app_db, owned.journaler)
+    client.put(f"/api/entries/{created['id']}/visibility", json={"visibility": "private"})
+    login_as(client, app_db, viewer)
+    response = client.post("/api/sync/pull", json={"cursor": seen["new_cursor"]})
+
+    assert response.status_code == 200, response.text
+    assert [tombstone["id"] for tombstone in response.json()["tombstones"]] == [created["id"]]
+    # A tombstone carries an id and a rev — never a word of the body it is withdrawing.
+    assert "the orchard summer" not in response.text
+
+
+def test_pull_paging_advances_without_skipping_a_rev(client: TestClient, owned: Fixture) -> None:
+    created = {_create(client, owned.journal.id, body=f"memory {n}")["id"] for n in range(5)}
+
+    seen: list[str] = []
+    cursor = 0
+    for _ in range(10):  # bounded so a paging bug fails the test instead of hanging it
+        page = _pull(client, cursor=cursor, limit=2)
+        seen.extend(entry["id"] for entry in page["entries"])
+        cursor = page["new_cursor"]
+        if not page["has_more"]:
+            break
+
+    assert set(seen) == created
+    assert len(seen) == len(created)
+
+
+def test_pull_on_an_exhausted_cursor_returns_it_unchanged(
+    client: TestClient, owned: Fixture
+) -> None:
+    _create(client, owned.journal.id, body="only")
+    caught_up = _pull(client, cursor=0)
+
+    page = _pull(client, cursor=caught_up["new_cursor"])
+
+    assert page["entries"] == []
+    assert page["tombstones"] == []
+    assert page["new_cursor"] == caught_up["new_cursor"]
+    assert page["has_more"] is False
+
+
+def test_pull_requires_a_signed_in_person(client: TestClient) -> None:
+    assert client.post("/api/sync/pull", json={"cursor": 0}).status_code == 401
+
+
+# --------------------------------------------------------------------------- push
+
+
+def test_push_create_uses_the_client_supplied_id(client: TestClient, owned: Fixture) -> None:
+    entry_id = new_id()
+
+    payload = {"journal_id": owned.journal.id, "body": "written offline"}
+
+    [result] = _push(client, _op("create", entry_id, payload=payload))
+
+    assert result["status"] == "applied"
+    assert result["entry"]["id"] == entry_id
+    fetched = client.get(f"/api/entries/{entry_id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["body"] == "written offline"
+
+
+def test_push_replaying_the_same_op_id_is_a_duplicate(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    op = _op("create", new_id(), payload={"journal_id": owned.journal.id, "body": "once"})
+
+    [first] = _push(client, op)
+    [second] = _push(client, op)
+
+    assert first["status"] == "applied"
+    assert second["status"] == "duplicate"
+    app_db.rollback()
+    count = app_db.execute(
+        select(func.count()).select_from(Entry).where(Entry.journal_id == owned.journal.id)
+    ).scalar_one()
+    assert count == 1
+
+
+def test_push_create_replayed_under_a_new_op_id_returns_the_same_row(
+    client: TestClient, owned: Fixture
+) -> None:
+    """A lost response makes the client retry with a fresh op_id — still one memory."""
+    entry_id = new_id()
+    payload = {"journal_id": owned.journal.id, "body": "once"}
+
+    [first] = _push(client, _op("create", entry_id, payload=payload))
+    [second] = _push(client, _op("create", entry_id, payload=payload))
+
+    assert second["status"] == "duplicate"
+    assert second["entry"]["id"] == first["entry"]["id"]
+
+
+def test_push_update_with_matching_base_rev_applies(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    [result] = _push(
+        client,
+        _op("update", created["id"], payload={"body": "edited"}, base_rev=created["rev"]),
+    )
+
+    assert result["status"] == "applied"
+    assert result["entry"]["body"] == "edited"
+    assert result["entry"]["rev"] > created["rev"]
+    assert result["conflict_entry"] is None
+    assert _conflict_copies(app_db, owned.journal.id) == 0
+
+
+def test_push_update_with_stale_base_rev_makes_a_conflict_copy(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+    server = client.patch(f"/api/entries/{created['id']}", json={"body": "typed on the iPad"})
+    assert server.status_code == 200
+
+    [result] = _push(
+        client,
+        _op(
+            "update",
+            created["id"],
+            payload={"body": "typed on the phone, offline"},
+            base_rev=created["rev"],
+        ),
+    )
+
+    assert result["status"] == "conflict"
+    # The winner is untouched — nothing in sync overwrites a body destructively.
+    assert result["entry"]["body"] == "typed on the iPad"
+    copy = result["conflict_entry"]
+    assert copy["body"] == "typed on the phone, offline"
+    assert copy["status"] == "draft"
+    assert copy["visibility"] == "private"
+    assert copy["conflict_of_entry_id"] == created["id"]
+
+
+def test_push_update_with_null_base_rev_skips_the_conflict_check(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+    client.patch(f"/api/entries/{created['id']}", json={"body": "moved on"})
+
+    [result] = _push(client, _op("update", created["id"], payload={"body": "no base tracked"}))
+
+    assert result["status"] == "applied"
+    assert result["entry"]["body"] == "no base tracked"
+    assert _conflict_copies(app_db, owned.journal.id) == 0
+
+
+def test_push_conflict_copy_is_invisible_to_a_viewer(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    created = _create(client, owned.journal.id, body="draft")
+    client.post(f"/api/entries/{created['id']}/publish")
+    client.patch(f"/api/entries/{created['id']}", json={"body": "the published version"})
+    [result] = _push(
+        client,
+        _op(
+            "update",
+            created["id"],
+            payload={"body": "half-finished offline text"},
+            base_rev=created["rev"],
+        ),
+    )
+    copy_id = result["conflict_entry"]["id"]
+
+    login_as(client, app_db, viewer)
+    response = client.post("/api/sync/pull", json={"cursor": 0})
+
+    assert response.status_code == 200, response.text
+    assert copy_id not in {entry["id"] for entry in response.json()["entries"]}
+    assert "half-finished offline text" not in response.text
+
+
+def test_push_op_on_a_foreign_journal_is_rejected(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    stranger = make_person(app_db, name="stranger")
+    stranger_journal = make_journal(app_db, stranger)
+    login_as(client, app_db, stranger)
+    theirs = _create(client, stranger_journal.id, body="not yours")
+
+    login_as(client, app_db, owned.journaler)
+    [result] = _push(client, _op("update", theirs["id"], payload={"body": "mine now"}))
+
+    assert result["status"] == "rejected"
+    assert result["detail"]
+    login_as(client, app_db, stranger)
+    assert client.get(f"/api/entries/{theirs['id']}").json()["body"] == "not yours"
+
+
+def test_push_a_viewer_cannot_provoke_a_conflict_copy(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """A conflict copy is a write into the journaler's journal, so read access is not enough."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    created = _create(client, owned.journal.id, body="the orchard")
+    client.post(f"/api/entries/{created['id']}/publish")
+
+    login_as(client, app_db, viewer)
+    [result] = _push(
+        client,
+        _op("update", created["id"], payload={"body": "not the viewer's to write"}, base_rev=1),
+    )
+
+    assert result["status"] == "rejected"
+    assert _conflict_copies(app_db, owned.journal.id) == 0
+
+
+def test_push_rejected_op_does_not_block_the_ops_behind_it(
+    client: TestClient, owned: Fixture
+) -> None:
+    first_id, second_id = new_id(), new_id()
+
+    results = _push(
+        client,
+        _op("create", first_id, payload={"journal_id": owned.journal.id, "body": "before"}),
+        _op("update", new_id(), payload={"body": "no such entry"}),
+        _op("create", second_id, payload={"journal_id": owned.journal.id, "body": "after"}),
+    )
+
+    assert [result["status"] for result in results] == ["applied", "rejected", "applied"]
+    assert client.get(f"/api/entries/{first_id}").json()["body"] == "before"
+    assert client.get(f"/api/entries/{second_id}").json()["body"] == "after"
+
+
+def test_push_rejected_op_is_ledgered_and_not_retried(client: TestClient, owned: Fixture) -> None:
+    op = _op("update", new_id(), payload={"body": "no such entry"})
+
+    [first] = _push(client, op)
+    [second] = _push(client, op)
+
+    assert first["status"] == "rejected"
+    assert second["status"] == "duplicate"
+
+
+def test_push_trash_and_restore_round_trip(client: TestClient, owned: Fixture) -> None:
+    created = _create(client, owned.journal.id, body="keep me")
+
+    [trashed] = _push(client, _op("trash", created["id"]))
+    [restored] = _push(client, _op("restore", created["id"]))
+
+    assert trashed["status"] == "applied"
+    assert trashed["entry"]["deleted_at"] is not None
+    assert restored["status"] == "applied"
+    assert restored["entry"]["deleted_at"] is None
+    assert restored["entry"]["rev"] > trashed["entry"]["rev"] > created["rev"]
+
+
+def test_push_empty_op_list_is_a_no_op(client: TestClient, owned: Fixture) -> None:
+    response = client.post("/api/sync/push", json={"ops": []})
+
+    assert response.status_code == 200
+    assert response.json()["results"] == []
+
+
+def test_push_requires_a_signed_in_person(client: TestClient) -> None:
+    assert client.post("/api/sync/push", json={"ops": []}).status_code == 401
+
+
+# --------------------------------------------------------- pull: schema boundaries
+
+
+def test_pull_cursor_negative_is_rejected(client: TestClient, owned: Fixture) -> None:
+    assert client.post("/api/sync/pull", json={"cursor": -1}).status_code == 422
+
+
+def test_pull_limit_zero_is_rejected(client: TestClient, owned: Fixture) -> None:
+    assert client.post("/api/sync/pull", json={"cursor": 0, "limit": 0}).status_code == 422
+
+
+def test_pull_limit_above_max_is_rejected(client: TestClient, owned: Fixture) -> None:
+    assert client.post("/api/sync/pull", json={"cursor": 0, "limit": 1001}).status_code == 422
+
+
+def test_pull_limit_at_min_boundary_returns_one_row_at_a_time(
+    client: TestClient, owned: Fixture
+) -> None:
+    _create(client, owned.journal.id, body="one")
+    _create(client, owned.journal.id, body="two")
+
+    page = _pull(client, cursor=0, limit=1)
+
+    assert len(page["entries"]) == 1
+    assert page["has_more"] is True
+
+
+def test_pull_limit_at_max_boundary_is_accepted(client: TestClient, owned: Fixture) -> None:
+    _create(client, owned.journal.id, body="only")
+
+    page = _pull(client, cursor=0, limit=1000)
+
+    assert len(page["entries"]) == 1
+    assert page["has_more"] is False
+
+
+def test_pull_cursor_far_beyond_max_rev_returns_empty_and_unchanged_cursor(
+    client: TestClient, owned: Fixture
+) -> None:
+    _create(client, owned.journal.id, body="only")
+
+    page = _pull(client, cursor=999999)
+
+    assert page["entries"] == []
+    assert page["tombstones"] == []
+    assert page["new_cursor"] == 999999
+    assert page["has_more"] is False
+
+
+# --------------------------------------------------------- pull: paging correctness
+
+
+def test_pull_paging_with_limit_one_across_live_and_tombstoned_rows(
+    client: TestClient, owned: Fixture
+) -> None:
+    live = _create(client, owned.journal.id, body="stays")
+    gone = _create(client, owned.journal.id, body="goes")
+    client.post(f"/api/entries/{gone['id']}/trash")
+
+    seen_live: list[str] = []
+    seen_gone: list[str] = []
+    cursor = 0
+    for _ in range(10):  # bounded so a paging bug fails the test instead of hanging it
+        page = _pull(client, cursor=cursor, limit=1)
+        seen_live.extend(entry["id"] for entry in page["entries"])
+        seen_gone.extend(tombstone["id"] for tombstone in page["tombstones"])
+        cursor = page["new_cursor"]
+        if not page["has_more"]:
+            break
+
+    assert seen_live == [live["id"]]
+    assert seen_gone == [gone["id"]]
+
+
+def test_pull_page_ending_on_a_tombstone_advances_the_cursor_to_its_rev(
+    client: TestClient, owned: Fixture
+) -> None:
+    first = _create(client, owned.journal.id, body="one")
+    second = _create(client, owned.journal.id, body="two")
+    trashed = client.post(f"/api/entries/{second['id']}/trash").json()
+
+    page = _pull(client, cursor=0, limit=2)
+
+    assert page["has_more"] is False
+    assert [entry["id"] for entry in page["entries"]] == [first["id"]]
+    assert [tombstone["id"] for tombstone in page["tombstones"]] == [second["id"]]
+    assert page["new_cursor"] == trashed["rev"]
+
+
+# --------------------------------------------------------- push: payload coercion
+
+
+def test_push_create_with_null_body_is_rejected(client: TestClient, owned: Fixture) -> None:
+    payload = {"journal_id": owned.journal.id, "body": None}
+    [result] = _push(client, _op("create", new_id(), payload=payload))
+
+    assert result["status"] == "rejected"
+    assert result["detail"]
+
+
+def test_push_create_with_body_as_a_number_is_rejected(client: TestClient, owned: Fixture) -> None:
+    payload = {"journal_id": owned.journal.id, "body": 42}
+    [result] = _push(client, _op("create", new_id(), payload=payload))
+
+    assert result["status"] == "rejected"
+
+
+def test_push_create_with_body_as_a_dict_is_rejected(client: TestClient, owned: Fixture) -> None:
+    payload = {"journal_id": owned.journal.id, "body": {"x": 1}}
+    [result] = _push(client, _op("create", new_id(), payload=payload))
+
+    assert result["status"] == "rejected"
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    ["", "1962-13-45", 19620401, True, ["1962-04-01"]],
+    ids=["empty-string", "invalid-calendar-date", "int-not-str", "bool-not-str", "list-not-str"],
+)
+def test_push_update_with_unparseable_occurred_start_is_rejected(
+    client: TestClient, owned: Fixture, bad_value: object
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    [result] = _push(client, _op("update", created["id"], payload={"occurred_start": bad_value}))
+
+    assert result["status"] == "rejected"
+    assert result["detail"]
+    fetched = client.get(f"/api/entries/{created['id']}")
+    assert fetched.json()["occurred_start"] is None
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    ["Exact", "century", None],
+    ids=["wrong-case", "unknown-value", "null-not-nullable"],
+)
+def test_push_update_with_invalid_occurred_precision_is_rejected(
+    client: TestClient, owned: Fixture, bad_value: object
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    [result] = _push(
+        client, _op("update", created["id"], payload={"occurred_precision": bad_value})
+    )
+
+    assert result["status"] == "rejected"
+
+
+def test_push_update_with_title_null_is_allowed(client: TestClient, owned: Fixture) -> None:
+    created = _create(client, owned.journal.id, title="original", body="draft")
+
+    [result] = _push(client, _op("update", created["id"], payload={"title": None}))
+
+    assert result["status"] == "applied"
+    assert result["entry"]["title"] is None
+
+
+def test_push_update_with_unknown_payload_key_is_ignored(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    [result] = _push(
+        client, _op("update", created["id"], payload={"body": "changed", "not_a_field": "x"})
+    )
+
+    assert result["status"] == "applied"
+    assert result["entry"]["body"] == "changed"
+
+
+# --------------------------------------------------------- push: set_visibility
+
+
+def test_push_set_visibility_custom_with_audience_and_person(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    audience = make_audience(app_db, owned.journal, [viewer], name="family")
+    created = _create(client, owned.journal.id, body="draft")
+
+    payload = {
+        "visibility": "custom",
+        "audience_ids": [audience.id],
+        "person_ids": [viewer.id],
+    }
+    [result] = _push(client, _op("set_visibility", created["id"], payload=payload))
+
+    assert result["status"] == "applied"
+    assert result["entry"]["visibility"] == "custom"
+
+
+def test_push_set_visibility_defaults_to_standing_when_payload_omits_visibility(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+    client.put(f"/api/entries/{created['id']}/visibility", json={"visibility": "private"})
+
+    [result] = _push(client, _op("set_visibility", created["id"], payload={}))
+
+    assert result["status"] == "applied"
+    assert result["entry"]["visibility"] == "standing"
+
+
+def test_push_set_visibility_naming_a_foreign_journals_audience_is_rejected(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    stranger = make_person(app_db, name="stranger")
+    stranger_journal = make_journal(app_db, stranger)
+    foreign_audience = make_audience(app_db, stranger_journal, [stranger], name="not-yours")
+    created = _create(client, owned.journal.id, body="draft")
+
+    payload = {"visibility": "custom", "audience_ids": [foreign_audience.id]}
+    [result] = _push(client, _op("set_visibility", created["id"], payload=payload))
+
+    assert result["status"] == "rejected"
+
+
+def test_push_set_visibility_with_audience_ids_not_a_list_is_rejected(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    payload = {"visibility": "custom", "audience_ids": "not-a-list"}
+    [result] = _push(client, _op("set_visibility", created["id"], payload=payload))
+
+    assert result["status"] == "rejected"
+
+
+def test_push_set_visibility_with_person_ids_containing_non_string_items_is_rejected(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    payload = {"visibility": "custom", "person_ids": [123]}
+    [result] = _push(client, _op("set_visibility", created["id"], payload=payload))
+
+    assert result["status"] == "rejected"
+
+
+# --------------------------------------------------------- push: idempotency & the ledger
+
+
+def test_push_same_op_id_twice_within_one_batch_is_applied_then_duplicate(
+    client: TestClient, owned: Fixture
+) -> None:
+    entry_id = new_id()
+    op = _op("create", entry_id, payload={"journal_id": owned.journal.id, "body": "once"})
+
+    results = _push(client, op, op)
+
+    assert [result["status"] for result in results] == ["applied", "duplicate"]
+    assert results[0]["entry"]["id"] == results[1]["entry"]["id"] == entry_id
+
+
+def test_push_two_creates_same_entity_id_in_one_batch_second_is_duplicate(
+    client: TestClient, owned: Fixture
+) -> None:
+    entity_id = new_id()
+    first = _op("create", entity_id, payload={"journal_id": owned.journal.id, "body": "first"})
+    second = _op("create", entity_id, payload={"journal_id": owned.journal.id, "body": "second"})
+
+    results = _push(client, first, second)
+
+    assert results[0]["status"] == "applied"
+    assert results[1]["status"] == "duplicate"
+    assert results[1]["entry"]["body"] == "first"
+
+
+def test_push_two_updates_same_entity_in_one_batch_the_second_conflicts(
+    client: TestClient, owned: Fixture
+) -> None:
+    """Ops apply in order within a batch: the first update's rev bump makes the second op's
+    base_rev — computed against the same pre-batch snapshot — genuinely stale."""
+    created = _create(client, owned.journal.id, body="draft")
+    first = _op("update", created["id"], payload={"body": "from phone"}, base_rev=created["rev"])
+    second = _op("update", created["id"], payload={"body": "from ipad"}, base_rev=created["rev"])
+
+    results = _push(client, first, second)
+
+    assert results[0]["status"] == "applied"
+    assert results[1]["status"] == "conflict"
+    assert results[1]["entry"]["body"] == "from phone"
+    assert results[1]["conflict_entry"]["body"] == "from ipad"
+
+
+def test_push_create_colliding_with_a_trashed_entry_is_a_duplicate_not_an_error(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="original")
+    client.post(f"/api/entries/{created['id']}/trash")
+
+    payload = {"journal_id": owned.journal.id, "body": "resurrect?"}
+    [result] = _push(client, _op("create", created["id"], payload=payload))
+
+    assert result["status"] == "duplicate"
+    assert result["entry"]["body"] == "original"
+    assert result["entry"]["deleted_at"] is not None
+
+
+def test_push_create_colliding_with_an_invisible_foreign_entry_is_rejected(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    stranger = make_person(app_db, name="stranger")
+    stranger_journal = make_journal(app_db, stranger)
+    login_as(client, app_db, stranger)
+    theirs = _create(client, stranger_journal.id, body="not yours")
+
+    login_as(client, app_db, owned.journaler)
+    payload = {"journal_id": owned.journal.id, "body": "steal?"}
+    [result] = _push(client, _op("create", theirs["id"], payload=payload))
+
+    assert result["status"] == "rejected"
+    login_as(client, app_db, stranger)
+    assert client.get(f"/api/entries/{theirs['id']}").json()["body"] == "not yours"
+
+
+def test_push_exactly_200_ops_all_apply(client: TestClient, owned: Fixture) -> None:
+    ops = [
+        _op("create", new_id(), payload={"journal_id": owned.journal.id, "body": f"memory {n}"})
+        for n in range(200)
+    ]
+
+    results = _push(client, *ops)
+
+    assert [result["status"] for result in results] == ["applied"] * 200
+
+
+def test_push_201_ops_is_rejected_at_the_envelope(client: TestClient, owned: Fixture) -> None:
+    ops = [
+        _op("create", new_id(), payload={"journal_id": owned.journal.id, "body": f"memory {n}"})
+        for n in range(201)
+    ]
+
+    response = client.post("/api/sync/push", json={"ops": ops})
+
+    assert response.status_code == 422
+
+
+# --------------------------------------------------------- push: the conflict path
+
+
+def test_push_update_base_rev_zero_conflicts(client: TestClient, owned: Fixture) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    [result] = _push(client, _op("update", created["id"], payload={"body": "edited"}, base_rev=0))
+
+    assert result["status"] == "conflict"
+
+
+def test_push_update_negative_base_rev_conflicts(client: TestClient, owned: Fixture) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    [result] = _push(client, _op("update", created["id"], payload={"body": "edited"}, base_rev=-1))
+
+    assert result["status"] == "conflict"
+
+
+def test_push_update_base_rev_ahead_of_server_conflicts(client: TestClient, owned: Fixture) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+
+    [result] = _push(
+        client,
+        _op("update", created["id"], payload={"body": "edited"}, base_rev=created["rev"] + 999),
+    )
+
+    assert result["status"] == "conflict"
+
+
+def test_push_update_stale_base_rev_with_empty_payload_copies_current_fields(
+    client: TestClient, owned: Fixture
+) -> None:
+    """An update op that changes nothing still forks a conflict copy if base_rev is stale —
+    the copy carries the entry's *current* server field values, not blanks."""
+    created = _create(client, owned.journal.id, title="t", body="original body")
+    client.patch(f"/api/entries/{created['id']}", json={"body": "moved on"})
+
+    [result] = _push(client, _op("update", created["id"], payload={}, base_rev=created["rev"]))
+
+    assert result["status"] == "conflict"
+    copy = result["conflict_entry"]
+    assert copy["body"] == "moved on"
+    assert copy["title"] == "t"
+
+
+def test_push_conflict_on_an_already_conflicted_copy_chains_to_a_new_copy(
+    client: TestClient, owned: Fixture
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+    client.patch(f"/api/entries/{created['id']}", json={"body": "server wins"})
+    [first] = _push(
+        client, _op("update", created["id"], payload={"body": "loses"}, base_rev=created["rev"])
+    )
+    copy_id = first["conflict_entry"]["id"]
+    copy_rev = first["conflict_entry"]["rev"]
+    client.patch(f"/api/entries/{copy_id}", json={"body": "copy edited on the server"})
+
+    [second] = _push(
+        client,
+        _op("update", copy_id, payload={"body": "another device's edit"}, base_rev=copy_rev),
+    )
+
+    assert second["status"] == "conflict"
+    assert second["conflict_entry"]["conflict_of_entry_id"] == copy_id
+
+
+def test_push_conflict_copy_id_reaches_a_viewer_only_as_a_tombstone_never_as_an_entry(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """ARCHITECTURE §Sync protocol: a tombstone may name a row the caller never had — the id
+    is a deliberate, documented leak inside a journal the caller already reads; the body
+    never is. This pins that tradeoff down for the conflict-copy case specifically."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    created = _create(client, owned.journal.id, body="draft")
+    client.post(f"/api/entries/{created['id']}/publish")
+    client.patch(f"/api/entries/{created['id']}", json={"body": "published text"})
+    [result] = _push(
+        client,
+        _op("update", created["id"], payload={"body": "half-finished"}, base_rev=created["rev"]),
+    )
+    copy_id = result["conflict_entry"]["id"]
+
+    login_as(client, app_db, viewer)
+    page = _pull(client, cursor=0)
+
+    assert copy_id not in {entry["id"] for entry in page["entries"]}
+    # The id itself is allowed to surface as a tombstone (ARCHITECTURE.md: "the row was
+    # deleted or is simply no longer visible" — the copy was never visible to this viewer,
+    # which the code treats identically to "no longer visible"). If this ever flips to
+    # False, the id has started staying hidden entirely, which would also be fine — but a
+    # silent behavior change either way should fail this test rather than go unnoticed.
+    assert copy_id in {tombstone["id"] for tombstone in page["tombstones"]}
+
+
+# --------------------------------------------------------- push: authorization
+
+
+@pytest.mark.parametrize("action", ["publish", "trash", "restore"])
+def test_push_lifecycle_action_by_a_viewer_is_rejected(
+    client: TestClient, app_db: Session, owned: Fixture, action: str
+) -> None:
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    created = _create(client, owned.journal.id, body="draft")
+    client.post(f"/api/entries/{created['id']}/publish")
+
+    login_as(client, app_db, viewer)
+    [result] = _push(client, _op(action, created["id"]))
+
+    assert result["status"] == "rejected"
+
+
+def test_push_set_visibility_by_a_viewer_is_rejected(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    created = _create(client, owned.journal.id, body="draft")
+    client.post(f"/api/entries/{created['id']}/publish")
+
+    login_as(client, app_db, viewer)
+    payload = {"visibility": "standing"}
+    [result] = _push(client, _op("set_visibility", created["id"], payload=payload))
+
+    assert result["status"] == "rejected"
+
+
+def test_push_create_by_a_total_stranger_in_someone_elses_journal_is_rejected(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    stranger = make_person(app_db, name="stranger")
+    login_as(client, app_db, stranger)
+
+    payload = {"journal_id": owned.journal.id, "body": "not my journal"}
+    [result] = _push(client, _op("create", new_id(), payload=payload))
+
+    assert result["status"] == "rejected"
+
+
+@pytest.mark.parametrize(
+    ("action", "payload"),
+    [
+        ("update", {"body": "after trash"}),
+        ("publish", {}),
+        ("set_visibility", {"visibility": "standing"}),
+    ],
+)
+def test_push_action_against_a_trashed_entry_is_rejected_not_a_crash(
+    client: TestClient, owned: Fixture, action: str, payload: dict
+) -> None:
+    created = _create(client, owned.journal.id, body="draft")
+    client.post(f"/api/entries/{created['id']}/trash")
+
+    [result] = _push(client, _op(action, created["id"], payload=payload))
+
+    assert result["status"] == "rejected"
+    assert result["detail"]
+
+
+# --------------------------------------------------------- push: envelope schema boundaries
+
+
+@pytest.mark.parametrize(
+    "bad_op",
+    [
+        {"op_id": new_id(), "entity": "prompt", "action": "create", "entity_id": new_id()},
+        {"op_id": new_id(), "entity": "entry", "action": "delete", "entity_id": new_id()},
+        {
+            "op_id": new_id(),
+            "entity": "entry",
+            "action": "create",
+            "entity_id": new_id(),
+            "payload": ["not", "a", "dict"],
+        },
+        {"op_id": "x" * 37, "entity": "entry", "action": "create", "entity_id": new_id()},
+        {"op_id": new_id(), "entity": "entry", "action": "create", "entity_id": "x" * 37},
+        {"op_id": "", "entity": "entry", "action": "create", "entity_id": new_id()},
+    ],
+    ids=[
+        "unknown-entity",
+        "unknown-action",
+        "payload-not-an-object",
+        "op_id-over-max-length",
+        "entity_id-over-max-length",
+        "op_id-empty",
+    ],
+)
+def test_push_malformed_op_is_rejected_at_the_envelope(
+    client: TestClient, owned: Fixture, bad_op: dict
+) -> None:
+    response = client.post("/api/sync/push", json={"ops": [bad_op]})
+
+    assert response.status_code == 422

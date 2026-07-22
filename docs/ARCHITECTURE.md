@@ -118,17 +118,29 @@ sequenceDiagram
 
 ## Sync protocol (custom outbox — see RESEARCH §3 for why not a sync engine)
 
-- **Pull:** `POST /api/sync/pull {cursor}` → all rows (in P's visibility) with
-  `rev > cursor`, including tombstones, + `new_cursor`. Journaler devices mirror their whole
-  journal (entries, prompts, facts, audiences); Viewer devices mirror only lightweight feed
-  metadata + entries they've opened (plus pinned).
-- **Push:** `POST /api/sync/push {ops: [{op_id, entity, action, payload, base_rev}]}`.
-  Server applies each op transactionally; `op_id` recorded in `sync_op` → replays are no-ops
-  (safe retry forever). Responses per-op: `applied | duplicate | conflict`.
+- **Pull:** `POST /api/sync/pull {cursor, limit}` → all rows (in P's visibility) with
+  `rev > cursor`, including tombstones, + `new_cursor` and `has_more`. Journaler devices
+  mirror their whole journal (entries, prompts, facts, audiences); Viewer devices mirror only
+  lightweight feed metadata + entries they've opened (plus pinned). One `rev`-ordered query
+  produces both lists, so the cursor can never skew between them and skip a row.
+  A **tombstone means "drop this id from your mirror"** — the row was deleted *or* is simply
+  no longer visible to this caller. It carries `{id, rev}` and never any content.
+- **Push:** `POST /api/sync/push {ops: [{op_id, entity, action, entity_id, payload, base_rev}]}`.
+  Each op is applied in its own transaction (one permanently-invalid op must not roll back its
+  neighbours); `op_id` recorded in `sync_op` → replays are no-ops (safe retry forever).
+  Responses per-op: `applied | duplicate | conflict | rejected`. `rejected` covers an op that
+  can never succeed (entry in the trash, journal not the caller's, unreadable payload); without
+  it such an op would sit at the head of the outbox retrying forever and block every write
+  queued behind it. The client drops a `rejected` op silently — the server row is already right.
+  `entity_id` is client-minted (UUIDv7) for every action including `create`, so an offline row
+  keeps one identity from the first keystroke.
 - **Conflict rule:** `base_rev` mismatch on an entry-body update → server keeps the winner
-  (latest applied), stores the loser as a **conflict copy** (`conflict_of_entry_id`,
-  private), and flags it for Steward/Journaler review. Nothing is ever destructively merged.
-  Single-writer reality makes this rare; the rule exists so it's boring when it happens.
+  (latest applied, completely untouched), stores the loser as a **conflict copy**
+  (`conflict_of_entry_id`, `private` + `draft`) for the **Journaler** to resolve. Not the
+  Steward: `visible_entry_filter` has no steward branch, so a Steward can never read a private
+  entry, and a half-finished conflicting draft is exactly the thing that must not leak.
+  Nothing is ever destructively merged. Single-writer reality makes this rare; the rule exists
+  so it's boring when it happens.
 - **Offline capability matrix (v1):** Journaler — read everything, write/edit entries,
   answer/skip prompts, edit life facts: all offline. Viewer — read cached entries, compose
   follow-up questions and custom prompts: queued in outbox. Steward admin actions:
