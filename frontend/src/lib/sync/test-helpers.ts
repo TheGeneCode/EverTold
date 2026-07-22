@@ -1,0 +1,41 @@
+import type { Entry } from '$lib/api/entries';
+import { EvertoldDb } from '$lib/sync/db';
+
+/**
+ * Shared fixtures for the sync specs.
+ *
+ * Vitest runs spec files in parallel against one in-memory IndexedDB, so every test needs
+ * its own database name — a shared `evertold` handle would let one spec's `clear()` erase
+ * another's rows mid-assertion.
+ */
+
+let dbCounter = 0;
+
+/** A database no other test can reach. Delete it in `afterEach`. */
+export function freshDb(): EvertoldDb {
+	dbCounter += 1;
+	return new EvertoldDb(`test-${Date.now()}-${dbCounter}`);
+}
+
+/** A wire-shaped entry with sane defaults; override only what the assertion cares about. */
+export function makeEntry(overrides: Partial<Entry> = {}): Entry {
+	return {
+		id: 'entry-1',
+		journal_id: 'journal-1',
+		title: null,
+		body: 'A memory.',
+		status: 'draft',
+		visibility: 'standing',
+		occurred_precision: 'unknown',
+		occurred_start: null,
+		occurred_end: null,
+		era_label: null,
+		answered_prompt_id: null,
+		conflict_of_entry_id: null,
+		created_at: '2026-01-01T00:00:00Z',
+		updated_at: '2026-01-01T00:00:00Z',
+		deleted_at: null,
+		rev: 1,
+		...overrides
+	};
+}

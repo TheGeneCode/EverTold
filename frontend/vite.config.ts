@@ -34,7 +34,19 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/lib/sync/**']
+				}
+			},
+			{
+				extends: './vite.config.ts',
+				test: {
+					// Dexie needs a real IndexedDB. `fake-indexeddb/auto` installs an in-memory
+					// one on globalThis at import time, which is why it is a setup file rather
+					// than an import inside each spec.
+					name: 'idb',
+					environment: 'node',
+					setupFiles: ['./src/lib/sync/test-setup.ts'],
+					include: ['src/lib/sync/**/*.test.ts']
 				}
 			}
 		]

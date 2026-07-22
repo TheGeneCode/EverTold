@@ -1,0 +1,76 @@
+import Dexie, { type Table } from 'dexie';
+import type { Entry } from '$lib/api/entries';
+
+/**
+ * A mirrored entry: the wire shape plus derived index columns.
+ *
+ * IndexedDB cannot index `null` or booleans, so `deleted_at` (nullable) and "is this a
+ * conflict copy" get integer twins. Indexing `deleted_at` directly would leave every live
+ * entry out of the index — the exact rows My Journal needs.
+ */
+export interface MirrorEntry extends Entry {
+	is_deleted: 0 | 1;
+	is_conflict: 0 | 1;
+}
+
+export type OutboxAction = 'create' | 'update' | 'publish' | 'trash' | 'restore' | 'set_visibility';
+
+export interface OutboxOp {
+	/** Autoincrement. Push order, and what makes `update` -> `publish` stay in sequence. */
+	seq?: number;
+	/** The idempotency key the server ledgers in `sync_op`. Stable across every retry. */
+	op_id: string;
+	entity: 'entry';
+	entity_id: string;
+	action: OutboxAction;
+	payload: Record<string, unknown>;
+	/** Only set for `update`: the rev this edit was based on. Never bumped by coalescing. */
+	base_rev: number | null;
+	/** Failed pushes that were network errors. Drives the engine's backoff, not the UI. */
+	attempts: number;
+}
+
+export interface MetaRow {
+	key: string;
+	value: unknown;
+}
+
+export const CURSOR_KEY = 'cursor';
+
+/**
+ * The mirror is disposable (docs/RESEARCH.md §2): iOS evicts script-writable storage, and a
+ * Home-Screen PWA persists far better but is still not guaranteed. Everything here is
+ * rebuildable from `/api/sync/pull {cursor: 0}`, so an eviction costs a re-pull and never a
+ * memory. The outbox is the one exception — it holds writes the server has not seen yet —
+ * which is why phase 4 asks for `navigator.storage.persist()`.
+ */
+export class EvertoldDb extends Dexie {
+	entries!: Table<MirrorEntry, string>;
+	outbox!: Table<OutboxOp, number>;
+	meta!: Table<MetaRow, string>;
+
+	constructor(name = 'evertold') {
+		super(name);
+		// Phases 6-7 add `prompts` and `life_facts` as version(2) — additive stores need no
+		// upgrade function, so reserving names here is documentation, not schema.
+		this.version(1).stores({
+			entries: 'id, journal_id, is_deleted, is_conflict, conflict_of_entry_id, created_at',
+			// `&op_id` is unique: a retried push must never enqueue a second row for one op.
+			// The compound index is what `enqueue` coalesces on.
+			outbox: '++seq, &op_id, [entity+entity_id+action], entity_id',
+			meta: 'key'
+		});
+	}
+}
+
+/** The app's single connection. Tests construct their own named instance instead. */
+export const db = new EvertoldDb();
+
+/** Wire row -> mirror row. The derived columns exist only to be indexable. */
+export function toMirrorEntry(entry: Entry): MirrorEntry {
+	return {
+		...entry,
+		is_deleted: entry.deleted_at === null ? 0 : 1,
+		is_conflict: entry.conflict_of_entry_id === null ? 0 : 1
+	};
+}
