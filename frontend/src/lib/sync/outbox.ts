@@ -9,6 +9,35 @@ export interface EnqueueInput {
 }
 
 /**
+ * How long a claim is honoured before `claim()` may hand the op out again.
+ *
+ * A claim is only ever released by `recordFailure`, so a device that is killed mid-push —
+ * the tab closed, iOS reclaiming memory, the battery dying — would otherwise leave that op
+ * marked forever and never push it again. That is the loss this whole module exists to
+ * prevent, and it is worse than the double-push the mark guards against: a reclaimed op
+ * carries its original `op_id`, so a push that did land settles the retry as `duplicate`
+ * against the server's `sync_op` ledger rather than writing a second memory.
+ */
+export const CLAIM_TIMEOUT_MS = 60_000;
+
+/** Claimed at all — the strict test `enqueue` needs. */
+function isClaimed(op: OutboxOp): boolean {
+	return op.claimed_at !== undefined && op.claimed_at !== null;
+}
+
+/**
+ * Claimed *and* still within its timeout — the test `claim` needs.
+ *
+ * `enqueue` deliberately uses the strict form instead: coalescing into a stale claimed row
+ * would put a never-pushed payload under an `op_id` whose response may still arrive, and
+ * `ack` would then delete it. Skipping the row costs one extra queued op; getting it wrong
+ * costs a memory.
+ */
+function isClaimHeld(op: OutboxOp, now: number): boolean {
+	return isClaimed(op) && now - (op.claimed_at as number) < CLAIM_TIMEOUT_MS;
+}
+
+/**
  * Queue an intent, coalescing repeats of the same action on the same entity.
  *
  * The editor autosaves roughly every 1.2s (`createAutosave`, DEFAULT_DELAY_MS). Appending
@@ -25,13 +54,19 @@ export interface EnqueueInput {
  *     silently overwrite another device's edit.
  *
  * The `op_id` is preserved too, so a coalesce that races an in-flight push cannot make the
- * server treat one intent as two.
+ * server treat one intent as two -- *except* when the existing row is currently claimed
+ * (`claim()` has handed it to the network layer and a response is pending). Mutating a
+ * claimed row's payload in place would be invisible to the caller pushing it: when that push
+ * settles, `ack()` removes the op by `op_id` alone, deleting the newer payload along with it
+ * even though the server never saw it. So a claimed row is left untouched and a fresh op is
+ * queued instead, to be picked up on the next `claim()`.
  */
 export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<OutboxOp> {
 	return db.transaction('rw', db.outbox, async () => {
 		const existing = await db.outbox
 			.where('[entity+entity_id+action]')
 			.equals(['entry', input.entity_id, input.action])
+			.and((op) => !isClaimed(op))
 			.first();
 
 		if (existing !== undefined) {
@@ -54,9 +89,30 @@ export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<Outb
 	});
 }
 
-/** The next batch to push, in enqueue order. */
-export function claim(db: EvertoldDb, limit = 50): Promise<OutboxOp[]> {
-	return db.outbox.orderBy('seq').limit(limit).toArray();
+/**
+ * The next batch to push, in enqueue order. Marks every returned op `claimed_at` so a
+ * coalescing `enqueue()` for the same entity+action queues a fresh row rather than mutating
+ * one that may already be in flight (see `enqueue`'s docstring), and so two overlapping
+ * `claim()` calls split the queue instead of both pushing the same op. `recordFailure`
+ * clears the mark so a retried op becomes claimable -- and coalescable -- again.
+ *
+ * A claim older than `CLAIM_TIMEOUT_MS` is treated as abandoned and handed out again, which
+ * is what lets a device that died mid-push recover its queue on the next run.
+ */
+export async function claim(db: EvertoldDb, limit = 50): Promise<OutboxOp[]> {
+	return db.transaction('rw', db.outbox, async () => {
+		const claimedAt = Date.now();
+		const ops = await db.outbox
+			.orderBy('seq')
+			.filter((op) => !isClaimHeld(op, claimedAt))
+			.limit(limit)
+			.toArray();
+		if (ops.length === 0) return ops;
+
+		const claimed = ops.map((op) => ({ ...op, claimed_at: claimedAt }));
+		await db.outbox.bulkPut(claimed);
+		return claimed;
+	});
 }
 
 /**
@@ -72,12 +128,18 @@ export async function ack(db: EvertoldDb, opIds: string[]): Promise<void> {
 	});
 }
 
-/** A push that never reached the server. The op stays queued; only its attempt count moves. */
+/**
+ * A push that never reached the server. The op stays queued, its attempt count moves, and
+ * its claim is released so the next `claim()` -- or a coalescing `enqueue()` in the meantime
+ * -- can pick it up again.
+ */
 export async function recordFailure(db: EvertoldDb, opIds: string[]): Promise<void> {
 	if (opIds.length === 0) return;
 	await db.transaction('rw', db.outbox, async () => {
 		const ops = await db.outbox.where('op_id').anyOf(opIds).toArray();
-		await db.outbox.bulkPut(ops.map((op) => ({ ...op, attempts: op.attempts + 1 })));
+		await db.outbox.bulkPut(
+			ops.map((op) => ({ ...op, attempts: op.attempts + 1, claimed_at: null }))
+		);
 	});
 }
 

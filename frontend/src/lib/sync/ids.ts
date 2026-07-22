@@ -10,22 +10,41 @@
  * keeps SQLite's b-tree inserts append-only (same reason the server picked it).
  */
 
-/** Guards against two ids in the same millisecond colliding on their random tail. */
-let lastMs = 0;
+/**
+ * High-water mark of the last millisecond used -- real, or nudged forward to make room for a
+ * same-millisecond counter overflow. `-1` (never a valid Unix millisecond) marks "no id
+ * minted yet" so an explicit `now === 0` on the very first call is not mistaken for a repeat
+ * of a sentinel value.
+ */
+let lastMs = -1;
 let counter = 0;
 
 export function uuidv7(now: number = Date.now()): string {
-	if (now === lastMs) counter += 1;
-	else {
-		lastMs = now;
+	// A clock that steps backward (NTP correction, a suspended VM resuming) must never
+	// produce an id that sorts before one already minted, so the timestamp is pinned to the
+	// high-water mark rather than trusting `now` directly.
+	let ms = now > lastMs ? now : lastMs;
+	if (ms === lastMs) {
+		counter += 1;
+		// rand_a is 12 bits (0-4095). Wrapping the counter back to 0 here would silently
+		// reuse a value already emitted this millisecond -- indistinguishable from it once
+		// the version/variant bits are OR'd in below, breaking strict ordering between the
+		// two ids (only their random tail would then differ). Nudge the clock forward by
+		// one millisecond instead once the counter is exhausted.
+		if (counter > 0x0fff) {
+			ms += 1;
+			counter = 0;
+		}
+	} else {
 		counter = 0;
 	}
+	lastMs = ms;
 
 	const bytes = new Uint8Array(16);
 	// 48-bit big-endian Unix milliseconds.
-	const ms = BigInt(now);
+	const msBig = BigInt(ms);
 	for (let i = 0; i < 6; i += 1) {
-		bytes[i] = Number((ms >> BigInt(8 * (5 - i))) & 0xffn);
+		bytes[i] = Number((msBig >> BigInt(8 * (5 - i))) & 0xffn);
 	}
 
 	crypto.getRandomValues(bytes.subarray(6));

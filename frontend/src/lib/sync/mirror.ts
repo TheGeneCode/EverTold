@@ -23,9 +23,17 @@ export async function readCursor(db: EvertoldDb): Promise<number> {
  *
  * A tombstone means "forget this id": the row was trashed, or it is no longer visible to
  * this person. Both need the same local action, so they arrive as one list.
+ *
+ * A page whose `new_cursor` is *behind* what is already stored is dropped whole. That can
+ * only mean this page is stale -- most likely two overlapping pull requests resolving out of
+ * order -- and applying it anyway would let its tombstones delete a row a newer, already-
+ * applied page just confirmed as live. A page whose cursor merely repeats the stored one
+ * (an exact retry) is still applied: bulkPut/bulkDelete are idempotent, so replaying it is
+ * harmless.
  */
 export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<void> {
 	await db.transaction('rw', db.entries, db.meta, async () => {
+		if (page.new_cursor < (await readCursor(db))) return;
 		if (page.entries.length > 0) {
 			await db.entries.bulkPut(page.entries.map(toMirrorEntry));
 		}

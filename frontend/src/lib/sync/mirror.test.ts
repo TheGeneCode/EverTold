@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Entry } from '$lib/api/entries';
-import type { EvertoldDb } from '$lib/sync/db';
+import { type EvertoldDb, toMirrorEntry } from '$lib/sync/db';
 import {
 	applyPull,
+	getMirrorEntry,
 	listConflicts,
 	listMirrorEntries,
 	type PullResponse,
@@ -78,6 +79,92 @@ describe('applyPull', () => {
 		expect(await db.entries.get('b')).toBeDefined();
 		expect(await readCursor(db)).toBe(9);
 	});
+
+	it('applying an empty page still advances the cursor', async () => {
+		await applyPull(db, page({ new_cursor: 5 }));
+
+		expect(await readCursor(db)).toBe(5);
+		expect(await db.entries.count()).toBe(0);
+	});
+
+	it('applies a page containing only tombstones', async () => {
+		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 1 }));
+		await applyPull(db, page({ tombstones: [{ id: 'a', rev: 2 }], new_cursor: 2 }));
+
+		expect(await db.entries.count()).toBe(0);
+		expect(await readCursor(db)).toBe(2);
+	});
+
+	it('tolerates a tombstone naming an id never seen locally', async () => {
+		await expect(
+			applyPull(db, page({ tombstones: [{ id: 'never-pulled', rev: 1 }], new_cursor: 1 }))
+		).resolves.toBeUndefined();
+
+		expect(await readCursor(db)).toBe(1);
+	});
+
+	it('drops an entry that is tombstoned in the same page (the tombstone wins)', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [makeEntry({ id: 'a' })],
+				tombstones: [{ id: 'a', rev: 2 }],
+				new_cursor: 1
+			})
+		);
+
+		expect(await db.entries.get('a')).toBeUndefined();
+	});
+
+	it('ignores a page whose cursor would move the mirror backward', async () => {
+		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 9 }));
+		// As if a slower, stale pull response landed after a newer one already advanced the
+		// mirror: applying it would let its tombstone erase a row the newer page confirmed
+		// as live.
+		await applyPull(db, page({ tombstones: [{ id: 'a', rev: 1 }], new_cursor: 3 }));
+
+		expect(await db.entries.get('a')).toBeDefined();
+		expect(await readCursor(db)).toBe(9);
+	});
+
+	it('still applies a page whose cursor exactly repeats the stored one', async () => {
+		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 5 }));
+		await applyPull(db, page({ entries: [makeEntry({ id: 'b' })], new_cursor: 5 }));
+
+		expect(await db.entries.get('b')).toBeDefined();
+		expect(await readCursor(db)).toBe(5);
+	});
+
+	it('accepts a further pull after a prior one failed atomically', async () => {
+		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 3 }));
+		const malformed = { ...makeEntry({ id: 'b' }), id: undefined } as unknown as Entry;
+		await expect(applyPull(db, page({ entries: [malformed], new_cursor: 9 }))).rejects.toThrow();
+
+		await applyPull(db, page({ entries: [makeEntry({ id: 'c' })], new_cursor: 4 }));
+
+		expect(await readCursor(db)).toBe(4);
+		expect(await db.entries.count()).toBe(2);
+	});
+});
+
+describe('toMirrorEntry', () => {
+	it('treats a missing deleted_at as deleted (documented limitation -- the wire type guarantees this cannot happen)', () => {
+		const malformed = { ...makeEntry(), deleted_at: undefined } as unknown as Entry;
+
+		expect(toMirrorEntry(malformed).is_deleted).toBe(1);
+	});
+});
+
+describe('getMirrorEntry', () => {
+	it('returns undefined for an id that was never pulled', async () => {
+		expect(await getMirrorEntry(db, 'nope')).toBeUndefined();
+	});
+
+	it('returns the row for an id that exists', async () => {
+		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 1 }));
+
+		expect((await getMirrorEntry(db, 'a'))?.id).toBe('a');
+	});
 });
 
 describe('listMirrorEntries', () => {
@@ -115,6 +202,20 @@ describe('listMirrorEntries', () => {
 		const rows = await listMirrorEntries(db, 'journal-1');
 		expect(rows.map((row) => row.id)).toEqual(['newest', 'middle', 'live', 'oldest']);
 	});
+
+	it('excludes entries belonging to a different journal', async () => {
+		await applyPull(
+			db,
+			page({ entries: [makeEntry({ id: 'other', journal_id: 'journal-2' })], new_cursor: 2 })
+		);
+
+		const rows = await listMirrorEntries(db, 'journal-1');
+		expect(rows.map((row) => row.id)).toEqual(['live']);
+	});
+
+	it('returns an empty array for a journal with no entries', async () => {
+		expect(await listMirrorEntries(db, 'no-such-journal')).toEqual([]);
+	});
 });
 
 describe('listConflicts', () => {
@@ -142,6 +243,12 @@ describe('listConflicts', () => {
 		const rows = await listConflicts(db, 'journal-1');
 		expect(rows.map((row) => row.id)).toEqual(['newer-conflict', 'older-conflict']);
 	});
+
+	it('returns an empty array when there are no conflict copies', async () => {
+		await applyPull(db, page({ entries: [makeEntry({ id: 'live' })], new_cursor: 1 }));
+
+		expect(await listConflicts(db, 'journal-1')).toEqual([]);
+	});
 });
 
 describe('wipeMirror', () => {
@@ -154,5 +261,12 @@ describe('wipeMirror', () => {
 		expect(await db.entries.count()).toBe(0);
 		expect(await readCursor(db)).toBe(0);
 		expect(await pendingCount(db)).toBe(1);
+	});
+
+	it('is safe to call on an already-empty mirror', async () => {
+		await expect(wipeMirror(db)).resolves.toBeUndefined();
+
+		expect(await db.entries.count()).toBe(0);
+		expect(await readCursor(db)).toBe(0);
 	});
 });

@@ -28,6 +28,12 @@ export interface OutboxOp {
 	base_rev: number | null;
 	/** Failed pushes that were network errors. Drives the engine's backoff, not the UI. */
 	attempts: number;
+	/**
+	 * Set by `claim()` while a push is in flight; cleared by `recordFailure()`. A
+	 * coalescing `enqueue()` skips a claimed row instead of mutating it, so whatever `ack()`
+	 * later removes by this op's `op_id` is always the exact payload that was pushed.
+	 */
+	claimed_at?: number | null;
 }
 
 export interface MetaRow {

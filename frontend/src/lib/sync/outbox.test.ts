@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { EvertoldDb } from '$lib/sync/db';
-import { ack, claim, enqueue, isPending, pendingCount, recordFailure } from '$lib/sync/outbox';
+import {
+	ack,
+	CLAIM_TIMEOUT_MS,
+	claim,
+	enqueue,
+	isPending,
+	pendingCount,
+	recordFailure
+} from '$lib/sync/outbox';
 import { freshDb } from '$lib/sync/test-helpers';
 
 /**
@@ -100,6 +108,177 @@ describe('enqueue', () => {
 		expect(ops).toHaveLength(1);
 		expect(ops[0].attempts).toBe(0);
 	});
+
+	it('preserves an explicit base_rev of 0', async () => {
+		const op = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: {},
+			base_rev: 0
+		});
+
+		expect(op.base_rev).toBe(0);
+	});
+
+	it('round-trips a very large payload body without truncation', async () => {
+		const body = 'x'.repeat(200_000);
+
+		await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: { body } });
+
+		const [op] = await claim(db);
+		expect((op.payload.body as string).length).toBe(200_000);
+	});
+
+	it.each([
+		['create', { journal_id: 'journal-1' }],
+		['update', { body: 'x' }],
+		['publish', {}],
+		['trash', {}],
+		['restore', {}],
+		['set_visibility', { visibility: 'private' }]
+	] as const)('round-trips the %s action through enqueue and claim', async (action, payload) => {
+		await enqueue(db, { entity_id: 'entry-a', action, payload });
+
+		const [op] = await claim(db);
+		expect(op.action).toBe(action);
+		expect(op.payload).toEqual(payload);
+	});
+
+	it('does not silently discard a coalesced edit that arrives after the original op was claimed', async () => {
+		// This is the coalescing correctness core: base_rev survival is worthless if a
+		// racing edit can still be deleted out from under the outbox.
+		const first = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'v1' },
+			base_rev: 1
+		});
+		const claimed = await claim(db); // the engine reads it to push over the network
+		expect(claimed.map((op) => op.op_id)).toEqual([first.op_id]);
+
+		// The Journaler keeps typing while that push is in flight; autosave enqueues again.
+		const second = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'v2 (never yet pushed)' },
+			base_rev: 1
+		});
+		expect(second.op_id).not.toBe(first.op_id);
+
+		// The in-flight push for the original op_id now settles.
+		await ack(db, [first.op_id]);
+
+		// v2 was never sent, so acking v1's op_id must not remove it -- CLAUDE.md: "a local
+		// unsynced draft must never be silently lost."
+		expect(await pendingCount(db)).toBe(1);
+		const remaining = await claim(db);
+		expect(remaining[0].payload).toEqual({ body: 'v2 (never yet pushed)' });
+	});
+
+	it('will not coalesce into a stale claimed row even though claim() would reclaim it', async () => {
+		// The asymmetry is deliberate: a stale claim may still have a response in flight, and
+		// ack() removes by op_id, so merging a never-pushed payload into that row could delete
+		// it. An extra queued op is the cheap side of that trade.
+		const first = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'one' }
+		});
+		await claim(db);
+		await db.outbox.update(first.seq as number, {
+			claimed_at: Date.now() - CLAIM_TIMEOUT_MS - 1
+		});
+
+		const second = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'two' }
+		});
+
+		expect(second.op_id).not.toBe(first.op_id);
+		expect(await pendingCount(db)).toBe(2);
+	});
+});
+
+describe('claim', () => {
+	it('excludes already-claimed ops from a later claim', async () => {
+		await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+
+		const first = await claim(db);
+		const second = await claim(db);
+
+		expect(first).toHaveLength(1);
+		expect(second).toHaveLength(0);
+	});
+
+	it('does not hand the same op to two overlapping claims', async () => {
+		await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		await enqueue(db, { entity_id: 'entry-b', action: 'update', payload: {} });
+
+		const [batch1, batch2] = await Promise.all([claim(db, 1), claim(db, 1)]);
+
+		expect(batch1).toHaveLength(1);
+		expect(batch2).toHaveLength(1);
+		expect(batch1[0].op_id).not.toBe(batch2[0].op_id);
+	});
+
+	it('returns at most `limit` ops, in seq order, leaving the rest for the next claim', async () => {
+		for (let i = 0; i < 5; i += 1) {
+			await enqueue(db, { entity_id: `entry-${i}`, action: 'update', payload: {} });
+		}
+
+		const firstBatch = await claim(db, 3);
+		const secondBatch = await claim(db, 3);
+
+		expect(firstBatch.map((op) => op.entity_id)).toEqual(['entry-0', 'entry-1', 'entry-2']);
+		expect(secondBatch.map((op) => op.entity_id)).toEqual(['entry-3', 'entry-4']);
+	});
+
+	it('returns an empty batch when limit is 0', async () => {
+		await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+
+		expect(await claim(db, 0)).toEqual([]);
+	});
+
+	it('returns an empty batch from an empty outbox', async () => {
+		expect(await claim(db)).toEqual([]);
+	});
+
+	it('hands out an op again once its claim has gone stale', async () => {
+		// The device died mid-push: nothing ever called ack or recordFailure, so the claim
+		// was never released. Only the timeout gets this write moving again.
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		await claim(db);
+		await db.outbox.update(op.seq as number, { claimed_at: Date.now() - CLAIM_TIMEOUT_MS - 1 });
+
+		const reclaimed = await claim(db);
+
+		expect(reclaimed.map((o) => o.op_id)).toEqual([op.op_id]);
+	});
+
+	it('keeps a claim that is still within its timeout', async () => {
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		await claim(db);
+		await db.outbox.update(op.seq as number, { claimed_at: Date.now() - CLAIM_TIMEOUT_MS + 5_000 });
+
+		expect(await claim(db)).toEqual([]);
+	});
+
+	it('reclaims a stale op under its original op_id, so a landed push settles as a duplicate', async () => {
+		const op = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'one' },
+			base_rev: 4
+		});
+		await claim(db);
+		await db.outbox.update(op.seq as number, { claimed_at: Date.now() - CLAIM_TIMEOUT_MS - 1 });
+
+		const [reclaimed] = await claim(db);
+
+		expect(reclaimed.op_id).toBe(op.op_id);
+		expect(reclaimed.base_rev).toBe(4);
+	});
 });
 
 describe('ack', () => {
@@ -144,6 +323,44 @@ describe('recordFailure', () => {
 		const ops = await claim(db);
 		expect(ops).toHaveLength(1);
 		expect(ops[0].attempts).toBe(2);
+	});
+
+	it('releases the claim so the op can be claimed again', async () => {
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		await claim(db);
+
+		await recordFailure(db, [op.op_id]);
+		const reclaimed = await claim(db);
+
+		expect(reclaimed.map((o) => o.op_id)).toEqual([op.op_id]);
+		expect(reclaimed[0].attempts).toBe(1);
+	});
+
+	it('unclaiming a failed op lets a later enqueue coalesce into it again', async () => {
+		const op = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'one' }
+		});
+		await claim(db);
+		await recordFailure(db, [op.op_id]);
+
+		await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: { body: 'two' } });
+
+		expect(await pendingCount(db)).toBe(1);
+		const [merged] = await claim(db);
+		expect(merged.op_id).toBe(op.op_id);
+		expect(merged.payload).toEqual({ body: 'two' });
+	});
+
+	it('is a no-op for an op_id that no longer exists', async () => {
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+
+		await expect(recordFailure(db, [op.op_id, 'nope'])).resolves.toBeUndefined();
+
+		const ops = await claim(db);
+		expect(ops).toHaveLength(1);
+		expect(ops[0].attempts).toBe(1);
 	});
 });
 
