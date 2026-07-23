@@ -32,7 +32,12 @@ data/
 .DS_Store
 Thumbs.db
 
-plans
+# plans/ is tracked: /implement-queue archives each finished phase into
+# plans/complete/<feature>/ and that move rides in the phase's commit, so HEAD is the
+# single source of truth for progress. Only the transient scratch below stays ignored.
+.implement-checkpoint-*.md
+.implement-handoff.md
+QUEUE-BLOCKED.md
 graphify-out
 .claude
 .qodo

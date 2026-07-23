@@ -1,7 +1,7 @@
 """Explicit builders for test graphs. No factory library — these stay readable on purpose."""
 
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -24,6 +24,10 @@ from evertold.models import (
     LinkPurpose,
     LinkToken,
     Person,
+    Prompt,
+    PromptSource,
+    PromptState,
+    ReservoirPrompt,
     Visibility,
 )
 from evertold.models.base import new_id, utcnow
@@ -101,6 +105,72 @@ def make_entry(
     session.add(entry)
     session.commit()
     return entry
+
+
+def make_reservoir_prompt(
+    session: Session,
+    *,
+    id: str = "res-test-0001",
+    text: str = "A test question?",
+    category: str = "childhood",
+    era_min_age: int | None = None,
+    era_max_age: int | None = None,
+    requires_facts: list[Any] | None = None,
+) -> ReservoirPrompt:
+    """A global seed prompt with a fixed id, so no-repeat draw tests can pin which was used.
+
+    `requires_facts` defaults to empty (drawable); pass a non-empty list, or a `{token}` in
+    `text`, to build a variable-bearing prompt the draw must skip until phase 7.
+    """
+    reservoir = ReservoirPrompt(
+        id=id,
+        text=text,
+        category=category,
+        era_min_age=era_min_age,
+        era_max_age=era_max_age,
+        requires_facts=requires_facts if requires_facts is not None else [],
+    )
+    session.add(reservoir)
+    session.commit()
+    return reservoir
+
+
+def make_prompt(
+    session: Session,
+    journal: Journal,
+    *,
+    source: PromptSource = PromptSource.custom,
+    state: PromptState = PromptState.pile,
+    template_text: str = "Your question?",
+    rendered_text: str | None = None,
+    category: str | None = None,
+    position: int = 0,
+    reservoir_prompt_id: str | None = None,
+    author_person_id: str | None = None,
+    offered_at: datetime | None = None,
+    snooze_until: datetime | None = None,
+) -> Prompt:
+    """A journal-scoped prompt in any state. `rendered_text` mirrors `template_text` by default.
+
+    `offered_at` / `snooze_until` are exposed so tests can build a live `offered` question or a
+    past-due snooze without reaching past the factory into the row afterwards.
+    """
+    prompt = Prompt(
+        journal_id=journal.id,
+        source=source,
+        state=state,
+        template_text=template_text,
+        rendered_text=rendered_text if rendered_text is not None else template_text,
+        category=category,
+        position=position,
+        reservoir_prompt_id=reservoir_prompt_id,
+        author_person_id=author_person_id,
+        offered_at=offered_at,
+        snooze_until=snooze_until,
+    )
+    session.add(prompt)
+    session.commit()
+    return prompt
 
 
 def share_entry(

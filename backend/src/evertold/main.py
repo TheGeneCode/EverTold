@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from evertold import __version__, db
 from evertold.api import api_router
@@ -22,6 +23,7 @@ from evertold.people.service import (
     LastStewardError,
     PersonNotFoundError,
 )
+from evertold.prompts.reservoir import load_reservoir
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +59,17 @@ def _register_error_handlers(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Startup work. Currently only the flag-gated dev fixture."""
+    """Startup work: seed the reservoir (always), then the flag-gated dev fixture."""
+    # The reservoir is product content, not a dev convenience — load it on every boot so a
+    # fresh instance always has curated questions to draw from. The upsert is idempotent.
+    # An unmigrated database (no reservoir_prompt table) is a degraded-health signal, not a
+    # boot crash: prod always migrates before boot, so skip-and-warn is the safe path here.
+    try:
+        with db.session_scope() as session:
+            count = load_reservoir(session)
+        logger.info("Reservoir loaded (%d prompts)", count)
+    except OperationalError:
+        logger.warning("Reservoir not loaded: database is not migrated yet")
     if get_settings().dev_seed:
         logger.warning("EVERTOLD_DEV_SEED is on — dev Steward session active")
         with db.session_scope() as session:

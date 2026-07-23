@@ -37,6 +37,12 @@ class Prompt(SyncMixin, Base):
     parent_prompt_id: Mapped[str | None] = mapped_column(ForeignKey("prompt.id"))
     # Real FK: the entry<->prompt cycle was broken on the entry side.
     about_entry_id: Mapped[str | None] = mapped_column(ForeignKey("entry.id"))
+    # Which reservoir prompt this was drawn from, if any. A real FK: reservoir_prompt closes
+    # no reference cycle (unlike answered_prompt_id), so SQLite can express it. Drives the
+    # draw's no-repeat exclusion and phase-7 era math.
+    reservoir_prompt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("reservoir_prompt.id"), index=True
+    )
     state: Mapped[PromptState] = mapped_column(
         enum_type(PromptState),
         nullable=False,
