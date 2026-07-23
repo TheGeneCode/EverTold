@@ -49,6 +49,10 @@ lint-web:
 fix-web:
     cd frontend && npm run format
 
+# Regenerate the PWA icons from static/icons/icon.svg (output is committed)
+icons:
+    cd frontend && npm run icons
+
 # Build the SPA to frontend/build
 build-web:
     cd frontend && npm run build

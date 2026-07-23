@@ -2,11 +2,12 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { getEntry, trashEntry, type Entry } from '$lib/api/entries';
 	import { entryBadge, entryHeading } from '$lib/journaler/entryDisplay';
+	import type { MirrorEntry } from '$lib/sync/db';
+	import { getEntry, trashEntry } from '$lib/sync/entries';
 	import { strings } from '$lib/strings';
 
-	let entry = $state<Entry | null>(null);
+	let entry = $state<MirrorEntry | null>(null);
 	let failed = $state(false);
 	let error = $state<string | null>(null);
 
@@ -16,10 +17,14 @@
 			failed = true;
 			return;
 		}
+		// A miss is "not in this device's mirror", which covers gone, never-visible, and
+		// not-pulled-yet alike. Kind copy, never a crash: the elder did nothing wrong by
+		// following an old link.
 		getEntry(id)
-			.then((found) => (entry = found))
-			// An entry that is gone (or was never visible) is a 404. Kind copy, never a crash:
-			// the elder did nothing wrong by following an old link.
+			.then((found) => {
+				if (found === undefined) failed = true;
+				else entry = found;
+			})
 			.catch(() => (failed = true));
 	});
 

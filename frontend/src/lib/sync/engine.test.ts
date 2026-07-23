@@ -1,0 +1,343 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '$lib/api/client';
+import type { Entry } from '$lib/api/entries';
+import { syncPull, syncPush, type OpResult, type OpStatus } from '$lib/sync/api';
+import type { EvertoldDb } from '$lib/sync/db';
+import {
+	BASE_BACKOFF_MS,
+	MAX_BACKOFF_MS,
+	createSyncEngine,
+	type SyncEngine
+} from '$lib/sync/engine';
+import { readCursor, type PullResponse } from '$lib/sync/mirror';
+import { enqueue, pendingCount } from '$lib/sync/outbox';
+import { freshDb, makeEntry } from '$lib/sync/test-helpers';
+
+// Stubbed at the wire boundary: everything below `syncPull`/`syncPush` is `fetch`, and the
+// engine's whole job is what it does with their answers.
+vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+
+const push = vi.mocked(syncPush);
+const pull = vi.mocked(syncPull);
+
+function page(over: Partial<PullResponse> = {}): PullResponse {
+	return { entries: [], tombstones: [], new_cursor: 0, has_more: false, ...over };
+}
+
+function result(opId: string, over: Partial<OpResult> = {}): OpResult {
+	const base: OpResult = {
+		op_id: opId,
+		status: 'applied' as OpStatus,
+		entry: null,
+		conflict_entry: null,
+		detail: null
+	};
+	return { ...base, ...over };
+}
+
+/** The engine's default `claim()` batch, so `syncPush` sees the op it was given. */
+function resultsFor(ops: { op_id: string }[], over: Partial<OpResult> = {}): OpResult[] {
+	return ops.map((op) => result(op.op_id, over));
+}
+
+describe('sync engine', () => {
+	let db: EvertoldDb;
+	let engine: SyncEngine;
+	let clock: number;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		db = freshDb();
+		clock = 0;
+		engine = createSyncEngine({ db, now: () => clock });
+		pull.mockResolvedValue(page());
+	});
+
+	afterEach(async () => {
+		await db.delete();
+		vi.unstubAllGlobals();
+	});
+
+	async function queueUpdate(entryId = 'entry-1'): Promise<string> {
+		const op = await enqueue(db, {
+			entity_id: entryId,
+			action: 'update',
+			payload: { body: 'A memory.' },
+			base_rev: 3
+		});
+		return op.op_id;
+	}
+
+	it('enqueue -> sync -> ack clears the outbox', async () => {
+		const opId = await queueUpdate();
+		const stamped = makeEntry({ rev: 9 });
+		push.mockResolvedValue({ results: [result(opId, { entry: stamped })] });
+
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(0);
+		expect(await db.entries.get(stamped.id)).toMatchObject({ id: stamped.id, rev: 9 });
+	});
+
+	it('an applied result writes the server row into the mirror', async () => {
+		const opId = await queueUpdate();
+		push.mockResolvedValue({ results: [result(opId, { entry: makeEntry({ rev: 12 }) })] });
+
+		await engine.syncNow();
+
+		expect((await db.entries.get('entry-1'))?.rev).toBe(12);
+	});
+
+	it('a conflict result mirrors both rows', async () => {
+		const opId = await queueUpdate();
+		const winner = makeEntry({ id: 'entry-1', rev: 8 });
+		const copy = makeEntry({ id: 'entry-2', conflict_of_entry_id: 'entry-1', rev: 9 });
+		push.mockResolvedValue({
+			results: [result(opId, { status: 'conflict', entry: winner, conflict_entry: copy })]
+		});
+
+		await engine.syncNow();
+
+		expect((await db.entries.get('entry-1'))?.is_conflict).toBe(0);
+		expect((await db.entries.get('entry-2'))?.is_conflict).toBe(1);
+	});
+
+	it('a rejected op is acked, not retried', async () => {
+		const opId = await queueUpdate();
+		push.mockResolvedValue({ results: [result(opId, { status: 'rejected', detail: 'no' })] });
+
+		await engine.syncNow();
+		expect(await pendingCount(db)).toBe(0);
+
+		await engine.syncNow();
+		expect(push).toHaveBeenCalledTimes(1);
+	});
+
+	it('a network failure keeps ops queued and sets offline', async () => {
+		await queueUpdate();
+		push.mockRejectedValue(new ApiError(0, 'offline'));
+
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(1);
+		expect(engine.state()).toBe('offline');
+		expect((await db.outbox.toArray())[0].attempts).toBe(1);
+	});
+
+	it('a network failure releases the claim so the op is pushable again', async () => {
+		await queueUpdate();
+		push.mockRejectedValue(new ApiError(0, 'offline'));
+		await engine.syncNow();
+
+		expect((await db.outbox.toArray())[0].claimed_at).toBeNull();
+	});
+
+	it('retry after failure succeeds and clears state', async () => {
+		const opId = await queueUpdate();
+		push.mockRejectedValueOnce(new ApiError(0, 'offline'));
+		push.mockResolvedValue({ results: [result(opId, { entry: makeEntry() })] });
+
+		await engine.syncNow();
+		clock = 5_000;
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(0);
+		expect(engine.state()).toBe('idle');
+	});
+
+	it('backoff suppresses a sync before its window', async () => {
+		await queueUpdate();
+		push.mockRejectedValue(new ApiError(0, 'offline'));
+
+		await engine.syncNow();
+		await engine.syncNow();
+
+		expect(push).toHaveBeenCalledTimes(1);
+	});
+
+	it('an online event clears the backoff immediately', async () => {
+		const handlers = new Map<string, () => void>();
+		vi.stubGlobal('window', {
+			addEventListener: (name: string, fn: () => void) => handlers.set(name, fn),
+			removeEventListener: () => handlers.clear()
+		});
+		vi.stubGlobal('document', {
+			visibilityState: 'hidden',
+			addEventListener: (name: string, fn: () => void) => handlers.set(name, fn),
+			removeEventListener: () => handlers.clear()
+		});
+
+		await queueUpdate();
+		push.mockRejectedValue(new ApiError(0, 'offline'));
+		await engine.syncNow();
+
+		const stop = engine.start();
+		// `start()` syncs once itself; the backoff must swallow that one.
+		expect(push).toHaveBeenCalledTimes(1);
+
+		handlers.get('online')?.();
+		await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+		stop();
+	});
+
+	it('concurrent syncNow calls share one run', async () => {
+		const opId = await queueUpdate();
+		push.mockImplementation(
+			() =>
+				new Promise((resolve) =>
+					setTimeout(() => resolve({ results: [result(opId, { entry: makeEntry() })] }), 5)
+				)
+		);
+
+		await Promise.all([engine.syncNow(), engine.syncNow(), engine.syncNow()]);
+
+		expect(push).toHaveBeenCalledTimes(1);
+	});
+
+	it('replaying the same op id is safe', async () => {
+		const opId = await queueUpdate();
+		push.mockResolvedValue({ results: [result(opId, { status: 'duplicate' })] });
+
+		await expect(engine.syncNow()).resolves.toBeUndefined();
+		expect(await pendingCount(db)).toBe(0);
+		expect(await db.entries.count()).toBe(0);
+	});
+
+	it('pull advances the cursor and applies tombstones', async () => {
+		const doomed: Entry = makeEntry({ id: 'gone' });
+		await db.entries.put({ ...doomed, is_deleted: 0, is_conflict: 0 });
+		pull.mockResolvedValue(
+			page({
+				entries: [makeEntry({ id: 'kept' })],
+				tombstones: [{ id: 'gone', rev: 4 }],
+				new_cursor: 5
+			})
+		);
+
+		await engine.syncNow();
+
+		expect(await db.entries.get('kept')).toBeDefined();
+		expect(await db.entries.get('gone')).toBeUndefined();
+		expect(await readCursor(db)).toBe(5);
+	});
+
+	it('pulls pages until has_more is false', async () => {
+		pull.mockResolvedValueOnce(page({ new_cursor: 3, has_more: true }));
+		pull.mockResolvedValueOnce(page({ new_cursor: 7, has_more: false }));
+
+		await engine.syncNow();
+
+		expect(pull).toHaveBeenCalledTimes(2);
+		expect(pull.mock.calls[0][0]).toBe(0);
+		expect(pull.mock.calls[1][0]).toBe(3);
+	});
+
+	it('pushes before it pulls', async () => {
+		const order: string[] = [];
+		const opId = await queueUpdate();
+		push.mockImplementation(async (ops) => {
+			order.push('push');
+			return { results: resultsFor(ops) };
+		});
+		pull.mockImplementation(async () => {
+			order.push('pull');
+			return page();
+		});
+
+		await engine.syncNow();
+
+		expect(opId).not.toBe('');
+		expect(order).toEqual(['push', 'pull']);
+	});
+
+	it('drains an op enqueued while the first push was in flight', async () => {
+		// The elder's last keystroke lands mid-cycle. Without the drain loop it would sit in
+		// the outbox — and the chip on "Saved on this device" — until the next tab focus.
+		await queueUpdate('entry-1');
+		push.mockImplementation(async (ops) => {
+			if (ops[0].entity_id === 'entry-1') await queueUpdate('entry-2');
+			return { results: resultsFor(ops) };
+		});
+
+		await engine.syncNow();
+
+		expect(push).toHaveBeenCalledTimes(2);
+		expect(await pendingCount(db)).toBe(0);
+	});
+
+	it('a pull failure after a successful push does not resurrect the already-acked ops', async () => {
+		// `outstanding` is cleared once `drainOutbox` returns, so a pull failure's
+		// `recordFailure` call must have nothing left to re-queue — the acked ops stay acked.
+		const opId = await queueUpdate();
+		push.mockResolvedValue({ results: [result(opId, { entry: makeEntry() })] });
+		pull.mockRejectedValue(new ApiError(0, 'offline'));
+
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(0);
+		expect(await db.outbox.toArray()).toHaveLength(0);
+		expect(engine.state()).toBe('offline');
+	});
+
+	it('backoff is capped at MAX_BACKOFF_MS instead of growing past it', async () => {
+		await queueUpdate();
+		push.mockRejectedValue(new ApiError(0, 'offline'));
+
+		// Drive six failures, jumping the clock well past whatever window each one could have
+		// armed (even pre-cap growth stays far under this) so every call actually attempts.
+		clock = 0;
+		for (let i = 0; i < 6; i += 1) {
+			await engine.syncNow();
+			clock += MAX_BACKOFF_MS * 2;
+		}
+		expect(push).toHaveBeenCalledTimes(6);
+
+		// The 7th failure's window must be exactly MAX_BACKOFF_MS from here, not 2**7 * BASE.
+		const attemptClock = clock;
+		await engine.syncNow();
+		expect(push).toHaveBeenCalledTimes(7);
+
+		clock = attemptClock + MAX_BACKOFF_MS - 1;
+		await engine.syncNow();
+		expect(push).toHaveBeenCalledTimes(7); // one ms short of the cap: still suppressed
+
+		clock = attemptClock + MAX_BACKOFF_MS;
+		await engine.syncNow();
+		expect(push).toHaveBeenCalledTimes(8); // window elapsed at exactly the cap
+	});
+
+	it('a failure arms a real retry timer for the exact backoff window', async () => {
+		// A spy rather than `vi.useFakeTimers()`: fake-indexeddb resolves its callbacks through
+		// real timers/microtasks, so faking global time here stalls every Dexie call the rest
+		// of the cycle makes and hangs the test. Asserting the scheduled delay is enough to
+		// prove the wake-up timer in `scheduleRetry` is wired to the real clock.
+		const setSpy = vi.spyOn(globalThis, 'setTimeout');
+		await queueUpdate();
+		push.mockRejectedValue(new ApiError(0, 'offline'));
+		clock = 0;
+
+		await engine.syncNow();
+
+		// failures=1 after this call, so backoffMs() is BASE_BACKOFF_MS * 2**1.
+		expect(setSpy).toHaveBeenCalledWith(expect.any(Function), BASE_BACKOFF_MS * 2);
+	});
+
+	it('stop() clears the retry timer a failure armed', async () => {
+		const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+		await queueUpdate();
+		push.mockRejectedValue(new ApiError(0, 'offline'));
+		await engine.syncNow();
+		clearSpy.mockClear();
+
+		engine.stop();
+
+		expect(clearSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('stop() is a no-op with no retry armed — never calls clearTimeout', () => {
+		const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+
+		expect(() => engine.stop()).not.toThrow();
+		expect(clearSpy).not.toHaveBeenCalled();
+	});
+});

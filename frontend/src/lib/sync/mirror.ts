@@ -52,16 +52,40 @@ export async function putEntry(db: EvertoldDb, entry: Entry): Promise<void> {
 	await db.entries.put(toMirrorEntry(entry));
 }
 
-/** My Journal's list: live entries, newest-written first, conflict copies excluded. */
+export const RESOLVED_CONFLICTS_KEY = 'resolved_conflicts';
+
+/**
+ * The conflict copies this device has already had a decision made about.
+ *
+ * The server keeps `conflict_of_entry_id` on the row forever — it is its record of what
+ * happened, and the mirror must not contradict it — so every pull and every push ack rebuilds
+ * `is_conflict = 1` from it. Without a separate local record of the decision, the notice would
+ * reappear on the very next sync cycle, and a copy that "Keep both" deliberately put into My
+ * Journal would hide itself again. Hence a small durable set of ids, kept in `meta` so it
+ * survives `wipeMirror` (which clears entries and the cursor, not this).
+ */
+export async function readResolvedConflicts(db: EvertoldDb): Promise<Set<string>> {
+	const row = await db.meta.get(RESOLVED_CONFLICTS_KEY);
+	return new Set(Array.isArray(row?.value) ? (row.value as string[]) : []);
+}
+
+export async function markConflictResolved(db: EvertoldDb, entryId: string): Promise<void> {
+	const resolved = await readResolvedConflicts(db);
+	resolved.add(entryId);
+	await db.meta.put({ key: RESOLVED_CONFLICTS_KEY, value: [...resolved] });
+}
+
+/** My Journal's list: live entries, newest-written first, unresolved conflict copies excluded. */
 export async function listMirrorEntries(
 	db: EvertoldDb,
 	journalId: string,
 	options: { trashed?: boolean } = {}
 ): Promise<MirrorEntry[]> {
 	const wanted = options.trashed === true ? 1 : 0;
+	const resolved = await readResolvedConflicts(db);
 	const rows = await db.entries.where('journal_id').equals(journalId).toArray();
 	return rows
-		.filter((row) => row.is_deleted === wanted && row.is_conflict === 0)
+		.filter((row) => row.is_deleted === wanted && (row.is_conflict === 0 || resolved.has(row.id)))
 		.sort((a, b) =>
 			a.created_at === b.created_at
 				? b.id.localeCompare(a.id)
@@ -75,9 +99,10 @@ export function getMirrorEntry(db: EvertoldDb, entryId: string): Promise<MirrorE
 
 /** Conflict copies awaiting a decision, newest first. Phase 5 renders these. */
 export async function listConflicts(db: EvertoldDb, journalId: string): Promise<MirrorEntry[]> {
+	const resolved = await readResolvedConflicts(db);
 	const rows = await db.entries.where('journal_id').equals(journalId).toArray();
 	return rows
-		.filter((row) => row.is_conflict === 1 && row.is_deleted === 0)
+		.filter((row) => row.is_conflict === 1 && row.is_deleted === 0 && !resolved.has(row.id))
 		.sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 

@@ -13,13 +13,15 @@ export const strings = {
 		join: 'Your invitation — Evertold',
 		admin: 'Your family — Evertold',
 		groups: 'Groups — Evertold',
+		install: 'Put it on their phone — Evertold',
 		person: 'Their details — Evertold',
 		home: 'Home — Evertold',
 		write: 'Write — Evertold',
 		journal: 'My Journal — Evertold',
 		trash: 'Trash — Evertold',
 		entry: 'A story — Evertold',
-		entryEdit: 'Change this story — Evertold'
+		entryEdit: 'Change this story — Evertold',
+		conflict: 'Two versions — Evertold'
 	},
 	health: {
 		loading: 'Checking the connection…',
@@ -58,6 +60,7 @@ export const strings = {
 		title: 'Your family',
 		navPeople: 'Your family',
 		navGroups: 'Groups',
+		navInstall: 'Put it on their phone',
 		signOut: 'Sign out',
 		back: 'Back to your family',
 		loading: 'Loading…',
@@ -103,6 +106,42 @@ export const strings = {
 		revoking: 'Signing out…',
 		revokeExplain: 'They will need a new link to get back in.',
 		revokeCurrent: "This is the device you're using right now."
+	},
+	// Written for the Steward standing next to the elder, so every line is an instruction to
+	// give rather than one to follow.
+	install: {
+		title: 'Put Evertold on their phone',
+		intro:
+			"Do this once, on their device, while you're with them. It puts Evertold on their home screen like any other app — so they tap a picture, not a web address — and it lets Evertold keep their stories safe on the phone even with no signal.",
+		whyHeading: 'Why it matters',
+		whyBody:
+			'Opened from the home screen, Evertold keeps their writing on the phone far more reliably, and it works with no connection at all. Opened from a web browser, the phone may clear it out after a week of not being used.',
+		iosHeading: 'On an iPhone or iPad',
+		iosSteps: [
+			'Open their link in Safari. It has to be Safari — Chrome on an iPhone cannot do this.',
+			'Tap the Share button at the bottom of the screen: a square with an arrow pointing up.',
+			'Scroll down the list and tap "Add to Home Screen".',
+			'Tap "Add" in the top corner.',
+			'Close Safari. Find the Evertold icon on their home screen and open it from there from now on.'
+		],
+		androidHeading: 'On an Android phone',
+		androidSteps: [
+			'Open their link in Chrome.',
+			'Tap the three dots in the top corner.',
+			'Tap "Install app" or "Add to Home screen", then confirm.',
+			'Close Chrome and open Evertold from the new icon.'
+		],
+		desktopHeading: 'On a computer',
+		desktopSteps: [
+			'Open Evertold in Chrome or Edge.',
+			'Click the install icon at the right-hand end of the address bar.',
+			'Click "Install".'
+		],
+		checkHeading: 'How to check it worked',
+		checkBody:
+			'Open it from the new icon. If there is no address bar across the top, it is installed properly.',
+		installNow: 'Install it on this device',
+		installed: 'Evertold is installed on this device.'
 	},
 	audiences: {
 		title: 'Groups',
@@ -172,7 +211,13 @@ export const strings = {
 		textSizeExplain: 'Make every word on every screen bigger.',
 		trashHeading: 'Trash',
 		trashExplain: 'Anything you remove waits here for 30 days. Nothing is ever lost.',
-		trashOpen: 'Open the trash'
+		trashOpen: 'Open the trash',
+		refreshHeading: 'Refresh from the server',
+		refreshExplain:
+			'Fetches a fresh copy of everything from the server. Nothing you have written is lost — anything not yet shared is sent first.',
+		refresh: 'Refresh now',
+		refreshWorking: 'Refreshing…',
+		refreshDone: 'All up to date.'
 	},
 	editor: {
 		titleLabel: 'Give it a title (optional)',
@@ -182,7 +227,13 @@ export const strings = {
 		savingIdle: '',
 		savingPending: 'Saving…',
 		savingSaved: 'Saved',
-		// §13: quiet failure. This is a chip, never a dialog, and it promises a retry.
+		// §13 truth-telling: what actually happened, in the writer's terms. "Saved" alone
+		// would be a half-truth while the text is still only on this phone.
+		savedLocally: 'Saved on this device — will share when online',
+		savedShared: 'Shared ✓',
+		// §13: quiet failure. This is a chip, never a dialog, and it promises a retry. No
+		// longer on the chip path — a failed *network* save is the ordinary offline state
+		// now — but kept so phase 5's e2e can assert it is never shown while offline.
 		savingFailed: "We couldn't save that yet. We'll keep trying.",
 		back: 'Back'
 	},
@@ -245,5 +296,30 @@ export const strings = {
 		restore: 'Put this back',
 		restored: 'Put back in your journal.',
 		backToJournal: 'Back to My Journal'
+	},
+	conflicts: {
+		// §13: warm, blameless, and it says plainly that nothing was lost. Never the word
+		// "conflict" — that is our vocabulary, not theirs.
+		noticeOne: (title: string) => `Two versions of "${title}" were saved.`,
+		noticeMany: (count: number) => `${count} stories were saved twice.`,
+		noticeAction: 'Take a look',
+		title: 'Two versions of this story',
+		intro:
+			'This happens when a story gets written in two places before they can talk to each other. Nothing was lost — both versions are here. Keep whichever you like, or keep them both.',
+		versionKept: 'The version in your journal',
+		versionOther: 'The other version',
+		keepBoth: 'Keep both',
+		// Both cards carry this same label. The card headings above them are what say which
+		// version is which; a "Keep the other one" button sitting under "The other version"
+		// reads as keeping the one it is not attached to, which is exactly the ambiguity an
+		// elder must never have to resolve when a memory is at stake.
+		keepThis: 'Keep this one',
+		working: 'Just a moment…',
+		doneKeptBoth: 'Both are in your journal now.',
+		doneKeptOne: 'Done. The other one is in the trash if you want it back.',
+		// The suffix that keeps two entries with one title tellable apart in My Journal.
+		secondVersionSuffix: (title: string) => `${title} (second version)`,
+		back: 'Back to My Journal',
+		none: 'Nothing needs a look right now.'
 	}
 } as const;

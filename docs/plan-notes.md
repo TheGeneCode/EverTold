@@ -703,3 +703,19 @@ one bullet per rule, with the reason. Later plans must respect these.
 - The container currently runs as **root** and has no `USER` directive. Phase 12's backup
   sidecar will need matching access to root-owned files under `./data`; decide on a non-root
   user then, not piecemeal.
+
+## Notes from offline-pwa-sync phase 5 (conflict UX) — deferred hardening
+
+- **Conflict resolution `keepOne` now validates its `keeping` id** — it throws (caught by the
+  resolution screen's `act()`, shown as the generic error) rather than silently falling into the
+  "keep the copy" branch on an unrecognized id. Keep that guard; it protects the one code path
+  where a wrong id would rewrite/trash the wrong memory.
+- **Deferred (multi-device TOCTOU):** if `pair.kept` is trashed by another device's sync between
+  `pendingConflicts()` listing and the writer tapping "keep the other one," `keepOne(other)`
+  promotes the copy's text onto the now-trashed original, so the writer's kept choice lands in
+  the 30-day trash silently. It is **non-destructive and recoverable** (soft-trash only), which
+  is why it was not fixed under the unattended queue run — proper recovery is a design decision
+  (restore the original, or re-route to keep-both), not a one-line guard. A characterization test
+  documents the current behaviour (`conflicts.test.ts` → "promotes text onto an original trashed
+  in between (TOCTOU)"). Fix it when conflict UX gets a deliberate revisit; conflicts are rare by
+  design (single-writer reality) so this is low-priority but real.

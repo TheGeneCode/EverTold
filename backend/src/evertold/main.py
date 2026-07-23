@@ -1,4 +1,5 @@
 import logging
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,6 +24,10 @@ from evertold.people.service import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Python's mimetypes registry does not know `.webmanifest`, so `FileResponse` would guess and
+# serve the web manifest as text/plain — which Chrome rejects, leaving the app uninstallable.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 # Domain exception -> (status, fallback copy). The service raises plain exceptions so the
 # sync push path can reuse it without importing HTTP; the mapping lives here instead.

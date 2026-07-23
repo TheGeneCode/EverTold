@@ -23,6 +23,32 @@ def test_asset_served_directly(spa_client: TestClient) -> None:
     assert "spa-shell" not in response.text
 
 
+def test_webmanifest_served_with_its_own_media_type(spa_client: TestClient, tmp_path: Path) -> None:
+    """Chrome refuses a manifest served as text/plain, and an app whose manifest is refused
+    cannot be installed at all — which is the whole point of shipping one."""
+    (tmp_path / "static" / "manifest.webmanifest").write_text(
+        '{"name": "Evertold"}', encoding="utf-8"
+    )
+
+    response = spa_client.get("/manifest.webmanifest")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/manifest+json")
+
+
+def test_icons_are_served_as_files_not_the_shell(spa_client: TestClient, tmp_path: Path) -> None:
+    """An icon answered with index.html installs a text file as the Home Screen artwork."""
+    icons = tmp_path / "static" / "icons"
+    icons.mkdir(parents=True, exist_ok=True)
+    (icons / "icon-192.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    response = spa_client.get("/icons/icon-192.png")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert b"spa-shell" not in response.content
+
+
 def test_deep_link_falls_back_to_index(spa_client: TestClient) -> None:
     response = spa_client.get("/journal/some-entry")
 

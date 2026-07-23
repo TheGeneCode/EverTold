@@ -1,0 +1,37 @@
+import { request } from '$lib/api/client';
+import type { Entry } from '$lib/api/entries';
+import type { OutboxOp } from '$lib/sync/db';
+import type { PullResponse } from '$lib/sync/mirror';
+
+export type OpStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
+
+/** Mirrors `SyncOpResult` in backend/src/evertold/api/schemas.py. */
+export interface OpResult {
+	op_id: string;
+	status: OpStatus;
+	entry: Entry | null;
+	conflict_entry: Entry | null;
+	detail: string | null;
+}
+
+export function syncPull(cursor: number, limit = 200): Promise<PullResponse> {
+	return request<PullResponse>('/sync/pull', { method: 'POST', body: { cursor, limit } });
+}
+
+export function syncPush(ops: OutboxOp[]): Promise<{ results: OpResult[] }> {
+	return request<{ results: OpResult[] }>('/sync/push', {
+		method: 'POST',
+		// `seq`, `attempts`, and `claimed_at` are local bookkeeping; sending them would fail
+		// the envelope's validation.
+		body: {
+			ops: ops.map((op) => ({
+				op_id: op.op_id,
+				entity: op.entity,
+				action: op.action,
+				entity_id: op.entity_id,
+				payload: op.payload,
+				base_rev: op.base_rev
+			}))
+		}
+	});
+}

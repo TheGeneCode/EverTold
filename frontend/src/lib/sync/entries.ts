@@ -1,0 +1,128 @@
+import type { Entry, EntryDraft, Visibility } from '$lib/api/entries';
+import { db, type MirrorEntry } from '$lib/sync/db';
+import { engine } from '$lib/sync/engine';
+import { uuidv7 } from '$lib/sync/ids';
+import { getMirrorEntry, listMirrorEntries, putEntry } from '$lib/sync/mirror';
+import { enqueue } from '$lib/sync/outbox';
+
+/**
+ * Every journaler read and write goes through here.
+ *
+ * Reads are mirror-only — not "mirror, then network on miss". A miss means the entry is not
+ * in this device's mirror, and a network call would fail offline anyway; the sync engine is
+ * what refills the mirror, on its own schedule. That is what makes offline the same code path
+ * rather than a degraded mode.
+ *
+ * Writes apply optimistically to the mirror and queue an op. The screen updates instantly,
+ * and the outbox is what eventually reconciles with the server.
+ */
+export function listEntries(
+	journalId: string,
+	options: { trashed?: boolean } = {}
+): Promise<MirrorEntry[]> {
+	return listMirrorEntries(db, journalId, options);
+}
+
+export function getEntry(entryId: string): Promise<MirrorEntry | undefined> {
+	return getMirrorEntry(db, entryId);
+}
+
+/** Mint an entry locally. The id is final from this moment — no remapping after sync. */
+export async function createEntry(journalId: string, draft: EntryDraft): Promise<Entry> {
+	const nowIso = new Date().toISOString();
+	const entry: Entry = {
+		id: uuidv7(),
+		journal_id: journalId,
+		title: draft.title ?? null,
+		body: draft.body ?? '',
+		status: 'draft',
+		visibility: draft.visibility ?? 'standing',
+		occurred_precision: draft.occurred_precision ?? 'unknown',
+		occurred_start: draft.occurred_start ?? null,
+		occurred_end: draft.occurred_end ?? null,
+		era_label: draft.era_label ?? null,
+		answered_prompt_id: null,
+		conflict_of_entry_id: null,
+		created_at: nowIso,
+		updated_at: nowIso,
+		deleted_at: null,
+		// rev 0 means "the server has never stamped this" — the same convention SyncMixin
+		// uses. It is deliberately NOT sent as a base_rev.
+		rev: 0
+	};
+	await putEntry(db, entry);
+	await enqueue(db, {
+		entity_id: entry.id,
+		action: 'create',
+		payload: { journal_id: journalId, ...draft }
+	});
+	void engine.syncNow();
+	return entry;
+}
+
+export async function patchEntry(entryId: string, patch: EntryDraft): Promise<Entry> {
+	const current = await getMirrorEntry(db, entryId);
+	if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
+
+	const updated: Entry = { ...current, ...patch, updated_at: new Date().toISOString() };
+	await putEntry(db, updated);
+	await enqueue(db, {
+		entity_id: entryId,
+		action: 'update',
+		payload: { ...patch },
+		// The rev this edit was based on. `enqueue` keeps the FIRST one it sees across
+		// coalesced updates, which is what makes the server's conflict check meaningful.
+		// rev 0 (never stamped) sends null: there is no server version to race.
+		base_rev: current.rev === 0 ? null : current.rev
+	});
+	void engine.syncNow();
+	return updated;
+}
+
+async function simpleOp(
+	entryId: string,
+	action: 'publish' | 'trash' | 'restore',
+	patch: Partial<Entry>
+): Promise<Entry> {
+	const current = await getMirrorEntry(db, entryId);
+	if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
+	const updated: Entry = { ...current, ...patch };
+	await putEntry(db, updated);
+	await enqueue(db, { entity_id: entryId, action, payload: {} });
+	void engine.syncNow();
+	return updated;
+}
+
+export function publishEntry(entryId: string): Promise<Entry> {
+	return simpleOp(entryId, 'publish', { status: 'published' });
+}
+
+export function trashEntry(entryId: string): Promise<Entry> {
+	return simpleOp(entryId, 'trash', { deleted_at: new Date().toISOString() });
+}
+
+export function restoreEntry(entryId: string): Promise<Entry> {
+	return simpleOp(entryId, 'restore', { deleted_at: null });
+}
+
+export async function setVisibility(
+	entryId: string,
+	visibility: Visibility,
+	targets: { audience_ids?: string[]; person_ids?: string[] } = {}
+): Promise<Entry> {
+	const current = await getMirrorEntry(db, entryId);
+	if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
+	const updated: Entry = { ...current, visibility };
+	await putEntry(db, updated);
+	await enqueue(db, {
+		entity_id: entryId,
+		action: 'set_visibility',
+		payload: {
+			visibility,
+			audience_ids: targets.audience_ids ?? [],
+			person_ids: targets.person_ids ?? []
+		}
+	});
+	void engine.syncNow();
+	return updated;
+}

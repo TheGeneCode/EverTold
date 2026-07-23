@@ -3,12 +3,17 @@
 	import { resolve } from '$app/paths';
 	import { logout } from '$lib/api/auth';
 	import { applyTextSize, readTextSize, writeTextSize, type TextSize } from '$lib/journaler/prefs';
+	import { db } from '$lib/sync/db';
+	import { engine } from '$lib/sync/engine';
+	import { wipeMirror } from '$lib/sync/mirror';
 	import { strings } from '$lib/strings';
 
 	let { open, onclose }: { open: boolean; onclose: () => void } = $props();
 
 	let dialog = $state<HTMLDialogElement | null>(null);
 	let size = $state<TextSize>('normal');
+	let refreshing = $state(false);
+	let refreshed = $state(false);
 
 	// Drive the native modal from the `open` prop. `showModal()` traps focus and restores it to
 	// the trigger when the dialog closes — that satisfies the focus contract for free — and
@@ -30,6 +35,31 @@
 		size = next;
 		writeTextSize(next);
 		applyTextSize(next, document.documentElement);
+	}
+
+	/**
+	 * Throw the mirror away and rebuild it from the server.
+	 *
+	 * This is the operational proof that the mirror is disposable, which is what makes an iOS
+	 * storage eviction a non-event rather than a lost memory. Offline it is a no-op that still
+	 * reports success: `syncNow()` resolves rather than throwing when the network is gone, and
+	 * the mirror refills on the next reconnect.
+	 */
+	async function refresh(): Promise<void> {
+		if (refreshing) return;
+		refreshing = true;
+		refreshed = false;
+		try {
+			// Push first. wipeMirror deliberately leaves the outbox alone, but draining it
+			// here means the re-pull comes back with this device's own writes already in it,
+			// so nothing appears to vanish and reappear.
+			await engine.syncNow();
+			await wipeMirror(db);
+			await engine.syncNow();
+			refreshed = true;
+		} finally {
+			refreshing = false;
+		}
 	}
 
 	async function signOut() {
@@ -99,6 +129,25 @@
 			>
 				{strings.settings.trashOpen}
 			</a>
+		</section>
+
+		<section class="mt-6">
+			<h3 class="text-lg font-semibold">{strings.settings.refreshHeading}</h3>
+			<p class="mt-1 text-neutral-600">{strings.settings.refreshExplain}</p>
+			<button
+				type="button"
+				class="mt-2 min-h-touch rounded-xl border border-neutral-400 px-4"
+				disabled={refreshing}
+				onclick={refresh}
+				data-testid="settings-refresh"
+			>
+				{refreshing ? strings.settings.refreshWorking : strings.settings.refresh}
+			</button>
+			{#if refreshed}
+				<p class="mt-2 text-neutral-700" role="status" data-testid="settings-refresh-done">
+					{strings.settings.refreshDone}
+				</p>
+			{/if}
 		</section>
 
 		<button

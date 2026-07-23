@@ -1,0 +1,108 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fetchMe } from '$lib/api/auth';
+import { listJournals, type Journal } from '$lib/api/journals';
+import { ownJournalId } from '$lib/journaler/ownJournal';
+import { readAuth } from '$lib/sync/session';
+import type { CachedAuth } from '$lib/sync/session';
+
+// This suite runs in the `node` project, which has no real IndexedDB (see vite.config.ts) —
+// `$lib/sync/db` is never imported directly, only through the mocked `readAuth`.
+vi.mock('$lib/api/auth', () => ({ fetchMe: vi.fn() }));
+vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
+vi.mock('$lib/sync/session', () => ({ readAuth: vi.fn() }));
+
+const me = vi.mocked(fetchMe);
+const journals = vi.mocked(listJournals);
+const cached = vi.mocked(readAuth);
+
+function journal(over: Partial<Journal> = {}): Journal {
+	return {
+		id: 'journal-1',
+		journaler_person_id: 'person-1',
+		title: 'A Journal',
+		default_audience_id: null,
+		cadence: 'off',
+		cadence_n: null,
+		timezone: 'UTC',
+		created_at: '2026-01-01T00:00:00Z',
+		...over
+	};
+}
+
+function auth(over: Partial<CachedAuth> = {}): CachedAuth {
+	return {
+		status: { setup_complete: true, signed_in: true },
+		person_id: 'person-1',
+		journal_id: 'journal-1',
+		is_steward: false,
+		...over
+	};
+}
+
+function person() {
+	return { id: 'person-1', display_name: 'A', is_steward: false, email: null, phone: null };
+}
+
+describe('ownJournalId', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('returns the cached journal id with no network call', async () => {
+		cached.mockResolvedValue(auth({ journal_id: 'journal-1' }));
+
+		expect(await ownJournalId()).toBe('journal-1');
+		expect(me).not.toHaveBeenCalled();
+		expect(journals).not.toHaveBeenCalled();
+	});
+
+	it('falls back to the network when nothing is cached', async () => {
+		cached.mockResolvedValue(null);
+		me.mockResolvedValue(person());
+		journals.mockResolvedValue([journal({ journaler_person_id: 'person-1' })]);
+
+		expect(await ownJournalId()).toBe('journal-1');
+		expect(me).toHaveBeenCalledTimes(1);
+		expect(journals).toHaveBeenCalledTimes(1);
+	});
+
+	it('returns null when no journal belongs to this person', async () => {
+		cached.mockResolvedValue(null);
+		me.mockResolvedValue(person());
+		journals.mockResolvedValue([journal({ journaler_person_id: 'someone-else' })]);
+
+		expect(await ownJournalId()).toBeNull();
+	});
+
+	it('returns null from an empty journal list rather than throwing', async () => {
+		cached.mockResolvedValue(null);
+		me.mockResolvedValue(person());
+		journals.mockResolvedValue([]);
+
+		expect(await ownJournalId()).toBeNull();
+	});
+
+	it('propagates a network failure when nothing is cached to fall back on', async () => {
+		cached.mockResolvedValue(null);
+		me.mockRejectedValue(new Error('offline'));
+		journals.mockResolvedValue([]);
+
+		await expect(ownJournalId()).rejects.toThrow('offline');
+	});
+
+	it('a cached Viewer answer (journal_id null) still asks the network, not just hidden cache', async () => {
+		// Characterizes the actual guard: `cached.journal_id !== null` is part of the cache-hit
+		// condition, so a remembered Viewer (who legitimately has no journal) does NOT
+		// short-circuit here — every call re-asks the network. That contradicts this function's
+		// own docstring ("The network is only asked when nothing was remembered"), and means a
+		// Viewer opening this code path offline gets a network error instead of the cached
+		// `null` it already has on hand. Not yet reachable from the UI (Viewer screens land in
+		// phase 8), but worth a look before that phase wires a screen through this function.
+		cached.mockResolvedValue(auth({ journal_id: null }));
+		me.mockResolvedValue(person());
+		journals.mockResolvedValue([]);
+
+		expect(await ownJournalId()).toBeNull();
+		expect(me).toHaveBeenCalledTimes(1);
+	});
+});

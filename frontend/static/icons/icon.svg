@@ -1,0 +1,17 @@
+<!--
+	Source artwork for every generated app icon. Run `npm run icons` after changing it.
+
+	Opaque background on purpose: iOS composites no transparency behind a Home Screen icon, so
+	a transparent PNG lands as a black square. The mark sits inside the middle 80% of the
+	canvas so the same artwork survives Android's adaptive-icon mask (see icon-512-maskable).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+	<title>Evertold</title>
+	<rect width="512" height="512" fill="#171717" />
+	<g fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+		<!-- An open book: the object the whole product is a stand-in for. -->
+		<path d="M256 158c-30-24-72-32-116-32-16 0-30 1-44 4v220c14-3 28-4 44-4 44 0 86 8 116 32" />
+		<path d="M256 158c30-24 72-32 116-32 16 0 30 1 44 4v220c-14-3-28-4-44-4-44 0-86 8-116 32" />
+		<path d="M256 158v220" />
+	</g>
+</svg>

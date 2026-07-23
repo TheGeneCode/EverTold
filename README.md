@@ -75,6 +75,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just fix-api` | Auto-fix lint and reformat the backend |
 | `just fix-web` | Reformat the frontend with Prettier |
 | `just build-web` | Build the SPA to `frontend/build` |
+| `just icons` | Regenerate the PWA icons from `frontend/static/icons/icon.svg` (output is committed) |
 | `just migrate` | Apply Alembic migrations (`alembic upgrade head`) |
 | `just revision "message"` | Create a new migration revision |
 | `just smoke` | Build the image, start compose, assert `/api/health` reports WAL, tear down (needs Docker) |
@@ -359,6 +360,59 @@ curl -s -b evertold_session=dev-steward-token \
   http://localhost:8000/api/sync/pull
 ```
 
+A **tombstone is a hard delete on the client** ("drop this id from your mirror"), so `pull`
+issues one only when the row has genuinely left that caller's visibility. A Journaler's own
+trashed entry is therefore *not* a tombstone — it comes back as an ordinary entry carrying
+`deleted_at`, which is what gives the 30-day restore window something to list. The same row
+does reach a Viewer as a tombstone, because for them it really is gone.
+
+### Sync on the client
+
+`frontend/src/lib/sync/` holds the client half:
+
+| Module | Role |
+|---|---|
+| `db.ts` / `mirror.ts` / `outbox.ts` / `ids.ts` | Dexie mirror, coalescing outbox, client UUIDv7 |
+| `api.ts` | The two wire calls |
+| `engine.ts` | One cycle = push, then pull until `has_more` is false. Single-flight, engine-wide 1s→60s backoff, triggered by `online`, `visibilitychange`, and every write |
+| `entries.ts` | The facade every journaler screen reads and writes through — mirror-first reads, optimistic writes + a queued op |
+| `session.ts` | The last server auth answer, persisted so the app boots with no network |
+| `status.ts` | The save chip: `hidden \| pending \| local \| shared` |
+
+Journaler screens never call `/api/entries` directly any more; they render from the mirror, so
+offline is the same code path rather than a degraded mode. Writes are durable in the outbox
+before any network call, which is why the editor has no unsaved-changes prompt: the chip reads
+"Saved on this device — will share when online", then "Shared ✓" once the push lands. Being
+offline is a status, never an error dialog.
+
+### Installing it (PWA)
+
+Evertold is installable, and on an elder's phone it is meant to be installed rather than
+bookmarked. A Home-Screen launch gets its own, far more durable storage counter — iOS clears
+ordinary browser storage after about a week of not visiting, and the outbox holds writes the
+server has never seen. `/admin/install` is the Steward-facing walkthrough, including the iOS
+Add-to-Home-Screen steps Safari gives no API for; it is part of onboarding, not a nice-to-have.
+
+| Piece | Where |
+|---|---|
+| Web manifest | `frontend/static/manifest.webmanifest` (linked from `src/app.html`) |
+| Icons | `frontend/static/icons/` — 192, 512, 512 maskable, plus `apple-touch-icon.png` (iOS ignores the manifest and uses that one). Regenerate with `just icons` |
+| Service worker | `frontend/src/service-worker.ts` — SvelteKit registers it automatically |
+| Storage persistence | `frontend/src/lib/pwa/storage.ts` — best-effort `navigator.storage.persist()`, never surfaced |
+| Update flow | `frontend/src/lib/pwa/update.ts` |
+
+**Caching is two rules.** The shell and Vite's content-hashed build output are precached and
+served cache-first under a version-scoped cache name, so staleness is impossible. `/api/*` is
+network-first with **no cache fallback at all** — the Dexie mirror is the offline data store,
+and a second cached copy of API responses would be a competing source of truth the sync
+protocol knows nothing about. A navigation that misses the cache while offline is answered
+with the cached shell, which is exactly what the backend's SPA fallback would have said.
+
+**Updates never interrupt writing.** A new service worker never calls `skipWaiting()` on its
+own. It waits until the outbox is empty *and* the page is hidden, then the page tells it to
+activate — so a new version lands between sessions. There is deliberately no "a new version is
+available, reload?" prompt: an elder has no basis on which to answer that question.
+
 ### Frontend shape
 
 `frontend/` is a SvelteKit **static SPA** (`adapter-static` with an `index.html` fallback;
@@ -379,6 +433,7 @@ The Steward does everything from the browser; no one else sees these pages.
 | `/admin` | Everyone in the family: role, journal, device count, link state. Add a Journaler or a Viewer from here. |
 | `/admin/people/[id]` | One person: issue or re-issue their link, and see or revoke their devices. |
 | `/admin/audiences` | Groups, and who sees new stories by default. |
+| `/admin/install` | How to put Evertold on the elder's phone, per platform. Written as instructions to give, not to follow. |
 
 **Handing over a link.** Create the person on `/admin`; the next screen shows their claim
 URL and a QR code **once**. Copy it, or let them scan it. There is no way to see it again —

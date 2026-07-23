@@ -93,14 +93,48 @@ def test_pull_with_cursor_returns_only_newer_revs(client: TestClient, owned: Fix
     assert page["new_cursor"] > caught_up["new_cursor"]
 
 
-def test_pull_returns_a_trashed_entry_as_a_tombstone(client: TestClient, owned: Fixture) -> None:
+def test_pull_gives_the_journaler_their_own_trash_as_an_entry_not_a_tombstone(
+    client: TestClient, owned: Fixture
+) -> None:
+    """The 30-day restore window only exists if the trash reaches the device.
+
+    A tombstone means "drop this id from your mirror", so tombstoning the Journaler's own
+    trash would be a hard delete on the client — the one thing CLAUDE.md forbids outright.
+    `visible_entry_filter` already keeps a Journaler's trashed rows visible to them and hides
+    them from every viewer, and `pull` now defers to it.
+    """
     created = _create(client, owned.journal.id, body="regrettable")
     client.post(f"/api/entries/{created['id']}/trash")
 
     page = _pull(client, cursor=0)
 
+    assert page["tombstones"] == []
+    [entry] = page["entries"]
+    assert entry["id"] == created["id"]
+    assert entry["deleted_at"] is not None
+
+
+def test_pull_gives_a_viewer_a_tombstone_for_a_trashed_entry(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """The other half of the asymmetry: a viewer must lose a trashed entry from their mirror."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    created = _create(client, owned.journal.id, body="the orchard summer")
+    client.post(f"/api/entries/{created['id']}/publish")
+
+    login_as(client, app_db, viewer)
+    seen = _pull(client, cursor=0)
+    assert [entry["id"] for entry in seen["entries"]] == [created["id"]]
+
+    login_as(client, app_db, owned.journaler)
+    client.post(f"/api/entries/{created['id']}/trash")
+    login_as(client, app_db, viewer)
+    page = _pull(client, cursor=seen["new_cursor"])
+
     assert [tombstone["id"] for tombstone in page["tombstones"]] == [created["id"]]
-    assert created["id"] not in {entry["id"] for entry in page["entries"]}
+    assert page["entries"] == []
 
 
 def test_pull_hides_another_journalers_entries_entirely(
@@ -460,11 +494,22 @@ def test_pull_cursor_far_beyond_max_rev_returns_empty_and_unchanged_cursor(
 
 
 def test_pull_paging_with_limit_one_across_live_and_tombstoned_rows(
-    client: TestClient, owned: Fixture
+    client: TestClient, app_db: Session, owned: Fixture
 ) -> None:
+    """Driven from a viewer, because losing visibility is now the only way to earn a tombstone.
+
+    The Journaler's own trash arrives as an ordinary entry — see
+    `test_pull_gives_the_journaler_their_own_trash_as_an_entry_not_a_tombstone`.
+    """
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
     live = _create(client, owned.journal.id, body="stays")
+    client.post(f"/api/entries/{live['id']}/publish")
     gone = _create(client, owned.journal.id, body="goes")
-    client.post(f"/api/entries/{gone['id']}/trash")
+    client.post(f"/api/entries/{gone['id']}/publish")
+    client.put(f"/api/entries/{gone['id']}/visibility", json={"visibility": "private"})
+    login_as(client, app_db, viewer)
 
     seen_live: list[str] = []
     seen_gone: list[str] = []
@@ -482,18 +527,26 @@ def test_pull_paging_with_limit_one_across_live_and_tombstoned_rows(
 
 
 def test_pull_page_ending_on_a_tombstone_advances_the_cursor_to_its_rev(
-    client: TestClient, owned: Fixture
+    client: TestClient, app_db: Session, owned: Fixture
 ) -> None:
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
     first = _create(client, owned.journal.id, body="one")
+    client.post(f"/api/entries/{first['id']}/publish")
     second = _create(client, owned.journal.id, body="two")
-    trashed = client.post(f"/api/entries/{second['id']}/trash").json()
+    client.post(f"/api/entries/{second['id']}/publish")
+    hidden = client.put(
+        f"/api/entries/{second['id']}/visibility", json={"visibility": "private"}
+    ).json()
+    login_as(client, app_db, viewer)
 
     page = _pull(client, cursor=0, limit=2)
 
     assert page["has_more"] is False
     assert [entry["id"] for entry in page["entries"]] == [first["id"]]
     assert [tombstone["id"] for tombstone in page["tombstones"]] == [second["id"]]
-    assert page["new_cursor"] == trashed["rev"]
+    assert page["new_cursor"] == hidden["rev"]
 
 
 # --------------------------------------------------------- push: payload coercion

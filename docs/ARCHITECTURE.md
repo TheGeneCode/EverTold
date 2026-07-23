@@ -38,7 +38,7 @@ signup, not remodeling.
 |---|---|
 | Backend | Python 3.13+ (`uv`), FastAPI, Uvicorn, SQLAlchemy 2, Alembic, APScheduler |
 | Database | SQLite (WAL) + FTS5; UUIDv7 string primary keys (client-generatable offline) |
-| Frontend | SvelteKit `adapter-static` SPA, TypeScript strict, Tailwind, Dexie, Workbox (vite-plugin-pwa) |
+| Frontend | SvelteKit `adapter-static` SPA, TypeScript strict, Tailwind, Dexie, SvelteKit's native service worker (see "PWA shell") |
 | Auth | HttpOnly cookie device sessions; argon2 for the Steward password; all link tokens stored hashed |
 | Email | SMTP relay, provider-agnostic (`SMTP_*` env) |
 | Deploy | docker-compose: `app` + `cloudflared` (+ backup sidecar), NAS-first, VPS-portable |
@@ -123,8 +123,13 @@ sequenceDiagram
   mirror their whole journal (entries, prompts, facts, audiences); Viewer devices mirror only
   lightweight feed metadata + entries they've opened (plus pinned). One `rev`-ordered query
   produces both lists, so the cursor can never skew between them and skip a row.
-  A **tombstone means "drop this id from your mirror"** — the row was deleted *or* is simply
-  no longer visible to this caller. It carries `{id, rev}` and never any content.
+  A **tombstone means "drop this id from your mirror"** — i.e. it is a *hard delete on the
+  client*, so it is issued only when the row has left this caller's visibility. The partition
+  is `visible_entry_filter` and nothing else. In particular the **Journaler's own trash is not
+  tombstoned**: it arrives as an ordinary entry carrying `deleted_at`, because the 30-day
+  restore window only exists if the trash reaches the device. A Viewer, for whom that same
+  trashed row *is* now invisible, does get the tombstone. A tombstone carries `{id, rev}` and
+  never any content.
 - **Push:** `POST /api/sync/push {ops: [{op_id, entity, action, entity_id, payload, base_rev}]}`.
   Each op is applied in its own transaction (one permanently-invalid op must not roll back its
   neighbours); `op_id` recorded in `sync_op` → replays are no-ops (safe retry forever).
@@ -147,8 +152,47 @@ sequenceDiagram
   online-only.
 - **Client storage:** Dexie tables mirroring the schema + `outbox`; `navigator.storage.persist()`
   requested at install; mirror is disposable and fully rebuildable from `/sync/pull {cursor: 0}`.
+- **Client engine** (`$lib/sync/engine.ts`): one cycle = drain the outbox with `/sync/push`,
+  then pull pages until `has_more` is false. **Push before pull**, so a just-written entry comes
+  back authoritative in the same cycle instead of being outshone by a stale pulled copy. The
+  cycle is **single-flight** — a trigger arriving mid-run joins the in-flight run rather than
+  starting a second one, because reconnect + tab focus + a save can all fire in one tick and
+  three concurrent pushes is how one memory becomes three. Triggers are `online`,
+  `visibilitychange`, and every write. Backoff is exponential 1s→60s on the **engine**, not
+  per-op (a network failure means the network is down, so retrying op 2 sooner than op 1 buys
+  nothing), and is cleared on any success and on `online`.
+- **Reads are mirror-only** — never "mirror, then network on miss". Every journaler screen
+  renders from the mirror through `$lib/sync/entries.ts` and writes optimistically to the mirror
+  + outbox, which is what makes offline the same code path rather than a degraded mode. Only the
+  boot gate may `wipeMirror`, and only on an *awaited* signed-out/401 answer.
 - **UI truth-telling:** subtle state chip — "Saved on this device · will share when online" →
   "Shared ✓". Never a blocking error for being offline.
+
+## PWA shell
+
+**Workbox via `vite-plugin-pwa` was dropped** in favour of SvelteKit's built-in service worker
+(`frontend/src/service-worker.ts`). `$service-worker` already supplies the exact precache
+manifest (`build`, `files`, `version`) and SvelteKit registers the file automatically, so the
+plugin's remaining value was manifest generation — a thirty-line JSON file we want to control
+anyway. The project is also on Vite 8, ahead of where the plugin's docs sit.
+
+- **Two caching rules, and no more.** Content-hashed build output plus the SPA shell are
+  precached under a version-scoped cache name and served cache-first (staleness is impossible).
+  `/api/*` is **network-first with no cache fallback**: the Dexie mirror is the offline data
+  store, and a cached copy of API responses would be a second source of truth the sync protocol
+  knows nothing about — it could serve a Journaler an entry the server had already tombstoned.
+  A failed `/api` fetch surfaces as `ApiError(status 0)`, which the engine and the boot gate
+  already read as "offline".
+- **`'/'` is precached by hand.** Nothing is prerendered (SPA with `fallback: index.html`), so
+  the shell appears in neither `build` nor `files`, and the offline navigation fallback needs it.
+- **Updates land between sessions.** The new worker never calls `skipWaiting()` itself; the page
+  (`$lib/pwa/update.ts`) tells it to activate only once the **outbox is empty** and the page is
+  **hidden**. Claiming a client can reload it, and UX-PRINCIPLES §11 forbids anything that
+  interrupts writing — so there is no update prompt either.
+- **`navigator.storage.persist()`** is requested best-effort at boot and never surfaced. The
+  mirror is disposable (it re-pulls from cursor 0); the **outbox is not**, and iOS evicting it
+  would lose a memory. An installed Home-Screen app gets a far more durable storage counter,
+  which is why `/admin/install` treats installation as part of onboarding.
 
 ## Prompts pipeline
 

@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
+	import ConflictNotice from '$lib/components/ConflictNotice.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
 	import { strings } from '$lib/strings';
@@ -49,6 +50,7 @@
 </header>
 
 <main class="mx-auto w-full max-w-2xl px-4 pb-40">
+	<ConflictNotice />
 	{@render children()}
 </main>
 

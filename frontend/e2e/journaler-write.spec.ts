@@ -57,9 +57,13 @@ test('navigating away mid-edit never prompts and never loses text', async ({ bro
 		// The flush is fire-and-forget by design — it cannot delay the navigation — so watch for
 		// the write itself rather than reloading in a loop, which would abort the very request
 		// under test and turn a real save into a phantom failure.
+		//
+		// The write reaches the server as a `/sync/push` now, not a PATCH: the editor enqueues a
+		// durable op and the engine drains it. The engine never pushes an empty batch, so the
+		// first push to appear is the one carrying this text.
 		const saved = app.waitForResponse(
 			(response) =>
-				response.request().method() === 'PATCH' && response.url().includes('/api/entries/')
+				response.request().method() === 'POST' && response.url().includes('/api/sync/push')
 		);
 
 		await app.getByTestId('entry-body').fill(body);

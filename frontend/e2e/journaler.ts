@@ -42,14 +42,29 @@ export async function signInAsNewJournaler(
 }
 
 /**
- * Type a body into the editor and wait for autosave to confirm it reached the server.
+ * Type a body into the editor and wait for the chip to confirm it reached the server.
  *
- * Waiting on the "Saved" chip rather than a fixed timeout is what keeps these specs honest
- * about the debounce (`createAutosave`, 1200ms) instead of racing it.
+ * "Shared ✓" and not "Saved": since the sync engine landed, an autosave only proves the text
+ * is in the outbox. Waiting on the chip rather than a fixed timeout is what keeps these specs
+ * honest about both the debounce (`createAutosave`, 1200ms) and the push, instead of racing
+ * them.
  */
 export async function writeBody(page: Page, body: string): Promise<void> {
 	await page.getByTestId('entry-body').fill(body);
-	await expect(page.getByTestId('save-status')).toHaveText(strings.editor.savingSaved);
+	await expect(page.getByTestId('save-status')).toHaveText(strings.editor.savedShared);
+}
+
+/**
+ * The offline counterpart to `writeBody`: write a whole story with no network.
+ *
+ * Waits for "Saved on this device" rather than "Shared ✓" — offline that is the true and final
+ * state of the write, and it is the chip the elder is meant to see. Waiting on it also proves
+ * the op reached the durable outbox before the test cuts to the next step.
+ */
+export async function writeOffline(page: Page, body: string): Promise<void> {
+	await page.goto('/write');
+	await page.getByTestId('entry-body').fill(body);
+	await expect(page.getByTestId('save-status')).toHaveText(strings.editor.savedLocally);
 }
 
 /** Open the single entry listed in My Journal. */

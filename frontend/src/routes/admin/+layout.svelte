@@ -27,6 +27,13 @@
 		<a class="flex min-h-touch items-center underline" href={resolve('/admin/audiences')}>
 			{strings.admin.navGroups}
 		</a>
+		<a
+			class="flex min-h-touch items-center underline"
+			href={resolve('/admin/install')}
+			data-testid="nav-install"
+		>
+			{strings.admin.navInstall}
+		</a>
 		<button
 			class="ml-auto min-h-touch rounded-xl border border-neutral-400 px-4"
 			onclick={signOut}

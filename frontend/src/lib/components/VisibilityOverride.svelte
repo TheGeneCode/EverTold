@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
-	import { setVisibility, type Entry, type Visibility } from '$lib/api/entries';
+	import type { Entry, Visibility } from '$lib/api/entries';
 	import {
 		listJournalAudiences,
 		listJournalReaders,
@@ -8,6 +8,9 @@
 		type JournalReader
 	} from '$lib/api/journals';
 	import { decideVisibility, type VisibilityTargets } from '$lib/journaler/visibilityChoice';
+	// Through the outbox, not the wire: a visibility change made offline must survive, and
+	// the mirror is what My Journal renders from either way.
+	import { setVisibility } from '$lib/sync/entries';
 	import { strings } from '$lib/strings';
 
 	let {

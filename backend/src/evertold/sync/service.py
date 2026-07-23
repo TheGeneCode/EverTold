@@ -46,6 +46,16 @@ def pull(
 
     `limit + 1` is fetched so truncation is detectable; `new_cursor` is then pinned to the
     last row actually returned, never to the row that was cut.
+
+    The partition is `visible_entry_filter` and nothing else — deliberately *not* "visible
+    and not trashed". That predicate already draws the trash line correctly and
+    asymmetrically: a viewer never sees a trashed entry, while the Journaler still does, which
+    is what makes the 30-day restore window exist at all. Adding a second `deleted_at` check
+    here contradicted it, and the client felt that as a hard delete: a tombstone means "drop
+    this id from your mirror", so a Journaler's own trash was erased from the device the
+    moment they trashed it and the restore screen had nothing to list. Their trashed rows now
+    arrive as ordinary entries carrying `deleted_at`, and the mirror's `is_deleted` index is
+    what separates the trash view from My Journal.
     """
     rows = list(
         session.execute(
@@ -72,8 +82,8 @@ def pull(
         ).scalars()
     )
 
-    live = [row for row in page if row.id in visible_ids and row.deleted_at is None]
-    gone = [row for row in page if row.id not in visible_ids or row.deleted_at is not None]
+    live = [row for row in page if row.id in visible_ids]
+    gone = [row for row in page if row.id not in visible_ids]
     return live, gone, page[-1].rev, has_more
 
 

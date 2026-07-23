@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
-	import { createEntry, patchEntry, type Entry } from '$lib/api/entries';
+	import type { Entry } from '$lib/api/entries';
 	import MemoryDatePicker from '$lib/components/MemoryDatePicker.svelte';
 	import SaveBar from '$lib/components/SaveBar.svelte';
 	import { createAutosave, type AutosaveStatus } from '$lib/journaler/autosave';
-	import { clearDraft, draftKey, readDraft, writeDraft } from '$lib/journaler/draftCache';
 	import type { EntryFields, MemoryDate } from '$lib/journaler/fields';
+	import { engine } from '$lib/sync/engine';
+	import { createEntry, patchEntry } from '$lib/sync/entries';
+	import { chipFor, type ChipState } from '$lib/sync/status';
 	import { strings } from '$lib/strings';
 
 	let { entry = null, journalId }: { entry?: Entry | null; journalId: string } = $props();
@@ -67,14 +69,13 @@
 	}
 
 	const autosave = createAutosave<EntryFields>({
+		// The outbox replaces the phase-4 localStorage draft belt entirely. `patchEntry`
+		// writes the mirror and queues a durable op *before* any network call, so text that
+		// never reaches the server is already safe on disk and reloads intact — the same
+		// guarantee draftCache gave, now with a path back to the server.
 		saveFn: async (value) => {
-			// The local mirror is written *before* the network call on purpose: if the request never
-			// lands, the text is already on disk and a reload recovers it.
-			const key = draftKey(entryId);
-			writeDraft(key, { entryId, title: value.title, body: value.body, savedAt: Date.now() });
 			const id = await ensureEntryId(value);
 			current = await patchEntry(id, value);
-			clearDraft(key);
 		},
 		onStatus: (next) => (saveStatus = next)
 	});
@@ -89,8 +90,6 @@
 	}
 
 	onMount(() => {
-		restoreCachedDraft();
-
 		// visibilitychange is the only reliable signal on iOS when someone switches apps: neither
 		// unload nor pagehide fires dependably there. Never `beforeunload` with a prompt —
 		// UX-PRINCIPLES §11 forbids the unsaved-changes dialog outright.
@@ -111,29 +110,35 @@
 	});
 
 	/**
-	 * A cached draft that is newer than what the server last told us about wins, because it is by
-	 * definition text that never reached the server. It is restored into the fields and marked
-	 * dirty immediately so it re-saves; it is never discarded silently.
+	 * What the chip says. Not derived from `saveStatus` alone: "saved" now only means the
+	 * outbox has the text, and whether it has *reached the family* is a question only the
+	 * outbox can answer — so the state is fetched rather than computed.
 	 */
-	function restoreCachedDraft(): void {
-		const cached = readDraft(draftKey(entryId));
-		if (cached === null) return;
+	let chip = $state<ChipState>('hidden');
+	$effect(() => {
+		const status = saveStatus;
+		const id = entryId;
+		void chipFor(id, status === 'pending').then((next) => (chip = next));
+	});
 
-		const serverTime = seed == null ? 0 : Date.parse(seed.updated_at);
-		if (!Number.isNaN(serverTime) && cached.savedAt <= serverTime) return;
-
-		title = cached.title ?? '';
-		body = cached.body;
-		change();
-	}
+	// A background sync landing is the other thing that can change the answer, and it happens
+	// with no keystroke to trigger the effect above.
+	$effect(() =>
+		engine.subscribe(() => {
+			// Mid-keystroke the debounce owns the chip; a sync settling some *other* entry must
+			// not overwrite "Saving…" with a stale verdict.
+			if (saveStatus === 'pending') return;
+			void chipFor(entryId, false).then((next) => (chip = next));
+		})
+	);
 
 	const statusText = $derived(
 		{
-			idle: strings.editor.savingIdle,
+			hidden: strings.editor.savingIdle,
 			pending: strings.editor.savingPending,
-			saved: strings.editor.savingSaved,
-			failed: strings.editor.savingFailed
-		}[saveStatus]
+			local: strings.editor.savedLocally,
+			shared: strings.editor.savedShared
+		}[chip]
 	);
 </script>
 

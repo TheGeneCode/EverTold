@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { fetchMe } from '$lib/api/auth';
-	import { listEntries, restoreEntry, type Entry } from '$lib/api/entries';
-	import { listJournals } from '$lib/api/journals';
 	import { entryBadge, entryHeading, entryPreview } from '$lib/journaler/entryDisplay';
+	import { ownJournalId } from '$lib/journaler/ownJournal';
+	import type { MirrorEntry } from '$lib/sync/db';
+	import { listEntries, restoreEntry } from '$lib/sync/entries';
 	import { strings } from '$lib/strings';
 
-	let entries = $state<Entry[]>([]);
+	let entries = $state<MirrorEntry[]>([]);
 	let loading = $state(true);
 	let failed = $state(false);
 	let announcement = $state('');
@@ -20,26 +20,24 @@
 		loading = true;
 		failed = false;
 
-		Promise.all([fetchMe(), listJournals()])
-			.then(([me, journals]) => {
-				const own = journals.find((candidate) => candidate.journaler_person_id === me.id);
-				if (!own) {
+		// The mirror is the render source, so this list is the same code path online and off.
+		// It already sorts written-newest-first (a just-written entry has no occurred date and
+		// would otherwise sink below every dated memory) and already filters out the trash.
+		ownJournalId()
+			.then((journalId) => {
+				if (journalId === null) {
 					failed = true;
 					return;
 				}
-				// "written" order, not the default memory timeline: a just-written entry has no
-				// occurred date and would otherwise sink below every dated memory.
-				return listEntries(own.id, trash ? { status: 'trashed' } : { order: 'written' }).then(
-					(found) => {
-						entries = found;
-					}
-				);
+				return listEntries(journalId, { trashed: trash }).then((found) => {
+					entries = found;
+				});
 			})
 			.catch(() => (failed = true))
 			.finally(() => (loading = false));
 	});
 
-	async function restore(entry: Entry): Promise<void> {
+	async function restore(entry: MirrorEntry): Promise<void> {
 		try {
 			await restoreEntry(entry.id);
 			entries = entries.filter((candidate) => candidate.id !== entry.id);
@@ -49,7 +47,7 @@
 		}
 	}
 
-	function writtenOn(entry: Entry): string {
+	function writtenOn(entry: MirrorEntry): string {
 		return strings.journal.writtenOn(new Date(entry.created_at).toLocaleDateString());
 	}
 </script>

@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { publishEntry, type Entry } from '$lib/api/entries';
+	import type { Entry } from '$lib/api/entries';
 	import VisibilityOverride from '$lib/components/VisibilityOverride.svelte';
 	import { confirmationFor } from '$lib/journaler/entryDisplay';
+	// Through the outbox, not the wire: publishing is a Journaler write like any other, and
+	// offline it must queue rather than fail (UX-PRINCIPLES §13).
+	import { publishEntry } from '$lib/sync/entries';
 	import { strings } from '$lib/strings';
 
 	let {

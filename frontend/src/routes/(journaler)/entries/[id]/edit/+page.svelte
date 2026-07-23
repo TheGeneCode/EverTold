@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { getEntry, type Entry } from '$lib/api/entries';
 	import EntryEditor from '$lib/components/EntryEditor.svelte';
+	import type { MirrorEntry } from '$lib/sync/db';
+	import { getEntry } from '$lib/sync/entries';
 	import { strings } from '$lib/strings';
 
-	let entry = $state<Entry | null>(null);
+	let entry = $state<MirrorEntry | null>(null);
 	let failed = $state(false);
 
 	$effect(() => {
@@ -13,10 +14,14 @@
 			failed = true;
 			return;
 		}
+		// A miss is "not in this device's mirror" — gone, never visible, or not pulled yet. It
+		// renders as kind copy, never a crash: the elder did nothing wrong by following an old
+		// link.
 		getEntry(id)
-			.then((found) => (entry = found))
-			// An entry that is gone (or was never visible) is a 404 from the API. It renders as kind
-			// copy, never a crash — the elder did nothing wrong by following an old link.
+			.then((found) => {
+				if (found === undefined) failed = true;
+				else entry = found;
+			})
 			.catch(() => (failed = true));
 	});
 </script>

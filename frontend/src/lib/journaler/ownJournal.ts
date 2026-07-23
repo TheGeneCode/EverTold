@@ -1,0 +1,29 @@
+import { fetchMe } from '$lib/api/auth';
+import { listJournals } from '$lib/api/journals';
+import { db } from '$lib/sync/db';
+import { readAuth } from '$lib/sync/session';
+
+/**
+ * The id of the journal this person writes in — cache first.
+ *
+ * Cache first rather than network first because both screens that need it, My Journal and
+ * Write, have to open with no connection, and the boot gate has already persisted the answer.
+ * The network is asked only when no journal id was remembered, and it is allowed to reject:
+ * the caller renders that as the same failure it always did.
+ *
+ * Note the guard is on the remembered *journal id*, not merely on a remembered session: a
+ * cached `journal_id: null` still falls through to the network. That is deliberate for a
+ * Journaler whose journal did not yet exist when the cache was written, but it means a Viewer
+ * — who legitimately has no journal — re-asks on every call and cannot answer offline. Harmless
+ * today because no Viewer screen calls this; phase 8 must give the Viewer case its own cached
+ * answer before wiring one through here.
+ *
+ * `null` means this person writes no journal at all — a Viewer, whose screens land in phase 8.
+ */
+export async function ownJournalId(): Promise<string | null> {
+	const cached = await readAuth(db);
+	if (cached !== null && cached.journal_id !== null) return cached.journal_id;
+
+	const [me, journals] = await Promise.all([fetchMe(), listJournals()]);
+	return journals.find((journal) => journal.journaler_person_id === me.id)?.id ?? null;
+}

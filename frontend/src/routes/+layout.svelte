@@ -5,8 +5,15 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { fetchAuthStatus, fetchMe, type AuthStatus } from '$lib/api/auth';
+	import { ApiError } from '$lib/api/client';
 	import { listJournals } from '$lib/api/journals';
-	import { decideBootRoute, decideLandingRoute } from '$lib/session';
+	import { requestPersistence } from '$lib/pwa/storage';
+	import { watchForUpdates } from '$lib/pwa/update';
+	import { decideBootRoute, landingRouteFor } from '$lib/session';
+	import { db } from '$lib/sync/db';
+	import { engine } from '$lib/sync/engine';
+	import { wipeMirror } from '$lib/sync/mirror';
+	import { forgetAuth, readAuth, rememberAuth, type CachedAuth } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
 
 	let { children } = $props();
@@ -19,6 +26,62 @@
 	let landing = false;
 
 	/**
+	 * Who we are, remembered for the next boot.
+	 *
+	 * A network failure falls back to the persisted answer, which is what lets an elder
+	 * relaunch in airplane mode and still land in their journal. Any other failure — a 401
+	 * above all — propagates, because a server that *answered* outranks anything we cached.
+	 */
+	async function identity(status: AuthStatus): Promise<CachedAuth | null> {
+		try {
+			const [person, journals] = await Promise.all([fetchMe(), listJournals()]);
+			const own = journals.find((journal) => journal.journaler_person_id === person.id);
+			const auth: CachedAuth = {
+				status,
+				person_id: person.id,
+				journal_id: own?.id ?? null,
+				is_steward: person.is_steward
+			};
+			await rememberAuth(db, auth);
+			return auth;
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 0) return readAuth(db);
+			throw error;
+		}
+	}
+
+	/**
+	 * Boot without a network.
+	 *
+	 * Only `ApiError.status === 0` — the request never reached anyone — may fall back to the
+	 * remembered session. A 401 means the server *answered* and said no, so the cached auth
+	 * and the mirror are both dropped: a Steward revoking a device takes effect the moment
+	 * that device has a connection. `null` means "we genuinely do not know", which is the
+	 * only case that still renders the boot error.
+	 */
+	async function bootStatus(): Promise<AuthStatus | null> {
+		try {
+			const status = await fetchAuthStatus();
+			if (status.signed_in) {
+				await identity(status);
+			} else {
+				await forgetAuth(db);
+				await wipeMirror(db);
+			}
+			return status;
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 0) {
+				return (await readAuth(db))?.status ?? null;
+			}
+			if (error instanceof ApiError && error.status === 401) {
+				await forgetAuth(db);
+				await wipeMirror(db);
+			}
+			return null;
+		}
+	}
+
+	/**
 	 * `/` is a page for no one: send a signed-in person to the app they belong in — Steward
 	 * admin, or the Journaler home.
 	 */
@@ -27,8 +90,12 @@
 		if (!status.signed_in || landing) return;
 		landing = true;
 		try {
-			const [person, journals] = await Promise.all([fetchMe(), listJournals()]);
-			const to = decideLandingRoute(person, journals);
+			const auth = await identity(status);
+			if (auth === null) return;
+			const to = landingRouteFor({
+				is_steward: auth.is_steward,
+				has_own_journal: auth.journal_id !== null
+			});
 			// A Viewer legitimately lands on '/' until their screens arrive in phase 8.
 			if (to !== '/') await goto(resolve(to), { replaceState: true });
 		} finally {
@@ -39,16 +106,20 @@
 	$effect(() => {
 		if (checked) return;
 		checked = true;
-		fetchAuthStatus()
+		bootStatus()
 			.then(async (status) => {
+				if (status === null) {
+					failed = true;
+					return;
+				}
 				const route = decideBootRoute(status, page.url.pathname);
 				if (route.kind === 'redirect') {
 					await goto(resolve(route.to), { replaceState: true });
-					return;
+				} else if (page.url.pathname === '/') {
+					await routeFromRoot(status);
 				}
-				if (page.url.pathname === '/') await routeFromRoot(status);
+				ready = true;
 			})
-			.then(() => (ready = true))
 			.catch(() => (failed = true));
 	});
 
@@ -58,12 +129,43 @@
 	 * still signed out, so its answer is stale by the time they have a session. Without this a
 	 * newly claimed Journaler was stranded on the root placeholder instead of reaching home,
 	 * which is the first screen they ever see.
+	 *
+	 * Unlike the boot gate this never sets `failed`: the shell is already on screen, and
+	 * blanking a working app because the network blinked is the worse answer.
+	 *
+	 * It deliberately asks `fetchAuthStatus` directly rather than reusing `bootStatus`, because
+	 * `bootStatus` wipes the mirror on a signed-out answer and this call is fire-and-forget. The
+	 * claim has only just set the session cookie, so this request can still be answered
+	 * `signed_in: false`; routed through `bootStatus` that stale answer would land *after* the
+	 * writer had moved on and erase a mirror holding their entry — My Journal would go empty
+	 * under them. Revocation stays the boot gate's job, where the answer is awaited.
 	 */
+	async function routeAfterClaim(): Promise<void> {
+		try {
+			const status = await fetchAuthStatus();
+			if (status.signed_in) await routeFromRoot(status);
+		} catch {
+			// The shell is up and usable; a failed re-check leaves it exactly as it is.
+		}
+	}
+
 	$effect(() => {
 		if (!ready || page.url.pathname !== '/') return;
-		fetchAuthStatus()
-			.then(routeFromRoot)
-			.catch(() => (failed = true));
+		void routeAfterClaim();
+	});
+
+	// Started after boot, not at module load: a signed-out visitor has nothing to sync, and
+	// starting earlier would fire a push before we know who we are.
+	$effect(() => {
+		if (!ready) return;
+		// Best-effort and never surfaced: it protects the outbox from eviction (pwa/storage.ts).
+		void requestPersistence();
+		const stopEngine = engine.start();
+		const stopUpdates = watchForUpdates();
+		return () => {
+			stopEngine();
+			stopUpdates();
+		};
 	});
 </script>
 
