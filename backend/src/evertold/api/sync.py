@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from evertold.api.schemas import (
     EntryOut,
+    PromptOut,
     SyncOpResult,
     SyncPullIn,
     SyncPullOut,
@@ -27,14 +28,14 @@ SessionDep = Annotated[Session, Depends(get_session)]
 # would be eligible for caching by the phase-4 service worker's API rule.
 @router.post("/pull")
 def pull(payload: SyncPullIn, current: CurrentPersonDep, db: SessionDep) -> SyncPullOut:
-    live, gone, new_cursor, has_more = sync_service.pull(
-        db, current.person.id, cursor=payload.cursor, limit=payload.limit
-    )
+    page = sync_service.pull(db, current.person.id, cursor=payload.cursor, limit=payload.limit)
     return SyncPullOut(
-        entries=[EntryOut.model_validate(entry) for entry in live],
-        tombstones=[TombstoneOut(id=entry.id, rev=entry.rev) for entry in gone],
-        new_cursor=new_cursor,
-        has_more=has_more,
+        entries=[EntryOut.model_validate(entry) for entry in page.entries],
+        prompts=[PromptOut.model_validate(prompt) for prompt in page.prompts],
+        entry_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.entry_tombstones],
+        prompt_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.prompt_tombstones],
+        new_cursor=page.new_cursor,
+        has_more=page.has_more,
     )
 
 
@@ -47,6 +48,9 @@ def push(payload: SyncPushIn, current: CurrentPersonDep, db: SessionDep) -> Sync
                 op_id=op.op_id,
                 status=outcome.status,  # type: ignore[arg-type]
                 entry=None if outcome.entry is None else EntryOut.model_validate(outcome.entry),
+                prompt=(
+                    None if outcome.prompt is None else PromptOut.model_validate(outcome.prompt)
+                ),
                 conflict_entry=(
                     None
                     if outcome.conflict_entry is None

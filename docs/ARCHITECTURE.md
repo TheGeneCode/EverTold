@@ -121,24 +121,38 @@ sequenceDiagram
 - **Pull:** `POST /api/sync/pull {cursor, limit}` → all rows (in P's visibility) with
   `rev > cursor`, including tombstones, + `new_cursor` and `has_more`. Journaler devices
   mirror their whole journal (entries, prompts, facts, audiences); Viewer devices mirror only
-  lightweight feed metadata + entries they've opened (plus pinned). One `rev`-ordered query
-  produces both lists, so the cursor can never skew between them and skip a row.
+  lightweight feed metadata + entries they've opened (plus pinned). Each entity kind is
+  fetched with its own `rev`-ordered, `limit`-bounded query and the results are **tagged,
+  merged, and re-sorted by `rev`** before trimming to `limit` — one query per table rather
+  than one query total, but still exactly one merge pass, so the cursor can never skew
+  between kinds and skip a row (phase 4 merges entries + prompts this way; facts/audiences
+  join the same merge in a later phase). Tombstone lists are **split per entity**
+  (`entry_tombstones`, `prompt_tombstones`, …) rather than one tagged list — a plain
+  iteration on each side of the client's mirror-apply pass, not a filter.
   A **tombstone means "drop this id from your mirror"** — i.e. it is a *hard delete on the
-  client*, so it is issued only when the row has left this caller's visibility. The partition
-  is `visible_entry_filter` and nothing else. In particular the **Journaler's own trash is not
-  tombstoned**: it arrives as an ordinary entry carrying `deleted_at`, because the 30-day
-  restore window only exists if the trash reaches the device. A Viewer, for whom that same
-  trashed row *is* now invisible, does get the tombstone. A tombstone carries `{id, rev}` and
-  never any content.
+  client*, so it is issued only when the row has left this caller's visibility. For entries
+  the partition is `visible_entry_filter` and nothing else; in particular the **Journaler's
+  own trash is not tombstoned**: it arrives as an ordinary entry carrying `deleted_at`,
+  because the 30-day restore window only exists if the trash reaches the device. A Viewer,
+  for whom that same trashed row *is* now invisible, does get the tombstone. Prompts pull
+  **Journaler-only** (no Viewer ever sees a prompt row), so their only tombstone case is
+  retirement — including the owning Journaler's, since prompts carry no client-visible trash
+  view. A tombstone carries `{id, rev}` and never any content.
 - **Push:** `POST /api/sync/push {ops: [{op_id, entity, action, entity_id, payload, base_rev}]}`.
   Each op is applied in its own transaction (one permanently-invalid op must not roll back its
   neighbours); `op_id` recorded in `sync_op` → replays are no-ops (safe retry forever).
   Responses per-op: `applied | duplicate | conflict | rejected`. `rejected` covers an op that
-  can never succeed (entry in the trash, journal not the caller's, unreadable payload); without
-  it such an op would sit at the head of the outbox retrying forever and block every write
-  queued behind it. The client drops a `rejected` op silently — the server row is already right.
-  `entity_id` is client-minted (UUIDv7) for every action including `create`, so an offline row
-  keeps one identity from the first keystroke.
+  can never succeed (entry in the trash, journal not the caller's, unreadable payload, or an
+  action illegal for that entity — e.g. a `prompt` op with `publish`); without it such an op
+  would sit at the head of the outbox retrying forever and block every write queued behind it.
+  The client drops a `rejected` op silently — the server row is already right. `entity_id` is
+  client-minted (UUIDv7) for every action including `create`, so an offline row keeps one
+  identity from the first keystroke. Prompt actions (`skip`, `snooze`, `reorder`, `answer`,
+  `retire`, plus the shared `create`) dispatch to `prompts.service`, same idempotency and
+  rejection rules as entries. Answering a prompt is normally implicit: an entry `create` op
+  may carry `answered_prompt_id`, and the server flips that prompt to `answered` in the same
+  transaction as the entry (D7) — no separate op to lose. The explicit `answer` verb stays
+  available for belt-and-braces replay.
 - **Conflict rule:** `base_rev` mismatch on an entry-body update → server keeps the winner
   (latest applied, completely untouched), stores the loser as a **conflict copy**
   (`conflict_of_entry_id`, `private` + `draft`) for the **Journaler** to resolve. Not the

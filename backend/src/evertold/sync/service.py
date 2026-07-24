@@ -1,13 +1,14 @@
 """The sync protocol's two halves: cursor-paged pull, and idempotent op push.
 
-Every write goes through `evertold.journals.service`, never the ORM directly, so the push
-path inherits the journaler-only rule, the trash guard, and share validation rather than
-restating them. Reads compose `visible_entry_filter`, exactly as list/get/export do.
+Every write goes through `evertold.journals.service` or `evertold.prompts.service`, never
+the ORM directly, so the push path inherits the journaler-only rule, the trash guard, and
+share validation rather than restating them. Reads compose `visible_entry_filter`, exactly
+as list/get/export do.
 """
 
 import logging
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -16,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from evertold.journals import service
 from evertold.journals.visibility import visible_entry_filter
-from evertold.models import Entry, Grant, Journal, OccurredPrecision, SyncOp, Visibility
+from evertold.models import Entry, Grant, Journal, OccurredPrecision, Prompt, SyncOp, Visibility
+from evertold.prompts import service as prompts_service
 
 logger = logging.getLogger(__name__)
 
@@ -35,29 +37,48 @@ def _reachable_journal_ids(person_id: str) -> sa.ScalarSelect[str]:
     )
 
 
-def pull(
-    session: Session, person_id: str, *, cursor: int = 0, limit: int = 200
-) -> tuple[list[Entry], list[Entry], int, bool]:
-    """Rows with `rev > cursor`, split into (visible, tombstoned, new_cursor, has_more).
+@dataclass(frozen=True)
+class Tombstone:
+    """A row id the client must drop from its mirror, at the rev it was withdrawn."""
 
-    One `rev`-ordered query, partitioned in Python. Two separately-paged queries (one for
-    live rows, one for tombstones) could each stop at a different rev, and any row between
-    the two stopping points would be skipped by the next cursor and never seen again.
+    id: str
+    rev: int
 
-    `limit + 1` is fetched so truncation is detectable; `new_cursor` is then pinned to the
-    last row actually returned, never to the row that was cut.
 
-    The partition is `visible_entry_filter` and nothing else — deliberately *not* "visible
-    and not trashed". That predicate already draws the trash line correctly and
-    asymmetrically: a viewer never sees a trashed entry, while the Journaler still does, which
-    is what makes the 30-day restore window exist at all. Adding a second `deleted_at` check
-    here contradicted it, and the client felt that as a hard delete: a tombstone means "drop
-    this id from your mirror", so a Journaler's own trash was erased from the device the
-    moment they trashed it and the restore screen had nothing to list. Their trashed rows now
-    arrive as ordinary entries carrying `deleted_at`, and the mirror's `is_deleted` index is
-    what separates the trash view from My Journal.
+@dataclass(frozen=True)
+class PullPage:
+    """One rev-ordered page of the merged entry/prompt stream."""
+
+    entries: list[Entry]
+    prompts: list[Prompt]
+    entry_tombstones: list[Tombstone]
+    prompt_tombstones: list[Tombstone]
+    new_cursor: int
+    has_more: bool
+
+
+def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200) -> PullPage:
+    """Rows with `rev > cursor` across entries and prompts, merged into one rev-ordered page.
+
+    `rev` is a single global counter (ARCHITECTURE.md), so one cursor watermark can page both
+    tables as long as they are paged *together*: each is fetched separately (`limit + 1` rows,
+    ordered by rev), the two results are tagged with their kind and merged by rev, and only
+    then trimmed to `limit`. Paging them as two independently-cursored queries would let each
+    stop at a different rev, and any row between the two stopping points would be skipped by
+    the next cursor and never seen again — the same reasoning that keeps the entry-only pull
+    to one query, extended across tables instead of within one.
+
+    `limit + 1` is fetched from each table so truncation is detectable across the merged set;
+    `new_cursor` is then pinned to the last row actually returned, never to a row that was cut.
+
+    Entries are scoped to every journal the caller can reach (journaler or grant) and
+    partitioned by `visible_entry_filter`, unchanged from the entry-only pull. Prompts pull
+    **Journaler-only** — a caller only ever sees prompts in journals they write — so the only
+    prompt partition is retirement: a live prompt is `deleted_at is None`, a retired one is a
+    tombstone, even for the Journaler who owns it (unlike entries, prompts carry no client-
+    visible 30-day trash view yet, so there is no asymmetric "show me my own trash" case).
     """
-    rows = list(
+    entry_rows = list(
         session.execute(
             sa.select(Entry)
             .where(Entry.rev > cursor, Entry.journal_id.in_(_reachable_journal_ids(person_id)))
@@ -65,26 +86,58 @@ def pull(
             .limit(limit + 1)
         ).scalars()
     )
+    prompt_rows = list(
+        session.execute(
+            sa.select(Prompt)
+            .join(Journal, Journal.id == Prompt.journal_id)
+            .where(Prompt.rev > cursor, Journal.journaler_person_id == person_id)
+            .order_by(Prompt.rev)
+            .limit(limit + 1)
+        ).scalars()
+    )
 
-    has_more = len(rows) > limit
-    page = rows[:limit]
+    tagged: list[tuple[str, Entry | Prompt]] = [("entry", row) for row in entry_rows] + [
+        ("prompt", row) for row in prompt_rows
+    ]
+    tagged.sort(key=lambda item: item[1].rev)
+    has_more = len(tagged) > limit
+    page = tagged[:limit]
     if not page:
-        return [], [], cursor, False
+        return PullPage([], [], [], [], cursor, False)
+
+    new_cursor = page[-1][1].rev
+    page_entries = [row for kind, row in page if kind == "entry"]
+    page_prompts = [row for kind, row in page if kind == "prompt"]
 
     # Re-run the predicate over just this page rather than as a second full query: the set
-    # is already bounded by `limit`, and one ordering query is what keeps the cursor honest
-    # (see docstring).
+    # is already bounded by `limit`, and one ordering query per table is what keeps the
+    # cursor honest (see docstring).
     visible_ids = set(
         session.execute(
             sa.select(Entry.id).where(
-                Entry.id.in_([row.id for row in page]), visible_entry_filter(person_id)
+                Entry.id.in_([row.id for row in page_entries]), visible_entry_filter(person_id)
             )
         ).scalars()
     )
 
-    live = [row for row in page if row.id in visible_ids]
-    gone = [row for row in page if row.id not in visible_ids]
-    return live, gone, page[-1].rev, has_more
+    live_entries = [row for row in page_entries if row.id in visible_ids]
+    entry_tombstones = [
+        Tombstone(row.id, row.rev) for row in page_entries if row.id not in visible_ids
+    ]
+
+    live_prompts = [row for row in page_prompts if row.deleted_at is None]
+    prompt_tombstones = [
+        Tombstone(row.id, row.rev) for row in page_prompts if row.deleted_at is not None
+    ]
+
+    return PullPage(
+        entries=live_entries,
+        prompts=live_prompts,
+        entry_tombstones=entry_tombstones,
+        prompt_tombstones=prompt_tombstones,
+        new_cursor=new_cursor,
+        has_more=has_more,
+    )
 
 
 # Payload keys `create` accepts, mapped onto create_entry's keyword arguments.
@@ -97,10 +150,11 @@ _CREATE_FIELDS = frozenset(
         "occurred_start",
         "occurred_end",
         "era_label",
+        "answered_prompt_id",
     }
 )
 
-_TEXT_FIELDS = frozenset({"title", "body", "era_label"})
+_TEXT_FIELDS = frozenset({"title", "body", "era_label", "answered_prompt_id"})
 _DATE_FIELDS = frozenset({"occurred_start", "occurred_end"})
 _ENUM_FIELDS: dict[str, type[StrEnum]] = {
     "visibility": Visibility,
@@ -109,6 +163,13 @@ _ENUM_FIELDS: dict[str, type[StrEnum]] = {
 # NOT NULL columns. `EntryPatch` guards these for the REST path; the sync payload is a
 # free-form dict, so an explicit null would otherwise reach flush as an IntegrityError 500.
 _NON_NULLABLE = frozenset({"body", "occurred_precision"})
+
+# Verbs legal per entity. `_apply_one` rejects any op whose action falls outside its
+# entity's set before dispatch — without this, an unmatched action would otherwise fall
+# through to whichever branch happens to be last (a latent trap once both entities share one
+# `SyncAction` literal).
+_ENTRY_ACTIONS = frozenset({"create", "update", "publish", "trash", "restore", "set_visibility"})
+_PROMPT_ACTIONS = frozenset({"create", "skip", "snooze", "reorder", "answer", "retire"})
 
 _REJECTABLE = (
     service.NotFoundError,
@@ -129,10 +190,14 @@ class OpPayloadError(ValueError):
 
 @dataclass(frozen=True)
 class OpOutcome:
-    """What one op did, before the router turns it into a `SyncOpResult`."""
+    """What one op did, before the router turns it into a `SyncOpResult`.
+
+    Exactly one of `entry`/`prompt` is ever set, matching the op's `entity`.
+    """
 
     status: str
     entry: Entry | None = None
+    prompt: Prompt | None = None
     conflict_entry: Entry | None = None
     detail: str | None = None
 
@@ -176,8 +241,22 @@ def _string_list(value: Any) -> list[str]:
     return value
 
 
+def _parse_snooze_until(value: Any) -> datetime:
+    """A snooze deadline arrives as an ISO-8601 string; anything else is a reject.
+
+    `snooze_prompt` itself rejects a naive or past value — this only gets the payload from
+    "JSON scalar" to "datetime" so that check can run at all.
+    """
+    if not isinstance(value, str):
+        raise OpPayloadError("We couldn't read that time.")
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise OpPayloadError("We couldn't read that time.") from exc
+
+
 def _visible_or_none(session: Session, person_id: str, entry_id: str) -> Entry | None:
-    """The caller's own view of a row, or nothing.
+    """The caller's own view of an entry, or nothing.
 
     Every `duplicate` result echoes a row back to the client, so the lookup has to go
     through the visibility predicate: `session.get` would happily return an entry the
@@ -189,8 +268,93 @@ def _visible_or_none(session: Session, person_id: str, entry_id: str) -> Entry |
         return None
 
 
+def _visible_prompt_or_none(session: Session, person_id: str, prompt_id: str) -> Prompt | None:
+    """The caller's own view of a prompt, or nothing — the prompt half of `_visible_or_none`.
+
+    Prompts pull Journaler-only (see `pull`), so "visible" here means "this journal's
+    Journaler"; a viewer replaying a prompt op id must get nothing back, not a leak.
+    """
+    prompt = session.get(Prompt, prompt_id)
+    if prompt is None:
+        return None
+    try:
+        service._require_journaler(session, person_id, prompt.journal_id)
+    except (service.NotFoundError, service.ForbiddenError):
+        return None
+    return prompt
+
+
+def _apply_prompt_op(session: Session, person_id: str, op: Any) -> OpOutcome:
+    """Dispatch one prompt op onto `prompts.service`. The prompt half of `_apply_one`.
+
+    Every non-create action targets an existing prompt, so its `journal_id` is read off the
+    row itself rather than trusted from the payload — exactly how the entry path derives an
+    entry's journal from the entry rather than from client input.
+    """
+    if op.action == "create":
+        # A create whose row already exists is a replay whose ledger row was lost, mirroring
+        # the entry create's same guard.
+        if session.get(Prompt, op.entity_id) is not None:
+            existing = _visible_prompt_or_none(session, person_id, op.entity_id)
+            if existing is None:
+                return OpOutcome("rejected", detail="We couldn't save that question.")
+            return OpOutcome("duplicate", prompt=existing)
+        journal_id = op.payload.get("journal_id")
+        text = op.payload.get("text")
+        if not isinstance(journal_id, str) or not isinstance(text, str):
+            return OpOutcome("rejected", detail="We couldn't read that question.")
+        prompt = prompts_service.compose_custom(
+            session,
+            person_id,
+            journal_id,
+            text=text,
+            author_person_id=person_id,
+            prompt_id=op.entity_id,
+        )
+        return OpOutcome("applied", prompt=prompt)
+
+    prompt = session.get(Prompt, op.entity_id)
+    if prompt is None:
+        raise service.NotFoundError("We couldn't find that question.")
+    journal_id = prompt.journal_id
+
+    if op.action == "skip":
+        result = prompts_service.skip_prompt(session, person_id, journal_id, op.entity_id)
+    elif op.action == "snooze":
+        until = _parse_snooze_until(op.payload.get("snooze_until"))
+        result = prompts_service.snooze_prompt(
+            session, person_id, journal_id, op.entity_id, until=until
+        )
+    elif op.action == "reorder":
+        position = op.payload.get("position")
+        if not isinstance(position, int) or isinstance(position, bool):
+            raise OpPayloadError("We couldn't read that position.")
+        result = prompts_service.reorder_custom(
+            session, person_id, journal_id, op.entity_id, position=position
+        )
+    elif op.action == "answer":
+        entry_id = op.payload.get("entry_id")
+        if not isinstance(entry_id, str):
+            raise OpPayloadError("We couldn't read that entry.")
+        result = prompts_service.answer_prompt(
+            session, person_id, journal_id, op.entity_id, entry_id=entry_id
+        )
+    else:  # "retire" — the only action left once _apply_one's _PROMPT_ACTIONS guard applies
+        result = prompts_service.retire_prompt(session, person_id, journal_id, op.entity_id)
+
+    return OpOutcome("applied", prompt=result)
+
+
 def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
     """Dispatch one op onto the shared service layer. Caller owns the SyncOp ledger row."""
+    if op.entity == "prompt":
+        if op.action not in _PROMPT_ACTIONS:
+            return OpOutcome("rejected", detail="That isn't something we can do to a question.")
+        return _apply_prompt_op(session, person_id, op)
+
+    if op.action not in _ENTRY_ACTIONS:
+        return OpOutcome("rejected", detail="That isn't something we can do to an entry.")
+
     if op.action == "create":
         # A create whose row already exists is a replay whose ledger row was lost (or a
         # client retrying under a fresh op_id after a dropped response). Returning the
@@ -232,7 +396,7 @@ def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
                 entry.rev,
                 copy.id,
             )
-            return OpOutcome("conflict", entry, copy)
+            return OpOutcome("conflict", entry=entry, conflict_entry=copy)
         return OpOutcome(
             "applied", service.update_entry(session, person_id, op.entity_id, fields=fields)
         )
@@ -246,6 +410,7 @@ def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
     if op.action == "restore":
         return OpOutcome("applied", service.restore_entry(session, person_id, op.entity_id))
 
+    # op.action == "set_visibility" — the only entry action left once _ENTRY_ACTIONS applies.
     entry = service.set_visibility(
         session,
         person_id,
@@ -272,9 +437,14 @@ def push(
         if session.get(SyncOp, op.op_id) is not None:
             # Replay-safe forever (ARCHITECTURE §Sync): the ledger is never purged, so an
             # op the client keeps retrying after a lost response is a no-op, not a second
-            # entry.
-            known = _visible_or_none(session, person_id, op.entity_id)
-            outcomes.append(OpOutcome("duplicate", known))
+            # row. Entity-aware, since the ledger is shared across both.
+            if op.entity == "prompt":
+                known_prompt = _visible_prompt_or_none(session, person_id, op.entity_id)
+                outcomes.append(OpOutcome("duplicate", prompt=known_prompt))
+            else:
+                outcomes.append(
+                    OpOutcome("duplicate", entry=_visible_or_none(session, person_id, op.entity_id))
+                )
             continue
 
         try:

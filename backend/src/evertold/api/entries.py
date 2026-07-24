@@ -35,6 +35,7 @@ def create_entry(
         occurred_start=payload.occurred_start,
         occurred_end=payload.occurred_end,
         era_label=payload.era_label,
+        answered_prompt_id=payload.answered_prompt_id,
     )
     return EntryOut.model_validate(entry)
 

@@ -302,16 +302,24 @@ everything"; `limit` is 1–1000, default 200) and answers:
 ```json
 {
   "entries": [{ "id": "…", "body": "…", "rev": 42, "…": "…" }],
-  "tombstones": [{ "id": "…", "rev": 43 }],
-  "new_cursor": 43,
+  "prompts": [{ "id": "…", "state": "offered", "rev": 44, "…": "…" }],
+  "entry_tombstones": [{ "id": "…", "rev": 43 }],
+  "prompt_tombstones": [{ "id": "…", "rev": 45 }],
+  "new_cursor": 45,
   "has_more": false
 }
 ```
 
-A **tombstone means "drop this id from your mirror"** — the row was trashed *or* it is no
-longer visible to you (the Journaler made it private). It carries an id and a rev, never any
-content. Keep pulling with the returned `new_cursor` while `has_more` is true; `new_cursor`
-never advances past a row that the limit cut off, so no rev is ever skipped.
+Entries and prompts share one global `rev` sequence, fetched and merged in rev order so the
+cursor can never skew between the two and skip a row. Prompts pull **Journaler-only** — a
+Viewer's `prompts` and `prompt_tombstones` are always empty.
+
+A **tombstone means "drop this id from your mirror"** — the row was trashed/retired *or* it
+is no longer visible to you (the Journaler made an entry private). It carries an id and a
+rev, never any content. Entry and prompt tombstones arrive as two separate lists
+(`entry_tombstones`, `prompt_tombstones`) rather than one tagged list. Keep pulling with the
+returned `new_cursor` while `has_more` is true; `new_cursor` never advances past a row that
+the limit cut off, so no rev is ever skipped.
 
 **Push** takes a batch of at most 200 ops:
 
@@ -330,30 +338,39 @@ never advances past a row that the limit cut off, so no rev is ever skipped.
 }
 ```
 
-- `action` is one of `create | update | publish | trash | restore | set_visibility`.
+- `entity` is `entry` or `prompt`.
+- `action` for an `entry` op is one of `create | update | publish | trash | restore |
+  set_visibility`; for a `prompt` op it's `create | skip | snooze | reorder | answer |
+  retire`. An action illegal for the op's entity (e.g. a `prompt` op with `publish`) comes
+  back `rejected`, not a 422 — it must not take the rest of the batch down with it.
 - `op_id` is the **idempotency key** and is always client-minted. Every settled op is
   recorded in `sync_op` and the ledger is never purged, so replaying a push after a dropped
   response is a no-op rather than a second memory.
-- `entity_id` is a client-minted UUIDv7 — required for `create` too, so an entry keeps one
+- `entity_id` is a client-minted UUIDv7 — required for `create` too, so a row keeps one
   identity from the first offline keystroke.
-- `base_rev` matters **only** for `update`; `null` skips the conflict check. Publish, trash,
-  restore, and visibility are idempotent state-sets where a stale rev means nothing.
+- `base_rev` matters **only** for entry `update`; `null` skips the conflict check. Publish,
+  trash, restore, visibility, and every prompt verb are idempotent state-sets where a stale
+  rev means nothing.
+- Answering a prompt is usually implicit: an entry `create` op's payload may carry
+  `answered_prompt_id`, and the server flips that prompt to `answered` in the same
+  transaction as the entry — no separate op to lose. The explicit `answer` verb stays
+  available for belt-and-braces replay.
 
 Each op is applied in its own transaction and gets its own result, so one bad op never rolls
 back the ops around it:
 
 | `status` | Meaning | Client action |
 |---|---|---|
-| `applied` | The op ran; `entry` is the authoritative row | Update the mirror, drop the op |
+| `applied` | The op ran; `entry` or `prompt` (matching the op's entity) is the authoritative row | Update the mirror, drop the op |
 | `duplicate` | Already applied (replayed `op_id`, or the row already exists) | Drop the op |
-| `conflict` | `base_rev` did not match; `entry` is the untouched winner and `conflict_entry` is your text, saved as a private draft | Drop the op, surface the conflict |
-| `rejected` | The op can never succeed (entry trashed, journal not yours, unreadable payload); `detail` carries plain-language copy | Drop the op, log only — never a dialog |
+| `conflict` | `base_rev` did not match (entry `update` only); `entry` is the untouched winner and `conflict_entry` is your text, saved as a private draft | Drop the op, surface the conflict |
+| `rejected` | The op can never succeed (entry trashed, journal not yours, illegal action for the entity, unreadable payload); `detail` carries plain-language copy | Drop the op, log only — never a dialog |
 
 `rejected` is why the outbox cannot wedge: without it, a permanently-invalid op would sit at
 the head of the queue retrying forever and block every write behind it.
 
 ```sh
-# with EVERTOLD_DEV_SEED=1; re-run with the returned new_cursor and both lists come back empty
+# with EVERTOLD_DEV_SEED=1; re-run with the returned new_cursor and all lists come back empty
 curl -s -b evertold_session=dev-steward-token \
   -H 'content-type: application/json' \
   -d '{"cursor":0}' \

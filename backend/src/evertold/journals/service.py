@@ -25,6 +25,8 @@ from evertold.models import (
     Journal,
     OccurredPrecision,
     Person,
+    Prompt,
+    PromptState,
     Visibility,
 )
 from evertold.sync.revision import restore, soft_delete
@@ -170,9 +172,27 @@ def create_entry(
     occurred_start: date | None = None,
     occurred_end: date | None = None,
     era_label: str | None = None,
+    answered_prompt_id: str | None = None,
 ) -> Entry:
-    """Create a draft entry. Entries always start as drafts; publishing is explicit."""
+    """Create a draft entry. Entries always start as drafts; publishing is explicit.
+
+    `answered_prompt_id`, when given, flips that prompt to `answered` in the same commit as
+    the entry create (D7: the answer link is atomic) — no separate op can lose it, and no
+    partial state (entry created, prompt still offered, or vice versa) is ever observable.
+    The prompt must belong to this journal; naming one from elsewhere is rejected rather than
+    silently ignored, since the answer link would otherwise point across journals. It must
+    also not be trashed — every other prompt mutation (`prompts.service._require_prompt`)
+    rejects a trashed target unless it is `retire` itself, and this door must not be the one
+    exception that lets a retired prompt end up `answered`.
+    """
     _require_journaler(session, person_id, journal_id)
+    answered_prompt: Prompt | None = None
+    if answered_prompt_id is not None:
+        answered_prompt = session.get(Prompt, answered_prompt_id)
+        if answered_prompt is None or answered_prompt.journal_id != journal_id:
+            raise InvalidShareTargetError("That question isn't part of this journal.")
+        if answered_prompt.deleted_at is not None:
+            raise ConflictStateError("This question is in the trash — restore it first.")
     entry = Entry(
         # Phase-5 clients mint a UUIDv7 offline and the server accepts it as-is, so a row
         # keeps one identity from the first keystroke through the sync that lands it (see
@@ -187,8 +207,11 @@ def create_entry(
         occurred_start=occurred_start,
         occurred_end=occurred_end,
         era_label=era_label,
+        answered_prompt_id=answered_prompt_id,
     )
     session.add(entry)
+    if answered_prompt is not None:
+        answered_prompt.state = PromptState.answered
     session.commit()
     logger.info("Created entry %s in journal %s", entry.id, journal_id)
     return entry

@@ -76,7 +76,7 @@ def test_pull_from_zero_returns_all_the_journalers_entries(
     page = _pull(client, cursor=0)
 
     assert {entry["id"] for entry in page["entries"]} == {entry["id"] for entry in created}
-    assert page["tombstones"] == []
+    assert page["entry_tombstones"] == []
     assert page["new_cursor"] == max(entry["rev"] for entry in created)
     assert page["has_more"] is False
 
@@ -108,7 +108,7 @@ def test_pull_gives_the_journaler_their_own_trash_as_an_entry_not_a_tombstone(
 
     page = _pull(client, cursor=0)
 
-    assert page["tombstones"] == []
+    assert page["entry_tombstones"] == []
     [entry] = page["entries"]
     assert entry["id"] == created["id"]
     assert entry["deleted_at"] is not None
@@ -133,7 +133,7 @@ def test_pull_gives_a_viewer_a_tombstone_for_a_trashed_entry(
     login_as(client, app_db, viewer)
     page = _pull(client, cursor=seen["new_cursor"])
 
-    assert [tombstone["id"] for tombstone in page["tombstones"]] == [created["id"]]
+    assert [tombstone["id"] for tombstone in page["entry_tombstones"]] == [created["id"]]
     assert page["entries"] == []
 
 
@@ -158,7 +158,7 @@ def test_pull_hides_another_journalers_entries_entirely(
 def _ids(page: dict) -> set[str]:
     """Every id the page names, in either list."""
     return {entry["id"] for entry in page["entries"]} | {
-        tombstone["id"] for tombstone in page["tombstones"]
+        tombstone["id"] for tombstone in page["entry_tombstones"]
     }
 
 
@@ -181,7 +181,7 @@ def test_pull_gives_a_viewer_a_tombstone_for_a_newly_private_entry(
     response = client.post("/api/sync/pull", json={"cursor": seen["new_cursor"]})
 
     assert response.status_code == 200, response.text
-    assert [tombstone["id"] for tombstone in response.json()["tombstones"]] == [created["id"]]
+    assert [tombstone["id"] for tombstone in response.json()["entry_tombstones"]] == [created["id"]]
     # A tombstone carries an id and a rev — never a word of the body it is withdrawing.
     assert "the orchard summer" not in response.text
 
@@ -211,7 +211,7 @@ def test_pull_on_an_exhausted_cursor_returns_it_unchanged(
     page = _pull(client, cursor=caught_up["new_cursor"])
 
     assert page["entries"] == []
-    assert page["tombstones"] == []
+    assert page["entry_tombstones"] == []
     assert page["new_cursor"] == caught_up["new_cursor"]
     assert page["has_more"] is False
 
@@ -485,7 +485,7 @@ def test_pull_cursor_far_beyond_max_rev_returns_empty_and_unchanged_cursor(
     page = _pull(client, cursor=999999)
 
     assert page["entries"] == []
-    assert page["tombstones"] == []
+    assert page["entry_tombstones"] == []
     assert page["new_cursor"] == 999999
     assert page["has_more"] is False
 
@@ -517,7 +517,7 @@ def test_pull_paging_with_limit_one_across_live_and_tombstoned_rows(
     for _ in range(10):  # bounded so a paging bug fails the test instead of hanging it
         page = _pull(client, cursor=cursor, limit=1)
         seen_live.extend(entry["id"] for entry in page["entries"])
-        seen_gone.extend(tombstone["id"] for tombstone in page["tombstones"])
+        seen_gone.extend(tombstone["id"] for tombstone in page["entry_tombstones"])
         cursor = page["new_cursor"]
         if not page["has_more"]:
             break
@@ -545,7 +545,7 @@ def test_pull_page_ending_on_a_tombstone_advances_the_cursor_to_its_rev(
 
     assert page["has_more"] is False
     assert [entry["id"] for entry in page["entries"]] == [first["id"]]
-    assert [tombstone["id"] for tombstone in page["tombstones"]] == [second["id"]]
+    assert [tombstone["id"] for tombstone in page["entry_tombstones"]] == [second["id"]]
     assert page["new_cursor"] == hidden["rev"]
 
 
@@ -894,7 +894,7 @@ def test_push_conflict_copy_id_reaches_a_viewer_only_as_a_tombstone_never_as_an_
     # which the code treats identically to "no longer visible"). If this ever flips to
     # False, the id has started staying hidden entirely, which would also be fine — but a
     # silent behavior change either way should fail this test rather than go unnoticed.
-    assert copy_id in {tombstone["id"] for tombstone in page["tombstones"]}
+    assert copy_id in {tombstone["id"] for tombstone in page["entry_tombstones"]}
 
 
 # --------------------------------------------------------- push: authorization
@@ -970,7 +970,7 @@ def test_push_action_against_a_trashed_entry_is_rejected_not_a_crash(
 @pytest.mark.parametrize(
     "bad_op",
     [
-        {"op_id": new_id(), "entity": "prompt", "action": "create", "entity_id": new_id()},
+        {"op_id": new_id(), "entity": "life_fact", "action": "create", "entity_id": new_id()},
         {"op_id": new_id(), "entity": "entry", "action": "delete", "entity_id": new_id()},
         {
             "op_id": new_id(),

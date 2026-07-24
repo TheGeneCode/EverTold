@@ -353,12 +353,22 @@ def return_to_pile(session: Session, person_id: str, journal_id: str, prompt_id:
 
 
 def compose_custom(
-    session: Session, person_id: str, journal_id: str, *, text: str, author_person_id: str
+    session: Session,
+    person_id: str,
+    journal_id: str,
+    *,
+    text: str,
+    author_person_id: str,
+    prompt_id: str | None = None,
 ) -> Prompt:
     """Add a journaler-written question to the bottom of the custom pile.
 
     `rendered_text` mirrors `template_text` verbatim in v1 (no personalization yet). The new
-    position is one past the highest existing custom position so it lands last.
+    position is one past the highest existing custom position so it lands last. `prompt_id`
+    lets the sync push path use the client-minted id (see `journals.service.create_entry`'s
+    `entry_id`), so a row keeps one identity from the first keystroke through the sync that
+    lands it; the caller (sync push) is responsible for the replay-duplicate check, since a
+    colliding id here would otherwise raise an IntegrityError instead of a clean `duplicate`.
     """
     _require_journaler(session, person_id, journal_id)
     max_position = session.execute(
@@ -370,6 +380,7 @@ def compose_custom(
     ).scalar_one_or_none()
     position = 0 if max_position is None else max_position + 1
     prompt = Prompt(
+        **({"id": prompt_id} if prompt_id is not None else {}),
         journal_id=journal_id,
         author_person_id=author_person_id,
         source=PromptSource.custom,

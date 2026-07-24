@@ -247,6 +247,9 @@ class EntryCreate(BaseModel):
     occurred_start: date | None = None
     occurred_end: date | None = None
     era_label: str | None = None
+    # Set when this entry answers a drawn question; the server flips that prompt to
+    # `answered` in the same transaction as the entry create (D7).
+    answered_prompt_id: str | None = None
 
 
 class EntryPatch(BaseModel):
@@ -400,21 +403,41 @@ class SyncPullIn(BaseModel):
 
 class SyncPullOut(BaseModel):
     entries: list[EntryOut]
-    tombstones: list[TombstoneOut]
+    prompts: list[PromptOut]
+    # Split by entity rather than one list carrying an `entity` tag: it makes each side of
+    # the client's mirror-apply pass a plain iteration, not a filter.
+    entry_tombstones: list[TombstoneOut]
+    prompt_tombstones: list[TombstoneOut]
     # The highest rev the client may now claim to hold. Never advanced past a row that
     # was cut by the limit, or the skipped rows would be invisible forever.
     new_cursor: int
     has_more: bool
 
 
-SyncAction = Literal["create", "update", "publish", "trash", "restore", "set_visibility"]
+# Verbs legal per entity (the server rejects an illegal pairing as `rejected`, not 422 —
+# a malformed-but-well-typed op must not take the rest of the batch down with it):
+#   entry:  create, update, publish, trash, restore, set_visibility
+#   prompt: create, skip, snooze, reorder, answer, retire
+SyncAction = Literal[
+    "create",
+    "update",
+    "publish",
+    "trash",
+    "restore",
+    "set_visibility",
+    "skip",
+    "snooze",
+    "reorder",
+    "answer",
+    "retire",
+]
 
 
 class SyncOpIn(BaseModel):
     """One client intent. `op_id` is the idempotency key and is never server-generated."""
 
     op_id: str = Field(min_length=1, max_length=36)
-    entity: Literal["entry"]
+    entity: Literal["entry", "prompt"]
     action: SyncAction
     # Client-minted UUIDv7 (see models/base.py:new_id). Required for every action including
     # `create`, so an offline row has a stable identity from the first keystroke.
@@ -443,10 +466,12 @@ class SyncOpResult(BaseModel):
     op_id: str
     status: Literal["applied", "duplicate", "conflict", "rejected"]
     # The authoritative server row after the op. Present for every status except a
-    # `rejected` op whose target does not exist.
+    # `rejected` op whose target does not exist. Exactly one of `entry`/`prompt` is set,
+    # matching the op's `entity`.
     entry: EntryOut | None = None
     # Only on `conflict`: the private draft copy holding the losing text.
     conflict_entry: EntryOut | None = None
+    prompt: PromptOut | None = None
     # Only on `rejected`: plain-language copy, logged client-side, never shown as a dialog.
     detail: str | None = None
 
