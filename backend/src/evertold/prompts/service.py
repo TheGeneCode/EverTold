@@ -19,6 +19,7 @@ Two kinds of function live here:
 """
 
 import logging
+import threading
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
@@ -42,6 +43,25 @@ _NEVER_OFFERED = datetime.min.replace(tzinfo=UTC)
 # States that consume a reservoir prompt for good in a journal. A `pile`/`snoozed` reservoir
 # prompt (e.g. one shuffled back) is deliberately not here — it can still be offered again.
 _USED_RESERVOIR_STATES = (PromptState.offered, PromptState.answered, PromptState.skipped)
+
+# Serializes the "is one already offered? if not, offer one" gap per journal. The cadence
+# tick and an on-demand draw (or shuffle) both read `current_offered` and then decide whether
+# to write — two callers on separate threads/sessions can both see "nothing offered yet"
+# before either commits, landing two live offered prompts on one journal. `draw_reservoir`
+# and `offer_next` deliberately stay unguarded (existing tests call `draw_reservoir`
+# back-to-back to exercise no-repeat/rotation logic in isolation), so the lock lives here,
+# around the check-then-act callers actually need serialized. In-process only, which is
+# sufficient because Evertold runs as a single app container (see docs/ARCHITECTURE.md) — the
+# scheduler thread and every FastAPI request thread that could race each other share this
+# process. Locks are created lazily and never removed; one per journal that has ever
+# contended for a few hundred bytes is immaterial at family scale.
+_journal_offer_locks: dict[str, threading.Lock] = {}
+_journal_offer_locks_guard = threading.Lock()
+
+
+def _journal_offer_lock(journal_id: str) -> threading.Lock:
+    with _journal_offer_locks_guard:
+        return _journal_offer_locks.setdefault(journal_id, threading.Lock())
 
 
 def _require_prompt(
@@ -199,6 +219,21 @@ def draw_reservoir(
         "Drew reservoir prompt %s (%s) for journal %s", chosen.id, chosen.category, journal_id
     )
     return prompt
+
+
+def ensure_offered(session: Session, journal_id: str) -> Prompt | None:
+    """Today's question, drawing a fresh one if none is live yet — atomically.
+
+    The choke point behind the on-demand draw: "give me today's question, offering one if
+    there isn't one" needs to be a single atomic step, not a `current_offered` read followed
+    by a separate `offer_next` write, or a concurrent cadence tick on the same journal could
+    interleave between them and offer a second question. See `_journal_offer_lock`.
+    """
+    with _journal_offer_lock(journal_id):
+        current = current_offered(session, journal_id)
+        if current is not None:
+            return current
+        return offer_next(session, journal_id)
 
 
 def _offer_existing(
@@ -408,20 +443,22 @@ def shuffle_current(session: Session, person_id: str, journal_id: str) -> Prompt
     current question this is a plain `offer_next`.
     """
     _require_journaler(session, person_id, journal_id)
-    current = current_offered(session, journal_id)
-    if current is None:
-        return offer_next(session, journal_id)
-    # Exclude the returned prompt from the pile steps *and*, when it was a reservoir draw, its
-    # source ReservoirPrompt from the draw — otherwise a fresh draw would re-offer the identical
-    # question (a Prompt id means nothing to the reservoir-id filter). May yield None when it was
-    # the only drawable question; that honest "nothing different" beats repeating the same one.
-    reservoir_exclude = (
-        (current.reservoir_prompt_id,) if current.reservoir_prompt_id is not None else ()
-    )
-    return_to_pile(session, person_id, journal_id, current.id)
-    return offer_next(
-        session,
-        journal_id,
-        exclude_ids=(current.id,),
-        exclude_reservoir_ids=reservoir_exclude,
-    )
+    with _journal_offer_lock(journal_id):
+        current = current_offered(session, journal_id)
+        if current is None:
+            return offer_next(session, journal_id)
+        # Exclude the returned prompt from the pile steps *and*, when it was a reservoir draw,
+        # its source ReservoirPrompt from the draw — otherwise a fresh draw would re-offer the
+        # identical question (a Prompt id means nothing to the reservoir-id filter). May yield
+        # None when it was the only drawable question; that honest "nothing different" beats
+        # repeating the same one.
+        reservoir_exclude = (
+            (current.reservoir_prompt_id,) if current.reservoir_prompt_id is not None else ()
+        )
+        return_to_pile(session, person_id, journal_id, current.id)
+        return offer_next(
+            session,
+            journal_id,
+            exclude_ids=(current.id,),
+            exclude_reservoir_ids=reservoir_exclude,
+        )

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import OperationalError
@@ -12,12 +13,14 @@ from evertold import __version__, db
 from evertold.api import api_router
 from evertold.config import get_settings
 from evertold.dev_seed import ensure_dev_fixture
+from evertold.jobs.cadence import run_cadence_tick
 from evertold.journals.service import (
     ConflictStateError,
     ForbiddenError,
     InvalidShareTargetError,
     NotFoundError,
 )
+from evertold.models import utcnow
 from evertold.people.service import (
     InvalidAudienceError,
     LastStewardError,
@@ -57,9 +60,24 @@ def _register_error_handlers(app: FastAPI) -> None:
         app.add_exception_handler(exc_type, make_handler(status_code, fallback))
 
 
+def _cadence_job() -> None:
+    """The scheduler's entry point: a module-level function (not a lifespan closure) so
+    APScheduler can hold a stable reference to it. Opens its own session per run and never
+    lets an exception escape — an uncaught one would kill the background thread, silently
+    stopping every future tick.
+    """
+    try:
+        with db.session_scope() as session:
+            count = run_cadence_tick(session)
+        logger.info("Cadence job complete: %d journal(s) newly offered", count)
+    except Exception:
+        logger.exception("Cadence job crashed; the scheduler thread survives for the next tick")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Startup work: seed the reservoir (always), then the flag-gated dev fixture."""
+    """Startup work: seed the reservoir (always), the flag-gated dev fixture, then start the
+    cadence scheduler; shut the scheduler down cleanly on the way out."""
     # The reservoir is product content, not a dev convenience — load it on every boot so a
     # fresh instance always has curated questions to draw from. The upsert is idempotent.
     # An unmigrated database (no reservoir_prompt table) is a degraded-health signal, not a
@@ -70,11 +88,39 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Reservoir loaded (%d prompts)", count)
     except OperationalError:
         logger.warning("Reservoir not loaded: database is not migrated yet")
-    if get_settings().dev_seed:
+    settings = get_settings()
+    if settings.dev_seed:
         logger.warning("EVERTOLD_DEV_SEED is on — dev Steward session active")
         with db.session_scope() as session:
             ensure_dev_fixture(session)
-    yield
+
+    scheduler: BackgroundScheduler | None = None
+    if settings.cadence_enabled:
+        # Thread-based (sync sessions), UTC-scheduled. `next_run_time=utcnow()` runs one tick
+        # at startup so a fresh boot surfaces a question without waiting a whole interval;
+        # `max_instances=1` + `coalesce` mean ticks never overlap and a missed wake collapses
+        # to a single catch-up run rather than a backlog.
+        scheduler = BackgroundScheduler(timezone="UTC")
+        scheduler.add_job(
+            _cadence_job,
+            "interval",
+            minutes=settings.cadence_tick_minutes,
+            id="cadence",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            next_run_time=utcnow(),
+        )
+        scheduler.start()
+        logger.info("Cadence scheduler started (every %d min)", settings.cadence_tick_minutes)
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            # wait=False: do not block shutdown on an in-flight tick. The next boot's startup
+            # run catches up anyway, and a hung tick must not wedge the ASGI shutdown.
+            scheduler.shutdown(wait=False)
+            logger.info("Cadence scheduler stopped")
 
 
 def _is_api_path(requested: str) -> bool:

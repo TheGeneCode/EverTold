@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 from typing import Any, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -11,6 +12,8 @@ from evertold.models import (
     EntryStatus,
     LinkPurpose,
     OccurredPrecision,
+    PromptSource,
+    PromptState,
     Visibility,
 )
 
@@ -321,6 +324,58 @@ class JournalOut(BaseModel):
     cadence_n: int | None
     timezone: str
     created_at: datetime
+
+
+class PromptOut(BaseModel):
+    """A prompt as a Journaler sees it — today's question, or a drawn one.
+
+    Carries the sync columns (`rev`, timestamps, `deleted_at`) so a prompt drawn on demand
+    lands in the client mirror the same way a synced one does.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    journal_id: str
+    source: PromptSource
+    template_text: str
+    rendered_text: str
+    category: str | None
+    state: PromptState
+    snooze_until: datetime | None
+    offered_at: datetime | None
+    position: int
+    about_entry_id: str | None
+    reservoir_prompt_id: str | None
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+    rev: int
+
+
+class DrawIn(BaseModel):
+    # False: "give me a question" (offer the next one, or return the current). True: "a
+    # different question" — return the current one to the pile and offer a genuinely new one.
+    shuffle: bool = False
+
+
+class CadenceUpdate(BaseModel):
+    cadence: Cadence
+    cadence_n: int | None = None
+    timezone: str = "UTC"
+
+    @model_validator(mode="after")
+    def _check_cadence(self) -> Self:
+        """`every_n_days` is meaningless without a positive count, and a cadence in an
+        unknown timezone would silently never fire — reject both as 422 rather than store a
+        journal that never surfaces a question."""
+        if self.cadence is Cadence.every_n_days and (self.cadence_n is None or self.cadence_n < 1):
+            raise ValueError("Choose how many days between questions (at least 1).")
+        try:
+            ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError("That isn't a timezone we recognise.") from error
+        return self
 
 
 class TombstoneOut(BaseModel):

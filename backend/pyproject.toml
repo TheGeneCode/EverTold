@@ -12,6 +12,8 @@ dependencies = [
     "uuid6>=2024.7.10",
     "argon2-cffi>=25.1",
     "segno>=1.6",
+    "apscheduler>=3.10,<4",
+    "tzdata>=2024.1",
 ]
 
 [dependency-groups]

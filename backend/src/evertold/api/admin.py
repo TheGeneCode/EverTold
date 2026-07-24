@@ -21,6 +21,7 @@ from evertold.api.schemas import (
     AudienceCreate,
     AudienceOut,
     AudiencePatch,
+    CadenceUpdate,
     DefaultAudienceUpdate,
     DeviceOut,
     IssuedLinkOut,
@@ -36,6 +37,7 @@ from evertold.auth.deps import StewardDep, get_current_steward
 from evertold.auth.links import IssuedLink, issue_link, link_state, links_for
 from evertold.auth.sessions import revoke_session
 from evertold.db import get_session
+from evertold.journals import service as journals_service
 from evertold.models import Grant, Journal, LinkPurpose, LinkToken, Person
 from evertold.people import service
 
@@ -290,5 +292,26 @@ def patch_audience(audience_id: str, payload: AudiencePatch, db: DbDep) -> Audie
 def put_default_audience(journal_id: str, payload: DefaultAudienceUpdate, db: DbDep) -> JournalOut:
     journal = service.set_default_audience(
         db, journal_id=journal_id, audience_id=payload.audience_id
+    )
+    return JournalOut.model_validate(journal)
+
+
+# --- cadence --------------------------------------------------------------------------
+
+
+@router.patch("/journals/{journal_id}/cadence")
+def patch_cadence(journal_id: str, payload: CadenceUpdate, db: DbDep) -> JournalOut:
+    """Set how often this journal surfaces a question.
+
+    Steward-only, like the rest of this router — the elder never touches their own schedule.
+    `CadenceUpdate` has already rejected a bad timezone or a missing count for `every_n_days`
+    (422); this only persists.
+    """
+    journal = journals_service.set_cadence(
+        db,
+        journal_id=journal_id,
+        cadence=payload.cadence,
+        cadence_n=payload.cadence_n,
+        timezone=payload.timezone,
     )
     return JournalOut.model_validate(journal)

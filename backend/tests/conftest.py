@@ -25,6 +25,17 @@ def _reset_rate_limiter() -> Iterator[None]:
     limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def _disable_cadence_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never let the `TestClient` lifespan spin a real background scheduler thread.
+
+    The cadence tick is exercised by calling `run_cadence_tick` directly (see
+    test_cadence_tick.py); a live BackgroundScheduler in every app-backed test would leak
+    threads across the suite and could fire a real tick mid-assertion. Autouse and set before
+    any fixture builds the app, so `get_settings()` reads it disabled."""
+    monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "false")
+
+
 def run_migrations() -> None:
     """Upgrade the current EVERTOLD_DATA_DIR database to head, exactly as prod boot does.
 

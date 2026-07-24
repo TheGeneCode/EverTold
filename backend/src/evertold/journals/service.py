@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from evertold.journals.visibility import visible_entry_filter
 from evertold.models import (
     Audience,
+    Cadence,
     Entry,
     EntryShare,
     EntryStatus,
@@ -437,3 +438,35 @@ def create_conflict_copy(session: Session, entry: Entry, *, fields: dict[str, An
     session.commit()
     logger.info("Stored conflict copy %s of entry %s", copy.id, entry.id)
     return copy
+
+
+def set_cadence(
+    session: Session,
+    *,
+    journal_id: str,
+    cadence: Cadence,
+    cadence_n: int | None = None,
+    timezone: str = "UTC",
+) -> Journal:
+    """Set how often this journal surfaces a question — mirrors `people.set_default_audience`.
+
+    A Steward action (the admin router guards it), so there is no journaler check here. The
+    `CadenceUpdate` schema has already checked that `every_n_days` carries a positive
+    `cadence_n` and that `timezone` names a real zone; `cadence_n` is stored only for
+    `every_n_days` so a stale count left over from a previous mode cannot leak back in.
+    """
+    journal = session.get(Journal, journal_id)
+    if journal is None:
+        raise NotFoundError("We couldn't find that journal.")
+    journal.cadence = cadence
+    journal.cadence_n = cadence_n if cadence is Cadence.every_n_days else None
+    journal.timezone = timezone
+    session.commit()
+    logger.info(
+        "Journal %s cadence set to %s (n=%s, tz=%s)",
+        journal.id,
+        cadence,
+        journal.cadence_n,
+        timezone,
+    )
+    return journal

@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     login_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     claim_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
+    # The cadence scheduler surfaces "Today's question" without the elder asking. Off in
+    # the test suite so no real background thread spins during a TestClient lifespan; the
+    # tick is exercised by calling run_cadence_tick directly.
+    cadence_enabled: bool = True
+    # How often the BackgroundScheduler sweeps journals for a due question. Bounded 1 min
+    # .. 1 day; the sweep is idempotent, so a tighter interval only costs a cheap query.
+    cadence_tick_minutes: int = Field(default=15, ge=1, le=1440)
 
     def session_window(self, *, is_steward: bool) -> timedelta:
         """How long a session stays live past its last_seen_at."""
