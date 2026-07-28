@@ -31,6 +31,9 @@ from evertold.api.schemas import (
     NewJournalerIn,
     NewPersonOut,
     NewViewerIn,
+    PromptComposeIn,
+    PromptOut,
+    PromptReorderIn,
     QrIn,
 )
 from evertold.auth.deps import StewardDep, get_current_steward
@@ -40,6 +43,7 @@ from evertold.db import get_session
 from evertold.journals import service as journals_service
 from evertold.models import Grant, Journal, LinkPurpose, LinkToken, Person
 from evertold.people import service
+from evertold.prompts import service as prompts_service
 
 logger = logging.getLogger(__name__)
 
@@ -296,7 +300,84 @@ def put_default_audience(journal_id: str, payload: DefaultAudienceUpdate, db: Db
     return JournalOut.model_validate(journal)
 
 
+# --- prompts --------------------------------------------------------------------------
+#
+# The Steward's control panel over a journal's question pile. It exists because the elder
+# never manages anything: curating what gets asked is the Steward's job, and they write into
+# *someone else's* journal, which the journaler-only sync push path forbids on purpose.
+#
+# Every write below therefore passes the journal's own `journaler_person_id` as the service's
+# `person_id` — satisfying the same `_require_journaler` guard a Journaler's own write goes
+# through, rather than adding a Steward bypass inside the domain service — while
+# `author_person_id` records who actually wrote the question.
+
+
+def _prompt_journal(db: Session, prompt_id: str) -> Journal:
+    """The journal a prompt belongs to, for the per-prompt routes below."""
+    return prompts_service.journal_for_prompt(db, prompt_id)
+
+
+@router.get("/journals/{journal_id}/prompts")
+def list_journal_prompts(journal_id: str, db: DbDep) -> list[PromptOut]:
+    """The full pile in every state — offered, answered, skipped and snoozed included.
+
+    Deliberately not `list_pile`: that one answers "what is this elder still waiting to be
+    asked", which is the Journaler's question, not the Steward's.
+    """
+    service.get_journal(db, journal_id)
+    prompts = prompts_service.list_all_prompts(db, journal_id)
+    return [PromptOut.model_validate(prompt) for prompt in prompts]
+
+
+@router.post("/journals/{journal_id}/prompts", status_code=status.HTTP_201_CREATED)
+def compose_journal_prompt(
+    journal_id: str, payload: PromptComposeIn, current: StewardDep, db: DbDep
+) -> PromptOut:
+    """Add a custom question to a journal's pile on the Steward's behalf."""
+    journal = service.get_journal(db, journal_id)
+    prompt = prompts_service.compose_custom(
+        db,
+        journal.journaler_person_id,
+        journal_id,
+        text=payload.text,
+        author_person_id=current.person.id,
+    )
+    logger.info(
+        "Steward %s composed prompt %s in journal %s", current.person.id, prompt.id, journal_id
+    )
+    return PromptOut.model_validate(prompt)
+
+
+@router.patch("/prompts/{prompt_id}")
+def reorder_journal_prompt(prompt_id: str, payload: PromptReorderIn, db: DbDep) -> PromptOut:
+    """Move a custom question within the pile. Reservoir questions cannot be reordered (409)."""
+    journal = _prompt_journal(db, prompt_id)
+    prompt = prompts_service.reorder_custom(
+        db, journal.journaler_person_id, journal.id, prompt_id, position=payload.position
+    )
+    return PromptOut.model_validate(prompt)
+
+
+@router.post("/prompts/{prompt_id}/retire")
+def retire_journal_prompt(prompt_id: str, db: DbDep) -> PromptOut:
+    """Retire a question to the 30-day trash. Soft delete, idempotent, never destructive."""
+    journal = _prompt_journal(db, prompt_id)
+    prompt = prompts_service.retire_prompt(db, journal.journaler_person_id, journal.id, prompt_id)
+    return PromptOut.model_validate(prompt)
+
+
 # --- cadence --------------------------------------------------------------------------
+
+
+@router.get("/journals/{journal_id}")
+def get_journal(journal_id: str, db: DbDep) -> JournalOut:
+    """One journal's settings, so the admin cadence control can render its current value.
+
+    `GET /journals` is scoped to journals the caller *writes or is granted* — which is never
+    true of a Steward, who administers everyone's journal and reads none of them. Without
+    this the cadence radio group would have nothing to pre-select.
+    """
+    return JournalOut.model_validate(service.get_journal(db, journal_id))
 
 
 @router.patch("/journals/{journal_id}/cadence")

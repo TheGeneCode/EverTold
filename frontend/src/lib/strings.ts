@@ -18,6 +18,8 @@ export const strings = {
 		home: 'Home — Evertold',
 		write: 'Write — Evertold',
 		journal: 'My Journal — Evertold',
+		questions: 'My questions — Evertold',
+		adminPrompts: 'Questions & cadence — Evertold',
 		trash: 'Trash — Evertold',
 		entry: 'A story — Evertold',
 		entryEdit: 'Change this story — Evertold',
@@ -189,6 +191,7 @@ export const strings = {
 		tabHome: 'Home',
 		tabWrite: 'Write',
 		tabJournal: 'My Journal',
+		tabQuestions: 'Questions',
 		settings: 'Settings',
 		close: 'Close',
 		// UX-PRINCIPLES §14. Rendered as a tel: link when a number exists.
@@ -208,7 +211,60 @@ export const strings = {
 		saveForLater: 'Save for later',
 		differentQuestion: 'A different question, please',
 		noQuestionYet: 'No question right now.',
-		giveMeOne: 'Tap for one'
+		giveMeOne: 'Tap for one',
+		// The shared composer (PromptComposer.svelte). The Steward screen overrides the label
+		// and the button, because they are writing a question *for* someone else.
+		composeLabel: 'Write your own question',
+		composePlaceholder: 'Something you would like to be asked about…',
+		composeSubmit: 'Add question',
+		composeWorking: 'Adding…',
+		composeFailed: "We couldn't add that just yet. Your words are still here — try again.",
+		// The Journaler's "My questions" screen.
+		myQuestionsTitle: 'My questions',
+		myQuestionsIntro:
+			'These are waiting for you. There is no hurry, and no order you have to answer them in.',
+		myQuestionsEmpty: 'Nothing waiting right now. Write your own question below.',
+		fromLibrary: 'From the questions library',
+		fromFamily: 'Asked by your family',
+		savedForLaterNote: 'You saved this one for later',
+		answerThis: 'Answer this one'
+	},
+	// The Steward's control panel over one journal's pile. Their vocabulary, not the elder's:
+	// this screen is the one place "retire" and "cadence" are the right words.
+	adminPrompts: {
+		title: 'Questions & cadence',
+		heading: (journaler: string) => `Questions for ${journaler}`,
+		intro:
+			'Questions you add here go to the top of their pile, above anything from the library. Nothing here is ever shown to them as admin — they just see the next question.',
+		navLink: 'Questions & cadence',
+		composeLabel: 'Ask them something',
+		composePlaceholder: 'What would you like them to write about?',
+		composeSubmit: 'Add this question',
+		pileHeading: 'Waiting to be asked',
+		offeredHeading: 'Asked right now',
+		answeredHeading: 'Already answered',
+		skippedHeading: 'Passed over',
+		snoozedHeading: 'Saved for later',
+		emptyPile: 'Nothing waiting. Add a question above.',
+		sourceCustom: 'Written by the family',
+		sourceReservoir: 'From the questions library',
+		moveUp: 'Move up',
+		moveDown: 'Move down',
+		retire: 'Retire',
+		retireConfirm: (text: string) =>
+			`Retire "${text}"? It moves to the trash for 30 days — nothing is deleted.`,
+		retired: 'Retired. It is in the trash for 30 days.',
+		cadenceHeading: 'How often to ask',
+		cadenceOff: 'Never — only when they ask for one',
+		cadenceDaily: 'Every day',
+		cadenceEveryNDays: 'Every few days',
+		cadenceWeekly: 'Once a week',
+		cadenceNLabel: 'How many days between questions?',
+		cadenceTimezoneLabel: 'Which timezone are they in?',
+		cadenceSave: 'Save',
+		cadenceSaving: 'Saving…',
+		cadenceSaved: 'Saved',
+		noJournal: "We couldn't find that journal."
 	},
 	settings: {
 		title: 'Settings',

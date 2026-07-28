@@ -123,6 +123,29 @@
 			<span>{strings.journaler.tabWrite}</span>
 		</a>
 		<a
+			href={resolve('/questions')}
+			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			aria-current={isActive('/questions') ? 'page' : undefined}
+			data-testid="tab-questions"
+		>
+			<svg
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M9.2 9a3 3 0 1 1 4.2 2.7c-.9.4-1.4 1.2-1.4 2.1v.4" />
+				<path d="M12 17.5h.01" />
+				<circle cx="12" cy="12" r="9.5" />
+			</svg>
+			<span>{strings.journaler.tabQuestions}</span>
+		</a>
+		<a
 			href={resolve('/journal')}
 			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/journal') ? 'page' : undefined}

@@ -104,6 +104,8 @@ All settings are read from the environment with the `EVERTOLD_` prefix.
 | `EVERTOLD_LINK_TOKEN_TTL_DAYS` | optional | `14` | How long an unused claim or invite link stays valid. |
 | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` | optional | `10` | Fixed-window limit on login and bootstrap attempts per client address. Counters are in-process and reset on restart. |
 | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for redeeming claim links. |
+| `EVERTOLD_CADENCE_ENABLED` | optional | `1` | Runs the APScheduler job that surfaces "Today's question" on each journal's own schedule. Set to `0` to disable the background thread entirely; on-demand "give me a question" keeps working either way. The test suite forces it off. |
+| `EVERTOLD_CADENCE_TICK_MINUTES` | optional | `15` | How often that job wakes up (1–1440). It is a sweep, not an alarm clock: each wake checks every journal against its own cadence and timezone, so this only bounds how late a question can be. |
 
 ### Health check
 
@@ -221,6 +223,11 @@ gets the usual `401`.
 | `GET`/`POST` | `/api/admin/journals/{id}/audiences` | List / create audiences |
 | `PATCH` | `/api/admin/audiences/{id}` | Rename, and/or replace membership |
 | `PUT` | `/api/admin/journals/{id}/default-audience` | Set (or clear) the standing default |
+| `GET` | `/api/admin/journals/{id}` | One journal's settings, including its cadence (a Steward is not a member of any journal, so `GET /api/journals` cannot answer this) |
+| `GET`/`POST` | `/api/admin/journals/{id}/prompts` | The full pile in every state / add a custom question, authored by the Steward |
+| `PATCH` | `/api/admin/prompts/{id}` | Move a custom question to a new pile position (reservoir questions are `409`) |
+| `POST` | `/api/admin/prompts/{id}/retire` | Retire a question to the 30-day trash; soft delete, idempotent |
+| `PATCH` | `/api/admin/journals/{id}/cadence` | How often the journal surfaces a question, and in which timezone |
 | `POST` | `/api/admin/links/qr` | Render a claim URL as an SVG QR code |
 
 ```sh
@@ -450,6 +457,7 @@ The Steward does everything from the browser; no one else sees these pages.
 | `/admin` | Everyone in the family: role, journal, device count, link state. Add a Journaler or a Viewer from here. |
 | `/admin/people/[id]` | One person: issue or re-issue their link, and see or revoke their devices. |
 | `/admin/audiences` | Groups, and who sees new stories by default. |
+| `/admin/journals/[id]/prompts` | One journal's questions and cadence: the whole pile in every state, a box to add your own, up/down and Retire on the ones the family wrote, and how often to ask. Reached from that person's page. |
 | `/admin/install` | How to put Evertold on the elder's phone, per platform. Written as instructions to give, not to follow. |
 
 **Handing over a link.** Create the person on `/admin`; the next screen shows their claim
@@ -482,9 +490,10 @@ signed out.
 
 | Route | What it is for |
 |---|---|
-| `/home` | The Journaler's landing screen: a greeting, the question slot (filled with real prompts in a later phase), and one big "Write something" action. |
-| `/write` | The editor, for a story that does not exist yet. |
+| `/home` | The Journaler's landing screen: a greeting, today's question with one tap to answer it, and one big "Write something" action. With no connection the greeting is dropped rather than the screen — the question card and the writing action still work. |
+| `/write` | The editor, for a story that does not exist yet. `?prompt=<id>` opens it as the answer to that question, which is shown above the title and links the entry to it. |
 | `/entries/[id]/edit` | The same editor, opened on a story already written. |
+| `/questions` | My questions: everything still waiting to be asked, where each came from, and a box to write your own. Read straight from the local mirror, so it works offline. |
 | `/journal` | My Journal: every story newest-written first, each with its badge. `?view=trash` shows the trash instead. |
 | `/entries/[id]` | One story, read as written — paragraph breaks intact — with the way to change it, and, well away from it, the way to move it to the trash. |
 
@@ -518,6 +527,26 @@ never saved as "shared with nobody": it falls back to private and says why.
 **Nothing is ever deleted.** A story is moved to the trash from its read view, deliberately far
 from the button that opens it for editing, and with no confirmation dialog — the trash *is* the
 undo, and it holds for 30 days. Restoring returns the story byte-for-byte.
+
+**The question loop.** Home shows one question at a time — never a list to get through — with
+*Answer it* as the primary action and *Skip*, *Save for later*, and *A different question,
+please* under it. Answering opens the editor with the question above the title and links the
+resulting story to it; the server marks the question answered in the same transaction as the
+story is created, so a question is never asked twice because a network call was lost. Whatever
+is still waiting lives on `/questions`, where each one says whether it came from the questions
+library or from the family, and where the writer can add their own. That composer writes
+through the same offline outbox everything else does — a question written on a train is on the
+list immediately and reaches the server later. Drawing from the reservoir is server-only (the
+rotation is a server decision, and the client has no reservoir); questions themselves sync to
+the Journaler like entries do, which is what makes `/questions` work with no connection.
+
+**Curating the questions (Steward).** The elder never manages their own pile. A Steward opens
+that person's page → *Questions & cadence*, where they see everything in every state, add
+questions of their own, move the family's questions up and down, retire one to the 30-day
+trash (two taps, with the consequence spelled out in between), and set how often to ask. Their
+writes go by admin REST rather than the sync outbox: the outbox pushes as whoever is signed in,
+and the sync push path is journaler-only by design, so a Steward writing into someone else's
+journal has to travel a route that has already proved they are the Steward.
 
 **Proving all of it.** `.svelte` components have no unit harness in this project, so the
 guarantees that only exist in a browser are covered by Playwright across both a desktop and an

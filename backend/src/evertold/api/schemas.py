@@ -356,6 +356,30 @@ class PromptOut(BaseModel):
     rev: int
 
 
+class PromptComposeIn(BaseModel):
+    """A question a Steward writes into someone else's journal (admin path).
+
+    `min_length=1` is enforced *after* stripping, so a whitespace-only question is a 422
+    rather than a blank row an elder would be shown and could not answer.
+    """
+
+    text: str = Field(min_length=1, max_length=280)
+
+    @field_validator("text")
+    @classmethod
+    def _strip_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("A question needs some words in it.")
+        return cleaned
+
+
+class PromptReorderIn(BaseModel):
+    # `ge=0`: positions are an ordering within the custom pile, and a negative one would sort
+    # above the frontmost question with no way to reach it from the admin controls.
+    position: int = Field(ge=0)
+
+
 class DrawIn(BaseModel):
     # False: "give me a question" (offer the next one, or return the current). True: "a
     # different question" — return the current one to the pile and offer a genuinely new one.

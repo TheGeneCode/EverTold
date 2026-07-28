@@ -36,6 +36,12 @@ test('every journaler screen passes axe', async ({ browser, page }) => {
 		await expect(app.getByTestId('question-slot')).toBeVisible();
 		expect(await scan(app), 'home').toEqual([]);
 
+		// The pile screen carries the app's only free-text form outside the editor, so its
+		// label/control pairing is worth a sweep of its own.
+		await app.getByTestId('tab-questions').click();
+		await expect(app.getByTestId('questions-composer')).toBeVisible();
+		expect(await scan(app), 'my questions').toEqual([]);
+
 		await app.getByTestId('tab-journal').click();
 		await expect(app.getByTestId('journal-empty')).toBeVisible();
 		expect(await scan(app), 'journal (empty)').toEqual([]);
@@ -98,7 +104,7 @@ test('the phone layout keeps its touch targets and its non-zooming type', async 
 
 		// UX-PRINCIPLES §4: every bottom tab is a full-size target.
 		const tabs = app.locator('[data-testid^="tab-"]');
-		await expect(tabs).toHaveCount(3);
+		await expect(tabs).toHaveCount(4);
 		for (const tab of await tabs.all()) {
 			const box = await tab.boundingBox();
 			expect(box, 'every tab must be laid out').not.toBeNull();

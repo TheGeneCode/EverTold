@@ -19,6 +19,23 @@ export async function signInAsSteward(page: Page): Promise<void> {
 	await page.getByTestId('login-submit').click();
 
 	await expect(page).toHaveURL(/\/admin$/);
+	await expectAdminReady(page);
+}
+
+/**
+ * Wait until `/admin` has actually finished loading, not merely navigated to.
+ *
+ * `admin-people` is rendered only once `listPeople()` has resolved (both the list and the
+ * empty state carry it), so it is the one signal that the page is settled. Without it, the
+ * URL assertion above is satisfied the instant the redirect lands, and a click on the
+ * "Add someone who writes" disclosure can fire against markup the first client render then
+ * replaces — which silently reverts the `<details open>` the click just set, leaving the form
+ * shut and the next `fill()` timing out 30s later. Rare when the suite is quiet, reproducible
+ * roughly once per full `fullyParallel` run across both projects, and it surfaces as a
+ * different innocent spec each time.
+ */
+async function expectAdminReady(page: Page): Promise<void> {
+	await expect(page.getByTestId('admin-people')).toBeVisible();
 }
 
 /**
@@ -28,6 +45,9 @@ export async function signInAsSteward(page: Page): Promise<void> {
  * there is no endpoint that can hand it back later, by design.
  */
 export async function createJournaler(page: Page, name: string): Promise<string> {
+	// Also called straight after a bare `page.goto('/admin')`, so it cannot rely on
+	// `signInAsSteward` having waited. Idempotent and cheap once the page is settled.
+	await expectAdminReady(page);
 	await page.getByTestId('admin-add-journaler').click();
 	await page.getByTestId('admin-journaler-name').fill(name);
 	await page.getByTestId('admin-journaler-submit').click();
@@ -53,6 +73,7 @@ export async function createViewerLink(
 	name: string,
 	journalerName: string
 ): Promise<string> {
+	await expectAdminReady(page);
 	await page.getByTestId('admin-add-viewer').click();
 	await page.getByTestId('admin-viewer-name').fill(name);
 	await page.getByTestId('admin-viewer-journal').selectOption({ label: journalerName });

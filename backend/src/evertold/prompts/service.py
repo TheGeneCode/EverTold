@@ -31,7 +31,7 @@ from evertold.journals.service import (
     NotFoundError,
     _require_journaler,
 )
-from evertold.models import Prompt, PromptSource, PromptState, ReservoirPrompt, utcnow
+from evertold.models import Journal, Prompt, PromptSource, PromptState, ReservoirPrompt, utcnow
 from evertold.sync.revision import soft_delete
 
 logger = logging.getLogger(__name__)
@@ -111,6 +111,50 @@ def list_pile(session: Session, journal_id: str) -> list[Prompt]:
         )
     )
     return list(session.execute(query).scalars())
+
+
+def list_all_prompts(session: Session, journal_id: str) -> list[Prompt]:
+    """Every live prompt in a journal, in whatever state — the Steward's admin view.
+
+    Deliberately wider than `list_pile`, which shows a Journaler only what is still waiting.
+    A Steward curating the pile needs to see the whole picture: what is offered right now,
+    what was answered, what was skipped or snoozed away. Trashed prompts stay hidden here
+    too — retiring is the Steward's own action, and a retired question reappearing in the
+    control panel would read as a failed retire.
+
+    Ordering matches `list_pile`'s "custom first" rule so the two screens agree, then groups
+    by state so the pile a Steward reorders is contiguous rather than interleaved with
+    answered history.
+    """
+    query = (
+        sa.select(Prompt)
+        .where(Prompt.journal_id == journal_id, Prompt.deleted_at.is_(None))
+        .order_by(
+            sa.case((Prompt.source == PromptSource.custom, 0), else_=1),
+            Prompt.state,
+            Prompt.position,
+            Prompt.created_at,
+        )
+    )
+    return list(session.execute(query).scalars())
+
+
+def journal_for_prompt(session: Session, prompt_id: str) -> Journal:
+    """Resolve the journal a prompt belongs to — the Steward's way in to a per-prompt action.
+
+    Every journaler action in this module guards on the *journaler's* person id, because v1
+    prompt writes belong to the journal's writer. A Steward administering someone else's pile
+    goes through the admin router, which has already proved they are a Steward, and needs the
+    journal (and through it its journaler) to satisfy those same guards rather than bypass
+    them. An unknown prompt id is the same plain-language NotFound the journaler path gives.
+    """
+    prompt = session.get(Prompt, prompt_id)
+    if prompt is None:
+        raise NotFoundError("We couldn't find that question.")
+    journal = session.get(Journal, prompt.journal_id)
+    if journal is None:
+        raise NotFoundError("We couldn't find that question.")
+    return journal
 
 
 def current_offered(session: Session, journal_id: str) -> Prompt | None:

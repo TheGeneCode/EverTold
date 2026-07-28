@@ -226,6 +226,11 @@ pile ──offered──▶ answered → Entry (answered_prompt_id) → notify a
 - **Cadence** (APScheduler, journal timezone): surfaces the next prompt as "Today's
   question" and (phase 11) sends the optional nudge email. On-demand "give me a question"
   always works.
+- **Where each half runs.** Drawing from the reservoir is **server-only** — the rotation is a
+  server decision and no client holds a reservoir — while the resulting `prompt` rows sync to
+  the **Journaler** like entries do, so their pile, their composer, and answering a question
+  all work offline. A Steward curating someone else's pile goes through `/api/admin/...`
+  instead, because the sync push path is journaler-only.
 
 ## Search
 

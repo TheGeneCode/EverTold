@@ -13,6 +13,7 @@ import {
 	skipPrompt,
 	snoozePrompt
 } from '$lib/sync/prompts';
+import { isPending } from '$lib/sync/outbox';
 import { makePrompt } from '$lib/sync/test-helpers';
 
 // Same contract as entries.test.ts's facade tests: mirror + outbox, then *ask* the engine to
@@ -90,6 +91,28 @@ describe('mirror-first prompt facade', () => {
 		]);
 
 		expect([a.position, b.position].sort((x, y) => x - y)).toEqual([0, 1]);
+	});
+
+	// Phase 7: the Journaler's "My questions" composer calls straight into `composePrompt`, so
+	// the offline story of that screen is the offline story of this function. The engine mock
+	// resolves without draining anything, which is exactly what the real engine does with no
+	// network — `run()` swallows the failure and leaves the op on the durable outbox.
+	it('composePrompt with nothing reaching the server still mirrors and still queues', async () => {
+		const created = await composePrompt('journal-1', 'What was the house like?');
+
+		expect(created.id).not.toBe('');
+		// The screen re-reads the pile straight after composing; offline it must find it.
+		expect((await listPile('journal-1')).map((prompt) => prompt.id)).toEqual([created.id]);
+		expect(await isPending(db, created.id)).toBe(true);
+		expect(syncPush).not.toHaveBeenCalled();
+	});
+
+	it('composePrompt keeps every offline question, not just the last one', async () => {
+		const first = await composePrompt('journal-1', 'First question?');
+		const second = await composePrompt('journal-1', 'Second question?');
+
+		expect((await listPile('journal-1')).map((prompt) => prompt.id)).toEqual([first.id, second.id]);
+		expect(await db.outbox.count()).toBe(2);
 	});
 
 	it('skipPrompt sets the mirror state and queues a skip op', async () => {

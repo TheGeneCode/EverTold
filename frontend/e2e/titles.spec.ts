@@ -23,6 +23,9 @@ test('journaler screens set the correct document title through SPA navigation', 
 
 		await expect(app).toHaveTitle(strings.titles.home);
 
+		await app.getByTestId('tab-questions').click();
+		await expect(app).toHaveTitle(strings.titles.questions);
+
 		await app.getByTestId('tab-write').click();
 		await expect(app).toHaveTitle(strings.titles.write);
 

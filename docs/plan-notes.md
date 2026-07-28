@@ -3,6 +3,70 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From prompt-system phase 7 (pile management: Journaler + Steward, full-loop e2e)
+
+- **A Steward writes into someone else's journal by satisfying the journaler guard, never by
+  bypassing it.** Every journaler action in `prompts/service.py` guards on
+  `_require_journaler(session, person_id, journal_id)`, and a Steward is not the journaler. The
+  admin routes therefore resolve the journal (`prompts.service.journal_for_prompt`) and pass
+  **`journal.journaler_person_id`** as `person_id` while passing the **Steward's** id as
+  `author_person_id`. The guard still runs unchanged; only authorship differs. **Do not add a
+  Steward branch inside the domain service** — the whole point is that sync and REST inherit
+  one rule.
+- **The composer is split by transport on purpose, and the split is not negotiable.** The
+  Journaler's composer goes through `sync/prompts.ts composePrompt` (mirror + outbox, works
+  offline); the Steward's goes through `api/adminPrompts.ts` REST. The outbox pushes as
+  whoever is signed in and the sync push path is journaler-only, so routing the Steward through
+  the outbox would produce silent `rejected` ops. Any future Steward-side write into a journal
+  belongs on `/api/admin/...`.
+- **`GET /admin/journals/{id}` exists because a Steward is a member of no journal.**
+  `GET /journals` is scoped to journals the caller writes or is granted, so it returns nothing
+  for a Steward — any future admin screen needing a journal's own columns uses the admin route.
+- **`list_all_prompts` vs `list_pile` is a product distinction, not a convenience.** `list_pile`
+  answers "what is this elder still waiting to be asked" (pile + snoozed only) and is what the
+  Journaler's screens use; `list_all_prompts` is the Steward's every-state view. Both hide
+  trashed rows. Do not widen `list_pile`.
+- **`movePrompt` (`lib/admin/prompts.ts`) renumbers the reorderable subset to 0..n-1 rather
+  than swapping two positions.** `compose_custom` assigns `max+1`, so retiring leaves gaps, and
+  two devices composing offline off one mirror snapshot can produce duplicate positions — where
+  a bare swap is a silent no-op that reads as a broken button. It emits only the rows whose
+  position actually changed and never a negative one (`PromptReorderIn` is `ge=0`).
+- **`PromptComposeIn` strips *after* `min_length` runs** (Pydantic v2 `mode="after"` default),
+  so `""` is caught by `min_length` and `"   "` by the validator — same ordering trap as
+  `MePatch.phone` below. **Known gap, documented by a test rather than fixed:** `str.strip()`
+  does not remove zero-width characters, so a question of only U+200B is accepted. Cosmetic,
+  Steward-only input; see `test_compose_accepts_a_zero_width_space_as_visible_text`.
+- **`PromptComposer.svelte` clears its field only after `onsubmit` resolves.** Blanking on
+  failure would throw away words that were just typed, which is the one thing this app must
+  never do. Any future composer inherits that contract.
+- **Home no longer gates the whole screen on `fetchMe()`.** It used to, which meant offline
+  Home rendered `home-error` and the question card never mounted — an elder in airplane mode
+  saw an error page instead of their app. It now gates on `ownJournalId()` (cache-first) and
+  drops only the greeting when `fetchMe` fails. `home-error` now means "no journal id at all"
+  (a Viewer). **A screen that must work offline may not depend on a network-only call for its
+  render gate.**
+- **Any mirror-backed list screen must subscribe to `engine`.** `/questions` read `listPile`
+  once on mount and never corrected itself, so a Steward's newly added question — or simply the
+  first pull after a claim landing a beat late — left the list permanently empty. `TodaysQuestion`
+  already did this; treat it as the pattern, not a special case.
+- **`e2e/steward.ts` waits for `admin-people` before touching the create disclosures**
+  (`expectAdminReady`). `toHaveURL(/\/admin$/)` is satisfied the instant the redirect lands, and
+  a click on the `<details><summary>` before the first client render can be reverted by that
+  render — leaving the form shut and the next `fill()` timing out 30s later. It surfaced as a
+  *different* innocent spec failing roughly once per full `fullyParallel` run. **A new helper
+  that clicks an admin control needs the same readiness wait.**
+- **`e2e/journaler.ts::claimAsJournaler`** was split out of `signInAsNewJournaler` for specs
+  that must do Steward work *between* creating a person and claiming their link (setting up a
+  pile, then watching the elder arrive to it). `signInAsNewJournaler` now delegates to it.
+- **The bottom tab bar is four items now** (Home, Write, Questions, My Journal).
+  `a11y.spec.ts` asserts the count on the iPhone viewport, so a fifth tab is a deliberate
+  change to that assertion *and* to the ≥48px budget on a 390px-wide screen.
+- **Answering is proven against `/api/sync/pull`, not against the screen.**
+  `answered_prompt_id` is never rendered anywhere, and the prompt flips to `answered` in the
+  same transaction as the entry create — so `prompt-loop.spec.ts` reads the server through the
+  page's own cookie jar (`page.request.post('/api/sync/pull', {cursor: 0})`). Reuse that helper
+  shape for any future "did it really land" assertion; asserting on the mirror proves nothing.
+
 ## From journaler-writing-experience phase 5 (e2e + axe sweep)
 
 - **The boot gate's answer goes stale the moment someone claims a link.** `+layout.svelte`

@@ -126,6 +126,17 @@
 		<header class="flex flex-col gap-1">
 			<h1 class="text-2xl font-semibold" data-testid="person-name">{person.display_name}</h1>
 			<p class="text-neutral-700">{roleLabel(person)}</p>
+			<!-- Only a Journaler has a pile to curate; a Viewer's `journal_id` is the journal
+				 they were invited to *read*, which has no admin surface of its own. -->
+			{#if person.role === 'journaler' && person.journal_id}
+				<a
+					class="flex min-h-touch items-center underline"
+					href={resolve('/admin/journals/[id]/prompts', { id: person.journal_id })}
+					data-testid="person-prompts-link"
+				>
+					{strings.adminPrompts.navLink}
+				</a>
+			{/if}
 		</header>
 	{/if}
 

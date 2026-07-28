@@ -319,6 +319,11 @@ _GUARDED_CALLS = [
     ("patch", "/api/admin/audiences/x", {"name": "n"}),
     ("put", "/api/admin/journals/x/default-audience", {"audience_id": None}),
     ("post", "/api/admin/links/qr", {"url": "https://example.com"}),
+    ("get", "/api/admin/journals/x", None),
+    ("get", "/api/admin/journals/x/prompts", None),
+    ("post", "/api/admin/journals/x/prompts", {"text": "A question?"}),
+    ("patch", "/api/admin/prompts/x", {"position": 0}),
+    ("post", "/api/admin/prompts/x/retire", None),
 ]
 
 

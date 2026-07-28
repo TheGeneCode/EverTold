@@ -29,6 +29,21 @@ export async function signInAsNewJournaler(
 	const name = uniqueName(prefix);
 	const claimUrl = await createJournaler(stewardPage, name);
 
+	return claimAsJournaler(browser, claimUrl, name);
+}
+
+/**
+ * Redeem an already-issued claim link on a fresh context.
+ *
+ * Split out of `signInAsNewJournaler` for the specs that have to do Steward work *between*
+ * creating the person and claiming their link — the prompt-pile spec sets up a journal's
+ * questions first, then watches the elder arrive to them.
+ */
+export async function claimAsJournaler(
+	browser: Browser,
+	claimUrl: string,
+	name: string
+): Promise<JournalerSession> {
 	const context = await browser.newContext();
 	const page = await context.newPage();
 	await page.goto(claimUrl);

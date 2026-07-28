@@ -1,0 +1,307 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { listPeople, type AdminPerson } from '$lib/api/admin';
+	import {
+		composeJournalPrompt,
+		getJournal,
+		listJournalPrompts,
+		reorderPrompt,
+		retirePrompt,
+		setCadence
+	} from '$lib/api/adminPrompts';
+	import { ApiError } from '$lib/api/client';
+	import type { Journal } from '$lib/api/journals';
+	import type { Prompt } from '$lib/api/prompts';
+	import { groupByState, movePrompt, reorderable, sourceLabel } from '$lib/admin/prompts';
+	import PromptComposer from '$lib/components/PromptComposer.svelte';
+	import { strings } from '$lib/strings';
+
+	/**
+	 * The Steward's control panel over one journal's pile.
+	 *
+	 * Online-only by design (see `$lib/api/adminPrompts.ts`): the offline outbox pushes as the
+	 * signed-in person and the sync push path is journaler-only, so a Steward's write into
+	 * someone else's journal has to travel by admin REST. The elder's own screens are the ones
+	 * that must survive a dead connection.
+	 */
+
+	const journalId = page.params.id ?? '';
+
+	let journal = $state<Journal | null>(null);
+	let journalerName = $state('');
+	let prompts = $state<Prompt[]>([]);
+	let loaded = false;
+	let error = $state('');
+	let announcement = $state('');
+	let busy = $state('');
+	let confirmingRetire = $state('');
+
+	// Bound to the cadence form. Seeded from the journal on every refresh so an in-flight edit
+	// is never clobbered by a reload the Steward did not ask for (same rule as the audiences
+	// rename fields).
+	let cadence = $state<Journal['cadence']>('off');
+	let cadenceN = $state(3);
+	let timezone = $state('UTC');
+	let cadenceSaved = $state(false);
+
+	const pile = $derived(reorderable(prompts));
+	const groups = $derived(groupByState(prompts));
+
+	$effect(() => {
+		if (loaded) return;
+		loaded = true;
+		void refresh();
+	});
+
+	function message(caught: unknown): string {
+		return caught instanceof ApiError ? caught.detail : strings.errors.generic;
+	}
+
+	async function refresh(): Promise<void> {
+		try {
+			const [loadedJournal, people, loadedPrompts] = await Promise.all([
+				getJournal(journalId),
+				listPeople(),
+				listJournalPrompts(journalId)
+			]);
+			journal = loadedJournal;
+			cadence = loadedJournal.cadence;
+			cadenceN = loadedJournal.cadence_n ?? 3;
+			timezone = loadedJournal.timezone;
+			journalerName = nameOf(people, loadedJournal.journaler_person_id);
+			prompts = loadedPrompts;
+			error = '';
+		} catch (caught) {
+			error = message(caught);
+		}
+	}
+
+	function nameOf(people: AdminPerson[], personId: string): string {
+		return people.find((person) => person.id === personId)?.display_name ?? '';
+	}
+
+	/** Every write shares one shape: mark busy, run, reload, or surface the reason. */
+	async function run(key: string, action: () => Promise<unknown>): Promise<void> {
+		busy = key;
+		error = '';
+		try {
+			await action();
+			await refresh();
+		} catch (caught) {
+			error = message(caught);
+		} finally {
+			busy = '';
+		}
+	}
+
+	function compose(text: string): Promise<void> {
+		return run('compose', () => composeJournalPrompt(journalId, text));
+	}
+
+	function move(prompt: Prompt, direction: -1 | 1): Promise<void> {
+		const writes = movePrompt(prompts, prompt.id, direction);
+		if (writes.length === 0) return Promise.resolve();
+		// Sequential, not `Promise.all`: SQLite has a single writer, and an ordering that half
+		// applied would be harder to reason about than one that stopped where it failed.
+		return run(`move:${prompt.id}`, async () => {
+			for (const write of writes) await reorderPrompt(write.id, write.position);
+		});
+	}
+
+	async function retire(prompt: Prompt): Promise<void> {
+		confirmingRetire = '';
+		await run(`retire:${prompt.id}`, () => retirePrompt(prompt.id));
+		if (error === '') announcement = strings.adminPrompts.retired;
+	}
+
+	async function saveCadence(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		cadenceSaved = false;
+		await run('cadence', () =>
+			setCadence(journalId, {
+				// The server stores `cadence_n` only for `every_n_days`; sending it otherwise
+				// would be a value the schema has to discard anyway.
+				cadence,
+				cadence_n: cadence === 'every_n_days' ? cadenceN : null,
+				timezone
+			})
+		);
+		cadenceSaved = error === '';
+	}
+
+	function canMoveUp(prompt: Prompt): boolean {
+		return pile.length > 1 && pile[0]?.id !== prompt.id && isReorderable(prompt);
+	}
+
+	function canMoveDown(prompt: Prompt): boolean {
+		return pile.length > 1 && pile[pile.length - 1]?.id !== prompt.id && isReorderable(prompt);
+	}
+
+	function isReorderable(prompt: Prompt): boolean {
+		return pile.some((candidate) => candidate.id === prompt.id);
+	}
+</script>
+
+<svelte:head><title>{strings.titles.adminPrompts}</title></svelte:head>
+
+<main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
+	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
+		{strings.admin.back}
+	</a>
+
+	<header class="flex flex-col gap-2">
+		<h1 class="text-2xl font-semibold">
+			{journalerName ? strings.adminPrompts.heading(journalerName) : strings.adminPrompts.title}
+		</h1>
+		<p>{strings.adminPrompts.intro}</p>
+	</header>
+
+	{#if error}
+		<p data-testid="admin-prompts-error">{error}</p>
+	{/if}
+
+	<p class="sr-only" role="status" aria-live="polite" data-testid="admin-prompts-announcement">
+		{announcement}
+	</p>
+
+	{#if journal === null}
+		<p>{strings.admin.loading}</p>
+	{:else}
+		<section class="flex flex-col gap-4">
+			<PromptComposer
+				onsubmit={compose}
+				label={strings.adminPrompts.composeLabel}
+				placeholder={strings.adminPrompts.composePlaceholder}
+				submitLabel={strings.adminPrompts.composeSubmit}
+				testId="admin-prompt-composer"
+			/>
+		</section>
+
+		{#if groups.length === 0}
+			<p data-testid="admin-prompts-empty">{strings.adminPrompts.emptyPile}</p>
+		{/if}
+
+		{#each groups as group (group.state)}
+			<section class="flex flex-col gap-4">
+				<h2 class="text-xl font-semibold">{group.heading}</h2>
+				<ul class="flex flex-col gap-4">
+					{#each group.prompts as prompt (prompt.id)}
+						<li
+							class="flex flex-col gap-3 rounded-xl border border-neutral-300 p-4"
+							data-testid="admin-prompt-row"
+						>
+							<p class="text-lg" data-testid="admin-prompt-text">{prompt.rendered_text}</p>
+							<p class="text-neutral-700" data-testid="admin-prompt-source">
+								{sourceLabel(prompt)}
+							</p>
+
+							{#if isReorderable(prompt)}
+								<div class="flex flex-wrap gap-3">
+									<button
+										class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-40"
+										onclick={() => move(prompt, -1)}
+										disabled={!canMoveUp(prompt) || busy !== ''}
+										data-testid="admin-prompt-up"
+									>
+										{strings.adminPrompts.moveUp}
+									</button>
+									<button
+										class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-40"
+										onclick={() => move(prompt, 1)}
+										disabled={!canMoveDown(prompt) || busy !== ''}
+										data-testid="admin-prompt-down"
+									>
+										{strings.adminPrompts.moveDown}
+									</button>
+								</div>
+							{/if}
+
+							<!-- Two-step, inline: what retiring actually does is spelled out before the
+								 second tap, rather than in a native dialog that says none of it. -->
+							{#if confirmingRetire === prompt.id}
+								<p data-testid="admin-prompt-retire-confirm">
+									{strings.adminPrompts.retireConfirm(prompt.rendered_text)}
+								</p>
+								<button
+									class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+									onclick={() => retire(prompt)}
+									disabled={busy !== ''}
+									data-testid="admin-prompt-retire-yes"
+								>
+									{strings.adminPrompts.retire}
+								</button>
+							{:else}
+								<button
+									class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+									onclick={() => (confirmingRetire = prompt.id)}
+									disabled={busy !== ''}
+									data-testid="admin-prompt-retire"
+								>
+									{strings.adminPrompts.retire}
+								</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/each}
+
+		<form class="flex flex-col gap-3" onsubmit={saveCadence} data-testid="cadence-form">
+			<!-- Native radios: unambiguous state, keyboard-operable for free (same call as the
+				 default-audience picker on the groups screen). -->
+			<fieldset class="flex flex-col gap-2">
+				<legend class="text-xl font-semibold">{strings.adminPrompts.cadenceHeading}</legend>
+				{#each [['off', strings.adminPrompts.cadenceOff], ['daily', strings.adminPrompts.cadenceDaily], ['every_n_days', strings.adminPrompts.cadenceEveryNDays], ['weekly', strings.adminPrompts.cadenceWeekly]] as const as [value, label] (value)}
+					<label class="flex min-h-touch items-center gap-3">
+						<input
+							type="radio"
+							class="h-6 w-6"
+							name="cadence"
+							{value}
+							checked={cadence === value}
+							onchange={() => (cadence = value)}
+							data-testid={`cadence-${value}`}
+						/>
+						<span>{label}</span>
+					</label>
+				{/each}
+			</fieldset>
+
+			{#if cadence === 'every_n_days'}
+				<label class="flex flex-col gap-2">
+					<span>{strings.adminPrompts.cadenceNLabel}</span>
+					<input
+						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+						type="number"
+						min="1"
+						bind:value={cadenceN}
+						data-testid="cadence-n"
+					/>
+				</label>
+			{/if}
+
+			<label class="flex flex-col gap-2">
+				<span>{strings.adminPrompts.cadenceTimezoneLabel}</span>
+				<input
+					class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+					type="text"
+					bind:value={timezone}
+					data-testid="cadence-timezone"
+				/>
+			</label>
+
+			<button
+				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+				type="submit"
+				disabled={busy === 'cadence'}
+				data-testid="cadence-save"
+			>
+				{busy === 'cadence' ? strings.adminPrompts.cadenceSaving : strings.adminPrompts.cadenceSave}
+			</button>
+			{#if cadenceSaved}
+				<p data-testid="cadence-saved">{strings.adminPrompts.cadenceSaved}</p>
+			{/if}
+		</form>
+	{/if}
+</main>
