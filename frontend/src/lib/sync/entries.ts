@@ -41,7 +41,7 @@ export async function createEntry(journalId: string, draft: EntryDraft): Promise
 		occurred_start: draft.occurred_start ?? null,
 		occurred_end: draft.occurred_end ?? null,
 		era_label: draft.era_label ?? null,
-		answered_prompt_id: null,
+		answered_prompt_id: draft.answered_prompt_id ?? null,
 		conflict_of_entry_id: null,
 		created_at: nowIso,
 		updated_at: nowIso,

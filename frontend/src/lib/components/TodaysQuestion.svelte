@@ -1,0 +1,186 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { drawPrompt } from '$lib/api/prompts';
+	import { db, type MirrorPrompt } from '$lib/sync/db';
+	import { engine } from '$lib/sync/engine';
+	import { putPrompt } from '$lib/sync/mirror';
+	import { getOffered, skipPrompt, snoozePrompt } from '$lib/sync/prompts';
+	import { isPending } from '$lib/sync/outbox';
+	import { strings } from '$lib/strings';
+
+	let { journalId }: { journalId: string } = $props();
+
+	const SNOOZE_DAYS = 3;
+
+	let prompt = $state<MirrorPrompt | null>(null);
+	// True once a draw has come back with nothing to offer — distinct from "still loading",
+	// which renders nothing rather than a premature "no question" flash.
+	let noQuestion = $state(false);
+	let working = $state(false);
+
+	async function loadOffered(): Promise<MirrorPrompt | null> {
+		return (await getOffered(journalId)) ?? null;
+	}
+
+	/**
+	 * Drive the engine until this op is off the outbox, or give up after a few seconds.
+	 *
+	 * Two reasons one `await engine.syncNow()` is not enough: it is single-flight, so a call
+	 * made the instant after `enqueue()` can join a cycle that had already claimed its batch
+	 * *before* this op existed; and the engine can be mid-backoff from an earlier failure (its
+	 * own `nextAttemptAt` guard then makes `syncNow()` a same-tick no-op with no visible sign —
+	 * `engine.state()` still reads `'idle'`). A real delay between attempts gives a stale cycle
+	 * time to clear and a backoff window time to expire; bounded so a genuinely offline device
+	 * does not spin.
+	 */
+	async function pushAndWait(promptId: string): Promise<void> {
+		const deadline = Date.now() + 3000;
+		do {
+			await engine.syncNow();
+			if (!(await isPending(db, promptId))) return;
+			await new Promise((resolve) => setTimeout(resolve, 250));
+		} while (Date.now() < deadline);
+	}
+
+	/** Mirror-first: the network is only asked when the mirror has nothing offered. */
+	async function ensureOffered(): Promise<void> {
+		const offered = await loadOffered();
+		if (offered !== null) {
+			prompt = offered;
+			noQuestion = false;
+			return;
+		}
+		await requestNew(false);
+	}
+
+	async function requestNew(shuffle: boolean): Promise<void> {
+		working = true;
+		try {
+			const drawn = await drawPrompt(journalId, shuffle);
+			await putPrompt(db, drawn);
+			prompt = await loadOffered();
+			noQuestion = prompt === null;
+		} catch {
+			// Fails soft, never a dialog (UX-PRINCIPLES §13): offline or a server hiccup leaves
+			// whatever was already on screen, or falls back to the quiet "tap for one" state.
+			if (prompt === null) noQuestion = true;
+		} finally {
+			working = false;
+		}
+	}
+
+	onMount(() => {
+		void ensureOffered();
+		// A background sync can land a freshly-offered prompt with no tap from the reader — the
+		// same pattern EntryEditor uses to keep its status chip honest after a sync settles.
+		return engine.subscribe(() => {
+			void loadOffered().then((offered) => {
+				if (offered !== null) {
+					prompt = offered;
+					noQuestion = false;
+				}
+			});
+		});
+	});
+
+	function answer(): void {
+		if (prompt === null) return;
+		void goto(resolve(`/write?prompt=${prompt.id}`));
+	}
+
+	async function skip(): Promise<void> {
+		if (prompt === null || working) return;
+		working = true;
+		try {
+			const id = prompt.id;
+			await skipPrompt(id);
+			// Wait for the push, not just the mirror write: `ensureOffered` may fall through to
+			// an online draw, and the server must see this prompt as no-longer-offered first or
+			// it hands the exact same one straight back.
+			await pushAndWait(id);
+			await ensureOffered();
+		} finally {
+			working = false;
+		}
+	}
+
+	async function saveForLater(): Promise<void> {
+		if (prompt === null || working) return;
+		working = true;
+		try {
+			const id = prompt.id;
+			const until = new Date(Date.now() + SNOOZE_DAYS * 86_400_000).toISOString();
+			await snoozePrompt(id, until);
+			// Same race as `skip`: an online re-draw must not beat the snooze to the server.
+			await pushAndWait(id);
+			await ensureOffered();
+		} finally {
+			working = false;
+		}
+	}
+
+	async function shuffle(): Promise<void> {
+		if (working) return;
+		await requestNew(true);
+	}
+</script>
+
+{#if prompt !== null}
+	<p class="text-center text-2xl leading-relaxed font-semibold" data-testid="todays-question-text">
+		{prompt.rendered_text}
+	</p>
+
+	<!-- One primary action (UX-PRINCIPLES §7): everything below is visually subordinate. -->
+	<button
+		type="button"
+		class="mt-6 flex min-h-touch-lg w-full items-center justify-center rounded-xl bg-neutral-800 text-lg text-white"
+		onclick={answer}
+		data-testid="todays-question-answer"
+	>
+		{strings.prompts.answerIt}
+	</button>
+
+	<div class="mt-4 flex flex-col gap-2">
+		<button
+			type="button"
+			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700"
+			onclick={() => void skip()}
+			disabled={working}
+			data-testid="todays-question-skip"
+		>
+			{strings.prompts.skip}
+		</button>
+		<button
+			type="button"
+			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700"
+			onclick={() => void saveForLater()}
+			disabled={working}
+			data-testid="todays-question-snooze"
+		>
+			{strings.prompts.saveForLater}
+		</button>
+		<button
+			type="button"
+			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700"
+			onclick={() => void shuffle()}
+			disabled={working}
+			data-testid="todays-question-shuffle"
+		>
+			{strings.prompts.differentQuestion}
+		</button>
+	</div>
+{:else if noQuestion}
+	<!-- §13: a quiet status, not an error — tapping tries the same draw again. -->
+	<button
+		type="button"
+		class="flex min-h-touch-lg w-full flex-col items-center justify-center gap-1 text-center text-neutral-600"
+		onclick={() => void requestNew(false)}
+		disabled={working}
+		data-testid="todays-question-empty"
+	>
+		<span>{strings.prompts.noQuestionYet}</span>
+		<span class="underline">{strings.prompts.giveMeOne}</span>
+	</button>
+{/if}

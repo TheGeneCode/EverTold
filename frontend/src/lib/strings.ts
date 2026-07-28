@@ -197,11 +197,18 @@ export const strings = {
 		signOut: 'Sign out'
 	},
 	home: {
-		// Phase 6 replaces this placeholder with the real question. The slot stays.
 		questionHeading: "Today's question",
-		questionPlaceholder: 'Your questions will start arriving here soon.',
 		write: 'Write something',
 		greeting: (name: string) => `Hello, ${name}`
+	},
+	prompts: {
+		answeringHeading: "You're answering:",
+		answerIt: 'Answer it',
+		skip: 'Skip',
+		saveForLater: 'Save for later',
+		differentQuestion: 'A different question, please',
+		noQuestionYet: 'No question right now.',
+		giveMeOne: 'Tap for one'
 	},
 	settings: {
 		title: 'Settings',

@@ -33,6 +33,18 @@ async function requirePrompt(promptId: string): Promise<MirrorPrompt> {
 	return current;
 }
 
+/**
+ * Optimistically mark a prompt answered with no outbox op: the entry's own `create` op is
+ * what carries the truth to the server (per phase 4, the server marks the prompt from that
+ * op), so this only needs to stop Home from offering it again before the next sync.
+ */
+export async function markAnswered(promptId: string): Promise<MirrorPrompt> {
+	const current = await requirePrompt(promptId);
+	const updated: MirrorPrompt = { ...current, state: 'answered' };
+	await putPrompt(db, updated);
+	return updated;
+}
+
 export async function skipPrompt(promptId: string): Promise<MirrorPrompt> {
 	const current = await requirePrompt(promptId);
 	const updated: MirrorPrompt = { ...current, state: 'skipped' };

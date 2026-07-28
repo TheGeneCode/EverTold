@@ -1,15 +1,26 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { fetchMe, type Person } from '$lib/api/auth';
+	import TodaysQuestion from '$lib/components/TodaysQuestion.svelte';
+	import { ownJournalId } from '$lib/journaler/ownJournal';
 	import { strings } from '$lib/strings';
 
 	let person = $state<Person | null>(null);
 	let failed = $state(false);
+	let journalId = $state<string | null>(null);
 
 	$effect(() => {
 		fetchMe()
 			.then((me) => (person = me))
 			.catch(() => (failed = true));
+	});
+
+	$effect(() => {
+		// Cache first, same reasoning as the Write page: the question card is the other screen
+		// an elder reaches for with no connection.
+		ownJournalId()
+			.then((id) => (journalId = id))
+			.catch(() => {});
 	});
 </script>
 
@@ -18,11 +29,13 @@
 {#if person}
 	<h1 class="mt-4 text-2xl font-semibold">{strings.home.greeting(person.display_name)}</h1>
 
-	<!-- The prompt slot. Phase 6 replaces the paragraph with the real question; the section,
-		 its heading, and its testid stay put so that phase fills a container that already exists. -->
 	<section class="mt-6 rounded-xl border border-neutral-300 p-4" data-testid="question-slot">
 		<h2 class="text-lg font-semibold">{strings.home.questionHeading}</h2>
-		<p class="mt-2 text-neutral-600">{strings.home.questionPlaceholder}</p>
+		{#if journalId}
+			<div class="mt-2">
+				<TodaysQuestion {journalId} />
+			</div>
+		{/if}
 	</section>
 
 	<!-- One primary action (UX-PRINCIPLES §7): nothing else on the screen competes with it. -->

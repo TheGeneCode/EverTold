@@ -37,6 +37,65 @@ describe('mirror-first entry facade', () => {
 		expect(ops[0].payload).toMatchObject({ journal_id: 'journal-1' });
 	});
 
+	it('createEntry carries answered_prompt_id into the mirror and the create op', async () => {
+		const created = await createEntry('journal-1', {
+			body: 'An answer.',
+			answered_prompt_id: 'p1'
+		});
+
+		expect(await getEntry(created.id)).toMatchObject({ answered_prompt_id: 'p1' });
+		const ops = await db.outbox.toArray();
+		expect(ops[0].payload).toMatchObject({ answered_prompt_id: 'p1' });
+	});
+
+	it('createEntry defaults answered_prompt_id to null when absent', async () => {
+		const created = await createEntry('journal-1', { body: 'Unprompted.' });
+
+		expect(await getEntry(created.id)).toMatchObject({ answered_prompt_id: null });
+	});
+
+	it('createEntry treats an explicit null answered_prompt_id the same as omitting it', async () => {
+		const created = await createEntry('journal-1', {
+			body: 'Unprompted.',
+			answered_prompt_id: null
+		});
+
+		expect(await getEntry(created.id)).toMatchObject({ answered_prompt_id: null });
+		expect((await db.outbox.toArray())[0].payload).toMatchObject({ answered_prompt_id: null });
+	});
+
+	it('createEntry treats an explicit undefined answered_prompt_id the same as omitting it', async () => {
+		const created = await createEntry('journal-1', {
+			body: 'Unprompted.',
+			answered_prompt_id: undefined
+		});
+
+		expect(await getEntry(created.id)).toMatchObject({ answered_prompt_id: null });
+	});
+
+	it('createEntry does NOT normalize an empty-string answered_prompt_id to null (documented gap, see QA findings)', async () => {
+		// `draft.answered_prompt_id ?? null` only substitutes on null/undefined, so a caller that
+		// passes '' -- reachable via write/+page.svelte's `searchParams.get('prompt')` on a
+		// literal "?prompt=" -- sails through unmodified. This test pins the CURRENT behavior
+		// (both mirror and outbox payload carry the empty string) so a future change is a
+		// deliberate decision, not a silent regression either direction.
+		const created = await createEntry('journal-1', { body: 'Odd link.', answered_prompt_id: '' });
+
+		expect(await getEntry(created.id)).toMatchObject({ answered_prompt_id: '' });
+		const ops = await db.outbox.toArray();
+		expect(ops[0].payload).toMatchObject({ answered_prompt_id: '' });
+	});
+
+	it('a plain (non-prompt) create is unaffected by the answered_prompt_id field existing', async () => {
+		const created = await createEntry('journal-1', { body: 'Just a memory, no prompt.' });
+
+		expect(await getEntry(created.id)).toMatchObject({
+			body: 'Just a memory, no prompt.',
+			answered_prompt_id: null,
+			status: 'draft'
+		});
+	});
+
 	it('patchEntry sends the mirrored rev as base_rev', async () => {
 		await putEntry(db, makeEntry({ rev: 4 }));
 

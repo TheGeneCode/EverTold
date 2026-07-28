@@ -33,6 +33,8 @@ export interface EntryDraft {
 	occurred_start?: string | null;
 	occurred_end?: string | null;
 	era_label?: string | null;
+	/** Set only on create — a link is minted once and never patched. */
+	answered_prompt_id?: string | null;
 }
 
 /**

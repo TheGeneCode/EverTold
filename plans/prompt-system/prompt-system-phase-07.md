@@ -1,3 +1,30 @@
+## Notes for future plans (from phase 6)
+
+- `sync/prompts.ts` gained `markAnswered(id)` (mirror-only `state='answered'`, deliberately no
+  outbox op — the entry's own `create` op carries the truth). Not needed by phase 7's
+  compose/reorder/retire flows, but it's there if a future screen needs to optimistically hide
+  an answered question.
+- **Engine boot-race, watch for it in any new write-then-read-back flow**: `engine.start()`
+  fires an initial `/sync/pull` immediately on `/join`, before the claim flow's cookie is
+  reliably set, drawing a transient 401 on nearly every freshly claimed session — which arms
+  ~1s of exponential backoff. `engine.state()` reads `'idle'` throughout that backoff window
+  (nothing distinguishes "idle, ready" from "idle, backing off"), so a single
+  `await engine.syncNow()` right after `enqueue()` can be a same-tick no-op. If phase 7's
+  Journaler composer (`composePrompt`/`reorderPrompt`/`retirePrompt`) ever needs to confirm a
+  write reached the server before doing something else (e.g. an online re-fetch), poll with
+  real delays instead of a single await — see `pushAndWait` in
+  `frontend/src/lib/components/TodaysQuestion.svelte`. The underlying boot-race itself was
+  deliberately left unfixed (out of scope, has its own passing tests).
+- Home now renders two full-width primary-styled CTAs when a question is offered ("Answer it"
+  in the question card, plus the pre-existing "Write something" below it) — a UX-PRINCIPLES §7
+  ("one primary action per screen") tension flagged in phase 6 but not resolved, because fixing
+  it would touch several already-passing e2e specs that depend on `home-write` always being
+  present. If phase 7's Journaler "My questions" screen adds its own composer CTA, keep this in
+  mind rather than compounding the pattern.
+- `write/+page.svelte` normalizes its `?prompt=` query param with `|| null`, not `??`, because
+  `URLSearchParams.get` returns `''` (not `null`) for a bare `?prompt=` with no value. Apply the
+  same normalization to any new query-param-driven link phase 7 introduces.
+
 # Plan: Prompt Engine — Phase 7: Pile management + full-loop e2e
 
 ## Phase Context

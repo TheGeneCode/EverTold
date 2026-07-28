@@ -8,10 +8,23 @@
 	import type { EntryFields, MemoryDate } from '$lib/journaler/fields';
 	import { engine } from '$lib/sync/engine';
 	import { createEntry, patchEntry } from '$lib/sync/entries';
+	import { markAnswered } from '$lib/sync/prompts';
 	import { chipFor, type ChipState } from '$lib/sync/status';
 	import { strings } from '$lib/strings';
 
-	let { entry = null, journalId }: { entry?: Entry | null; journalId: string } = $props();
+	let {
+		entry = null,
+		journalId,
+		answeredPromptId = null,
+		promptText = null
+	}: {
+		entry?: Entry | null;
+		journalId: string;
+		/** Links the lazily-created entry to this prompt. Set once, at create, never patched. */
+		answeredPromptId?: string | null;
+		/** Rendered as read-only heading context above the title when a prompt is linked. */
+		promptText?: string | null;
+	} = $props();
 
 	// The editor takes ownership of the text the moment it mounts: from here on the autosave
 	// engine is the only writer, so the prop is a starting point and never a live source.
@@ -55,10 +68,14 @@
 		if (creating === null) {
 			// Created on the first change rather than on mount, so tapping Write and backing out
 			// leaves no empty rows behind.
-			creating = createEntry(journalId, { body: value.body })
+			creating = createEntry(journalId, { body: value.body, answered_prompt_id: answeredPromptId })
 				.then((created) => {
 					entryId = created.id;
 					current = created;
+					// Stop Home offering this question again immediately; the entry's own create op
+					// is what carries the link to the server (sync/prompts.ts markAnswered docstring).
+					// Best-effort: a mirror miss here must not undo the entry that was just created.
+					if (answeredPromptId !== null) void markAnswered(answeredPromptId).catch(() => {});
 					return created.id;
 				})
 				.finally(() => {
@@ -146,6 +163,15 @@
 	<!-- aria-live="polite" so the chip is announced without stealing focus, and it stays a chip:
 		 a failed save is a status, never a dialog (UX-PRINCIPLES §13). -->
 	<p class="min-h-6 text-neutral-600" aria-live="polite" data-testid="save-status">{statusText}</p>
+
+	{#if promptText !== null}
+		<!-- Read-only: the question is context, not an editable field, and it makes this entry
+			 visibly "an answer to this question" for as long as the writer is on this screen. -->
+		<p class="mt-2 text-xl leading-relaxed font-semibold" data-testid="prompt-context">
+			{strings.prompts.answeringHeading}
+			{promptText}
+		</p>
+	{/if}
 
 	<label class="mt-2 flex flex-col gap-1">
 		<span>{strings.editor.titleLabel}</span>
