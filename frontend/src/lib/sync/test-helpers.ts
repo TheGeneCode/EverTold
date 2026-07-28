@@ -1,4 +1,5 @@
 import type { Entry } from '$lib/api/entries';
+import type { Prompt } from '$lib/api/prompts';
 import { EvertoldDb } from '$lib/sync/db';
 
 /**
@@ -32,6 +33,29 @@ export function makeEntry(overrides: Partial<Entry> = {}): Entry {
 		era_label: null,
 		answered_prompt_id: null,
 		conflict_of_entry_id: null,
+		created_at: '2026-01-01T00:00:00Z',
+		updated_at: '2026-01-01T00:00:00Z',
+		deleted_at: null,
+		rev: 1,
+		...overrides
+	};
+}
+
+/** A wire-shaped prompt with sane defaults; override only what the assertion cares about. */
+export function makePrompt(overrides: Partial<Prompt> = {}): Prompt {
+	return {
+		id: 'prompt-1',
+		journal_id: 'journal-1',
+		source: 'reservoir',
+		template_text: 'What did you do today?',
+		rendered_text: 'What did you do today?',
+		category: null,
+		state: 'pile',
+		snooze_until: null,
+		offered_at: null,
+		position: 0,
+		about_entry_id: null,
+		reservoir_prompt_id: null,
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
 		deleted_at: null,

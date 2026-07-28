@@ -1,0 +1,191 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { syncPull, syncPush } from '$lib/sync/api';
+import { db } from '$lib/sync/db';
+import { putPrompt } from '$lib/sync/mirror';
+import {
+	composePrompt,
+	getOffered,
+	getPrompt,
+	listPile,
+	reorderPrompt,
+	retirePrompt,
+	skipPrompt,
+	snoozePrompt
+} from '$lib/sync/prompts';
+import { makePrompt } from '$lib/sync/test-helpers';
+
+// Same contract as entries.test.ts's facade tests: mirror + outbox, then *ask* the engine to
+// sync, so these assertions are about the queue rather than a race with it.
+vi.mock('$lib/sync/engine', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
+vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+
+describe('mirror-first prompt facade', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		await db.prompts.clear();
+		await db.outbox.clear();
+		await db.meta.clear();
+	});
+
+	it('composePrompt mirrors optimistically and queues a create', async () => {
+		const created = await composePrompt('journal-1', 'What made you smile today?');
+
+		expect(await getPrompt(created.id)).toMatchObject({
+			source: 'custom',
+			state: 'pile',
+			template_text: 'What made you smile today?',
+			rendered_text: 'What made you smile today?'
+		});
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(1);
+		expect(ops[0]).toMatchObject({ entity: 'prompt', action: 'create', entity_id: created.id });
+		expect(ops[0].payload).toEqual({ journal_id: 'journal-1', text: 'What made you smile today?' });
+	});
+
+	it('composePrompt lands the new question after the existing custom pile', async () => {
+		await putPrompt(db, makePrompt({ id: 'c0', source: 'custom', position: 0 }));
+		await putPrompt(db, makePrompt({ id: 'c1', source: 'custom', position: 1 }));
+
+		const created = await composePrompt('journal-1', 'Another question?');
+
+		expect(created.position).toBe(2);
+	});
+
+	it('composePrompt does not compact a gap in existing custom positions (matches backend max+1)', async () => {
+		await putPrompt(db, makePrompt({ id: 'c0', source: 'custom', position: 0 }));
+		await putPrompt(db, makePrompt({ id: 'c5', source: 'custom', position: 5 }));
+
+		const created = await composePrompt('journal-1', 'Fills the gap? No.');
+
+		expect(created.position).toBe(6);
+	});
+
+	it('composePrompt ignores a custom prompt that has left the pile (offered/answered/skipped) when computing the next position', async () => {
+		// pilePrompts (what composePrompt reads) only returns state pile/snoozed, so a custom
+		// prompt currently offered at a high position must not be counted -- confirmed
+		// intentional per the implementer's note that position is "recomputed from current
+		// mirror (pilePrompts) each call", not from every custom row regardless of state.
+		await putPrompt(db, makePrompt({ id: 'c0', source: 'custom', position: 0, state: 'pile' }));
+		await putPrompt(
+			db,
+			makePrompt({ id: 'c-offered', source: 'custom', position: 9, state: 'offered' })
+		);
+
+		const created = await composePrompt('journal-1', 'Next after the visible pile only');
+
+		expect(created.position).toBe(1);
+	});
+
+	it('two composePrompt calls racing land on distinct positions (read+write share one transaction)', async () => {
+		// Regression test for a confirmed TOCTOU: composePrompt used to read pilePrompts,
+		// compute a position, then write with no transaction spanning the read+write, so two
+		// concurrent calls (a double-tap on "Add a question", or two tabs open) could both read
+		// the same empty-pile snapshot and collide on position 0. Wrapping the read+write in one
+		// `db.transaction('rw', db.prompts, ...)` serializes them via IndexedDB's own readwrite
+		// locking, the same pattern `applyPull`/`wipeMirror` already rely on.
+		const [a, b] = await Promise.all([
+			composePrompt('journal-1', 'Question A'),
+			composePrompt('journal-1', 'Question B')
+		]);
+
+		expect([a.position, b.position].sort((x, y) => x - y)).toEqual([0, 1]);
+	});
+
+	it('skipPrompt sets the mirror state and queues a skip op', async () => {
+		await putPrompt(db, makePrompt({ id: 'prompt-1', state: 'offered' }));
+
+		await skipPrompt('prompt-1');
+
+		expect((await getPrompt('prompt-1'))?.state).toBe('skipped');
+		expect((await db.outbox.toArray())[0]).toMatchObject({
+			entity: 'prompt',
+			entity_id: 'prompt-1',
+			action: 'skip'
+		});
+	});
+
+	it('snoozePrompt sets state and snooze_until and queues a snooze op', async () => {
+		await putPrompt(db, makePrompt({ id: 'prompt-1', state: 'offered' }));
+
+		await snoozePrompt('prompt-1', '2026-02-01T00:00:00Z');
+
+		expect(await getPrompt('prompt-1')).toMatchObject({
+			state: 'snoozed',
+			snooze_until: '2026-02-01T00:00:00Z'
+		});
+		expect((await db.outbox.toArray())[0].payload).toEqual({
+			snooze_until: '2026-02-01T00:00:00Z'
+		});
+	});
+
+	it('reorderPrompt updates position and queues a reorder op', async () => {
+		await putPrompt(db, makePrompt({ id: 'prompt-1', position: 0 }));
+
+		await reorderPrompt('prompt-1', 4);
+
+		expect((await getPrompt('prompt-1'))?.position).toBe(4);
+		expect((await db.outbox.toArray())[0].payload).toEqual({ position: 4 });
+	});
+
+	it('retirePrompt marks the mirror row deleted and queues a retire op', async () => {
+		await putPrompt(db, makePrompt({ id: 'prompt-1' }));
+
+		await retirePrompt('prompt-1');
+
+		const row = await getPrompt('prompt-1');
+		expect(row?.is_deleted).toBe(1);
+		expect(row?.deleted_at).not.toBeNull();
+		expect((await db.outbox.toArray())[0].action).toBe('retire');
+	});
+
+	it('listPile / getOffered read the mirror with no network', async () => {
+		await putPrompt(db, makePrompt({ id: 'pile-1', state: 'pile' }));
+		await putPrompt(db, makePrompt({ id: 'offered-1', state: 'offered' }));
+
+		expect((await listPile('journal-1')).map((p) => p.id)).toEqual(['pile-1']);
+		expect((await getOffered('journal-1'))?.id).toBe('offered-1');
+		expect(syncPull).not.toHaveBeenCalled();
+		expect(syncPush).not.toHaveBeenCalled();
+	});
+
+	it('a write against a prompt the mirror never saw is refused, not invented', async () => {
+		await expect(skipPrompt('missing')).rejects.toThrow(/not in the mirror/);
+		expect(await db.outbox.count()).toBe(0);
+	});
+
+	it('skipPrompt on an already-retired mirror row still applies optimistically (no local state guard)', async () => {
+		// Confirms the flagged design decision: the client does not validate FROM-state
+		// locally, the server is the source of truth. A stale/retired row must not throw --
+		// it should behave exactly like any other row.
+		// putPrompt derives is_deleted from deleted_at (toMirrorPrompt), so setting deleted_at
+		// alone is enough to land an already-retired row in the mirror.
+		await putPrompt(db, makePrompt({ id: 'prompt-1', deleted_at: '2026-01-02T00:00:00Z' }));
+
+		const updated = await skipPrompt('prompt-1');
+
+		expect(updated.state).toBe('skipped');
+		expect((await getPrompt('prompt-1'))?.is_deleted).toBe(1);
+		expect((await db.outbox.toArray())[0].action).toBe('skip');
+	});
+
+	it('reorderPrompt accepts a negative position with no client-side lower bound', async () => {
+		await putPrompt(db, makePrompt({ id: 'prompt-1', position: 0 }));
+
+		const updated = await reorderPrompt('prompt-1', -3);
+
+		expect(updated.position).toBe(-3);
+		expect((await db.outbox.toArray())[0].payload).toEqual({ position: -3 });
+	});
+
+	it('retirePrompt is idempotent: retiring an already-retired row succeeds and re-queues', async () => {
+		await putPrompt(db, makePrompt({ id: 'prompt-1' }));
+
+		await retirePrompt('prompt-1');
+		await retirePrompt('prompt-1');
+
+		const row = await getPrompt('prompt-1');
+		expect(row?.is_deleted).toBe(1);
+		// Two retire ops on the same [entity+entity_id+action] coalesce into one queued op.
+		expect(await db.outbox.count()).toBe(1);
+	});
+});

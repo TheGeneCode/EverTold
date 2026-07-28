@@ -86,6 +86,67 @@ describe('enqueue', () => {
 		expect(ops.map((op) => op.action)).toEqual(['update', 'publish']);
 	});
 
+	it('keys the coalescing index by entity, not just entity_id + action', async () => {
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: 'shared-id',
+			action: 'skip',
+			payload: {}
+		});
+		await enqueue(db, {
+			entity_id: 'shared-id',
+			action: 'update',
+			payload: { body: 'x' }
+		});
+
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(2);
+		const promptOp = ops.find((op) => op.action === 'skip');
+		expect(promptOp?.entity).toBe('prompt');
+		const entryOp = ops.find((op) => op.action === 'update');
+		expect(entryOp?.entity).toBe('entry');
+	});
+
+	it('does not coalesce a prompt and an entry sharing both an id and an action name', async () => {
+		// The test above uses 'skip' vs 'update' -- two different actions, which would stay
+		// separate even if `entity` were dropped from the compound index entirely, since the
+		// tuple still differs on `action`. `create` is a legal action for both entities (ids
+		// are client-minted, so an entry and a prompt landing on the same UUID is rare but
+		// possible), so this is the one case that actually exercises the `entity` component
+		// of `[entity+entity_id+action]` in isolation.
+		await enqueue(db, {
+			entity: 'entry',
+			entity_id: 'collided-id',
+			action: 'create',
+			payload: { journal_id: 'journal-1' }
+		});
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: 'collided-id',
+			action: 'create',
+			payload: { journal_id: 'journal-1', text: 'A custom question?' }
+		});
+
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(2);
+		expect(ops.map((op) => op.entity).sort()).toEqual(['entry', 'prompt']);
+		// And a genuine repeat on the *same* entity does still coalesce, proving the first
+		// assertion isn't merely an artifact of two single-row inserts.
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: 'collided-id',
+			action: 'create',
+			payload: { journal_id: 'journal-1', text: 'edited before either pushed' }
+		});
+		expect(await pendingCount(db)).toBe(2);
+	});
+
+	it('defaults entity to entry when omitted', async () => {
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+
+		expect(op.entity).toBe('entry');
+	});
+
 	it('does not coalesce across entities', async () => {
 		await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: { body: 'one' } });
 		await enqueue(db, { entity_id: 'entry-b', action: 'update', payload: { body: 'two' } });

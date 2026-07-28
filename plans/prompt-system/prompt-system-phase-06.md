@@ -1,3 +1,17 @@
+## Notes for future plans (from phase 5)
+
+- `sync/prompts.ts` has no `answerPrompt` by design — phase 6 must flip the mirror prompt to
+  `state: 'answered'` itself (via `putPrompt` from `sync/mirror.ts`) and enqueue the op inline
+  in its own `createEntry`/answer-flow code, not by adding a function to `prompts.ts`.
+- The `answer` outbox op's payload must be `{ entry_id: string }` — the backend
+  (`sync/service.py::_apply_prompt_op`) reads `op.payload.get("entry_id")` and 422s
+  (`OpPayloadError`) without it. `entity: 'prompt'`, `action: 'answer'`.
+- `OutboxAction`/`OutboxOp.entity` already allow `'answer'`/`'prompt'` (added in phase 5's
+  `db.ts`) — no type widening needed here.
+- `PullResponse`'s tombstone fields are `entry_tombstones`/`prompt_tombstones` (renamed from
+  the old single `tombstones` in phase 5) — relevant only if this phase touches pull/mirror
+  wire types.
+
 # Plan: Prompt Engine — Phase 6: Home "Today's question" + answer flow
 
 ## Phase Context

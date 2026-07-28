@@ -11,7 +11,7 @@ import {
 } from '$lib/sync/engine';
 import { readCursor, type PullResponse } from '$lib/sync/mirror';
 import { enqueue, pendingCount } from '$lib/sync/outbox';
-import { freshDb, makeEntry } from '$lib/sync/test-helpers';
+import { freshDb, makeEntry, makePrompt } from '$lib/sync/test-helpers';
 
 // Stubbed at the wire boundary: everything below `syncPull`/`syncPush` is `fetch`, and the
 // engine's whole job is what it does with their answers.
@@ -21,7 +21,15 @@ const push = vi.mocked(syncPush);
 const pull = vi.mocked(syncPull);
 
 function page(over: Partial<PullResponse> = {}): PullResponse {
-	return { entries: [], tombstones: [], new_cursor: 0, has_more: false, ...over };
+	return {
+		entries: [],
+		prompts: [],
+		entry_tombstones: [],
+		prompt_tombstones: [],
+		new_cursor: 0,
+		has_more: false,
+		...over
+	};
 }
 
 function result(opId: string, over: Partial<OpResult> = {}): OpResult {
@@ -30,6 +38,7 @@ function result(opId: string, over: Partial<OpResult> = {}): OpResult {
 		status: 'applied' as OpStatus,
 		entry: null,
 		conflict_entry: null,
+		prompt: null,
 		detail: null
 	};
 	return { ...base, ...over };
@@ -100,6 +109,20 @@ describe('sync engine', () => {
 
 		expect((await db.entries.get('entry-1'))?.is_conflict).toBe(0);
 		expect((await db.entries.get('entry-2'))?.is_conflict).toBe(1);
+	});
+
+	it('a push result carrying a prompt writes it into the prompt mirror', async () => {
+		const opId = (
+			await enqueue(db, { entity: 'prompt', entity_id: 'prompt-1', action: 'skip', payload: {} })
+		).op_id;
+		push.mockResolvedValue({
+			results: [result(opId, { prompt: makePrompt({ id: 'prompt-1', state: 'skipped' }) })]
+		});
+
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(0);
+		expect((await db.prompts.get('prompt-1'))?.state).toBe('skipped');
 	});
 
 	it('a rejected op is acked, not retried', async () => {
@@ -209,7 +232,7 @@ describe('sync engine', () => {
 		pull.mockResolvedValue(
 			page({
 				entries: [makeEntry({ id: 'kept' })],
-				tombstones: [{ id: 'gone', rev: 4 }],
+				entry_tombstones: [{ id: 'gone', rev: 4 }],
 				new_cursor: 5
 			})
 		);

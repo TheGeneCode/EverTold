@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Entry } from '$lib/api/entries';
+import type { Prompt } from '$lib/api/prompts';
 import { type EvertoldDb, toMirrorEntry } from '$lib/sync/db';
 import {
 	applyPull,
 	getMirrorEntry,
+	getMirrorPrompt,
 	listConflicts,
 	listMirrorEntries,
+	offeredPrompt,
+	pilePrompts,
 	type PullResponse,
 	readCursor,
 	wipeMirror
 } from '$lib/sync/mirror';
 import { enqueue, pendingCount } from '$lib/sync/outbox';
-import { freshDb, makeEntry } from '$lib/sync/test-helpers';
+import { freshDb, makeEntry, makePrompt } from '$lib/sync/test-helpers';
 
 /**
  * The mirror is disposable, but only as long as the cursor never runs ahead of the rows it
@@ -30,7 +34,15 @@ afterEach(async () => {
 });
 
 function page(overrides: Partial<PullResponse> = {}): PullResponse {
-	return { entries: [], tombstones: [], new_cursor: 0, has_more: false, ...overrides };
+	return {
+		entries: [],
+		prompts: [],
+		entry_tombstones: [],
+		prompt_tombstones: [],
+		new_cursor: 0,
+		has_more: false,
+		...overrides
+	};
 }
 
 describe('applyPull', () => {
@@ -53,7 +65,7 @@ describe('applyPull', () => {
 			page({ entries: [makeEntry({ id: 'a' }), makeEntry({ id: 'b' })], new_cursor: 4 })
 		);
 
-		await applyPull(db, page({ tombstones: [{ id: 'a', rev: 5 }], new_cursor: 5 }));
+		await applyPull(db, page({ entry_tombstones: [{ id: 'a', rev: 5 }], new_cursor: 5 }));
 
 		expect(await db.entries.get('a')).toBeUndefined();
 		expect(await db.entries.get('b')).toBeDefined();
@@ -89,7 +101,7 @@ describe('applyPull', () => {
 
 	it('applies a page containing only tombstones', async () => {
 		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 1 }));
-		await applyPull(db, page({ tombstones: [{ id: 'a', rev: 2 }], new_cursor: 2 }));
+		await applyPull(db, page({ entry_tombstones: [{ id: 'a', rev: 2 }], new_cursor: 2 }));
 
 		expect(await db.entries.count()).toBe(0);
 		expect(await readCursor(db)).toBe(2);
@@ -97,7 +109,7 @@ describe('applyPull', () => {
 
 	it('tolerates a tombstone naming an id never seen locally', async () => {
 		await expect(
-			applyPull(db, page({ tombstones: [{ id: 'never-pulled', rev: 1 }], new_cursor: 1 }))
+			applyPull(db, page({ entry_tombstones: [{ id: 'never-pulled', rev: 1 }], new_cursor: 1 }))
 		).resolves.toBeUndefined();
 
 		expect(await readCursor(db)).toBe(1);
@@ -108,7 +120,7 @@ describe('applyPull', () => {
 			db,
 			page({
 				entries: [makeEntry({ id: 'a' })],
-				tombstones: [{ id: 'a', rev: 2 }],
+				entry_tombstones: [{ id: 'a', rev: 2 }],
 				new_cursor: 1
 			})
 		);
@@ -121,7 +133,7 @@ describe('applyPull', () => {
 		// As if a slower, stale pull response landed after a newer one already advanced the
 		// mirror: applying it would let its tombstone erase a row the newer page confirmed
 		// as live.
-		await applyPull(db, page({ tombstones: [{ id: 'a', rev: 1 }], new_cursor: 3 }));
+		await applyPull(db, page({ entry_tombstones: [{ id: 'a', rev: 1 }], new_cursor: 3 }));
 
 		expect(await db.entries.get('a')).toBeDefined();
 		expect(await readCursor(db)).toBe(9);
@@ -144,6 +156,76 @@ describe('applyPull', () => {
 
 		expect(await readCursor(db)).toBe(4);
 		expect(await db.entries.count()).toBe(2);
+	});
+
+	it('upserts prompts and advances the cursor once', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [makePrompt({ id: 'p1' }), makePrompt({ id: 'p2' })],
+				new_cursor: 3
+			})
+		);
+
+		expect(await db.prompts.count()).toBe(2);
+		expect(await readCursor(db)).toBe(3);
+	});
+
+	it('drops prompt tombstones', async () => {
+		await applyPull(db, page({ prompts: [makePrompt({ id: 'p1' })], new_cursor: 1 }));
+
+		await applyPull(db, page({ prompt_tombstones: [{ id: 'p1', rev: 2 }], new_cursor: 2 }));
+
+		expect(await db.prompts.get('p1')).toBeUndefined();
+	});
+
+	it('applies entries and prompts atomically with the cursor (stale page dropped whole)', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [makeEntry({ id: 'a' })],
+				prompts: [makePrompt({ id: 'p1' })],
+				new_cursor: 5
+			})
+		);
+
+		// A page whose cursor moves backward is stale and must leave every store untouched.
+		await applyPull(
+			db,
+			page({
+				entries: [makeEntry({ id: 'b' })],
+				prompts: [makePrompt({ id: 'p2' })],
+				new_cursor: 2
+			})
+		);
+
+		expect(await db.entries.count()).toBe(1);
+		expect(await db.prompts.count()).toBe(1);
+		expect(await readCursor(db)).toBe(5);
+	});
+
+	it('a malformed prompt row rolls back the entries store too, not just prompts', async () => {
+		// The reverse direction of the entry-only atomicity test above: the transaction now
+		// spans entries+prompts+meta, so a failure on the prompts side must not leave a
+		// same-page entry committed while the cursor stays behind it.
+		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 3 }));
+		const malformedPrompt = { ...makePrompt({ id: 'p-bad' }), id: undefined } as unknown as Prompt;
+
+		await expect(
+			applyPull(
+				db,
+				page({
+					entries: [makeEntry({ id: 'b' })],
+					prompts: [malformedPrompt],
+					new_cursor: 9
+				})
+			)
+		).rejects.toThrow();
+
+		expect(await readCursor(db)).toBe(3);
+		expect(await db.entries.count()).toBe(1);
+		expect(await db.entries.get('b')).toBeUndefined();
+		expect(await db.prompts.count()).toBe(0);
 	});
 });
 
@@ -251,6 +333,218 @@ describe('listConflicts', () => {
 	});
 });
 
+describe('pilePrompts', () => {
+	it('excludes trashed and answered/offered/skipped prompts', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'pile', state: 'pile' }),
+					makePrompt({ id: 'snoozed', state: 'snoozed' }),
+					makePrompt({ id: 'offered', state: 'offered' }),
+					makePrompt({ id: 'answered', state: 'answered' }),
+					makePrompt({ id: 'trashed', deleted_at: '2026-02-02T00:00:00Z' })
+				],
+				new_cursor: 1
+			})
+		);
+
+		const rows = await pilePrompts(db, 'journal-1');
+		expect(rows.map((row) => row.id).sort()).toEqual(['pile', 'snoozed']);
+	});
+
+	it('sorts custom prompts before reservoir ones, then by position', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'reservoir-0', source: 'reservoir', position: 0 }),
+					makePrompt({ id: 'custom-1', source: 'custom', position: 1 }),
+					makePrompt({ id: 'custom-0', source: 'custom', position: 0 })
+				],
+				new_cursor: 1
+			})
+		);
+
+		const rows = await pilePrompts(db, 'journal-1');
+		expect(rows.map((row) => row.id)).toEqual(['custom-0', 'custom-1', 'reservoir-0']);
+	});
+
+	it('excludes prompts belonging to a different journal', async () => {
+		await applyPull(
+			db,
+			page({ prompts: [makePrompt({ id: 'other', journal_id: 'journal-2' })], new_cursor: 1 })
+		);
+
+		expect(await pilePrompts(db, 'journal-1')).toEqual([]);
+	});
+
+	it('returns an empty array for a journal with no prompts at all', async () => {
+		expect(await pilePrompts(db, 'no-such-journal')).toEqual([]);
+	});
+
+	it('orders an all-custom pile by position alone', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'c2', source: 'custom', position: 2 }),
+					makePrompt({ id: 'c0', source: 'custom', position: 0 }),
+					makePrompt({ id: 'c1', source: 'custom', position: 1 })
+				],
+				new_cursor: 1
+			})
+		);
+
+		expect((await pilePrompts(db, 'journal-1')).map((p) => p.id)).toEqual(['c0', 'c1', 'c2']);
+	});
+
+	it('orders an all-reservoir pile by position alone', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'r2', source: 'reservoir', position: 2 }),
+					makePrompt({ id: 'r0', source: 'reservoir', position: 0 }),
+					makePrompt({ id: 'r1', source: 'reservoir', position: 1 })
+				],
+				new_cursor: 1
+			})
+		);
+
+		expect((await pilePrompts(db, 'journal-1')).map((p) => p.id)).toEqual(['r0', 'r1', 'r2']);
+	});
+
+	it('breaks a position tie within one source by created_at', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({
+						id: 'newer',
+						source: 'reservoir',
+						position: 0,
+						created_at: '2026-01-05T00:00:00Z'
+					}),
+					makePrompt({
+						id: 'older',
+						source: 'reservoir',
+						position: 0,
+						created_at: '2026-01-01T00:00:00Z'
+					})
+				],
+				new_cursor: 1
+			})
+		);
+
+		expect((await pilePrompts(db, 'journal-1')).map((p) => p.id)).toEqual(['older', 'newer']);
+	});
+
+	it('preserves insertion order when position and created_at both tie', async () => {
+		// Pins the current behaviour: the comparator returns 0 for a full tie, and JS's
+		// stable sort then leaves the pre-sort (query) order untouched. Not a documented
+		// contract, but worth a test so a future change to this comparator is a deliberate
+		// choice, not an accidental reorder.
+		const tied = { position: 0, created_at: '2026-01-01T00:00:00Z' } as const;
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'first', source: 'reservoir', ...tied }),
+					makePrompt({ id: 'second', source: 'reservoir', ...tied })
+				],
+				new_cursor: 1
+			})
+		);
+
+		const rows = await pilePrompts(db, 'journal-1');
+		expect(rows.map((p) => p.id)).toEqual(['first', 'second']);
+	});
+
+	it('treats a followup prompt the same as reservoir, not as custom', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'followup-0', source: 'followup', position: 0 }),
+					makePrompt({ id: 'custom-0', source: 'custom', position: 0 })
+				],
+				new_cursor: 1
+			})
+		);
+
+		// If followup were ever treated as custom this would come back ['followup-0', 'custom-0'].
+		expect((await pilePrompts(db, 'journal-1')).map((p) => p.id)).toEqual([
+			'custom-0',
+			'followup-0'
+		]);
+	});
+});
+
+describe('offeredPrompt', () => {
+	it('returns the newest offered prompt', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'older', state: 'offered', offered_at: '2026-01-01T00:00:00Z' }),
+					makePrompt({ id: 'newer', state: 'offered', offered_at: '2026-01-05T00:00:00Z' })
+				],
+				new_cursor: 1
+			})
+		);
+
+		expect((await offeredPrompt(db, 'journal-1'))?.id).toBe('newer');
+	});
+
+	it('returns undefined when nothing is offered', async () => {
+		await applyPull(db, page({ prompts: [makePrompt({ state: 'pile' })], new_cursor: 1 }));
+
+		expect(await offeredPrompt(db, 'journal-1')).toBeUndefined();
+	});
+
+	it('breaks an offered_at tie by insertion order (stable sort, no crash)', async () => {
+		const tiedAt = '2026-01-01T00:00:00Z';
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({ id: 'first', state: 'offered', offered_at: tiedAt }),
+					makePrompt({ id: 'second', state: 'offered', offered_at: tiedAt })
+				],
+				new_cursor: 1
+			})
+		);
+
+		const winner = await offeredPrompt(db, 'journal-1');
+		expect(['first', 'second']).toContain(winner?.id);
+	});
+
+	it('does not crash on an offered prompt with a null offered_at, and still returns it alone', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [makePrompt({ id: 'malformed-offered', state: 'offered', offered_at: null })],
+				new_cursor: 1
+			})
+		);
+
+		expect((await offeredPrompt(db, 'journal-1'))?.id).toBe('malformed-offered');
+	});
+});
+
+describe('getMirrorPrompt', () => {
+	it('returns undefined for an id that was never pulled', async () => {
+		expect(await getMirrorPrompt(db, 'nope')).toBeUndefined();
+	});
+
+	it('returns the row for an id that exists', async () => {
+		await applyPull(db, page({ prompts: [makePrompt({ id: 'p1' })], new_cursor: 1 }));
+
+		expect((await getMirrorPrompt(db, 'p1'))?.id).toBe('p1');
+	});
+});
+
 describe('wipeMirror', () => {
 	it('clears rows and the cursor but keeps the outbox', async () => {
 		await applyPull(db, page({ entries: [makeEntry({ id: 'a' })], new_cursor: 5 }));
@@ -261,6 +555,14 @@ describe('wipeMirror', () => {
 		expect(await db.entries.count()).toBe(0);
 		expect(await readCursor(db)).toBe(0);
 		expect(await pendingCount(db)).toBe(1);
+	});
+
+	it('clears prompts too', async () => {
+		await applyPull(db, page({ prompts: [makePrompt({ id: 'p1' })], new_cursor: 1 }));
+
+		await wipeMirror(db);
+
+		expect(await db.prompts.count()).toBe(0);
 	});
 
 	it('is safe to call on an already-empty mirror', async () => {

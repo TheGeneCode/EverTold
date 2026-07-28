@@ -2,6 +2,8 @@ import type { EvertoldDb, OutboxAction, OutboxOp } from '$lib/sync/db';
 import { uuidv7 } from '$lib/sync/ids';
 
 export interface EnqueueInput {
+	/** Defaults to `'entry'` so existing callers are untouched. */
+	entity?: 'entry' | 'prompt';
 	entity_id: string;
 	action: OutboxAction;
 	payload: Record<string, unknown>;
@@ -62,10 +64,11 @@ function isClaimHeld(op: OutboxOp, now: number): boolean {
  * queued instead, to be picked up on the next `claim()`.
  */
 export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<OutboxOp> {
+	const entity = input.entity ?? 'entry';
 	return db.transaction('rw', db.outbox, async () => {
 		const existing = await db.outbox
 			.where('[entity+entity_id+action]')
-			.equals(['entry', input.entity_id, input.action])
+			.equals([entity, input.entity_id, input.action])
 			.and((op) => !isClaimed(op))
 			.first();
 
@@ -77,7 +80,7 @@ export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<Outb
 
 		const op: OutboxOp = {
 			op_id: uuidv7(),
-			entity: 'entry',
+			entity,
 			entity_id: input.entity_id,
 			action: input.action,
 			payload: input.payload,

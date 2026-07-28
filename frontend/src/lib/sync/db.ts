@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { Entry } from '$lib/api/entries';
+import type { Prompt } from '$lib/api/prompts';
 
 /**
  * A mirrored entry: the wire shape plus derived index columns.
@@ -13,14 +14,33 @@ export interface MirrorEntry extends Entry {
 	is_conflict: 0 | 1;
 }
 
-export type OutboxAction = 'create' | 'update' | 'publish' | 'trash' | 'restore' | 'set_visibility';
+/**
+ * A mirrored prompt: the wire shape plus the same "IndexedDB can't index null" derived
+ * column `MirrorEntry` needed for `deleted_at`.
+ */
+export interface MirrorPrompt extends Prompt {
+	is_deleted: 0 | 1;
+}
+
+export type OutboxAction =
+	| 'create'
+	| 'update'
+	| 'publish'
+	| 'trash'
+	| 'restore'
+	| 'set_visibility'
+	| 'skip'
+	| 'snooze'
+	| 'reorder'
+	| 'answer'
+	| 'retire';
 
 export interface OutboxOp {
 	/** Autoincrement. Push order, and what makes `update` -> `publish` stay in sequence. */
 	seq?: number;
 	/** The idempotency key the server ledgers in `sync_op`. Stable across every retry. */
 	op_id: string;
-	entity: 'entry';
+	entity: 'entry' | 'prompt';
 	entity_id: string;
 	action: OutboxAction;
 	payload: Record<string, unknown>;
@@ -54,17 +74,20 @@ export class EvertoldDb extends Dexie {
 	entries!: Table<MirrorEntry, string>;
 	outbox!: Table<OutboxOp, number>;
 	meta!: Table<MetaRow, string>;
+	prompts!: Table<MirrorPrompt, string>;
 
 	constructor(name = 'evertold') {
 		super(name);
-		// Phases 6-7 add `prompts` and `life_facts` as version(2) — additive stores need no
-		// upgrade function, so reserving names here is documentation, not schema.
 		this.version(1).stores({
 			entries: 'id, journal_id, is_deleted, is_conflict, conflict_of_entry_id, created_at',
 			// `&op_id` is unique: a retried push must never enqueue a second row for one op.
 			// The compound index is what `enqueue` coalesces on.
 			outbox: '++seq, &op_id, [entity+entity_id+action], entity_id',
 			meta: 'key'
+		});
+		// Additive store — no upgrade function needed, and version(1) is left untouched.
+		this.version(2).stores({
+			prompts: 'id, journal_id, state, is_deleted, offered_at, position'
 		});
 	}
 }
@@ -78,5 +101,13 @@ export function toMirrorEntry(entry: Entry): MirrorEntry {
 		...entry,
 		is_deleted: entry.deleted_at === null ? 0 : 1,
 		is_conflict: entry.conflict_of_entry_id === null ? 0 : 1
+	};
+}
+
+/** Wire row -> mirror row, same reasoning as `toMirrorEntry`. */
+export function toMirrorPrompt(prompt: Prompt): MirrorPrompt {
+	return {
+		...prompt,
+		is_deleted: prompt.deleted_at === null ? 0 : 1
 	};
 }

@@ -1,9 +1,19 @@
 import type { Entry } from '$lib/api/entries';
-import { CURSOR_KEY, type EvertoldDb, type MirrorEntry, toMirrorEntry } from '$lib/sync/db';
+import type { Prompt } from '$lib/api/prompts';
+import {
+	CURSOR_KEY,
+	type EvertoldDb,
+	type MirrorEntry,
+	type MirrorPrompt,
+	toMirrorEntry,
+	toMirrorPrompt
+} from '$lib/sync/db';
 
 export interface PullResponse {
 	entries: Entry[];
-	tombstones: { id: string; rev: number }[];
+	prompts: Prompt[];
+	entry_tombstones: { id: string; rev: number }[];
+	prompt_tombstones: { id: string; rev: number }[];
 	new_cursor: number;
 	has_more: boolean;
 }
@@ -32,13 +42,19 @@ export async function readCursor(db: EvertoldDb): Promise<number> {
  * harmless.
  */
 export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<void> {
-	await db.transaction('rw', db.entries, db.meta, async () => {
+	await db.transaction('rw', db.entries, db.prompts, db.meta, async () => {
 		if (page.new_cursor < (await readCursor(db))) return;
 		if (page.entries.length > 0) {
 			await db.entries.bulkPut(page.entries.map(toMirrorEntry));
 		}
-		if (page.tombstones.length > 0) {
-			await db.entries.bulkDelete(page.tombstones.map((stone) => stone.id));
+		if (page.entry_tombstones.length > 0) {
+			await db.entries.bulkDelete(page.entry_tombstones.map((stone) => stone.id));
+		}
+		if (page.prompts.length > 0) {
+			await db.prompts.bulkPut(page.prompts.map(toMirrorPrompt));
+		}
+		if (page.prompt_tombstones.length > 0) {
+			await db.prompts.bulkDelete(page.prompt_tombstones.map((stone) => stone.id));
 		}
 		await db.meta.put({ key: CURSOR_KEY, value: page.new_cursor });
 	});
@@ -50,6 +66,11 @@ export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<voi
  */
 export async function putEntry(db: EvertoldDb, entry: Entry): Promise<void> {
 	await db.entries.put(toMirrorEntry(entry));
+}
+
+/** Upsert a single prompt row the server just confirmed. Same contract as `putEntry`. */
+export async function putPrompt(db: EvertoldDb, prompt: Prompt): Promise<void> {
+	await db.prompts.put(toMirrorPrompt(prompt));
 }
 
 export const RESOLVED_CONFLICTS_KEY = 'resolved_conflicts';
@@ -97,6 +118,40 @@ export function getMirrorEntry(db: EvertoldDb, entryId: string): Promise<MirrorE
 	return db.entries.get(entryId);
 }
 
+export function getMirrorPrompt(
+	db: EvertoldDb,
+	promptId: string
+): Promise<MirrorPrompt | undefined> {
+	return db.prompts.get(promptId);
+}
+
+/**
+ * The pile: prompts a Journaler can still be offered, custom questions first (a Journaler
+ * wrote it on purpose, so it outranks the reservoir), then by `position` within that group.
+ */
+export async function pilePrompts(db: EvertoldDb, journalId: string): Promise<MirrorPrompt[]> {
+	const rows = await db.prompts.where('journal_id').equals(journalId).toArray();
+	return rows
+		.filter((row) => row.is_deleted === 0 && (row.state === 'pile' || row.state === 'snoozed'))
+		.sort((a, b) => {
+			if (a.source === 'custom' && b.source !== 'custom') return -1;
+			if (a.source !== 'custom' && b.source === 'custom') return 1;
+			if (a.position !== b.position) return a.position - b.position;
+			return a.created_at.localeCompare(b.created_at);
+		});
+}
+
+/** The one prompt currently offered to a Journaler, if any. */
+export async function offeredPrompt(
+	db: EvertoldDb,
+	journalId: string
+): Promise<MirrorPrompt | undefined> {
+	const rows = await db.prompts.where('journal_id').equals(journalId).toArray();
+	return rows
+		.filter((row) => row.is_deleted === 0 && row.state === 'offered')
+		.sort((a, b) => (b.offered_at ?? '').localeCompare(a.offered_at ?? ''))[0];
+}
+
 /** Conflict copies awaiting a decision, newest first. Phase 5 renders these. */
 export async function listConflicts(db: EvertoldDb, journalId: string): Promise<MirrorEntry[]> {
 	const resolved = await readResolvedConflicts(db);
@@ -113,8 +168,9 @@ export async function listConflicts(db: EvertoldDb, journalId: string): Promise<
  * wiping it would lose exactly the unsynced draft CLAUDE.md forbids losing.
  */
 export async function wipeMirror(db: EvertoldDb): Promise<void> {
-	await db.transaction('rw', db.entries, db.meta, async () => {
+	await db.transaction('rw', db.entries, db.prompts, db.meta, async () => {
 		await db.entries.clear();
+		await db.prompts.clear();
 		await db.meta.delete(CURSOR_KEY);
 	});
 }
