@@ -113,3 +113,26 @@ def test_no_duplicate_text_across_rows() -> None:
         dupe_of = seen.get(row["text"])
         assert dupe_of is None, f"{row['id']} duplicates the text of {dupe_of}"
         seen[row["text"]] = row["id"]
+
+
+# The `requires_facts` flags map onto FactContext fields (phase 5 wires the draw to them).
+# A typo here — "hometwon", "siblings" — would silently exclude a prompt from the draw
+# forever, so the vocabulary is pinned rather than left free-form.
+_KNOWN_REQUIRES_FACTS = {
+    "name",
+    "birth_year",
+    "hometown",
+    "spouse",
+    "spouse_name",
+    "sibling",
+    "child",
+}
+
+
+def test_seed_requires_facts_vocabulary() -> None:
+    for row in _ROWS:
+        for fact in row["requires_facts"]:
+            assert fact in _KNOWN_REQUIRES_FACTS, (
+                f"{row['id']} requires_facts has unknown token {fact!r}; "
+                f"known vocabulary is {sorted(_KNOWN_REQUIRES_FACTS)}"
+            )

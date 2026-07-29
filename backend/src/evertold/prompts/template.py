@@ -28,8 +28,9 @@ for a journal with no sisters).
 import re
 from dataclasses import dataclass
 
+from evertold.models import Relation
 from evertold.prompts.agemath import age_in, format_era, year_when_age
-from evertold.prompts.facts import FactContext
+from evertold.prompts.facts import FactContext, FactRef
 
 # One pattern for both token shapes so a single pass can tell them apart. `each` is matched
 # before the plain-name alternative, otherwise `{each sibling}` would fail to match at all
@@ -190,4 +191,130 @@ def render(
         resolved=not missing,
         missing=frozenset(missing),
         used_fact_ids=tuple(sorted(used)),
+    )
+
+
+@dataclass(frozen=True)
+class FanoutInstance:
+    """One concrete question a fan-out will queue, and the fact it came from."""
+
+    fact_id: str
+    fact_name: str
+    text: str
+    used_fact_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FanoutPlan:
+    """What composing a template over a collection *would* do, before anything is queued.
+
+    `relation is None` means this is not a fan-out template at all — the caller should fall
+    back to a plain `render()`. An empty `instances` with `relation` set means the template
+    is a fan-out but the journal has nobody in that collection yet, which is a thing to say
+    kindly rather than an error.
+    """
+
+    relation: str | None
+    instances: tuple[FanoutInstance, ...]
+    resolved: bool
+    missing: frozenset[str]
+
+    @property
+    def count(self) -> int:
+        return len(self.instances)
+
+
+# Every collection a template may fan out over. `other` is deliberately included: a Steward
+# who filed "the neighbours" under `other` should still be able to ask about each of them.
+FANOUT_RELATIONS = frozenset(relation.value for relation in Relation)
+
+# A member's name is spliced into the template and then re-rendered, so any template
+# metacharacter it carries would be reinterpreted as grammar instead of printed: a sibling
+# named "{name}" would otherwise render as the journal owner's own name, and one carrying
+# "[["/"]]" could repaint a real `[[…]]` clause boundary and splice unrelated text together.
+# A person, place, or pet name never legitimately contains `{`, `}`, `[`, or `]`; stripping
+# them keeps grammar rule 3 (no raw delimiters, no re-templating) unconditional for fan-out,
+# the same way `_STRAY_CLAUSE_DELIM` keeps it for malformed scalar templates.
+_NAME_METACHARS = re.compile(r"[{}\[\]]")
+
+
+def fanout_relations(template_text: str) -> frozenset[str]:
+    """Every distinct `{each …}` relation named in a template, in no particular order."""
+    return frozenset(
+        match.group("relation")
+        for match in _TOKEN.finditer(template_text)
+        if match.group("relation") is not None
+    )
+
+
+def is_fanout(template_text: str) -> bool:
+    """Whether this template queues one question per collection member."""
+    return bool(fanout_relations(template_text))
+
+
+def expand(
+    template_text: str, context: FactContext, *, era: tuple[int, int] | None = None
+) -> FanoutPlan:
+    """Plan the concrete questions a fan-out template produces. Queues nothing.
+
+    Every `{each X}` occurrence in one instance renders as that member's name, so
+    "Tell me about {each sibling} — what made {each sibling} laugh?" reads correctly.
+    All other tokens resolve against the journal context exactly as in `render`, which is
+    why per-instance sub-variables (a sibling's *own* birth year) are out of scope for v1:
+    the instance contributes a name, not a nested context.
+    """
+    relations = fanout_relations(template_text)
+    if not relations:
+        return FanoutPlan(relation=None, instances=(), resolved=False, missing=frozenset())
+    if len(relations) > 1:
+        # Refused, not cross-producted. There is no honest preview for n×m questions.
+        return FanoutPlan(
+            relation=None,
+            instances=(),
+            resolved=False,
+            missing=frozenset({"multiple_collections"}),
+        )
+
+    relation = next(iter(relations))
+    if relation not in FANOUT_RELATIONS:
+        return FanoutPlan(
+            relation=relation, instances=(), resolved=False, missing=frozenset({relation})
+        )
+
+    members: tuple[FactRef, ...] = context.collection(relation)
+    if not members:
+        return FanoutPlan(
+            relation=relation, instances=(), resolved=False, missing=frozenset({relation})
+        )
+
+    instances: list[FanoutInstance] = []
+    missing: set[str] = set()
+    for member in members:
+        # Substituting the name *before* rendering keeps one engine: from here on the text
+        # is an ordinary scalar template, so clause dropping and normalisation are
+        # identical to a non-fan-out prompt. The name is stripped of template metacharacters
+        # first (`_NAME_METACHARS`) so it is inert data, never re-interpreted grammar.
+        safe_name = _NAME_METACHARS.sub("", member.name)
+        bound = _TOKEN.sub(
+            lambda match, name=safe_name: (
+                name if match.group("relation") == relation else match.group(0)
+            ),
+            template_text,
+        )
+        rendered = render(bound, context, era=era)
+        missing.update(rendered.missing)
+        instances.append(
+            FanoutInstance(
+                fact_id=member.id,
+                fact_name=member.name,
+                text=rendered.text,
+                used_fact_ids=tuple(sorted({member.id, *rendered.used_fact_ids})),
+            )
+        )
+
+    return FanoutPlan(
+        relation=relation,
+        instances=tuple(instances),
+        resolved=not missing,
+        missing=frozenset(missing),
     )

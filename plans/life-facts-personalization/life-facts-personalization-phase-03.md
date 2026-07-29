@@ -1,5 +1,36 @@
 # Plan: Life facts & personalization — Phase 3: Life-fact schema, service & REST
 
+## Notes for future plans (from phase 2)
+
+- **Fan-out substitutes a member's *name* as inert text, after stripping `{`/`}`/`[`/`]`**
+  (`template._NAME_METACHARS`). A fact name is never re-templated — a sibling named `"{name}"`
+  renders as literal `"name"`, not the journal owner. **Phase 7's TS `expand` must replicate
+  this strip**, and any new fixture case for it goes in `shared/template-cases.json` first.
+  `FanoutInstance.fact_name` keeps the *original* name (provenance); only `text` is stripped —
+  do not assume `fact_name` appears verbatim in `text`.
+- **`expand` never re-sorts.** It emits one instance per member in `context.collection(relation)`
+  order. That order is `build_context`'s job (oldest-birth-year first, unknown last, then
+  casefold(name), then id — `facts._sort_key`). **Phase 5 must pass a context built through
+  `build_context`**, not a hand-assembled one, or fan-out order becomes undefined.
+- **Two different `{each X}` relations in one template is refused, not cross-producted**
+  (`relation=None`, `missing={"multiple_collections"}`, `instances=()`). An empty or unknown
+  collection returns `relation` set with `instances=()`, `resolved=False`, `missing={relation}`.
+  **Phase 6 preview / phase 7 UI must render both as kind copy** ("you can't mix collections",
+  "you haven't told us about any … yet"), never queue anything.
+- **`shared/template-cases.json` is the cross-language contract.** Phase 7's TS engine runs the
+  *same* file via `template.conformance.test.ts`. Edit the fixture, then make both stacks pass —
+  never edit one engine to match the other. `test_fixture_covers_every_grammar_token` fails if a
+  new grammar token (a phase-5 scalar, say) ships without a fixture case.
+- **Mis-cased tokens leak.** `_TOKEN`'s groups are `[a-z_]+`, case-sensitive, so `{each Sibling}`
+  matches nothing and `render` passes the raw `{`/`}` straight through (`resolved=True`, no
+  signal). Pre-existing phase-1 tokenizer behaviour, documented in
+  `test_template_fanout_edge_cases.py`. **Phase 6 compose validation should reject a template
+  whose rendered text still contains `{`/`}`** rather than queue it.
+- **The `requires_facts` vocabulary is pinned** to
+  `{name, birth_year, hometown, spouse, spouse_name, sibling, child}`
+  (`test_seed_requires_facts_vocabulary`). Phase 5 maps these onto `FactContext` fields; adding a
+  token means updating that set *and* the phase-5 mapping together.
+
 ## Phase Context
 
 Phase 3 of 8. Phases 1–2 built the pure engine (`agemath.py`, `facts.py`, `template.py`) and

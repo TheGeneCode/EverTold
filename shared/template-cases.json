@@ -1,0 +1,445 @@
+{
+  "version": 1,
+  "note": "Golden cases for the personalization engine. Executed by backend/tests/test_template_conformance.py AND frontend/src/lib/prompts/template.conformance.test.ts. Both must pass. Do not edit one implementation to match the other -- edit this file, then make both pass.",
+  "contexts": {
+    "full": {
+      "name": "Marjorie",
+      "birth_year": 1942,
+      "hometown": "Dayton",
+      "spouse": "Harold",
+      "self_fact_id": "fact-self",
+      "hometown_fact_id": "fact-hometown",
+      "spouse_fact_id": "fact-harold",
+      "collections": {
+        "sibling": [
+          { "id": "fact-alan", "name": "Alan", "birth_year": 1938 },
+          { "id": "fact-ruth", "name": "Ruth", "birth_year": 1944 }
+        ],
+        "child": [],
+        "spouse": [{ "id": "fact-harold", "name": "Harold", "birth_year": 1940 }],
+        "parent": [],
+        "friend": [],
+        "pet": [],
+        "other": []
+      }
+    },
+    "empty": { "collections": {} },
+    "no_birth_year": {
+      "name": "Marjorie",
+      "birth_year": null,
+      "hometown": "Dayton",
+      "spouse": "Harold",
+      "self_fact_id": "fact-self",
+      "hometown_fact_id": "fact-hometown",
+      "spouse_fact_id": "fact-harold",
+      "collections": {
+        "sibling": [
+          { "id": "fact-alan", "name": "Alan", "birth_year": 1938 },
+          { "id": "fact-ruth", "name": "Ruth", "birth_year": 1944 }
+        ]
+      }
+    },
+    "no_hometown": {
+      "name": "Marjorie",
+      "birth_year": 1942,
+      "hometown": null,
+      "spouse": "Harold",
+      "self_fact_id": "fact-self",
+      "hometown_fact_id": null,
+      "spouse_fact_id": "fact-harold",
+      "collections": {
+        "sibling": [
+          { "id": "fact-alan", "name": "Alan", "birth_year": 1938 },
+          { "id": "fact-ruth", "name": "Ruth", "birth_year": 1944 }
+        ]
+      }
+    },
+    "no_spouse": {
+      "name": "Marjorie",
+      "birth_year": 1942,
+      "hometown": "Dayton",
+      "spouse": null,
+      "self_fact_id": "fact-self",
+      "hometown_fact_id": "fact-hometown",
+      "spouse_fact_id": null,
+      "collections": {}
+    },
+    "one_sibling": {
+      "name": "Marjorie",
+      "birth_year": 1942,
+      "hometown": "Dayton",
+      "spouse": "Harold",
+      "self_fact_id": "fact-self",
+      "hometown_fact_id": "fact-hometown",
+      "spouse_fact_id": "fact-harold",
+      "collections": {
+        "sibling": [{ "id": "fact-ruth", "name": "Ruth", "birth_year": 1944 }]
+      }
+    },
+    "four_siblings": {
+      "name": "Marjorie",
+      "birth_year": 1942,
+      "hometown": "Dayton",
+      "spouse": "Harold",
+      "self_fact_id": "fact-self",
+      "hometown_fact_id": "fact-hometown",
+      "spouse_fact_id": "fact-harold",
+      "collections": {
+        "sibling": [
+          { "id": "fact-s1", "name": "Sibling One", "birth_year": 1935 },
+          { "id": "fact-s2", "name": "Sibling Two", "birth_year": 1937 },
+          { "id": "fact-s3", "name": "Sibling Three", "birth_year": 1939 },
+          { "id": "fact-s4", "name": "Sibling Four", "birth_year": 1941 }
+        ]
+      }
+    },
+    "twelve_siblings": {
+      "name": "Marjorie",
+      "birth_year": 1942,
+      "hometown": "Dayton",
+      "spouse": "Harold",
+      "self_fact_id": "fact-self",
+      "hometown_fact_id": "fact-hometown",
+      "spouse_fact_id": "fact-harold",
+      "collections": {
+        "sibling": [
+          { "id": "fact-t1", "name": "Sibling 1", "birth_year": 1931 },
+          { "id": "fact-t2", "name": "Sibling 2", "birth_year": 1932 },
+          { "id": "fact-t3", "name": "Sibling 3", "birth_year": 1933 },
+          { "id": "fact-t4", "name": "Sibling 4", "birth_year": 1934 },
+          { "id": "fact-t5", "name": "Sibling 5", "birth_year": 1935 },
+          { "id": "fact-t6", "name": "Sibling 6", "birth_year": 1936 },
+          { "id": "fact-t7", "name": "Sibling 7", "birth_year": 1937 },
+          { "id": "fact-t8", "name": "Sibling 8", "birth_year": 1938 },
+          { "id": "fact-t9", "name": "Sibling 9", "birth_year": 1939 },
+          { "id": "fact-t10", "name": "Sibling 10", "birth_year": 1940 },
+          { "id": "fact-t11", "name": "Sibling 11", "birth_year": 1941 },
+          { "id": "fact-t12", "name": "Sibling 12", "birth_year": 1942 }
+        ]
+      }
+    }
+  },
+  "render_cases": [
+    {
+      "name": "enrichment_clause_renders_when_all_facts_present",
+      "context": "full",
+      "template": "What was 1972 like?[[ You were {age_in(1972)} that year, living in {hometown}.]]",
+      "era": null,
+      "expect_text": "What was 1972 like? You were 30 that year, living in Dayton.",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "enrichment_clause_drops_when_birth_year_missing",
+      "context": "no_birth_year",
+      "template": "What was 1972 like?[[ You were {age_in(1972)} that year, living in {hometown}.]]",
+      "era": null,
+      "expect_text": "What was 1972 like?",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "enrichment_clause_drops_when_hometown_missing",
+      "context": "no_hometown",
+      "template": "What was 1972 like?[[ You were {age_in(1972)} that year, living in {hometown}.]]",
+      "era": null,
+      "expect_text": "What was 1972 like?",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "unresolved_top_level_token_marks_unresolved",
+      "context": "no_hometown",
+      "template": "Tell me about {hometown}.",
+      "era": null,
+      "expect_text": "Tell me about.",
+      "expect_resolved": false,
+      "expect_missing": ["hometown"]
+    },
+    {
+      "name": "name_and_hometown_resolve",
+      "context": "full",
+      "template": "{name} from {hometown}",
+      "era": null,
+      "expect_text": "Marjorie from Dayton",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "birth_year_scalar_resolves",
+      "context": "full",
+      "template": "You were born in {birth_year}.",
+      "era": null,
+      "expect_text": "You were born in 1942.",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "spouse_scalar_resolves",
+      "context": "full",
+      "template": "You married {spouse}.",
+      "era": null,
+      "expect_text": "You married Harold.",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "era_clause_renders_with_band",
+      "context": "full",
+      "template": "[[Around {era}]] what music mattered?",
+      "era": [1956, 1962],
+      "expect_text": "Around 1956–1962 what music mattered?",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "era_clause_drops_without_band",
+      "context": "full",
+      "template": "[[Around {era}]] what music mattered?",
+      "era": null,
+      "expect_text": "what music mattered?",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "era_single_year_band_has_no_dash",
+      "context": "full",
+      "template": "[[Around {era}]] what music mattered?",
+      "era": [1962, 1962],
+      "expect_text": "Around 1962 what music mattered?",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "year_when_age_clause_resolves",
+      "context": "full",
+      "template": "[[In {year_when_age(30)}]] where did you live?",
+      "era": null,
+      "expect_text": "In 1972 where did you live?",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "space_before_punctuation_repaired",
+      "context": "no_hometown",
+      "template": "Who was there[[ in {hometown}]]?",
+      "era": null,
+      "expect_text": "Who was there?",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "double_space_collapses_after_dropped_clause",
+      "context": "empty",
+      "template": "A [[{spouse}]] B",
+      "era": null,
+      "expect_text": "A B",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "adjacent_clauses_all_resolve",
+      "context": "full",
+      "template": "A[[ {hometown}]][[ {spouse}]] Z",
+      "era": null,
+      "expect_text": "A Dayton Harold Z",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "adjacent_clauses_only_the_failing_one_drops",
+      "context": "no_spouse",
+      "template": "A[[ {hometown}]][[ {spouse}]] Z",
+      "era": null,
+      "expect_text": "A Dayton Z",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "mid_sentence_dangling_dash_is_not_repaired",
+      "context": "full",
+      "template": "Before —[[ {era}]] and after.",
+      "era": null,
+      "expect_text": "Before — and after.",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "malformed_unclosed_open_bracket_scrubbed",
+      "context": "full",
+      "template": "Hello [[unclosed {hometown}",
+      "era": null,
+      "expect_text": "Hello unclosed Dayton",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "malformed_lone_close_bracket_scrubbed",
+      "context": "full",
+      "template": "Hello ]] world {hometown}",
+      "era": null,
+      "expect_text": "Hello world Dayton",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "malformed_nested_clause_scrubbed",
+      "context": "full",
+      "template": "Start [[a[[b]]c]] End",
+      "era": null,
+      "expect_text": "Start abc End",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "empty_template_renders_empty",
+      "context": "full",
+      "template": "",
+      "era": null,
+      "expect_text": "",
+      "expect_resolved": true,
+      "expect_missing": []
+    },
+    {
+      "name": "fanout_token_is_unresolved_under_plain_render",
+      "context": "full",
+      "template": "Tell me about {each sibling}.",
+      "era": null,
+      "expect_text": "Tell me about.",
+      "expect_resolved": false,
+      "expect_missing": ["each sibling"]
+    }
+  ],
+  "fanout_cases": [
+    {
+      "name": "fanout_over_two_siblings",
+      "context": "full",
+      "template": "Tell me a memory of {each sibling}.",
+      "era": null,
+      "expect_relation": "sibling",
+      "expect_resolved": true,
+      "expect_missing": [],
+      "expect_instances": [
+        { "fact_id": "fact-alan", "text": "Tell me a memory of Alan." },
+        { "fact_id": "fact-ruth", "text": "Tell me a memory of Ruth." }
+      ]
+    },
+    {
+      "name": "fanout_over_zero_children",
+      "context": "full",
+      "template": "Tell me about {each child}.",
+      "era": null,
+      "expect_relation": "child",
+      "expect_resolved": false,
+      "expect_missing": ["child"],
+      "expect_instances": []
+    },
+    {
+      "name": "fanout_over_one_sibling",
+      "context": "one_sibling",
+      "template": "Tell me about {each sibling}.",
+      "era": null,
+      "expect_relation": "sibling",
+      "expect_resolved": true,
+      "expect_missing": [],
+      "expect_instances": [{ "fact_id": "fact-ruth", "text": "Tell me about Ruth." }]
+    },
+    {
+      "name": "fanout_over_four_siblings_oldest_first",
+      "context": "four_siblings",
+      "template": "Tell me about {each sibling}.",
+      "era": null,
+      "expect_relation": "sibling",
+      "expect_resolved": true,
+      "expect_missing": [],
+      "expect_instances": [
+        { "fact_id": "fact-s1", "text": "Tell me about Sibling One." },
+        { "fact_id": "fact-s2", "text": "Tell me about Sibling Two." },
+        { "fact_id": "fact-s3", "text": "Tell me about Sibling Three." },
+        { "fact_id": "fact-s4", "text": "Tell me about Sibling Four." }
+      ]
+    },
+    {
+      "name": "fanout_over_twelve_siblings_oldest_first",
+      "context": "twelve_siblings",
+      "template": "Tell me about {each sibling}.",
+      "era": null,
+      "expect_relation": "sibling",
+      "expect_resolved": true,
+      "expect_missing": [],
+      "expect_instances": [
+        { "fact_id": "fact-t1", "text": "Tell me about Sibling 1." },
+        { "fact_id": "fact-t2", "text": "Tell me about Sibling 2." },
+        { "fact_id": "fact-t3", "text": "Tell me about Sibling 3." },
+        { "fact_id": "fact-t4", "text": "Tell me about Sibling 4." },
+        { "fact_id": "fact-t5", "text": "Tell me about Sibling 5." },
+        { "fact_id": "fact-t6", "text": "Tell me about Sibling 6." },
+        { "fact_id": "fact-t7", "text": "Tell me about Sibling 7." },
+        { "fact_id": "fact-t8", "text": "Tell me about Sibling 8." },
+        { "fact_id": "fact-t9", "text": "Tell me about Sibling 9." },
+        { "fact_id": "fact-t10", "text": "Tell me about Sibling 10." },
+        { "fact_id": "fact-t11", "text": "Tell me about Sibling 11." },
+        { "fact_id": "fact-t12", "text": "Tell me about Sibling 12." }
+      ]
+    },
+    {
+      "name": "fanout_two_relations_is_refused",
+      "context": "full",
+      "template": "Tell me about {each sibling} and {each child}.",
+      "era": null,
+      "expect_relation": null,
+      "expect_resolved": false,
+      "expect_missing": ["multiple_collections"],
+      "expect_instances": []
+    },
+    {
+      "name": "fanout_unknown_relation_is_unresolved",
+      "context": "full",
+      "template": "Tell me about {each neighbour}.",
+      "era": null,
+      "expect_relation": "neighbour",
+      "expect_resolved": false,
+      "expect_missing": ["neighbour"],
+      "expect_instances": []
+    },
+    {
+      "name": "fanout_repeats_name_at_every_occurrence",
+      "context": "full",
+      "template": "Tell me about {each sibling} — what made {each sibling} laugh?",
+      "era": null,
+      "expect_relation": "sibling",
+      "expect_resolved": true,
+      "expect_missing": [],
+      "expect_instances": [
+        { "fact_id": "fact-alan", "text": "Tell me about Alan — what made Alan laugh?" },
+        { "fact_id": "fact-ruth", "text": "Tell me about Ruth — what made Ruth laugh?" }
+      ]
+    },
+    {
+      "name": "fanout_instance_drops_optional_clause",
+      "context": "no_birth_year",
+      "template": "Tell me about {each sibling}.[[ You were {age_in(1972)} then.]]",
+      "era": null,
+      "expect_relation": "sibling",
+      "expect_resolved": true,
+      "expect_missing": [],
+      "expect_instances": [
+        { "fact_id": "fact-alan", "text": "Tell me about Alan." },
+        { "fact_id": "fact-ruth", "text": "Tell me about Ruth." }
+      ]
+    },
+    {
+      "name": "fanout_instance_unresolved_token_propagates",
+      "context": "no_hometown",
+      "template": "Tell me about {each sibling} in {hometown}.",
+      "era": null,
+      "expect_relation": "sibling",
+      "expect_resolved": false,
+      "expect_missing": ["hometown"],
+      "expect_instances": [
+        { "fact_id": "fact-alan", "text": "Tell me about Alan in." },
+        { "fact_id": "fact-ruth", "text": "Tell me about Ruth in." }
+      ]
+    }
+  ]
+}
