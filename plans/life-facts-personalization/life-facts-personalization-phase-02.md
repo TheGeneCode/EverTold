@@ -1,5 +1,26 @@
 # Plan: Life facts & personalization — Phase 2: Fan-out & the shared conformance fixture
 
+## Notes for future plans (from phase 1)
+
+- **Malformed brackets are scrubbed, not leaked.** `render()` now strips any unpaired `[[`/`]]`
+  left after clause resolution (`template.py::_STRAY_CLAUSE_DELIM`), so grammar rule 3 (no raw
+  `[[`/`]]` in output) holds on adversarial input too. The **conformance fixture must include**
+  these cases with bracket-free expected text, and phase 7's TS `render` must replicate the
+  scrub: `"Hello [[unclosed {hometown}"`→`"Hello unclosed Dayton"`; `"x ]] y"`→delimiter gone;
+  `"Start [[a[[b]]c]] End"`→`"Start abc End"`.
+- **`render()` does not re-validate the `era` tuple.** It trusts the caller's ordering (only
+  `agemath.era_range` produces one in production). Phase 5/6 callers must pass an ordered tuple.
+- **`normalize()` dash-trim is end-of-string only** (`\Z`); a dangling dash left *mid-sentence*
+  by a dropped clause is not repaired. Phase 5 era seed copy keeps the dash *inside* the
+  `[[…]]` clause so it drops as a unit (as the reservoir rows already do).
+- **Eligibility is `str(status) == "confirmed"`, case-sensitive**, and `role`/`status` are read
+  via `getattr` until phase 3 adds the columns. The phase-3 migration must store exactly
+  `"self"`, `"hometown"`, `"confirmed"` (see `facts.py::ROLE_SELF`/`ROLE_HOMETOWN`); a differently
+  cased status silently excludes a fact.
+- **Collection order is frozen**: oldest birth_year first, unknown years last, then casefold(name),
+  then id (`facts.py::_sort_key`). Fan-out queues one prompt per member in exactly this order, so
+  the fixture pins the sequence.
+
 ## Phase Context
 
 Phase 2 of 8. Phase 1 established `agemath.py`, `facts.py` (`FactContext`, `build_context`)
