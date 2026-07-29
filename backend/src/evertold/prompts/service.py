@@ -22,16 +22,21 @@ import logging
 import threading
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.facts.service import confirmed_facts
 from evertold.journals.service import (
     ConflictStateError,
     NotFoundError,
     _require_journaler,
 )
 from evertold.models import Journal, Prompt, PromptSource, PromptState, ReservoirPrompt, utcnow
+from evertold.prompts.agemath import era_range, is_plausible_birth_year
+from evertold.prompts.facts import FactContext, build_context
+from evertold.prompts.template import RenderResult, is_fanout, render
 from evertold.sync.revision import soft_delete
 
 logger = logging.getLogger(__name__)
@@ -85,6 +90,11 @@ def _require_prompt(
         raise NotFoundError("We couldn't find that question.")
     if prompt.deleted_at is not None and not allow_trashed:
         raise ConflictStateError("This question is in the trash — restore it first.")
+    # A fan-out parent is scaffolding, never a question the Journaler answers/skips/snoozes.
+    # It is hidden from every list, so a journaler action can only reach one by a hand-crafted
+    # id — refuse it rather than letting the template row be answered or retired.
+    if prompt.state is PromptState.template:
+        raise ConflictStateError("That's the template behind a set of questions, not a question.")
     return prompt
 
 
@@ -102,6 +112,8 @@ def list_pile(session: Session, journal_id: str) -> list[Prompt]:
         .where(
             Prompt.journal_id == journal_id,
             Prompt.deleted_at.is_(None),
+            # `template` fan-out parents are already excluded by this `pile`/`snoozed` filter
+            # (a parent is never in either state) — do not widen this `.in_` to admit one.
             Prompt.state.in_((PromptState.pile, PromptState.snoozed)),
         )
         .order_by(
@@ -125,10 +137,18 @@ def list_all_prompts(session: Session, journal_id: str) -> list[Prompt]:
     Ordering matches `list_pile`'s "custom first" rule so the two screens agree, then groups
     by state so the pile a Steward reorders is contiguous rather than interleaved with
     answered history.
+
+    A `template` fan-out parent is excluded: it is scaffolding that holds the template behind a
+    set of questions, not a question a Steward curates. Its children (the concrete questions)
+    show here in their own right; the parent never does.
     """
     query = (
         sa.select(Prompt)
-        .where(Prompt.journal_id == journal_id, Prompt.deleted_at.is_(None))
+        .where(
+            Prompt.journal_id == journal_id,
+            Prompt.deleted_at.is_(None),
+            Prompt.state != PromptState.template,
+        )
         .order_by(
             sa.case((Prompt.source == PromptSource.custom, 0), else_=1),
             Prompt.state,
@@ -192,26 +212,109 @@ def _category_last_offered(session: Session, journal_id: str) -> dict[str, datet
     return {category: last for category, last in rows if category is not None}
 
 
-def _is_variable_bearing(reservoir: ReservoirPrompt) -> bool:
-    """Whether a reservoir prompt needs the phase-7 template engine.
+# `requires_facts` vocabulary in reservoir_seed.json -> the context attribute that satisfies
+# it. Kept as a map rather than matching attribute names directly so the seed's human-facing
+# wording ("spouse_name") never has to track a refactor of `FactContext`.
+_REQUIRED_FACT_FIELDS: dict[str, str] = {
+    "name": "name",
+    "birth_year": "birth_year",
+    "hometown": "hometown",
+    "spouse": "spouse",
+    "spouse_name": "spouse",
+}
+_REQUIRED_FACT_COLLECTIONS: dict[str, str] = {
+    "sibling": "sibling",
+    "siblings": "sibling",
+    "child": "child",
+    "children": "child",
+}
 
-    Excluded from the draw until then: a non-empty `requires_facts`, or a `{…}` token in the
-    text that would otherwise surface to an elder unresolved.
+
+def _fact_present(token: str, context: FactContext) -> bool:
+    """Whether a `requires_facts` token is satisfied by this journal's context.
+
+    An unknown token is treated as *unsatisfied* rather than raising: the seed lint pins the
+    vocabulary (`test_seed_requires_facts_vocabulary`), so a token that reaches here at all is
+    a fixture bug, and quietly dropping the prompt from the draw beats a 500 mid-draw.
     """
-    return bool(reservoir.requires_facts) or "{" in reservoir.text
+    field = _REQUIRED_FACT_FIELDS.get(token)
+    if field is not None:
+        return getattr(context, field) is not None
+    collection = _REQUIRED_FACT_COLLECTIONS.get(token)
+    if collection is not None:
+        return bool(context.collection(collection))
+    return False
+
+
+def _era_for(reservoir: ReservoirPrompt, context: FactContext) -> tuple[int, int] | None:
+    """The calendar band this prompt's age tags name for this journal, if computable."""
+    if context.birth_year is None or not is_plausible_birth_year(context.birth_year):
+        return None
+    return era_range(context.birth_year, reservoir.era_min_age, reservoir.era_max_age)
+
+
+def _drawable(reservoir: ReservoirPrompt, context: FactContext) -> RenderResult | None:
+    """The render to queue, or None when this prompt is not drawable for this journal.
+
+    Three gates, cheapest first:
+
+    1. Every name in `requires_facts` is satisfied by the context. This is the seed author's
+       explicit declaration and it is checked even when the text happens to render without
+       it — "tell me about your sisters" needs sisters whether or not it interpolates one.
+    2. A `{era}` token needs a computable band. An era-tagged row without a birth year to
+       anchor it stays out of the draw rather than shedding its band to a bare question.
+    3. A trial render comes back `resolved`. This is the honest gate: it runs the exact code
+       that will produce the stored text, so nothing can pass here and render badly later.
+
+    Fan-out templates never appear in the reservoir and are refused outright — a draw offers
+    one question, not four.
+    """
+    if is_fanout(reservoir.text):
+        return None
+    if not all(_fact_present(token, context) for token in reservoir.requires_facts):
+        return None
+    era = _era_for(reservoir, context)
+    if "{era}" in reservoir.text and era is None:
+        return None
+    result = render(reservoir.text, context, era=era)
+    if not result.resolved:
+        return None
+    return result
+
+
+def _provenance(result: RenderResult, era: tuple[int, int] | None) -> dict[str, Any]:
+    """The frozen `render_context`: what fed the text, what stayed unresolved, the era band.
+
+    Written once at queue time and never rewritten, so a fact edited later changes future
+    draws and nothing already asked. `engine` is the render engine version, bumped if the
+    grammar ever changes in a way a re-render would need to reason about.
+    """
+    return {
+        "fact_ids": list(result.used_fact_ids),
+        "missing": sorted(result.missing),
+        "era": list(era) if era is not None else None,
+        "engine": 1,
+    }
 
 
 def draw_reservoir(
     session: Session, journal_id: str, *, exclude_ids: Iterable[str] = ()
 ) -> Prompt | None:
-    """Offer a fresh reservoir question, respecting no-repeat and category rotation.
+    """Offer a fresh reservoir question, personalized and frozen, honouring no-repeat/rotation.
 
-    Skips any reservoir prompt already used up in this journal (offered/answered/skipped),
-    anything in `exclude_ids`, and every variable-bearing prompt (phase 7). Among what
-    remains it rotates categories — drawing from the category whose last question in this
-    journal is oldest, or which has never been offered — then picks the lowest reservoir id
-    in that category, so a test can pin the result. Returns the created `offered` Prompt, or
-    None when nothing is drawable.
+    Skips any reservoir prompt already used up in this journal (offered/answered/skipped) and
+    anything in `exclude_ids`. What remains is filtered through `_drawable`, which builds this
+    journal's `FactContext` once and keeps only prompts whose required facts are present, whose
+    era band resolves if the text asks for one, and which trial-render `resolved` — so an elder
+    is never asked about siblings they do not have and never shown a raw `{token}`. Among the
+    survivors it rotates categories (the one whose last question here is oldest, or never
+    offered) then picks the lowest reservoir id, so a test can pin the result.
+
+    `rendered_text` is **frozen here**: the concrete sentence and the `render_context`
+    provenance are written once and never rewritten, so a life fact edited later changes future
+    draws and nothing already asked (the "memories are sacred" invariant, applied to the
+    personalization engine itself). Returns the created `offered` Prompt, or None when nothing
+    is drawable.
     """
     excluded = set(exclude_ids)
 
@@ -227,24 +330,26 @@ def draw_reservoir(
     )
     excluded |= used
 
-    candidates = [
-        reservoir
+    context = build_context(confirmed_facts(session, journal_id))
+    candidates: list[tuple[ReservoirPrompt, RenderResult]] = [
+        (reservoir, result)
         for reservoir in session.execute(sa.select(ReservoirPrompt)).scalars()
-        if reservoir.id not in excluded and not _is_variable_bearing(reservoir)
+        if reservoir.id not in excluded and (result := _drawable(reservoir, context)) is not None
     ]
     if not candidates:
         return None
 
     last_offered = _category_last_offered(session, journal_id)
-    categories = {reservoir.category for reservoir in candidates}
+    categories = {reservoir.category for reservoir, _ in candidates}
     chosen_category = min(
         categories,
         key=lambda category: (last_offered.get(category, _NEVER_OFFERED), category),
     )
-    chosen = min(
-        (reservoir for reservoir in candidates if reservoir.category == chosen_category),
-        key=lambda reservoir: reservoir.id,
+    chosen, result = min(
+        (pair for pair in candidates if pair[0].category == chosen_category),
+        key=lambda pair: pair[0].id,
     )
+    era = _era_for(chosen, context)
 
     prompt = Prompt(
         journal_id=journal_id,
@@ -254,7 +359,8 @@ def draw_reservoir(
         reservoir_prompt_id=chosen.id,
         category=chosen.category,
         template_text=chosen.text,
-        rendered_text=chosen.text,
+        rendered_text=result.text,
+        render_context=_provenance(result, era),
         position=0,
     )
     session.add(prompt)
@@ -407,14 +513,29 @@ def compose_custom(
 ) -> Prompt:
     """Add a journaler-written question to the bottom of the custom pile.
 
-    `rendered_text` mirrors `template_text` verbatim in v1 (no personalization yet). The new
-    position is one past the highest existing custom position so it lands last. `prompt_id`
-    lets the sync push path use the client-minted id (see `journals.service.create_entry`'s
-    `entry_id`), so a row keeps one identity from the first keystroke through the sync that
-    lands it; the caller (sync push) is responsible for the replay-duplicate check, since a
-    colliding id here would otherwise raise an IntegrityError instead of a clean `duplicate`.
+    The text is rendered against the journal's own facts, so a Steward's `{name}` or
+    `{hometown}` in a hand-written question becomes concrete: `template_text` keeps the
+    authored token, `rendered_text` keeps the sentence, and `render_context` records the
+    provenance. When a token cannot resolve the **degraded** text is stored anyway with the
+    unmet tokens recorded in `render_context["missing"]` — the words were deliberately typed
+    and must never be thrown away (CLAUDE.md "a local unsynced draft must never be silently
+    lost"); the composer surfaces the gap rather than the service refusing the write.
+
+    A fan-out template (`{each sibling}`) is rejected here: one composed question cannot become
+    four rows down this path. Phase 6's preview/queue endpoint is the answer, and the copy says
+    so. The new position is one past the highest existing custom position so it lands last.
+    `prompt_id` lets the sync push path use the client-minted id (see
+    `journals.service.create_entry`'s `entry_id`), so a row keeps one identity from the first
+    keystroke through the sync that lands it; the caller (sync push) is responsible for the
+    replay-duplicate check, since a colliding id here would otherwise raise an IntegrityError
+    instead of a clean `duplicate`.
     """
     _require_journaler(session, person_id, journal_id)
+    if is_fanout(text):
+        raise ConflictStateError(
+            "That question asks about each person — use the preview to add them."
+        )
+    result = render(text, build_context(confirmed_facts(session, journal_id)))
     max_position = session.execute(
         sa.select(sa.func.max(Prompt.position)).where(
             Prompt.journal_id == journal_id,
@@ -430,7 +551,8 @@ def compose_custom(
         source=PromptSource.custom,
         state=PromptState.pile,
         template_text=text,
-        rendered_text=text,
+        rendered_text=result.text,
+        render_context=_provenance(result, era=None),
         position=position,
     )
     session.add(prompt)

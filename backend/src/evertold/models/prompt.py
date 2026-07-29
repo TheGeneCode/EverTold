@@ -23,6 +23,10 @@ class PromptState(StrEnum):
     answered = "answered"
     skipped = "skipped"
     snoozed = "snoozed"
+    # A fan-out parent: holds the template, is never offered, never sits in a pile, and is
+    # hidden from every list. Its children point at it via `parent_prompt_id`, which is what
+    # lets a later re-run of the same fan-out pick up siblings added since (phase 6).
+    template = "template"
 
 
 class Prompt(SyncMixin, Base):
@@ -43,6 +47,13 @@ class Prompt(SyncMixin, Base):
     reservoir_prompt_id: Mapped[str | None] = mapped_column(
         ForeignKey("reservoir_prompt.id"), index=True
     )
+    # The life fact this fan-out instance is *about*. Null for every non-fan-out prompt.
+    source_fact_id: Mapped[str | None] = mapped_column(ForeignKey("life_fact.id"), index=True)
+    # Provenance for the frozen `rendered_text`: which facts fed it, and what the engine
+    # could not resolve. Kept so a Steward can answer "why does this question say Dayton?"
+    # years later, and so a future re-render can be reasoned about. Shape:
+    # {"fact_ids": [...], "missing": [...], "era": [1955, 1961] | None, "engine": 1}
+    render_context: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False, default=dict)
     state: Mapped[PromptState] = mapped_column(
         enum_type(PromptState),
         nullable=False,

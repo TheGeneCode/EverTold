@@ -3,6 +3,54 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From life-facts-personalization phase 5 (personalized, era-aware draws)
+
+- **`rendered_text` and `render_context` are frozen at queue time and never rewritten.**
+  `draw_reservoir` and `compose_custom` render once against the journal's `FactContext` and
+  store the concrete sentence plus provenance (`{fact_ids, missing, era, engine:1}`). A life
+  fact edited later changes *future* draws and nothing already asked — the "memories are
+  sacred" invariant applied to personalization. **Phase 6 fan-out children must freeze the
+  same way**; do not re-render a queued prompt on fact change.
+- **Draw eligibility is `prompts.service._drawable`, three gates:** every `requires_facts`
+  token present, a `{era}` token's band computable, and a trial `render()` returns `resolved`.
+  Fan-out templates are refused outright (a draw offers one question, not four). The
+  `requires_facts` vocabulary is mapped by `_REQUIRED_FACT_FIELDS` / `_REQUIRED_FACT_COLLECTIONS`
+  — **keep these in sync with the seed lint's `_KNOWN_REQUIRES_FACTS`** (`test_reservoir_seed.py`);
+  an unmapped token silently excludes the prompt.
+- **An `{era}` row is *excluded* when the birth year is absent, not clause-dropped.** Even
+  though `[[ — around {era} —]]` would degrade gracefully, a birth-year-less journal keeps the
+  whole era row out of the draw (`_drawable` gate 2). Deliberate and pinned by
+  `test_draw_skips_era_clause_row_without_birth_year`.
+- **`PromptState.template` is a fan-out parent: hidden from `list_all_prompts` and `list_pile`,
+  never offered, and refused by `_require_prompt`** (so no journaler action lands on one). It
+  *does* sync (it is the Journaler's row and carries provenance); the frontend `pilePrompts`
+  filter already hides it. **Phase 6 creates these parents + their children** (`source_fact_id`
+  FK to `life_fact`, `parent_prompt_id` to the parent) via an online-only REST path.
+- **Migration `f3a9c1d84b27` downgrade RAISES if any `state='template'` row exists** — retire
+  the fan-out parents first; a silent mutation to fit the restored five-value CHECK would trash
+  a Journaler's questions. The `prompt.state` CHECK is named `promptstate` (the `enum_type()`
+  generated name); recreating it with that same name keeps migration↔metadata parity.
+- **A migration round-trip test must anchor to an explicit revision, never a relative `-1`.**
+  Phase 5 becoming head silently retargeted `test_life_fact_role_status_round_trips`'s `-1`
+  (it then reversed phase 5 instead of phase 3); it now downgrades to `819bec268b5c` by name.
+- **`compose_custom` rejects fan-out templates** (`ConflictStateError`, "use the preview to
+  add them") — phase 6's preview/queue endpoint is the path for `{each X}`. When a non-fan-out
+  render is unresolved it stores the **degraded** text and records `missing`, never refusing
+  (typed words must not be lost). **Open product question (QA-flagged, not fixed):** a bare
+  `"{hometown}"` with no hometown fact renders `""` — `rendered_text` is NOT NULL so `""` is
+  legal and `template_text` still holds the words, but a Steward would see a blank pile
+  question. Decide whether to fall back to `template_text` when a render degrades to empty.
+- **Latent, currently unreachable:** `_fact_present("birth_year", …)` and the `{birth_year}`
+  scalar token do not re-apply `is_plausible_birth_year` the way `{era}` does. Safe today —
+  `facts/service.py::_validate_fact` enforces plausibility on every write path and no seed row
+  uses `{birth_year}` directly — but re-check if a future seed row or the composer adds it.
+- **Seed changes:** `res-love_and_marriage-0001` fixed `{name}`→`{spouse}` (its
+  `requires_facts` is `spouse_name`; `{name}` would have rendered the Journaler's own name once
+  the draw was enabled). Exactly **12** rows opted into `[[ — around {era} —]]` — 4 childhood,
+  3 historical_moments, 5 love_and_marriage. Not 4/4/4: **only 3 `historical_moments` rows have
+  both era bounds set**, so the total is held at 12 by taking a 5th `love_and_marriage` row
+  rather than inventing an era band on an untagged row.
+
 ## From prompt-system phase 7 (pile management: Journaler + Steward, full-loop e2e)
 
 - **A Steward writes into someone else's journal by satisfying the journaler guard, never by

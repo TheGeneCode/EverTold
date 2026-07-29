@@ -5,9 +5,14 @@ import re
 
 from evertold.prompts.categories import CATEGORIES
 from evertold.prompts.reservoir import load_seed_rows
+from evertold.prompts.template import _TOKEN
 
-# A {…} token that a phase-7 variable would use; a row bearing one must be flagged.
-_VARIABLE_TOKEN = re.compile(r"\{(name|hometown|age_in)")
+# A {…} token that a personalization variable would use; a row bearing one must be flagged.
+# `era` is included now that phase 5 opts curated rows into the `[[ — around {era} —]]` clause.
+_VARIABLE_TOKEN = re.compile(r"\{(name|hometown|age_in|era)")
+
+# Any brace-delimited run, used to prove every `{…}` in the seed is a token the engine parses.
+_BRACE_TOKEN = re.compile(r"\{[^{}]*\}")
 
 _ROWS = load_seed_rows()
 
@@ -135,4 +140,26 @@ def test_seed_requires_facts_vocabulary() -> None:
             assert fact in _KNOWN_REQUIRES_FACTS, (
                 f"{row['id']} requires_facts has unknown token {fact!r}; "
                 f"known vocabulary is {sorted(_KNOWN_REQUIRES_FACTS)}"
+            )
+
+
+def test_seed_every_brace_token_is_known_grammar() -> None:
+    # Every `{…}` a seed row carries must parse to a token the engine understands, or the draw
+    # would either surface a raw brace to an elder or silently drop the row. `_TOKEN` is the
+    # engine's own tokenizer, so this pins the seed to the exact grammar `render` implements.
+    for row in _ROWS:
+        for match in _BRACE_TOKEN.finditer(row["text"]):
+            token = match.group(0)
+            assert _TOKEN.fullmatch(token), (
+                f"{row['id']} has an unknown template token {token!r} the engine cannot render"
+            )
+
+
+def test_seed_era_clause_rows_have_age_bands() -> None:
+    # A row that renders `{era}` needs both age bounds; without them `era_range` returns None,
+    # the `[[…]]` clause drops, and the curated enrichment is silently lost on every journal.
+    for row in _ROWS:
+        if "{era}" in row["text"]:
+            assert row.get("era_min_age") is not None and row.get("era_max_age") is not None, (
+                f"{row['id']} uses {{era}} but is missing an age band"
             )

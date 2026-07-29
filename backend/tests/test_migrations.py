@@ -16,7 +16,7 @@ from test_models import EXPECTED_TABLES
 from alembic import command
 from evertold import db
 from evertold.config import get_settings
-from evertold.models import Base, Entry, Journal, Person
+from evertold.models import Base, Entry, Journal, Person, Prompt, PromptSource, PromptState
 from evertold.sync.revision import soft_delete
 
 
@@ -279,18 +279,21 @@ def test_fts_rowid_reuse_after_delete_has_no_cross_contamination(
 
 
 def test_life_fact_role_status_round_trips(migrated_engine: sa.Engine) -> None:
-    """The phase-3 additive migration reverses cleanly: head -> downgrade -1 -> head.
+    """The phase-3 additive migration reverses cleanly: head -> its parent -> head.
 
     Additive columns (`role`, `status`, `suggested_by_person_id`) must both appear on the way
-    up and vanish on the way down with no error, honouring the reversibility invariant."""
+    up and vanish on the way down with no error, honouring the reversibility invariant.
+    Anchored to the revision *before* phase 3 (`819bec268b5c`) rather than a relative `-1`, so a
+    later head migration (phase 5's `f3a9c1d84b27` is one) does not silently retarget the step."""
     added = {"role", "status", "suggested_by_person_id"}
+    before_life_fact_columns = "819bec268b5c"
 
     columns = {c["name"] for c in sa.inspect(migrated_engine).get_columns("life_fact")}
     assert added <= columns
 
     cfg = _alembic_config()
     db.reset_engine()
-    command.downgrade(cfg, "-1")
+    command.downgrade(cfg, before_life_fact_columns)
     engine = db.get_engine()
     assert added & {c["name"] for c in sa.inspect(engine).get_columns("life_fact")} == set()
     db.reset_engine()
@@ -336,3 +339,109 @@ def test_run_migrations_isolates_sequential_data_dirs(
 
     assert (dir_a / "evertold.db").exists()
     assert (dir_b / "evertold.db").exists()
+
+
+def _seed_template_parent(session: Session) -> Prompt:
+    """A minimal `state='template'` fan-out parent, for the phase-5 CHECK/downgrade tests."""
+    person = Person(display_name="Nan")
+    session.add(person)
+    session.flush()
+    journal = Journal(journaler_person_id=person.id, title="J")
+    session.add(journal)
+    session.flush()
+    parent = Prompt(
+        journal_id=journal.id,
+        source=PromptSource.custom,
+        state=PromptState.template,
+        template_text="Tell me about {each sibling}.",
+        rendered_text="Tell me about {each sibling}.",
+        position=0,
+    )
+    session.add(parent)
+    session.commit()
+    return parent
+
+
+def test_migration_adds_template_state(migrated_engine: sa.Engine) -> None:
+    """The rewritten state CHECK admits the new `template` value: a fan-out parent inserts."""
+    with db.session_scope() as session:
+        parent = _seed_template_parent(session)
+        assert parent.state is PromptState.template
+        stored = session.execute(
+            sa.text("SELECT state FROM prompt WHERE id = :id"), {"id": parent.id}
+        ).scalar_one()
+    assert stored == "template"
+
+
+def test_migration_downgrade_refuses_with_template_rows(migrated_engine: sa.Engine) -> None:
+    """Downgrading with a fan-out parent present must fail loudly, never mutate a Journaler's
+    rows to fit the restored five-value CHECK."""
+    with db.session_scope() as session:
+        _seed_template_parent(session)
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    with pytest.raises(RuntimeError, match="template"):
+        command.downgrade(cfg, "-1")
+
+
+def test_migration_round_trips_when_clean(migrated_engine: sa.Engine) -> None:
+    """With no `template` rows, the fan-out migration reverses and re-applies with no error."""
+    cfg = _alembic_config()
+    db.reset_engine()
+
+    command.downgrade(cfg, "-1")
+    engine = db.get_engine()
+    cols = {c["name"] for c in sa.inspect(engine).get_columns("prompt")}
+    assert "source_fact_id" not in cols and "render_context" not in cols
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    cols = {c["name"] for c in sa.inspect(engine).get_columns("prompt")}
+    assert "source_fact_id" in cols and "render_context" in cols
+
+
+def test_migration_check_rejects_invalid_state(migrated_engine: sa.Engine) -> None:
+    """The rewritten CHECK still enumerates every legal value: a state string outside the
+    six admitted values is refused at the database layer (raw SQL, bypassing the ORM's own
+    `enum_type(validate_strings=True)` guard), not silently admitted by a widened comparison."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan")
+        session.add(person)
+        session.flush()
+        journal = Journal(journaler_person_id=person.id, title="J")
+        session.add(journal)
+        session.flush()
+        prompt = Prompt(
+            journal_id=journal.id,
+            source=PromptSource.custom,
+            state=PromptState.pile,
+            template_text="x",
+            rendered_text="x",
+            position=0,
+        )
+        session.add(prompt)
+        session.commit()
+        prompt_id = prompt.id
+
+    with db.session_scope() as session, pytest.raises(sa.exc.IntegrityError):
+        session.execute(
+            sa.text("UPDATE prompt SET state = 'bogus' WHERE id = :id"), {"id": prompt_id}
+        )
+        session.commit()
+
+
+def test_migration_downgrade_drops_source_fact_index_and_fk(migrated_engine: sa.Engine) -> None:
+    """The downgrade must undo the batch-alter additions completely, not just the two columns
+    `test_migration_round_trips_when_clean` checks -- a left-behind index or FK would silently
+    diverge from the restored (pre-phase-5) model on the next `compare_metadata` run."""
+    cfg = _alembic_config()
+    db.reset_engine()
+
+    command.downgrade(cfg, "-1")
+    engine = db.get_engine()
+    indexes = {ix["name"] for ix in sa.inspect(engine).get_indexes("prompt")}
+    fks = {fk["name"] for fk in sa.inspect(engine).get_foreign_keys("prompt")}
+    assert "ix_prompt_source_fact_id" not in indexes
+    assert "fk_prompt_source_fact_id" not in fks
