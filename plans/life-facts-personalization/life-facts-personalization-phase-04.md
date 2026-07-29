@@ -1,5 +1,38 @@
 # Plan: Life facts & personalization — Phase 4: Life-fact offline sync
 
+## Notes for future plans (from phase 3)
+
+- **The singleton is "one live *confirmed* holder per role", and it is enforced in the service,
+  not the schema.** `_resolve_upsert_target` and `_confirmed_role_holder` both filter
+  `status == confirmed`, so a Viewer's `suggested` role fact never occupies the slot (it can't
+  block or be silently overwritten by a Journaler upsert). **Phase 4's `_apply_fact_op` must
+  route through `facts.service.upsert_fact` / `suggest_fact` / `confirm_fact`** — never write a
+  `LifeFact` row directly — or the singleton, name/year, and authority guards are all skipped.
+- **`update_fact` and `confirm_fact` now raise `ConflictStateError` when a role is already
+  held** (QA-found: both previously bypassed the dedup that lived only in `upsert_fact`). A sync
+  op that would create a second `self`/`hometown` therefore surfaces as a **conflict/rejected**
+  op, not a silent duplicate. Map it like every other `ConflictStateError` in the push loop.
+- **`fact_id` passthrough exists on `upsert_fact` and `suggest_fact`** (client-minted UUIDv7,
+  mirroring `compose_custom`'s `prompt_id`) so an offline row keeps one identity. **Known gap,
+  documented by a test, deferred to this phase's design:** `_resolve_upsert_target`'s `fact_id`
+  branch has **no `deleted_at` filter**, so an upsert naming a *trashed* fact's id updates its
+  content but leaves `deleted_at` set — the write "succeeds" yet the fact stays invisible. Decide
+  deliberately whether a sync upsert on a tombstoned id restores, rejects, or forks; do not
+  assume `fact_id` upserts land on a live-or-fresh row. See
+  `test_upsert_with_fact_id_of_trashed_row_revives_content_without_clearing_tombstone`.
+- **Suggestions sync but never personalize.** `LifeFactStatus` is `confirmed | suggested`;
+  `build_context` (phase 1) excludes `suggested`, and `confirmed_facts()` is the only input the
+  engine should ever get. A pulled `suggested` fact belongs in the client mirror (the Steward's
+  inbox reads it) but must not feed a preview.
+- **A grant-holding Viewer gets 403, not 404, on the journaler-only direct create/patch/confirm
+  routes** — the plan-3 table pencilled 404, corrected to match the project's `_require_journaler`
+  oracle (can-see-but-cannot-write → 403; a stranger with no grant → 404). The Viewer's only write
+  door is `POST /journals/{id}/facts/suggest`, guarded by `_require_reader` (grant → 404 for none).
+  Phase 4's push path is journaler-scoped like the prompt path, so a Viewer suggestion must not be
+  routed through the outbox as the journaler.
+- **Migration head is now `d7e2a9c4b1f0`** (`down_revision = 819bec268b5c`). Phase 5's
+  `PromptState.template` / provenance migration chains from it.
+
 ## Phase Context
 
 Phase 4 of 8. Phase 3 landed the `life_fact` columns, `facts/service.py`, and the REST surface.

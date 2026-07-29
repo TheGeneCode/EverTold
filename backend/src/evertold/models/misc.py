@@ -28,18 +28,44 @@ class Relation(StrEnum):
     other = "other"
 
 
+class LifeFactStatus(StrEnum):
+    """Whether a fact may personalize prompts yet.
+
+    A Viewer can *suggest* ("I think Nan's sister was called Ruth") but only the Journaler or
+    the Steward can confirm. Unconfirmed facts sync so they can be reviewed, but
+    `prompts.facts.build_context` excludes them, so a well-meant guess never rewrites what an
+    elder is asked.
+    """
+
+    confirmed = "confirmed"
+    suggested = "suggested"
+
+
 class LifeFact(SyncMixin, Base):
     __tablename__ = "life_fact"
 
     journal_id: Mapped[str] = mapped_column(ForeignKey("journal.id"), nullable=False, index=True)
     kind: Mapped[LifeFactKind] = mapped_column(enum_type(LifeFactKind), nullable=False)
     relation: Mapped[Relation | None] = mapped_column(enum_type(Relation), nullable=True)
+    # Singleton slot key: "self" (the Journaler) or "hometown". Deliberately a plain
+    # indexed String rather than an enum with a CHECK — the legal set is validated in
+    # `facts/service.py`, and adding a future slot must not require a SQLite table rebuild.
+    role: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     birth_year: Mapped[int | None] = mapped_column()
     death_year: Mapped[int | None] = mapped_column()
     start_year: Mapped[int | None] = mapped_column()
     end_year: Mapped[int | None] = mapped_column()
     details: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False, default=dict)
+    status: Mapped[LifeFactStatus] = mapped_column(
+        enum_type(LifeFactStatus),
+        nullable=False,
+        default=LifeFactStatus.confirmed,
+        server_default=LifeFactStatus.confirmed.value,
+    )
+    # Who proposed it, when it arrived as a suggestion. Kept after confirmation so the
+    # Steward can see a fact came from a family member rather than the elder.
+    suggested_by_person_id: Mapped[str | None] = mapped_column(ForeignKey("person.id"))
 
 
 class Notification(Base):

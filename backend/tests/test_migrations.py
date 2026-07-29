@@ -278,6 +278,28 @@ def test_fts_rowid_reuse_after_delete_has_no_cross_contamination(
         assert _fts_matches(session, "carousel") == 1
 
 
+def test_life_fact_role_status_round_trips(migrated_engine: sa.Engine) -> None:
+    """The phase-3 additive migration reverses cleanly: head -> downgrade -1 -> head.
+
+    Additive columns (`role`, `status`, `suggested_by_person_id`) must both appear on the way
+    up and vanish on the way down with no error, honouring the reversibility invariant."""
+    added = {"role", "status", "suggested_by_person_id"}
+
+    columns = {c["name"] for c in sa.inspect(migrated_engine).get_columns("life_fact")}
+    assert added <= columns
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "-1")
+    engine = db.get_engine()
+    assert added & {c["name"] for c in sa.inspect(engine).get_columns("life_fact")} == set()
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    assert added <= {c["name"] for c in sa.inspect(engine).get_columns("life_fact")}
+
+
 def test_run_migrations_isolates_sequential_data_dirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
