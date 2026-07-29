@@ -3,7 +3,7 @@ import { uuidv7 } from '$lib/sync/ids';
 
 export interface EnqueueInput {
 	/** Defaults to `'entry'` so existing callers are untouched. */
-	entity?: 'entry' | 'prompt';
+	entity?: 'entry' | 'prompt' | 'fact';
 	entity_id: string;
 	action: OutboxAction;
 	payload: Record<string, unknown>;

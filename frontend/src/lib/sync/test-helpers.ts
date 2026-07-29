@@ -1,4 +1,5 @@
 import type { Entry } from '$lib/api/entries';
+import type { LifeFact } from '$lib/api/facts';
 import type { Prompt } from '$lib/api/prompts';
 import { EvertoldDb } from '$lib/sync/db';
 
@@ -33,6 +34,30 @@ export function makeEntry(overrides: Partial<Entry> = {}): Entry {
 		era_label: null,
 		answered_prompt_id: null,
 		conflict_of_entry_id: null,
+		created_at: '2026-01-01T00:00:00Z',
+		updated_at: '2026-01-01T00:00:00Z',
+		deleted_at: null,
+		rev: 1,
+		...overrides
+	};
+}
+
+/** A wire-shaped life fact with sane defaults; override only what the assertion cares about. */
+export function makeFact(overrides: Partial<LifeFact> = {}): LifeFact {
+	return {
+		id: 'fact-1',
+		journal_id: 'journal-1',
+		kind: 'person',
+		role: null,
+		relation: null,
+		name: 'Ruth',
+		birth_year: null,
+		death_year: null,
+		start_year: null,
+		end_year: null,
+		details: {},
+		status: 'confirmed',
+		suggested_by_person_id: null,
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
 		deleted_at: null,

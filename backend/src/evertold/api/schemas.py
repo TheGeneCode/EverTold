@@ -532,10 +532,12 @@ class SyncPullIn(BaseModel):
 class SyncPullOut(BaseModel):
     entries: list[EntryOut]
     prompts: list[PromptOut]
+    facts: list[LifeFactOut]
     # Split by entity rather than one list carrying an `entity` tag: it makes each side of
     # the client's mirror-apply pass a plain iteration, not a filter.
     entry_tombstones: list[TombstoneOut]
     prompt_tombstones: list[TombstoneOut]
+    fact_tombstones: list[TombstoneOut]
     # The highest rev the client may now claim to hold. Never advanced past a row that
     # was cut by the limit, or the skipped rows would be invisible forever.
     new_cursor: int
@@ -546,6 +548,7 @@ class SyncPullOut(BaseModel):
 # a malformed-but-well-typed op must not take the rest of the batch down with it):
 #   entry:  create, update, publish, trash, restore, set_visibility
 #   prompt: create, skip, snooze, reorder, answer, retire
+#   fact:   create, update, trash, restore, confirm
 SyncAction = Literal[
     "create",
     "update",
@@ -558,6 +561,7 @@ SyncAction = Literal[
     "reorder",
     "answer",
     "retire",
+    "confirm",
 ]
 
 
@@ -565,7 +569,7 @@ class SyncOpIn(BaseModel):
     """One client intent. `op_id` is the idempotency key and is never server-generated."""
 
     op_id: str = Field(min_length=1, max_length=36)
-    entity: Literal["entry", "prompt"]
+    entity: Literal["entry", "prompt", "fact"]
     action: SyncAction
     # Client-minted UUIDv7 (see models/base.py:new_id). Required for every action including
     # `create`, so an offline row has a stable identity from the first keystroke.
@@ -594,12 +598,13 @@ class SyncOpResult(BaseModel):
     op_id: str
     status: Literal["applied", "duplicate", "conflict", "rejected"]
     # The authoritative server row after the op. Present for every status except a
-    # `rejected` op whose target does not exist. Exactly one of `entry`/`prompt` is set,
-    # matching the op's `entity`.
+    # `rejected` op whose target does not exist. Exactly one of `entry`/`prompt`/`fact` is
+    # set, matching the op's `entity`.
     entry: EntryOut | None = None
     # Only on `conflict`: the private draft copy holding the losing text.
     conflict_entry: EntryOut | None = None
     prompt: PromptOut | None = None
+    fact: LifeFactOut | None = None
     # Only on `rejected`: plain-language copy, logged client-side, never shown as a dialog.
     detail: str | None = None
 

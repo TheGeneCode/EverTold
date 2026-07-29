@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from evertold.api.schemas import (
     EntryOut,
+    LifeFactOut,
     PromptOut,
     SyncOpResult,
     SyncPullIn,
@@ -32,8 +33,10 @@ def pull(payload: SyncPullIn, current: CurrentPersonDep, db: SessionDep) -> Sync
     return SyncPullOut(
         entries=[EntryOut.model_validate(entry) for entry in page.entries],
         prompts=[PromptOut.model_validate(prompt) for prompt in page.prompts],
+        facts=[LifeFactOut.model_validate(fact) for fact in page.facts],
         entry_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.entry_tombstones],
         prompt_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.prompt_tombstones],
+        fact_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.fact_tombstones],
         new_cursor=page.new_cursor,
         has_more=page.has_more,
     )
@@ -51,6 +54,7 @@ def push(payload: SyncPushIn, current: CurrentPersonDep, db: SessionDep) -> Sync
                 prompt=(
                     None if outcome.prompt is None else PromptOut.model_validate(outcome.prompt)
                 ),
+                fact=None if outcome.fact is None else LifeFactOut.model_validate(outcome.fact),
                 conflict_entry=(
                     None
                     if outcome.conflict_entry is None

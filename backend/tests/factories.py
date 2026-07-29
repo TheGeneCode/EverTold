@@ -21,12 +21,16 @@ from evertold.models import (
     Grant,
     GrantRole,
     Journal,
+    LifeFact,
+    LifeFactKind,
+    LifeFactStatus,
     LinkPurpose,
     LinkToken,
     Person,
     Prompt,
     PromptSource,
     PromptState,
+    Relation,
     ReservoirPrompt,
     Visibility,
 )
@@ -171,6 +175,35 @@ def make_prompt(
     session.add(prompt)
     session.commit()
     return prompt
+
+
+def make_life_fact(
+    session: Session,
+    journal: Journal,
+    *,
+    kind: LifeFactKind = LifeFactKind.person,
+    name: str = "Someone",
+    role: str | None = None,
+    relation: Relation | None = None,
+    birth_year: int | None = None,
+    status: LifeFactStatus = LifeFactStatus.confirmed,
+    suggested_by: Person | None = None,
+) -> LifeFact:
+    """A journal-scoped life fact in any status. Seeds the row directly so a test can pin a
+    `suggested` fact (the Viewer-suggest path) without walking the whole grant flow."""
+    fact = LifeFact(
+        journal_id=journal.id,
+        kind=kind,
+        name=name,
+        role=role,
+        relation=relation,
+        birth_year=birth_year,
+        status=status,
+        suggested_by_person_id=suggested_by.id if suggested_by is not None else None,
+    )
+    session.add(fact)
+    session.commit()
+    return fact
 
 
 def share_entry(

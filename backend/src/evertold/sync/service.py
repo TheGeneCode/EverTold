@@ -15,9 +15,21 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.facts import service as facts_service
 from evertold.journals import service
 from evertold.journals.visibility import visible_entry_filter
-from evertold.models import Entry, Grant, Journal, OccurredPrecision, Prompt, SyncOp, Visibility
+from evertold.models import (
+    Entry,
+    Grant,
+    Journal,
+    LifeFact,
+    LifeFactKind,
+    OccurredPrecision,
+    Prompt,
+    Relation,
+    SyncOp,
+    Visibility,
+)
 from evertold.prompts import service as prompts_service
 
 logger = logging.getLogger(__name__)
@@ -47,36 +59,40 @@ class Tombstone:
 
 @dataclass(frozen=True)
 class PullPage:
-    """One rev-ordered page of the merged entry/prompt stream."""
+    """One rev-ordered page of the merged entry/prompt/fact stream."""
 
     entries: list[Entry]
     prompts: list[Prompt]
+    facts: list[LifeFact]
     entry_tombstones: list[Tombstone]
     prompt_tombstones: list[Tombstone]
+    fact_tombstones: list[Tombstone]
     new_cursor: int
     has_more: bool
 
 
 def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200) -> PullPage:
-    """Rows with `rev > cursor` across entries and prompts, merged into one rev-ordered page.
+    """Rows with `rev > cursor` across entries, prompts and facts, merged into one page.
 
-    `rev` is a single global counter (ARCHITECTURE.md), so one cursor watermark can page both
-    tables as long as they are paged *together*: each is fetched separately (`limit + 1` rows,
-    ordered by rev), the two results are tagged with their kind and merged by rev, and only
-    then trimmed to `limit`. Paging them as two independently-cursored queries would let each
-    stop at a different rev, and any row between the two stopping points would be skipped by
-    the next cursor and never seen again — the same reasoning that keeps the entry-only pull
-    to one query, extended across tables instead of within one.
+    `rev` is a single global counter (ARCHITECTURE.md), so one cursor watermark can page all
+    three tables as long as they are paged *together*: each is fetched separately (`limit + 1`
+    rows, ordered by rev), the three results are tagged with their kind and merged by rev, and
+    only then trimmed to `limit`. Paging them as independently-cursored queries would let each
+    stop at a different rev, and any row between the stopping points would be skipped by the
+    next cursor and never seen again — the same reasoning that keeps the entry-only pull to one
+    query, extended across tables instead of within one.
 
     `limit + 1` is fetched from each table so truncation is detectable across the merged set;
     `new_cursor` is then pinned to the last row actually returned, never to a row that was cut.
 
     Entries are scoped to every journal the caller can reach (journaler or grant) and
-    partitioned by `visible_entry_filter`, unchanged from the entry-only pull. Prompts pull
-    **Journaler-only** — a caller only ever sees prompts in journals they write — so the only
-    prompt partition is retirement: a live prompt is `deleted_at is None`, a retired one is a
-    tombstone, even for the Journaler who owns it (unlike entries, prompts carry no client-
-    visible 30-day trash view yet, so there is no asymmetric "show me my own trash" case).
+    partitioned by `visible_entry_filter`, unchanged from the entry-only pull. Prompts and
+    facts pull **Journaler-only** — a caller only ever sees prompts and facts in journals they
+    write — so the only partition for either is retirement: a live row is `deleted_at is None`,
+    a retired one is a tombstone, even for the Journaler who owns it. Unconfirmed *suggestions*
+    are sent live (not tombstoned) so the Journaler can review them; the client's own
+    `buildContext` filters `status === 'confirmed'` just as the server does, so a suggestion in
+    the mirror never personalizes a prompt.
     """
     entry_rows = list(
         session.execute(
@@ -95,19 +111,31 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
             .limit(limit + 1)
         ).scalars()
     )
+    fact_rows = list(
+        session.execute(
+            sa.select(LifeFact)
+            .join(Journal, Journal.id == LifeFact.journal_id)
+            .where(LifeFact.rev > cursor, Journal.journaler_person_id == person_id)
+            .order_by(LifeFact.rev)
+            .limit(limit + 1)
+        ).scalars()
+    )
 
-    tagged: list[tuple[str, Entry | Prompt]] = [("entry", row) for row in entry_rows] + [
-        ("prompt", row) for row in prompt_rows
-    ]
+    tagged: list[tuple[str, Entry | Prompt | LifeFact]] = (
+        [("entry", row) for row in entry_rows]
+        + [("prompt", row) for row in prompt_rows]
+        + [("fact", row) for row in fact_rows]
+    )
     tagged.sort(key=lambda item: item[1].rev)
     has_more = len(tagged) > limit
     page = tagged[:limit]
     if not page:
-        return PullPage([], [], [], [], cursor, False)
+        return PullPage([], [], [], [], [], [], cursor, False)
 
     new_cursor = page[-1][1].rev
     page_entries = [row for kind, row in page if kind == "entry"]
     page_prompts = [row for kind, row in page if kind == "prompt"]
+    page_facts = [row for kind, row in page if kind == "fact"]
 
     # Re-run the predicate over just this page rather than as a second full query: the set
     # is already bounded by `limit`, and one ordering query per table is what keeps the
@@ -130,11 +158,18 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
         Tombstone(row.id, row.rev) for row in page_prompts if row.deleted_at is not None
     ]
 
+    live_facts = [row for row in page_facts if row.deleted_at is None]
+    fact_tombstones = [
+        Tombstone(row.id, row.rev) for row in page_facts if row.deleted_at is not None
+    ]
+
     return PullPage(
         entries=live_entries,
         prompts=live_prompts,
+        facts=live_facts,
         entry_tombstones=entry_tombstones,
         prompt_tombstones=prompt_tombstones,
+        fact_tombstones=fact_tombstones,
         new_cursor=new_cursor,
         has_more=has_more,
     )
@@ -170,6 +205,34 @@ _NON_NULLABLE = frozenset({"body", "occurred_precision"})
 # `SyncAction` literal).
 _ENTRY_ACTIONS = frozenset({"create", "update", "publish", "trash", "restore", "set_visibility"})
 _PROMPT_ACTIONS = frozenset({"create", "skip", "snooze", "reorder", "answer", "retire"})
+# `suggest` is deliberately absent: only Viewers suggest and only Journalers push, so a
+# `suggest` op could never be legal on this path (see the plan's Approach section).
+_FACT_ACTIONS = frozenset({"create", "update", "trash", "restore", "confirm"})
+
+# Fact payload coercions. Kept fact-specific rather than folded into `_coerce`/`_ENUM_FIELDS`
+# because facts carry their own enums and a year field that must reject a JSON boolean.
+_FACT_ENUM_FIELDS: dict[str, type[StrEnum]] = {"kind": LifeFactKind, "relation": Relation}
+_FACT_YEAR_FIELDS = frozenset({"birth_year", "death_year", "start_year", "end_year"})
+_FACT_TEXT_FIELDS = frozenset({"name", "role"})
+# Everything `create` may hand `upsert_fact` beyond the separately-guarded `name`.
+_FACT_CREATE_FIELDS = frozenset(
+    {"kind", "role", "relation", "birth_year", "death_year", "start_year", "end_year", "details"}
+)
+# Everything `update` may patch. Matches `facts.service._PATCHABLE_FIELDS`, which rejects any
+# key outside it — so coercing against the same set keeps the two in lockstep.
+_FACT_PATCH_FIELDS = frozenset(
+    {
+        "kind",
+        "name",
+        "role",
+        "relation",
+        "birth_year",
+        "death_year",
+        "start_year",
+        "end_year",
+        "details",
+    }
+)
 
 _REJECTABLE = (
     service.NotFoundError,
@@ -192,12 +255,13 @@ class OpPayloadError(ValueError):
 class OpOutcome:
     """What one op did, before the router turns it into a `SyncOpResult`.
 
-    Exactly one of `entry`/`prompt` is ever set, matching the op's `entity`.
+    Exactly one of `entry`/`prompt`/`fact` is ever set, matching the op's `entity`.
     """
 
     status: str
     entry: Entry | None = None
     prompt: Prompt | None = None
+    fact: LifeFact | None = None
     conflict_entry: Entry | None = None
     detail: str | None = None
 
@@ -229,6 +293,41 @@ def _coerce(payload: dict[str, Any], keys: frozenset[str]) -> dict[str, Any]:
                 fields[key] = value
         except (TypeError, ValueError) as exc:
             raise OpPayloadError(f"We couldn't read the '{key}' field.") from exc
+    return fields
+
+
+def _coerce_fact(payload: dict[str, Any], keys: frozenset[str]) -> dict[str, Any]:
+    """Fact twin of `_coerce`: keep the keys this action may set, convert JSON scalars.
+
+    A year field must reject a JSON boolean explicitly — `isinstance(True, int)` is `True` in
+    Python, so a bare int check would silently store `true` as the year 1. Enums are coerced
+    through their type (an unknown value raises), and `name`/`role` must arrive as strings.
+    """
+    fields: dict[str, Any] = {}
+    for key, value in payload.items():
+        if key not in keys:
+            continue
+        if value is None:
+            fields[key] = None
+        elif key in _FACT_ENUM_FIELDS:
+            try:
+                fields[key] = _FACT_ENUM_FIELDS[key](value)
+            except (TypeError, ValueError) as exc:
+                raise OpPayloadError(f"We couldn't read the '{key}' field.") from exc
+        elif key in _FACT_YEAR_FIELDS:
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise OpPayloadError(f"We couldn't read the '{key}' field.")
+            fields[key] = value
+        elif key in _FACT_TEXT_FIELDS:
+            if not isinstance(value, str):
+                raise OpPayloadError(f"We couldn't read the '{key}' field.")
+            fields[key] = value
+        elif key == "details":
+            if not isinstance(value, dict):
+                raise OpPayloadError("We couldn't read that detail.")
+            fields[key] = value
+        else:
+            fields[key] = value
     return fields
 
 
@@ -345,12 +444,90 @@ def _apply_prompt_op(session: Session, person_id: str, op: Any) -> OpOutcome:
     return OpOutcome("applied", prompt=result)
 
 
+def _visible_fact_or_none(session: Session, person_id: str, fact_id: str) -> LifeFact | None:
+    """The caller's own view of a fact, or nothing — the fact twin of `_visible_prompt_or_none`.
+
+    Facts pull Journaler-only (see `pull`), so "visible" means "this journal's Journaler"; a
+    viewer replaying a fact op id, or a client that minted an id already taken by another
+    journal's fact, must get nothing back rather than a leak.
+    """
+    fact = session.get(LifeFact, fact_id)
+    if fact is None:
+        return None
+    try:
+        service._require_journaler(session, person_id, fact.journal_id)
+    except (service.NotFoundError, service.ForbiddenError):
+        return None
+    return fact
+
+
+def _apply_fact_op(session: Session, person_id: str, op: Any) -> OpOutcome:
+    """Dispatch one fact op onto `facts.service`. The fact half of `_apply_one`.
+
+    Every write routes through the fact service (never a raw `LifeFact`), so the singleton
+    `role` guard, the name/year sanity checks, and the journaler-only rule all apply here
+    exactly as they do on the REST path. Every non-create action derives its `journal_id` from
+    the row rather than trusting the payload, mirroring the entry and prompt paths.
+    """
+    if op.action == "create":
+        # A create whose row already exists is a replay whose ledger row was lost, mirroring
+        # the entry/prompt create guards.
+        if session.get(LifeFact, op.entity_id) is not None:
+            existing = _visible_fact_or_none(session, person_id, op.entity_id)
+            if existing is None:
+                # The id is taken by a fact this caller cannot see (another journal's). Echoing
+                # it back would leak it; a UUIDv7 collision is not a real case.
+                return OpOutcome("rejected", detail="We couldn't save that detail.")
+            return OpOutcome("duplicate", fact=existing)
+        journal_id = op.payload.get("journal_id")
+        kind = op.payload.get("kind")
+        name = op.payload.get("name")
+        if not (isinstance(journal_id, str) and isinstance(name, str) and isinstance(kind, str)):
+            return OpOutcome("rejected", detail="We couldn't read that detail.")
+        fact = facts_service.upsert_fact(
+            session,
+            person_id,
+            journal_id,
+            name=name,
+            fact_id=op.entity_id,
+            **_coerce_fact(op.payload, _FACT_CREATE_FIELDS),
+        )
+        return OpOutcome("applied", fact=fact)
+
+    fact = session.get(LifeFact, op.entity_id)
+    if fact is None:
+        raise service.NotFoundError("We couldn't find that detail.")
+    journal_id = fact.journal_id
+
+    if op.action == "update":
+        result = facts_service.update_fact(
+            session,
+            person_id,
+            journal_id,
+            op.entity_id,
+            fields=_coerce_fact(op.payload, _FACT_PATCH_FIELDS),
+        )
+    elif op.action == "trash":
+        result = facts_service.trash_fact(session, person_id, journal_id, op.entity_id)
+    elif op.action == "restore":
+        result = facts_service.restore_fact(session, person_id, journal_id, op.entity_id)
+    else:  # "confirm" — the only action left once _apply_one's _FACT_ACTIONS guard applies
+        result = facts_service.confirm_fact(session, person_id, journal_id, op.entity_id)
+
+    return OpOutcome("applied", fact=result)
+
+
 def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
     """Dispatch one op onto the shared service layer. Caller owns the SyncOp ledger row."""
     if op.entity == "prompt":
         if op.action not in _PROMPT_ACTIONS:
             return OpOutcome("rejected", detail="That isn't something we can do to a question.")
         return _apply_prompt_op(session, person_id, op)
+
+    if op.entity == "fact":
+        if op.action not in _FACT_ACTIONS:
+            return OpOutcome("rejected", detail="That isn't something we can do to a detail.")
+        return _apply_fact_op(session, person_id, op)
 
     if op.action not in _ENTRY_ACTIONS:
         return OpOutcome("rejected", detail="That isn't something we can do to an entry.")
@@ -441,6 +618,9 @@ def push(
             if op.entity == "prompt":
                 known_prompt = _visible_prompt_or_none(session, person_id, op.entity_id)
                 outcomes.append(OpOutcome("duplicate", prompt=known_prompt))
+            elif op.entity == "fact":
+                known_fact = _visible_fact_or_none(session, person_id, op.entity_id)
+                outcomes.append(OpOutcome("duplicate", fact=known_fact))
             else:
                 outcomes.append(
                     OpOutcome("duplicate", entry=_visible_or_none(session, person_id, op.entity_id))

@@ -354,8 +354,10 @@ def test_pull_empty_when_already_caught_up(
     assert page == {
         "entries": [],
         "prompts": [],
+        "facts": [],
         "entry_tombstones": [],
         "prompt_tombstones": [],
+        "fact_tombstones": [],
         "new_cursor": caught_up["new_cursor"],
         "has_more": False,
     }

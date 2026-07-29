@@ -310,23 +310,28 @@ everything"; `limit` is 1–1000, default 200) and answers:
 {
   "entries": [{ "id": "…", "body": "…", "rev": 42, "…": "…" }],
   "prompts": [{ "id": "…", "state": "offered", "rev": 44, "…": "…" }],
+  "facts": [{ "id": "…", "role": "self", "birth_year": 1942, "rev": 46, "…": "…" }],
   "entry_tombstones": [{ "id": "…", "rev": 43 }],
   "prompt_tombstones": [{ "id": "…", "rev": 45 }],
-  "new_cursor": 45,
+  "fact_tombstones": [{ "id": "…", "rev": 47 }],
+  "new_cursor": 47,
   "has_more": false
 }
 ```
 
-Entries and prompts share one global `rev` sequence, fetched and merged in rev order so the
-cursor can never skew between the two and skip a row. Prompts pull **Journaler-only** — a
-Viewer's `prompts` and `prompt_tombstones` are always empty.
+Entries, prompts and facts share one global `rev` sequence, fetched and merged in rev order
+so the cursor can never skew between them and skip a row. Prompts *and* facts pull
+**Journaler-only** — a Viewer's `prompts`, `facts`, and their tombstones are always empty.
+Unconfirmed life-fact suggestions arrive **live** (not as tombstones) so the Journaler can
+review them; the client filters `status === 'confirmed'` before a fact personalizes a prompt,
+exactly as the server does.
 
 A **tombstone means "drop this id from your mirror"** — the row was trashed/retired *or* it
 is no longer visible to you (the Journaler made an entry private). It carries an id and a
-rev, never any content. Entry and prompt tombstones arrive as two separate lists
-(`entry_tombstones`, `prompt_tombstones`) rather than one tagged list. Keep pulling with the
-returned `new_cursor` while `has_more` is true; `new_cursor` never advances past a row that
-the limit cut off, so no rev is ever skipped.
+rev, never any content. Entry, prompt, and fact tombstones arrive as three separate lists
+(`entry_tombstones`, `prompt_tombstones`, `fact_tombstones`) rather than one tagged list.
+Keep pulling with the returned `new_cursor` while `has_more` is true; `new_cursor` never
+advances past a row that the limit cut off, so no rev is ever skipped.
 
 **Push** takes a batch of at most 200 ops:
 
@@ -345,10 +350,12 @@ the limit cut off, so no rev is ever skipped.
 }
 ```
 
-- `entity` is `entry` or `prompt`.
+- `entity` is `entry`, `prompt`, or `fact`.
 - `action` for an `entry` op is one of `create | update | publish | trash | restore |
   set_visibility`; for a `prompt` op it's `create | skip | snooze | reorder | answer |
-  retire`. An action illegal for the op's entity (e.g. a `prompt` op with `publish`) comes
+  retire`; for a `fact` op it's `create | update | trash | restore | confirm` (`suggest` is
+  absent — only Viewers suggest, and only Journalers push, so it could never be a legal op
+  here). An action illegal for the op's entity (e.g. a `prompt` op with `publish`) comes
   back `rejected`, not a 422 — it must not take the rest of the batch down with it.
 - `op_id` is the **idempotency key** and is always client-minted. Every settled op is
   recorded in `sync_op` and the ledger is never purged, so replaying a push after a dropped
@@ -368,7 +375,7 @@ back the ops around it:
 
 | `status` | Meaning | Client action |
 |---|---|---|
-| `applied` | The op ran; `entry` or `prompt` (matching the op's entity) is the authoritative row | Update the mirror, drop the op |
+| `applied` | The op ran; `entry`, `prompt`, or `fact` (matching the op's entity) is the authoritative row | Update the mirror, drop the op |
 | `duplicate` | Already applied (replayed `op_id`, or the row already exists) | Drop the op |
 | `conflict` | `base_rev` did not match (entry `update` only); `entry` is the untouched winner and `conflict_entry` is your text, saved as a private draft | Drop the op, surface the conflict |
 | `rejected` | The op can never succeed (entry trashed, journal not yours, illegal action for the entity, unreadable payload); `detail` carries plain-language copy | Drop the op, log only — never a dialog |

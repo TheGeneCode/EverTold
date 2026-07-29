@@ -1,19 +1,24 @@
 import type { Entry } from '$lib/api/entries';
+import type { LifeFact } from '$lib/api/facts';
 import type { Prompt } from '$lib/api/prompts';
 import {
 	CURSOR_KEY,
 	type EvertoldDb,
 	type MirrorEntry,
+	type MirrorFact,
 	type MirrorPrompt,
 	toMirrorEntry,
+	toMirrorFact,
 	toMirrorPrompt
 } from '$lib/sync/db';
 
 export interface PullResponse {
 	entries: Entry[];
 	prompts: Prompt[];
+	facts: LifeFact[];
 	entry_tombstones: { id: string; rev: number }[];
 	prompt_tombstones: { id: string; rev: number }[];
+	fact_tombstones: { id: string; rev: number }[];
 	new_cursor: number;
 	has_more: boolean;
 }
@@ -42,7 +47,7 @@ export async function readCursor(db: EvertoldDb): Promise<number> {
  * harmless.
  */
 export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<void> {
-	await db.transaction('rw', db.entries, db.prompts, db.meta, async () => {
+	await db.transaction('rw', db.entries, db.prompts, db.facts, db.meta, async () => {
 		if (page.new_cursor < (await readCursor(db))) return;
 		if (page.entries.length > 0) {
 			await db.entries.bulkPut(page.entries.map(toMirrorEntry));
@@ -55,6 +60,12 @@ export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<voi
 		}
 		if (page.prompt_tombstones.length > 0) {
 			await db.prompts.bulkDelete(page.prompt_tombstones.map((stone) => stone.id));
+		}
+		if (page.facts.length > 0) {
+			await db.facts.bulkPut(page.facts.map(toMirrorFact));
+		}
+		if (page.fact_tombstones.length > 0) {
+			await db.facts.bulkDelete(page.fact_tombstones.map((stone) => stone.id));
 		}
 		await db.meta.put({ key: CURSOR_KEY, value: page.new_cursor });
 	});
@@ -71,6 +82,40 @@ export async function putEntry(db: EvertoldDb, entry: Entry): Promise<void> {
 /** Upsert a single prompt row the server just confirmed. Same contract as `putEntry`. */
 export async function putPrompt(db: EvertoldDb, prompt: Prompt): Promise<void> {
 	await db.prompts.put(toMirrorPrompt(prompt));
+}
+
+/** Upsert a single fact row the server just confirmed. Same contract as `putEntry`. */
+export async function putFact(db: EvertoldDb, fact: LifeFact): Promise<void> {
+	await db.facts.put(toMirrorFact(fact));
+}
+
+/**
+ * A journal's live facts, ordered role holders first, then by relation, then by name — the
+ * same ordering the server's `list_facts` uses, so a mirror list and a pulled list agree.
+ * Suggestions are included: the Steward's inbox reads them (they just cannot personalize).
+ */
+export async function listMirrorFacts(db: EvertoldDb, journalId: string): Promise<MirrorFact[]> {
+	const rows = await db.facts.where('journal_id').equals(journalId).toArray();
+	return rows
+		.filter((row) => row.is_deleted === 0)
+		.sort((a, b) => {
+			if ((a.role === null) !== (b.role === null)) return a.role === null ? 1 : -1;
+			const role = (a.role ?? '').localeCompare(b.role ?? '');
+			if (role !== 0) return role;
+			const relation = (a.relation ?? '').localeCompare(b.relation ?? '');
+			if (relation !== 0) return relation;
+			return a.name.localeCompare(b.name);
+		});
+}
+
+/**
+ * The only facts that may personalize a prompt: live and `confirmed`. Phase 7's preview
+ * builds its context from exactly this — a `suggested` fact in the mirror must never feed it,
+ * mirroring the server's `confirmed_facts`.
+ */
+export async function confirmedFacts(db: EvertoldDb, journalId: string): Promise<MirrorFact[]> {
+	const rows = await listMirrorFacts(db, journalId);
+	return rows.filter((row) => row.status === 'confirmed');
 }
 
 export const RESOLVED_CONFLICTS_KEY = 'resolved_conflicts';
@@ -125,6 +170,10 @@ export function getMirrorPrompt(
 	return db.prompts.get(promptId);
 }
 
+export function getMirrorFact(db: EvertoldDb, factId: string): Promise<MirrorFact | undefined> {
+	return db.facts.get(factId);
+}
+
 /**
  * The pile: prompts a Journaler can still be offered, custom questions first (a Journaler
  * wrote it on purpose, so it outranks the reservoir), then by `position` within that group.
@@ -168,9 +217,10 @@ export async function listConflicts(db: EvertoldDb, journalId: string): Promise<
  * wiping it would lose exactly the unsynced draft CLAUDE.md forbids losing.
  */
 export async function wipeMirror(db: EvertoldDb): Promise<void> {
-	await db.transaction('rw', db.entries, db.prompts, db.meta, async () => {
+	await db.transaction('rw', db.entries, db.prompts, db.facts, db.meta, async () => {
 		await db.entries.clear();
 		await db.prompts.clear();
+		await db.facts.clear();
 		await db.meta.delete(CURSOR_KEY);
 	});
 }

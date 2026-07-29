@@ -1,7 +1,9 @@
 import { request } from '$lib/api/client';
 
 export type PromptSource = 'reservoir' | 'custom' | 'followup';
-export type PromptState = 'pile' | 'offered' | 'answered' | 'skipped' | 'snoozed';
+// `template` is phase 5's fan-out parent state; modelled here first so the client never
+// pulls an unmodelled state before that phase's server value lands.
+export type PromptState = 'pile' | 'offered' | 'answered' | 'skipped' | 'snoozed' | 'template';
 
 /** Mirrors `PromptOut` in backend/src/evertold/api/schemas.py. */
 export interface Prompt {

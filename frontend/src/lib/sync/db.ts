@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { Entry } from '$lib/api/entries';
+import type { LifeFact } from '$lib/api/facts';
 import type { Prompt } from '$lib/api/prompts';
 
 /**
@@ -22,6 +23,11 @@ export interface MirrorPrompt extends Prompt {
 	is_deleted: 0 | 1;
 }
 
+/** A mirrored life fact: the wire shape plus the indexable `is_deleted` twin. */
+export interface MirrorFact extends LifeFact {
+	is_deleted: 0 | 1;
+}
+
 export type OutboxAction =
 	| 'create'
 	| 'update'
@@ -33,14 +39,15 @@ export type OutboxAction =
 	| 'snooze'
 	| 'reorder'
 	| 'answer'
-	| 'retire';
+	| 'retire'
+	| 'confirm';
 
 export interface OutboxOp {
 	/** Autoincrement. Push order, and what makes `update` -> `publish` stay in sequence. */
 	seq?: number;
 	/** The idempotency key the server ledgers in `sync_op`. Stable across every retry. */
 	op_id: string;
-	entity: 'entry' | 'prompt';
+	entity: 'entry' | 'prompt' | 'fact';
 	entity_id: string;
 	action: OutboxAction;
 	payload: Record<string, unknown>;
@@ -75,6 +82,7 @@ export class EvertoldDb extends Dexie {
 	outbox!: Table<OutboxOp, number>;
 	meta!: Table<MetaRow, string>;
 	prompts!: Table<MirrorPrompt, string>;
+	facts!: Table<MirrorFact, string>;
 
 	constructor(name = 'evertold') {
 		super(name);
@@ -88,6 +96,11 @@ export class EvertoldDb extends Dexie {
 		// Additive store — no upgrade function needed, and version(1) is left untouched.
 		this.version(2).stores({
 			prompts: 'id, journal_id, state, is_deleted, offered_at, position'
+		});
+		// Additive store, same reasoning as version(2): no upgrade function, earlier versions
+		// left untouched.
+		this.version(3).stores({
+			facts: 'id, journal_id, role, relation, status, is_deleted'
 		});
 	}
 }
@@ -109,5 +122,13 @@ export function toMirrorPrompt(prompt: Prompt): MirrorPrompt {
 	return {
 		...prompt,
 		is_deleted: prompt.deleted_at === null ? 0 : 1
+	};
+}
+
+/** Wire row -> mirror row, same reasoning as `toMirrorEntry`. */
+export function toMirrorFact(fact: LifeFact): MirrorFact {
+	return {
+		...fact,
+		is_deleted: fact.deleted_at === null ? 0 : 1
 	};
 }

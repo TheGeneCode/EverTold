@@ -1,7 +1,7 @@
 import { ApiError } from '$lib/api/client';
 import { syncPull, syncPush } from '$lib/sync/api';
 import { db as defaultDb, type EvertoldDb, type OutboxOp } from '$lib/sync/db';
-import { applyPull, putEntry, putPrompt, readCursor } from '$lib/sync/mirror';
+import { applyPull, putEntry, putFact, putPrompt, readCursor } from '$lib/sync/mirror';
 import { ack, claim, pendingCount, recordFailure } from '$lib/sync/outbox';
 
 export type SyncState = 'idle' | 'syncing' | 'offline';
@@ -110,6 +110,7 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 				// notice; putting it in the mirror here is what makes that possible.
 				if (result.conflict_entry !== null) await putEntry(db, result.conflict_entry);
 				if (result.prompt !== null) await putPrompt(db, result.prompt);
+				if (result.fact !== null) await putFact(db, result.fact);
 			}
 
 			// Deliberately no "short batch means drained" shortcut: the editor enqueues while

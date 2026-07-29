@@ -24,8 +24,10 @@ function page(over: Partial<PullResponse> = {}): PullResponse {
 	return {
 		entries: [],
 		prompts: [],
+		facts: [],
 		entry_tombstones: [],
 		prompt_tombstones: [],
+		fact_tombstones: [],
 		new_cursor: 0,
 		has_more: false,
 		...over
@@ -39,6 +41,7 @@ function result(opId: string, over: Partial<OpResult> = {}): OpResult {
 		entry: null,
 		conflict_entry: null,
 		prompt: null,
+		fact: null,
 		detail: null
 	};
 	return { ...base, ...over };
