@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { signInAsNewJournaler, writeBody } from './journaler';
-import { uniqueName } from './steward';
+import { createJournaler, signInAsSteward, uniqueName } from './steward';
 import { strings } from '../src/lib/strings';
 
 /**
@@ -82,9 +82,45 @@ test('every journaler screen passes axe', async ({ browser, page }) => {
 		await app.getByTestId('settings-trash-link').click();
 		await expect(app.getByRole('heading', { level: 1 })).toHaveText(strings.journal.trashTitle);
 		expect(await scan(app), 'settings trash view').toEqual([]);
+
+		// The guided facts form is the app's only multi-step flow, and the one screen where a
+		// label/control pairing failing would leave an elder typing into an unnamed box.
+		await app.getByTestId('settings-open').click();
+		await app.getByTestId('settings-about-link').click();
+		await expect(app.getByTestId('fact-slot-birth')).toBeVisible();
+		expect(await scan(app), 'about you (first card)').toEqual([]);
+
+		await app.getByTestId('fact-next').click();
+		await app.getByTestId('fact-next').click();
+		await app.getByTestId('fact-next').click();
+		await expect(app.getByTestId('fact-add-another')).toBeVisible();
+		expect(await scan(app), 'about you (repeating card)').toEqual([]);
 	} finally {
 		await journaler.dispose();
 	}
+});
+
+/**
+ * The Steward's facts panel: a table of live controls, a select, and a two-step destructive
+ * action — the densest admin screen in the app, and the one an axe regression would hide in.
+ */
+test('the steward facts panel passes axe', async ({ page }) => {
+	await signInAsSteward(page);
+	await createJournaler(page, uniqueName('AxeS'));
+	await page.getByTestId('person-facts-link').click();
+
+	await expect(page.getByTestId('admin-facts-add')).toBeVisible();
+	expect(await scan(page), 'admin facts (empty)').toEqual([]);
+
+	await page.getByTestId('admin-facts-add-group').selectOption('sibling');
+	await page.getByTestId('admin-facts-add-name').fill('Alan');
+	await page.getByTestId('admin-facts-add-submit').click();
+	await expect(page.getByTestId('admin-fact-row')).toHaveCount(1);
+	expect(await scan(page), 'admin facts (one row)').toEqual([]);
+
+	await page.getByTestId('admin-fact-remove').click();
+	await expect(page.getByTestId('admin-fact-remove-confirm')).toBeVisible();
+	expect(await scan(page), 'admin facts (remove confirm)').toEqual([]);
 });
 
 /**

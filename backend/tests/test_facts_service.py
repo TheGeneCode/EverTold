@@ -671,6 +671,39 @@ def test_upsert_rejects_birth_year_just_below_min_plausible_boundary(
         )
 
 
+def test_upsert_accepts_birth_year_at_max_plausible_boundary(db_session: Session) -> None:
+    """The mirror of the min-boundary test above: `agemath.is_plausible_birth_year` is generous
+    at 3000 by design (it exists to catch a typo, not to police the future), and that generosity
+    must actually be reachable through the service, not just the pure function."""
+    journaler, journal = _journaler_and_journal(db_session)
+    fact = service.upsert_fact(
+        db_session,
+        journaler.id,
+        journal.id,
+        kind=LifeFactKind.person,
+        name="Descendant",
+        relation=Relation.other,
+        birth_year=3000,
+    )
+    assert fact.birth_year == 3000
+
+
+def test_upsert_rejects_birth_year_just_above_max_plausible_boundary(
+    db_session: Session,
+) -> None:
+    journaler, journal = _journaler_and_journal(db_session)
+    with pytest.raises(ConflictStateError):
+        service.upsert_fact(
+            db_session,
+            journaler.id,
+            journal.id,
+            kind=LifeFactKind.person,
+            name="Descendant",
+            relation=Relation.other,
+            birth_year=3001,
+        )
+
+
 def test_upsert_accepts_equal_death_and_birth_year(db_session: Session) -> None:
     """Only strictly-before is rejected; dying the year you were born is tragic, not invalid."""
     journaler, journal = _journaler_and_journal(db_session)
@@ -699,6 +732,27 @@ def test_upsert_accepts_equal_start_and_end_year(db_session: Session) -> None:
         end_year=1970,
     )
     assert fact.start_year == fact.end_year == 1970
+
+
+@pytest.mark.parametrize("field", ["death_year", "start_year", "end_year"])
+def test_every_year_field_is_bounded_not_only_birth_year(db_session: Session, field: str) -> None:
+    """A lone `death_year`/`start_year`/`end_year` gets the same window as `birth_year`.
+
+    The REST schemas bound all four, but the sync push path reaches `_validate_fact` without
+    them — it coerces a year to an int and stops — so this is the only guard standing between
+    a queued op and `death_year = 99999` reaching the era maths.
+    """
+    journaler, journal = _journaler_and_journal(db_session)
+    with pytest.raises(ConflictStateError):
+        service.upsert_fact(
+            db_session,
+            journaler.id,
+            journal.id,
+            kind=LifeFactKind.person,
+            name="Ancestor",
+            relation=Relation.other,
+            **{field: 99999},
+        )
 
 
 def test_status_enum_identity_survives_db_round_trip(db_session: Session) -> None:

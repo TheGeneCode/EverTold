@@ -136,6 +136,13 @@
 				>
 					{strings.adminPrompts.navLink}
 				</a>
+				<a
+					class="flex min-h-touch items-center underline"
+					href={resolve('/admin/journals/[id]/facts', { id: person.journal_id })}
+					data-testid="person-facts-link"
+				>
+					{strings.facts.navLink}
+				</a>
 			{/if}
 		</header>
 	{/if}

@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { composeFanout } from '$lib/api/prompts';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import { ownJournalId } from '$lib/journaler/ownJournal';
 	import { promptSourceLabel, promptStatusNote } from '$lib/journaler/promptDisplay';
-	import type { MirrorPrompt } from '$lib/sync/db';
+	import { buildContext, type FactContext } from '$lib/prompts/facts';
+	import { db, type MirrorPrompt } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
+	import { confirmedFacts } from '$lib/sync/mirror';
 	import { composePrompt, listPile } from '$lib/sync/prompts';
 	import { strings } from '$lib/strings';
 
@@ -20,6 +23,9 @@
 
 	let journalId = $state<string | null>(null);
 	let questions = $state<MirrorPrompt[]>([]);
+	// The journal's own facts, so the composer can preview a personalized question with no
+	// signal. Mirror-backed for the same reason the pile is: this screen must work offline.
+	let context = $state<FactContext | null>(null);
 	let loading = $state(true);
 	let failed = $state(false);
 
@@ -51,13 +57,28 @@
 	);
 
 	async function refresh(id: string): Promise<void> {
-		questions = await listPile(id);
+		const [pile, facts] = await Promise.all([listPile(id), confirmedFacts(db, id)]);
+		questions = pile;
+		context = buildContext(facts);
 	}
 
 	async function compose(text: string): Promise<void> {
 		const id = journalId;
 		if (id === null) return;
 		await composePrompt(id, text);
+		await refresh(id);
+	}
+
+	/**
+	 * Online-only, deliberately (phase 6): a fan-out expands against the collection as it stands
+	 * on the server right now and writes every question in one transaction, so an outbox replay
+	 * would queue against a list nobody previewed. The composer disables the button while
+	 * offline rather than letting this fail after the tap.
+	 */
+	async function fanout(text: string): Promise<void> {
+		const id = journalId;
+		if (id === null) return;
+		await composeFanout(id, text);
 		await refresh(id);
 	}
 </script>
@@ -105,6 +126,6 @@
 	{/if}
 
 	<section class="mt-8">
-		<PromptComposer onsubmit={compose} testId="questions-composer" />
+		<PromptComposer onsubmit={compose} onfanout={fanout} {context} testId="questions-composer" />
 	</section>
 {/if}

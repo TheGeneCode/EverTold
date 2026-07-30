@@ -8,6 +8,12 @@ export interface CachedAuth {
 	person_id: string;
 	journal_id: string | null;
 	is_steward: boolean;
+	/**
+	 * What the family calls them. Cached because the guided facts form writes the `self` life
+	 * fact under this name, and that screen has to work with no connection — `/auth/me` cannot
+	 * be asked for it there. `null` on a session remembered before this field existed.
+	 */
+	display_name: string | null;
 }
 
 /**

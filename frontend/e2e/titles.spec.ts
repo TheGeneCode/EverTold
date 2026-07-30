@@ -37,6 +37,11 @@ test('journaler screens set the correct document title through SPA navigation', 
 		// Same route as above, only the `view` query param changed — the title has to follow
 		// that, not the pathname, which is exactly the case a naive route-keyed title map misses.
 		await app.getByTestId('settings-open').click();
+		await app.getByTestId('settings-about-link').click();
+		await expect(app).toHaveTitle(strings.titles.about);
+
+		await app.getByTestId('tab-journal').click();
+		await app.getByTestId('settings-open').click();
 		await app.getByTestId('settings-trash-link').click();
 		await expect(app).toHaveTitle(strings.titles.trash);
 
@@ -69,6 +74,9 @@ test('steward, admin, and claim screens set the correct document title', async (
 	await page.goto('/admin');
 	const claimUrl = await createJournaler(page, uniqueName('Ttl'));
 	await expect(page).toHaveTitle(strings.titles.person);
+
+	await page.getByTestId('person-facts-link').click();
+	await expect(page).toHaveTitle(strings.titles.adminFacts);
 
 	// The claim link is opened in a fresh context, same as every journaler spec — one cookie
 	// jar cannot hold both the Steward's session and a claim in progress.

@@ -48,6 +48,25 @@ export default defineConfig({
 					setupFiles: ['./src/lib/sync/test-setup.ts'],
 					include: ['src/lib/sync/**/*.test.ts']
 				}
+			},
+			{
+				extends: './vite.config.ts',
+				// Vitest loads specs through Vite's SSR pipeline, which would hand back Svelte's
+				// server build — and `mount()` does not exist there. Pinning the `browser`
+				// condition is what makes a component actually mount into jsdom.
+				resolve: { conditions: ['browser'] },
+				test: {
+					// Anything that mounts a component or touches the DOM. The `.svelte.test.ts`
+					// suffix is what routes a file here — `server` excludes exactly that pattern,
+					// so a spec belongs to one project or the other, never both.
+					// jsdom rather than a real browser: these are unit tests of rendering logic,
+					// and the real-device story belongs to Playwright (`e2e/`).
+					name: 'client',
+					environment: 'jsdom',
+					setupFiles: ['./src/lib/components/test-setup.ts'],
+					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
+					exclude: ['src/lib/sync/**']
+				}
 			}
 		]
 	}

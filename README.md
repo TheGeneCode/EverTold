@@ -29,6 +29,7 @@ private, offline-tolerant, and extensible (voice, photos, printed books later).
 | Elder login | **Steward + claim link** — a tech-comfortable family member sets everything up; the elder taps one link/QR and their device is signed in permanently. No elder-facing passwords, ever. |
 | Privacy | Standing default audience per journal + one-tap per-entry override (private / specific people) |
 | Viewer interaction | Follow-up questions only (attach to an entry, feed the prompt pile). Comments/reactions deferred. |
+| Life facts & personalization | Structured facts about the Journaler (birth year, hometown, spouse, siblings, children) fill question templates through a pure, deterministic engine — **no LLM anywhere**. `{each sibling}` fans one template out into one question per person, previewed by name before anything is queued, and a queued question keeps its frozen text when a fact changes later. Facts are entered by the elder at `/about` or by the Steward; a Viewer may only *suggest* one. |
 | Language | English only |
 | Hosting | Family NAS via Docker Compose + Cloudflare Tunnel; identical compose moves to a VPS if it ever goes public. Hostinger *shared* hosting ruled out (PHP-only). |
 | Offline | Server-authoritative sync with a client outbox + local mirror. Journaler can read + write everything offline; syncs when back online. |
@@ -92,8 +93,8 @@ All settings are read from the environment with the `EVERTOLD_` prefix.
 |---|---|---|---|
 | `EVERTOLD_DATA_DIR` | optional | `data` | Directory holding `evertold.db` and its WAL files. Relative to the working directory; the container sets `/data`. |
 | `EVERTOLD_STATIC_DIR` | optional | unset | Directory of the built SPA (`frontend/build`) that the API serves in production. Unset, blank, or not a directory → the app serves the API only. |
-| `EVERTOLD_DEV_SEED` | optional | `0` | Dev only. Creates a Steward and a device session at boot so the API is usable before claim/invite links exist. **Never enable in production** — it mints a live credential whose value is public. |
-| `EVERTOLD_DEV_SESSION_TOKEN` | optional | `dev-steward-token` | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`. Changing it between boots seeds an *additional* Steward (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
+| `EVERTOLD_DEV_SEED` | optional | `0` | Dev only. Creates a Steward (doubling as their own Journaler) with a device session, a journal, and a starter set of life facts (self, hometown, spouse, two siblings — mirrors `shared/template-cases.json`'s "full" case) at boot, so the API and personalization/fan-out prompts are usable before claim/invite links or a fact-entry screen exist. **Never enable in production** — it mints a live credential whose value is public. |
+| `EVERTOLD_DEV_SESSION_TOKEN` | optional | `dev-steward-token` | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`. Changing it between boots seeds an *additional* Steward, journal, and fact set (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
 | `EVERTOLD_PURGE_ENABLED` | optional | `0` | Allows `purge_expired_trash` to hard-delete entries past the retention window. **Off in v1, and nothing schedules the job** — this is the single irreversible operation in the app. |
 | `EVERTOLD_PURGE_RETENTION_DAYS` | optional | `30` | How long trashed entries survive before that job would consider them expired. |
 | `EVERTOLD_PUBLIC_BASE_URL` | optional | `http://localhost:8000` | Absolute public origin used to build claim links and their QR codes. |
@@ -467,6 +468,24 @@ from [docs/UX-PRINCIPLES.md](docs/UX-PRINCIPLES.md) — 18px base type, 48px tou
 56px primary actions — live as Tailwind v4 `@theme` variables in `src/routes/layout.css`,
 so every future screen inherits them. All user-facing copy belongs in `src/lib/strings.ts`.
 
+Unit tests run under three Vitest projects (`frontend/vite.config.ts`), and a file's name is
+what routes it:
+
+| Project | Environment | Picks up |
+|---|---|---|
+| `server` | node | `src/**/*.test.ts`, minus the two below — pure logic, including the template engine |
+| `idb` | node + `fake-indexeddb` | `src/lib/sync/**/*.test.ts` — the mirror and outbox |
+| `client` | jsdom | `src/**/*.svelte.test.ts` — anything that mounts a component |
+
+`just test-web` runs all three.
+
+**The template engine exists in both stacks.** `src/lib/prompts/` is a literal translation of
+`backend/src/evertold/prompts/`, so the question composer can preview a personalized question
+with no connection. One golden fixture, `shared/template-cases.json`, is executed by both
+sides — `template.conformance.test.ts` here and `tests/test_template_conformance.py` there.
+When the grammar changes, edit the fixture first and make both suites pass; never "fix" one
+engine to agree with the other.
+
 ### Steward screens
 
 The Steward does everything from the browser; no one else sees these pages.
@@ -480,7 +499,29 @@ The Steward does everything from the browser; no one else sees these pages.
 | `/admin/people/[id]` | One person: issue or re-issue their link, and see or revoke their devices. |
 | `/admin/audiences` | Groups, and who sees new stories by default. |
 | `/admin/journals/[id]/prompts` | One journal's questions and cadence: the whole pile in every state, a box to add your own, up/down and Retire on the ones the family wrote, and how often to ask. Reached from that person's page. |
+| `/admin/journals/[id]/facts` | One journal's life details, and the inbox for a Viewer's suggestions. Confirm or Decline a suggestion; add, change, or remove the confirmed ones. Also reached from that person's page. |
 | `/admin/install` | How to put Evertold on the elder's phone, per platform. Written as instructions to give, not to follow. |
+
+**Life details and suggestions.** A journal's life facts — birth year, hometown, spouse,
+siblings, children — are what every personalized question is built from, so the panel groups
+them exactly the way the engine addresses them: the two single-holder roles (`self`,
+`hometown`) first, then one section per relation. A Viewer's proposal arrives as a
+**suggestion** and sits in its own section at the top, doing nothing: it is excluded from
+every render until a Steward confirms it. Declining is a soft delete into the same 30-day
+trash as everything else, and the screen says so before the tap. Removing a confirmed fact
+takes two taps with the consequence spelled out in between, because this writes into somebody
+else's journal.
+
+**Writing a question that fills itself in.** Both question boxes (the Steward's above and the
+Journaler's `/questions`) share one composer. Chips above the box insert a variable in the
+writer's words — "their name", "where they grew up", "for each of their brothers and
+sisters…" — and a preview underneath shows the *finished* question as it types, so nobody has
+to picture what `{hometown}` will turn into. A collection chip is hidden, not disabled, when
+the journal has nobody in that group. Type a `{each …}` template and the preview lists every
+concrete question and the button names the count ("Add all 4 questions"), so four questions
+are never queued by someone who believed they were adding one. The preview is computed
+locally and needs no connection; **queueing** a fan-out does, and the button says so plainly
+while offline rather than failing after the tap.
 
 **Handing over a link.** Create the person on `/admin`; the next screen shows their claim
 URL and a QR code **once**. Copy it, or let them scan it. There is no way to see it again —
@@ -515,9 +556,21 @@ signed out.
 | `/home` | The Journaler's landing screen: a greeting, today's question with one tap to answer it, and one big "Write something" action. With no connection the greeting is dropped rather than the screen — the question card and the writing action still work. |
 | `/write` | The editor, for a story that does not exist yet. `?prompt=<id>` opens it as the answer to that question, which is shown above the title and links the entry to it. |
 | `/entries/[id]/edit` | The same editor, opened on a story already written. |
-| `/questions` | My questions: everything still waiting to be asked, where each came from, and a box to write your own. Read straight from the local mirror, so it works offline. |
+| `/questions` | My questions: everything still waiting to be asked, where each came from, and a box to write your own. Read straight from the local mirror — questions *and* life facts — so the list, the variable chips, and the live preview all work offline. |
 | `/journal` | My Journal: every story newest-written first, each with its badge. `?view=trash` shows the trash instead. |
 | `/entries/[id]` | One story, read as written — paragraph breaks intact — with the way to change it, and, well away from it, the way to move it to the trash. |
+| `/about` | About you: five gentle questions about the writer's own life, one card at a time, and a read-back of what is already known. Reached from the settings sheet, not the tab bar. Fully offline — answers go to the mirror and the outbox before any network call. |
+
+**About you.** The questions that get asked are only as good as what the app knows, so the
+writer can fill that in themselves: *When were you born? Where did you grow up? Who did you
+marry? Who are your brothers and sisters? Who are your children?* One question is on screen at
+a time with Back and Next, siblings and children grow by "Add another", and progress reads
+"Question 2 of 5" rather than a bar. Every card is skippable — a missing fact is the case the
+template engine was built to degrade through — and nothing is ever removed from here: taking
+somebody out of the journal is the Steward's action, with a confirm step. Answers autosave on
+blur and on Next, so there is no Save button and no unsaved-changes dialog. It lives in the
+settings sheet rather than as a fifth bottom tab: the tab bar is the elder's whole map of the
+app, and this is somewhere they visit once, not somewhere they live.
 
 **Larger text.** The settings sheet holds a Normal/Larger text-size toggle. The choice is
 stored in `localStorage` (never server-side — it belongs to the device someone reads on) and

@@ -13,7 +13,8 @@ from evertold import db
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.main import create_app
-from evertold.models import DeviceSession, Person
+from evertold.models import Audience, DeviceSession, Journal, LifeFact, Person, Relation
+from evertold.prompts.facts import build_context
 
 
 def _boot_app() -> Iterator[TestClient]:
@@ -40,6 +41,10 @@ def _person_count(session: Session) -> int:
     return session.execute(select(func.count()).select_from(Person)).scalar_one()
 
 
+def _count(session: Session, model: type) -> int:
+    return session.execute(select(func.count()).select_from(model)).scalar_one()
+
+
 def test_dev_seed_creates_steward_and_session(seeded_client: TestClient) -> None:
     with db.session_scope() as session:
         steward = session.execute(select(Person)).scalar_one()
@@ -49,6 +54,91 @@ def test_dev_seed_creates_steward_and_session(seeded_client: TestClient) -> None
     assert device.person_id == steward.id
     # The raw token is never stored — only its hash.
     assert device.token_hash == hash_token("dev-steward-token")
+
+
+def test_dev_seed_creates_a_journal_the_steward_writes(seeded_client: TestClient) -> None:
+    """The dev Steward doubles as their own Journaler (GLOSSARY.md: roles are per-journal),
+    so the one seeded login can write entries and compose prompts with no second person or
+    session to set up."""
+    with db.session_scope() as session:
+        steward = session.execute(select(Person)).scalar_one()
+        journal = session.execute(select(Journal)).scalar_one()
+        audience = session.execute(select(Audience)).scalar_one()
+
+    assert journal.journaler_person_id == steward.id
+    assert audience.journal_id == journal.id
+    assert journal.default_audience_id == audience.id
+
+
+def test_dev_seed_creates_starter_life_facts_for_personalization(
+    seeded_client: TestClient,
+) -> None:
+    """Mirrors `shared/template-cases.json`'s "full" golden case, so every template
+    variable -- including `{each sibling}` -- has something to resolve against with no
+    fact-entry screen (phase 8) required.
+
+    Asserts through `build_context` (the same function the real prompt-preview and
+    fan-out code paths call), not just raw row contents -- a fact wired to the wrong
+    `role` (e.g. Dayton tagged "self" instead of Marjorie) would still pass a check that
+    only inspects `name`/`relation`, but would leave `{name}`/`{hometown}` unresolved for
+    every real caller.
+    """
+    with db.session_scope() as session:
+        journal = session.execute(select(Journal)).scalar_one()
+        facts = session.execute(select(LifeFact)).scalars().all()
+        context = build_context(facts)
+
+    assert all(fact.journal_id == journal.id for fact in facts)
+    assert context.name == "Marjorie"
+    assert context.birth_year == 1942
+    assert context.hometown == "Dayton"
+    assert context.spouse == "Harold"
+    siblings = {(ref.name, ref.birth_year) for ref in context.collection(Relation.sibling.value)}
+    assert siblings == {("Alan", 1938), ("Ruth", 1944)}
+    spouses = {(ref.name, ref.birth_year) for ref in context.collection(Relation.spouse.value)}
+    assert spouses == {("Harold", 1940)}
+
+
+def test_dev_seed_backfills_journal_for_a_pre_existing_dev_steward(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dev database seeded by an older version of this fixture -- Steward and device
+    session only, no journal -- must not be left without one forever just because a
+    DeviceSession with the dev token hash already exists. The idempotency guard is keyed
+    on the journal, not just the session, so a boot against such a database backfills it."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_DEV_SEED", "1")
+    get_settings.cache_clear()
+    db.reset_engine()
+    try:
+        run_migrations()
+        with db.session_scope() as session:
+            steward = Person(display_name="Dev Steward", is_steward=True)
+            session.add(steward)
+            session.flush()
+            steward_id = steward.id
+            session.add(
+                DeviceSession(
+                    person_id=steward_id,
+                    token_hash=hash_token("dev-steward-token"),
+                    label="dev fixture",
+                )
+            )
+            session.commit()
+
+        for _ in _boot_app():
+            break
+
+        with db.session_scope() as session:
+            assert _person_count(session) == 1
+            journal = session.execute(select(Journal)).scalar_one()
+            facts = session.execute(select(LifeFact)).scalars().all()
+
+        assert journal.journaler_person_id == steward_id
+        assert len(facts) == 5
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
 
 
 def test_dev_seed_is_idempotent_across_startups(seeded_client: TestClient) -> None:
@@ -62,6 +152,9 @@ def test_dev_seed_is_idempotent_across_startups(seeded_client: TestClient) -> No
     with db.session_scope() as session:
         assert _person_count(session) == 1
         assert session.execute(select(func.count()).select_from(DeviceSession)).scalar_one() == 1
+        assert _count(session, Journal) == 1
+        assert _count(session, Audience) == 1
+        assert _count(session, LifeFact) == 5
 
 
 def test_dev_seed_off_by_default_creates_nothing(client: TestClient) -> None:
@@ -95,9 +188,9 @@ def test_dev_seed_changed_token_between_boots_creates_a_second_steward(
 ) -> None:
     """Idempotency is keyed on token_hash, so a different EVERTOLD_DEV_SESSION_TOKEN
     between boots against the same database hashes differently and is NOT recognized
-    as "the same dev fixture". This pins current behavior -- a second Steward and
-    device session accumulate rather than the first being reused or replaced -- so a
-    future change to that tradeoff is a deliberate decision, not a silent regression."""
+    as "the same dev fixture". This pins current behavior -- a second Steward, journal,
+    and set of starter facts accumulate rather than the first being reused or replaced --
+    so a future change to that tradeoff is a deliberate decision, not a silent regression."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EVERTOLD_DEV_SEED", "1")
     monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", "token-a")
@@ -115,6 +208,9 @@ def test_dev_seed_changed_token_between_boots_creates_a_second_steward(
 
         with db.session_scope() as session:
             assert _person_count(session) == 2
+            assert _count(session, Journal) == 2
+            assert _count(session, Audience) == 2
+            assert _count(session, LifeFact) == 10
             hashes = set(session.execute(select(DeviceSession.token_hash)).scalars().all())
         assert hashes == {hash_token("token-a"), hash_token("token-b")}
     finally:

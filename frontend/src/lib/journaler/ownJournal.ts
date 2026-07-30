@@ -27,3 +27,23 @@ export async function ownJournalId(): Promise<string | null> {
 	const [me, journals] = await Promise.all([fetchMe(), listJournals()]);
 	return journals.find((journal) => journal.journaler_person_id === me.id)?.id ?? null;
 }
+
+/**
+ * What the family calls this person — cache first, for the same reason as above.
+ *
+ * The guided facts form writes the `self` life fact under this name, and that screen has to
+ * work with no connection. The boot gate persists it on every online launch (`+layout.svelte`),
+ * so the network is asked only by a session remembered before that field existed. An empty
+ * string means we genuinely do not know, which the caller renders as no name rather than as an
+ * error — a nameless screen beats a broken one.
+ */
+export async function ownDisplayName(): Promise<string> {
+	const cached = await readAuth(db);
+	if (cached !== null && cached.display_name !== null) return cached.display_name;
+
+	try {
+		return (await fetchMe()).display_name;
+	} catch {
+		return '';
+	}
+}

@@ -81,13 +81,21 @@ def _validate_fact(
     """Shared guard for every fact write. `name` must already be stripped.
 
     Years are sanity-checked, never clamped: a clamp would invent a fact an elder never gave.
+
+    Every year field gets the same window, not just `birth_year`. The REST schemas already
+    bound all four (`LifeFactCreate`/`LifeFactPatch`, ge=1800 le=3000), but the sync push path
+    reaches this function without them — it coerces a year to an int and stops — so a queued
+    op could otherwise store `death_year = 99999` and hand the era maths nonsense to reason
+    about. `is_plausible_birth_year` is named for its first caller; the window it applies is
+    generic.
     """
     if role is not None and role not in LEGAL_ROLES:
         raise ConflictStateError("We don't know what to do with that kind of detail.")
     if not name:
         raise ConflictStateError("A detail needs a name.")
-    if birth_year is not None and not agemath.is_plausible_birth_year(birth_year):
-        raise ConflictStateError("That year doesn't look right — please check it.")
+    for year in (birth_year, death_year, start_year, end_year):
+        if year is not None and not agemath.is_plausible_birth_year(year):
+            raise ConflictStateError("That year doesn't look right — please check it.")
     if death_year is not None and birth_year is not None and death_year < birth_year:
         raise ConflictStateError("Those years are the wrong way round.")
     if end_year is not None and start_year is not None and end_year < start_year:

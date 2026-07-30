@@ -19,7 +19,9 @@ export const strings = {
 		write: 'Write — Evertold',
 		journal: 'My Journal — Evertold',
 		questions: 'My questions — Evertold',
+		about: 'About you — Evertold',
 		adminPrompts: 'Questions & cadence — Evertold',
+		adminFacts: 'Their life details — Evertold',
 		trash: 'Trash — Evertold',
 		entry: 'A story — Evertold',
 		entryEdit: 'Change this story — Evertold',
@@ -197,6 +199,7 @@ export const strings = {
 		// UX-PRINCIPLES §14. Rendered as a tel: link when a number exists.
 		needHelpCall: (steward: string) => `Need help? Call ${steward}`,
 		needHelpNoPhone: (steward: string) => `Need help? Ask ${steward}.`,
+		aboutYou: 'About you',
 		signOut: 'Sign out'
 	},
 	home: {
@@ -227,7 +230,147 @@ export const strings = {
 		fromLibrary: 'From the questions library',
 		fromFamily: 'Asked by your family',
 		savedForLaterNote: 'You saved this one for later',
-		answerThis: 'Answer this one'
+		answerThis: 'Answer this one',
+		// The composer's live preview. It shows the *finished* question, never the template —
+		// the whole point is that nobody has to picture what `{hometown}` will turn into.
+		previewTitle: 'This is what it will say',
+		previewMissing: (names: string) =>
+			`We don't know ${names} yet, so that part is missing. Your helper can add it.`,
+		// §3 one primary action: the button names what it is about to do, so four questions are
+		// never queued by someone who believed they were adding one.
+		fanoutCount: (count: number) =>
+			count === 1 ? 'This will become 1 question' : `This will become ${count} questions`,
+		fanoutSubmit: (count: number) =>
+			count === 1 ? 'Add 1 question' : `Add all ${count} questions`,
+		fanoutMultiple:
+			'One question can only be about one group at a time. Please pick just one of them.',
+		fanoutEmpty: (group: string) =>
+			`There is nobody down as ${group} yet, so there is no one to ask about. Your helper can add them.`,
+		// §13: says plainly what happened and promises the words are safe.
+		fanoutNeedsConnection:
+			'A question like this becomes one question per person, and that needs a connection. Your words are still here — try again when you are back online.',
+		// The insert-a-variable chips above the box.
+		variableHelperTitle: 'Add something about them',
+		variableHelperMissing: (groups: string) =>
+			`Nothing written down about ${groups} yet, so those are not offered.`,
+		variableName: 'their name',
+		variableHometown: 'where they grew up',
+		variableSpouse: 'their husband or wife',
+		variableAgeIn: 'their age in a year…',
+		variableYearWhenAge: 'the year they turned…',
+		variableEachChild: 'for each of their children…',
+		variableEachSibling: 'for each of their brothers and sisters…',
+		// How a relation is named in prose — used by the empty-group lines above.
+		relationLabels: {
+			sibling: 'brothers and sisters',
+			child: 'children',
+			spouse: 'a husband or wife',
+			parent: 'parents',
+			friend: 'friends',
+			pet: 'pets',
+			other: 'other people'
+		} as Record<string, string>,
+		// How an unresolved template token names itself in the preview's quiet note. The engine
+		// reports `hometown` / `age_in(1972)`; an elder is never shown either.
+		variableNames: {
+			name: 'their name',
+			hometown: 'where they grew up',
+			spouse: 'their husband or wife',
+			birth_year: 'the year they were born',
+			era: 'which time of their life this is about',
+			age_in: 'the year they were born',
+			year_when_age: 'the year they were born'
+		} as Record<string, string>
+	},
+	// Life facts, on both sides of the app: the elder's guided "About you" form and the
+	// Steward's panel over the same rows. Deliberately one section rather than two — the two
+	// screens describe the same five things, and a second vocabulary for them would drift.
+	facts: {
+		// --- the Journaler's guided form ("About you") ---
+		title: 'About you',
+		intro:
+			'A few things about your life, so the questions we ask can be about the people and places you actually know. Answer what you like and leave the rest — nothing here is required.',
+		// Words, not a bar (UX-PRINCIPLES §6): "how far along am I" has to be readable at a
+		// glance without decoding a graphic.
+		progress: (step: number, total: number) => `Question ${step} of ${total}`,
+		next: 'Next',
+		back: 'Back',
+		finish: 'Done',
+		skipHint: 'You can leave this empty and carry on.',
+		addAnother: 'Add another',
+		// One question per card (§3). `label` is the control's own label, which a screen reader
+		// reads after the question.
+		birthQuestion: 'When were you born?',
+		birthLabel: 'The year you were born',
+		hometownQuestion: 'Where did you grow up?',
+		hometownLabel: 'The town or city',
+		spouseQuestion: 'Who did you marry?',
+		spouseLabel: 'Their name',
+		siblingsQuestion: 'Who are your brothers and sisters?',
+		siblingsLabel: 'Their name',
+		childrenQuestion: 'Who are your children?',
+		childrenLabel: 'Their name',
+		yearLabel: 'The year they were born (if you know it)',
+		// §13: says what happened, promises the retry, and never asks the elder to do anything —
+		// the outbox is already trying. The typed answer stays in the field.
+		saveFailed: "We couldn't send that just yet. Your answer is safe here — we'll keep trying.",
+		yearNotRight: "That year doesn't look right — please check it.",
+		saved: 'Saved',
+		// The read-back list under the form. This is what makes a second visit useful.
+		knownHeading: "Here's what we know about you",
+		knownEmpty: 'Nothing written down yet. The questions above are a good place to start.',
+		change: 'Change',
+		// One per slot, for the read-back list. Statements, not questions: this half of the
+		// screen is an answer sheet, not an interview.
+		summaryBirth: 'When you were born',
+		summaryHometown: 'Where you grew up',
+		summarySpouse: 'Who you married',
+		summarySiblings: 'Your brothers and sisters',
+		summaryChildren: 'Your children',
+		summaryNothing: 'Not yet',
+		// "Alan (1938)" — the year in brackets, because it is a footnote to the name.
+		summaryNamedYear: (name: string, year: number) => `${name} (${year})`,
+
+		// --- the Steward's panel ---
+		adminTitle: 'Their life details',
+		adminHeading: (journaler: string) => `${journaler}'s life details`,
+		adminIntro:
+			'These are the names, places and years a question can be written around. Anything here can go into a question as "their hometown" or "each of their brothers and sisters".',
+		navLink: 'Life details',
+		suggestionsHeading: 'Suggested by the family',
+		suggestionsIntro:
+			'A suggestion does nothing until you confirm it — nothing here has changed any question yet.',
+		suggestionsEmpty: 'Nothing suggested right now.',
+		suggestedBy: (name: string) => `Suggested by ${name}`,
+		suggestedByUnknown: 'Suggested by someone in the family',
+		confirm: 'Confirm',
+		decline: 'Decline',
+		// Never "delete": declining is a soft delete into the same 30-day trash as everything
+		// else (CLAUDE.md: memories are sacred).
+		declineExplain: 'Declining moves it to the trash for 30 days — nothing is deleted.',
+		detailsHeading: 'What we know',
+		detailsEmpty: 'Nothing recorded yet. Add their birth year and hometown to start.',
+		roleSelfHeading: 'Them',
+		roleHometownHeading: 'Where they grew up',
+		nameColumn: 'Name',
+		birthYearColumn: 'Born',
+		unknownYear: '—',
+		addHeading: 'Add a detail',
+		addNameLabel: 'Name or place',
+		addYearLabel: 'The year they were born (optional)',
+		addGroupLabel: 'What is this?',
+		addSubmit: 'Add',
+		edit: 'Change',
+		editSave: 'Save',
+		editCancel: 'Cancel',
+		remove: 'Remove',
+		// Two-step, inline, and it spells out what removing actually does — this writes into
+		// somebody else's journal, so it gets the extra beat.
+		removeConfirm: (name: string) =>
+			`Remove "${name}"? It moves to the trash for 30 days — nothing is deleted.`,
+		removed: 'Removed. It is in the trash for 30 days.',
+		confirmed: 'Confirmed. It can be used in questions now.',
+		declined: 'Declined. It is in the trash for 30 days.'
 	},
 	// The Steward's control panel over one journal's pile. Their vocabulary, not the elder's:
 	// this screen is the one place "retire" and "cadence" are the right words.

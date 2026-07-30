@@ -119,6 +119,20 @@
 			</div>
 		</section>
 
+		<!-- Not a fifth bottom tab: the tab bar is the elder's whole map of the app
+			 (UX-PRINCIPLES §2), and this is somewhere they visit once, not somewhere they live. -->
+		<section class="mt-6">
+			<h3 class="text-lg font-semibold">{strings.facts.title}</h3>
+			<p class="mt-1 text-neutral-600">{strings.facts.intro}</p>
+			<a
+				class="mt-2 inline-flex min-h-touch items-center underline"
+				href={resolve('/about')}
+				data-testid="settings-about-link"
+			>
+				{strings.journaler.aboutYou}
+			</a>
+		</section>
+
 		<section class="mt-6">
 			<h3 class="text-lg font-semibold">{strings.settings.trashHeading}</h3>
 			<p class="mt-1 text-neutral-600">{strings.settings.trashExplain}</p>

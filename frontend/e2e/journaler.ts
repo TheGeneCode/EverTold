@@ -57,6 +57,24 @@ export async function claimAsJournaler(
 }
 
 /**
+ * Warm the shell into the service-worker cache, as a real installed app already would have.
+ *
+ * Every offline spec needs this before `setOffline(true)`, or the first navigation with no
+ * connection has no cached shell to fall back to and fails for a reason that has nothing to do
+ * with what the test is about.
+ */
+export async function warmShell(page: Page): Promise<void> {
+	await page.goto('/home');
+	await page.evaluate(() => navigator.serviceWorker.ready);
+	// The first worker installs without claiming an already-loaded page, so control — and with
+	// it the offline navigation fallback — only arrives on the next navigation.
+	await page.reload();
+	await expect
+		.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+		.toBe(true);
+}
+
+/**
  * Type a body into the editor and wait for the chip to confirm it reached the server.
  *
  * "Shared ✓" and not "Saved": since the sync engine landed, an autosave only proves the text

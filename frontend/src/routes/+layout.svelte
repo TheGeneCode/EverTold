@@ -40,7 +40,8 @@
 				status,
 				person_id: person.id,
 				journal_id: own?.id ?? null,
-				is_steward: person.is_steward
+				is_steward: person.is_steward,
+				display_name: person.display_name
 			};
 			await rememberAuth(db, auth);
 			return auth;

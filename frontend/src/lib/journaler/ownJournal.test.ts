@@ -35,6 +35,7 @@ function auth(over: Partial<CachedAuth> = {}): CachedAuth {
 		person_id: 'person-1',
 		journal_id: 'journal-1',
 		is_steward: false,
+		display_name: 'A',
 		...over
 	};
 }

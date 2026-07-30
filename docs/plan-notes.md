@@ -3,6 +3,63 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From life-facts-personalization phase 8 (facts UI, e2e, docs — feature complete)
+
+- **`CachedAuth` gained `display_name`.** The `self` life fact is written under the Journaler's
+  display name, and `/about` must work offline where `/auth/me` cannot answer — so the boot gate
+  (`+layout.svelte::identity`) persists the name alongside the person and journal ids, and
+  `ownJournalId`'s new sibling `ownDisplayName()` reads it cache-first. A session remembered
+  before the field existed reads back `null` and falls through to the network. **Any new
+  elder-facing screen that needs an identity fact should extend `CachedAuth` the same way rather
+  than calling `fetchMe()` on the render path** (same rule as the phase-7 Home note).
+- **Editing a collection member is `PATCH /admin/facts/{id}`, not a POST.** `saveJournalFact`
+  (POST) only upserts a *singleton role*; carrying a `relation` it mints a second sibling. That
+  is why `patchJournalFact` exists in `$lib/api/facts.ts`. The phase-8 plan said otherwise and
+  was wrong.
+- **`compareFacts` is exported from `$lib/prompts/facts.ts`** so the guided form, the Steward's
+  panel, and the fan-out queue order a collection identically. Three private copies would drift,
+  and the drift would show up as "the preview listed them in a different order than the pile".
+- **The elder's facts form never deletes.** Clearing a field writes nothing; removing a person
+  from a journal is the Steward's action, with a two-tap confirm. An elder retyping over their
+  own answer must not be one keystroke away from a tombstone.
+- **`FactForm`'s `touched[slot]` is set on first input and never cleared.** The screen adopts a
+  fresh mirror read only for untouched slots, so a background sync can never take words out of
+  a box someone is typing in. Cost: after the first edit that slot ignores server changes until
+  the component remounts. **Any future autosaving multi-field elder screen needs this same
+  guard** — `engine.subscribe` + a naive reseed is a data-loss bug wearing a refresh's clothes.
+- **Fact saves are serialised through one promise chain.** Blur-then-Next is the ordinary way to
+  leave a card, and two unserialised saves both see `factId === null` and create two rows.
+- **A year field bound with `bind:value` on `<input type="number">` is `number | null`, never a
+  string.** A `string`-typed `$state` behind one throws `value.trim is not a function` at submit
+  and surfaces as the generic "something went wrong" — the same coercion trap the phase-3 memory
+  date picker avoided by not binding at all. `FactForm` keeps year state as a string and reads
+  `event.currentTarget.value`; the admin panel binds and types the state `number | null`.
+  Both also reject a non-integer year: range alone lets "1942.5" through to `age_in`.
+- **`_validate_fact` now bounds all four year fields, not just `birth_year`.** The REST schemas
+  bound them, but the **sync push path reaches the service without a schema** — it coerces a
+  year to an int and stops — so this is the only guard against a queued op storing
+  `death_year = 99999`. QA-found.
+- **The `client` Vitest project now loads `fake-indexeddb/auto`.** Elder-facing components mount
+  straight onto the Dexie mirror, and jsdom ships no IndexedDB. Component specs therefore assert
+  against the *real* mirror and outbox rather than a mocked facade — "it called saveFact" is not
+  the promise this app makes.
+- **A spec that mounts a route component lives in `src/lib/`, not beside the route.** A `+`
+  prefix is reserved for SvelteKit route files and `*.svelte.test.ts` is not one; the admin
+  facts route additionally sits under a `[id]` directory. See
+  `src/lib/journaler/aboutPage.svelte.test.ts` and `src/lib/admin/factsPage.svelte.test.ts`.
+- **Playwright serves `frontend/build`, so a frontend change is invisible to e2e until
+  `npm run build` runs.** Two rounds of phase-8 e2e failures were nothing but a stale bundle.
+- **`warmShell` now lives in `e2e/journaler.ts`** (moved out of `offline.spec.ts`); every spec
+  that goes offline needs it before `setOffline(true)`.
+- **Landing on Home draws the first pile question, so it leaves the `/questions` list.** A
+  fan-out of four therefore shows one on Home and three on the list — `fanout.spec.ts` asserts
+  both halves. Do not write "all N are on the list" in a spec that visits Home first.
+- **The bottom tab bar is still four items.** `/about` is reached from the settings sheet
+  (`settings-about-link`), which is now the entry point for two things; the phase-7 note about a
+  fifth tab being a deliberate change to `a11y.spec.ts` still stands.
+- **`uv run pytest -n auto` still fails** (pytest-xdist is not installed) even though several
+  plan Verification blocks say it. Use `uv run pytest -q` or `just test-api`.
+
 ## From life-facts-personalization phase 5 (personalized, era-aware draws)
 
 - **`rendered_text` and `render_context` are frozen at queue time and never rewritten.**

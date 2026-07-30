@@ -1,5 +1,53 @@
 # Plan: Life facts & personalization — Phase 8: Facts UI, e2e & docs
 
+## Notes for future plans (from phase 7)
+
+- **`vite.config.ts` now has three Vitest projects, and a filename routes a spec to one.**
+  `server` (node) takes `src/**/*.test.ts` *except* `*.svelte.test.ts` and `src/lib/sync/**`;
+  `idb` (node + `fake-indexeddb`) takes `src/lib/sync/**/*.test.ts`; the new `client` (jsdom)
+  takes `src/**/*.svelte.test.ts`. Phase 7 added `client` — the plan assumed it already
+  existed. It needs `resolve: { conditions: ['browser'] }`, or Vitest's SSR pipeline hands
+  back Svelte's *server* build and `mount()` throws `lifecycle_function_unavailable`. New
+  devDeps: `@testing-library/svelte`, `@testing-library/jest-dom`,
+  `@testing-library/user-event`, `jsdom`; shared setup in
+  `frontend/src/lib/components/test-setup.ts`.
+- **Naming a component spec `*.test.ts` instead of `*.svelte.test.ts` makes it silently not
+  run.** That is exactly what had happened to `src/lib/admin/issued.svelte.test.ts` before
+  phase 7 (it matched no project at all). Any new guided-form or facts-panel spec must carry
+  the `.svelte.test.ts` suffix.
+- **`FactContext` is a plain object, not a class.** `context.collection(rel)` does not exist —
+  use the free function `collectionOf(context, relation)` from `$lib/prompts/facts`. A class
+  survives neither `$state` proxying nor a structured clone.
+- **`buildContext` is the only eligibility gate on the client** (`deleted_at === null &&
+  status === 'confirmed'`). Do not re-filter at call sites, and do not hand it suggestions
+  expecting them to personalize anything — the facts UI must show suggestions *as suggestions*
+  through a different read.
+- **The TS engine's `missing` / `usedFactIds` are sorted, deduped `readonly string[]`**, not
+  Sets and not Python's `frozenset`. Compare with `toEqual` on a sorted array.
+- **Nothing may edit `shared/template-cases.json` on one side only.** It is executed by
+  `backend/tests/test_template_conformance.py` *and*
+  `frontend/src/lib/prompts/template.conformance.test.ts`. Any grammar change is: edit the
+  fixture, then make both suites pass. A missing fixture is a hard failure, never a skip.
+- **Engine vocabulary never reaches a screen.** `$lib/prompts/labels.ts`
+  (`relationLabel`, `missingLabel`, `joinLabels`) is the single translation from `hometown` /
+  `each sibling` / `age_in(1972)` to elder-facing words, backed by
+  `strings.prompts.relationLabels` and `strings.prompts.variableNames`. The facts UI should
+  reuse `relationLabel` rather than mint a second set of relation nouns.
+- **`PromptComposer` gained `onfanout` and `context`, both optional and both defaulting to
+  null.** With `context === null` it behaves exactly as it did before: no helper, no preview,
+  no fan-out routing. A third caller that has no facts to offer can still mount it bare.
+- **The composer's preview is local and undebounced by design** — it never calls
+  `/prompts/preview`. That endpoint still exists for the Viewer path and for parity checking.
+  Fan-out *queueing* remains online-only; the composer disables submit when `onfanout === null`
+  **or** `navigator.onLine === false`.
+- **The admin prompts page routes compose and fan-out through `submitQuestion`, which
+  re-throws after setting `error`.** The older `run()` helper resolves on failure, which tells
+  the composer the words were accepted and blanks the box. Any new admin write that feeds a
+  component holding user-typed text must re-throw the same way.
+- **Braces that are not a valid token (`{}`, `{name(`) are left verbatim by both engines** —
+  only `[[`/`]]` are scrubbed. This was verified against Python, not assumed. Do not "fix" it
+  on one side.
+
 ## Phase Context
 
 Phase 8 of 8. Phases 1–7 built the engine (both languages), the fact domain and its sync, the

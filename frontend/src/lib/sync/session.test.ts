@@ -7,7 +7,8 @@ const AUTH: CachedAuth = {
 	status: { setup_complete: true, signed_in: true },
 	person_id: 'person-1',
 	journal_id: 'journal-1',
-	is_steward: false
+	is_steward: false,
+	display_name: 'Marjorie'
 };
 
 describe('persisted session', () => {

@@ -65,14 +65,20 @@ entry             id, journal_id, title?, body TEXT (plain text, paragraphs),
 entry_share       entry_id, audience_id? XOR person_id?             -- rows only when visibility=custom
 prompt            id, journal_id, author_person_id?, source (reservoir|custom|followup),
                   template_text, rendered_text, category?, parent_prompt_id? (fan-out),
-                  about_entry_id? (follow-ups), state (pile|offered|answered|skipped|snoozed),
+                  source_fact_id? (which life_fact this fan-out child is about),
+                  render_context JSON (the facts the render actually consumed),
+                  about_entry_id? (follow-ups),
+                  state (template|pile|offered|answered|skipped|snoozed),
                   snooze_until?, offered_at?, position, created_at, updated_at, deleted_at?, rev
 reservoir_prompt  id, text (with variables), category, era_min_age?, era_max_age?,
                   requires_facts JSON ("needs: siblings")            -- global seed data
 life_fact         id, journal_id, kind (person|place|event|freeform),
+                  role? (self|hometown)                              -- one live holder per journal
                   relation? (sibling|child|spouse|parent|friend|pet|other),
                   name, birth_year?, death_year?, start_year?, end_year?,
-                  details JSON, created_at, updated_at, deleted_at?, rev
+                  details JSON, status (confirmed|suggested),
+                  suggested_by_person_id?                            -- set only by a Viewer's suggestion
+                  created_at, updated_at, deleted_at?, rev
 notification      id, person_id, kind, payload JSON, created_at, read_at?
 email_job         id, person_id, kind, payload JSON, due_at, sent_at?, error?
 sync_op           id (client op uuid), device_session_id, applied_at   -- idempotency ledger
@@ -218,9 +224,39 @@ pile ──offered──▶ answered → Entry (answered_prompt_id) → notify a
      └─ skip / snooze / shuffle
 ```
 
-- **Personalization** is a pure, deterministic template engine (no LLM): variables like
-  `{name}`, `{age_in(1972)}`, `{hometown}`, `{sibling.name}`; era-tagged reservoir prompts
-  render with computed years ("When you were a teenager — around 1956–1962 — …").
+- **Personalization** is a pure, deterministic template engine (no LLM). The grammar is frozen:
+
+  ```
+  {name}              the Journaler's own name            role='self'.name
+  {birth_year}        their birth year                    role='self'.birth_year
+  {hometown}          where they grew up                  role='hometown'.name
+  {spouse}            their spouse's name                 relation='spouse' (first)
+  {age_in(1972)}      age reached during 1972             needs birth_year
+  {year_when_age(30)} the year they turned 30             needs birth_year
+  {era}               "1956–1962" (en dash)               needs birth_year + era bounds
+  {each sibling}      fan-out marker over a relation      one queued prompt per fact
+  {each child} {each parent} {each friend} {each pet}     same, other relations
+  [[ … ]]             optional clause: emitted only if every token inside resolves
+  ```
+
+  A `[[…]]` clause holding an unresolved token is dropped whole — never a blank, a
+  placeholder, or a dangling comma — which is what lets era-tagged reservoir prompts opt into
+  `[[ — around {era} — ]]` and still read correctly for a journal with no birth year. An
+  unresolved token *outside* a clause instead marks the whole render unresolvable, and an
+  unresolvable render is never queued. Only `status='confirmed'`, live facts enter a
+  `FactContext`, so a Viewer's unconfirmed guess never changes what an elder is asked.
+  (Note there is no `{sibling.name}`: per-instance sub-variables are deferred, and `{each
+  sibling}` is the real form.)
+- **The engine ships twice, on purpose.** `backend/src/evertold/prompts/{agemath,facts,
+  template}.py` is the authority — it is what freezes `rendered_text` onto a queued prompt —
+  and `frontend/src/lib/prompts/{agemath,facts,template}.ts` is a literal translation of it,
+  so the composer's live preview works with no signal (UX-PRINCIPLES forbids an elder-facing
+  screen that only half-works offline). The two are held together by one golden fixture,
+  `shared/template-cases.json`, executed by **both** stacks
+  (`backend/tests/test_template_conformance.py` and
+  `frontend/src/lib/prompts/template.conformance.test.ts`). Neither stack owns the fixture:
+  when the grammar changes, edit the fixture first, then make both suites pass. A missing
+  fixture is a hard failure in both, never a skip.
 - **Fan-out** expands `{each sibling}`-class templates into one pile prompt per matching
   life fact, with a preview before queueing. `POST …/prompts/preview` plans it and writes
   nothing (safe on every keystroke); `POST …/prompts/fanout` queues a hidden `template`

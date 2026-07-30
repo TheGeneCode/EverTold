@@ -37,10 +37,19 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Follow-up question** — a Viewer's question attached to a specific entry ("What happened
   to that car?"). It enters the pile linked to the entry, and the asker is notified when
   it's answered.
+- **Template prompt** — a prompt whose `template_text` still holds variables. A fan-out's
+  parent is stored in the `template` state: it is never offered to anyone, and exists so its
+  children have something to point back at.
 - **Fan-out** — one template prompt expanding into several concrete prompts using life
-  facts ("a memory of each sibling" → one prompt per sibling).
+  facts (`{each sibling}` → one prompt per sibling). Each child freezes its own
+  `rendered_text` and records the `source_fact_id` it is about, so a sibling added later
+  appears in later fan-outs and never rewrites one already queued.
 - **Personalization** — filling template variables from life facts: `{age_in(1972)}`,
-  `{sibling.name}`, `{hometown}`.
+  `{each sibling}`, `{hometown}`.
+- **Enrichment clause** — a `[[ … ]]` section of a template that is emitted only when every
+  variable inside it resolves, and dropped whole otherwise. It is what lets a prompt read
+  correctly for a journal that knows nothing about the writer: no blanks, no placeholders,
+  no dangling commas.
 
 ## Sharing
 
@@ -80,6 +89,11 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 
 ## Life facts
 
-- **Life facts** — structured basics about the Journaler: birth date, people (siblings,
-  children, spouse…, each with names/years), places lived (with year ranges), key events.
-  Powers personalization, fan-out, and future timeline views.
+- **Life fact** — one structured basic about the Journaler: a person (sibling, child,
+  spouse…), a place, an event, each with optional years. Stored as a `life_fact` row and
+  addressed by either a **role** (`self`, `hometown` — one live holder per journal) or a
+  **relation** (a collection). Powers personalization, fan-out, and future timeline views.
+- **Suggestion** — a life fact proposed by a Viewer rather than recorded by the Journaler or
+  Steward. It syncs and soft-deletes like any other fact but carries `status='suggested'`,
+  which keeps it out of every `FactContext` until a Steward confirms it — declining is a soft
+  delete into the 30-day trash, never a removal.

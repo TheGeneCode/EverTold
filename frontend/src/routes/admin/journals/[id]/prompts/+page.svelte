@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { listPeople, type AdminPerson } from '$lib/api/admin';
 	import {
+		composeJournalFanout,
 		composeJournalPrompt,
 		getJournal,
 		listJournalPrompts,
@@ -11,10 +12,12 @@
 		setCadence
 	} from '$lib/api/adminPrompts';
 	import { ApiError } from '$lib/api/client';
+	import { listJournalFacts } from '$lib/api/facts';
 	import type { Journal } from '$lib/api/journals';
 	import type { Prompt } from '$lib/api/prompts';
 	import { groupByState, movePrompt, reorderable, sourceLabel } from '$lib/admin/prompts';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
+	import { buildContext, type FactContext } from '$lib/prompts/facts';
 	import { strings } from '$lib/strings';
 
 	/**
@@ -31,6 +34,9 @@
 	let journal = $state<Journal | null>(null);
 	let journalerName = $state('');
 	let prompts = $state<Prompt[]>([]);
+	// Online REST rather than the offline mirror: this whole screen is admin-scoped and online
+	// (see `$lib/api/adminPrompts.ts`), and the Steward's device is a connected one.
+	let context = $state<FactContext | null>(null);
 	let loaded = false;
 	let error = $state('');
 	let announcement = $state('');
@@ -60,10 +66,11 @@
 
 	async function refresh(): Promise<void> {
 		try {
-			const [loadedJournal, people, loadedPrompts] = await Promise.all([
+			const [loadedJournal, people, loadedPrompts, facts] = await Promise.all([
 				getJournal(journalId),
 				listPeople(),
-				listJournalPrompts(journalId)
+				listJournalPrompts(journalId),
+				listJournalFacts(journalId)
 			]);
 			journal = loadedJournal;
 			cadence = loadedJournal.cadence;
@@ -71,6 +78,7 @@
 			timezone = loadedJournal.timezone;
 			journalerName = nameOf(people, loadedJournal.journaler_person_id);
 			prompts = loadedPrompts;
+			context = buildContext(facts);
 			error = '';
 		} catch (caught) {
 			error = message(caught);
@@ -95,8 +103,33 @@
 		}
 	}
 
+	/**
+	 * The composer's two write paths. Deliberately *not* routed through `run`: `run` swallows
+	 * the failure into `error`, and a resolved promise tells the composer the words were
+	 * accepted — which would blank the box and lose them (CLAUDE.md: a draft is never lost).
+	 * Here the reason is still surfaced, and then re-thrown so the typed question stays put.
+	 */
+	async function submitQuestion(key: string, action: () => Promise<unknown>): Promise<void> {
+		busy = key;
+		error = '';
+		try {
+			await action();
+			await refresh();
+		} catch (caught) {
+			error = message(caught);
+			throw caught;
+		} finally {
+			busy = '';
+		}
+	}
+
 	function compose(text: string): Promise<void> {
-		return run('compose', () => composeJournalPrompt(journalId, text));
+		return submitQuestion('compose', () => composeJournalPrompt(journalId, text));
+	}
+
+	/** One question per member of the named collection, in one transaction. Online-only. */
+	function fanout(text: string): Promise<void> {
+		return submitQuestion('compose', () => composeJournalFanout(journalId, text));
 	}
 
 	function move(prompt: Prompt, direction: -1 | 1): Promise<void> {
@@ -171,6 +204,8 @@
 		<section class="flex flex-col gap-4">
 			<PromptComposer
 				onsubmit={compose}
+				onfanout={fanout}
+				{context}
 				label={strings.adminPrompts.composeLabel}
 				placeholder={strings.adminPrompts.composePlaceholder}
 				submitLabel={strings.adminPrompts.composeSubmit}

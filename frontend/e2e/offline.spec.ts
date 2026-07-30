@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInAsNewJournaler, writeOffline } from './journaler';
+import { signInAsNewJournaler, warmShell, writeOffline } from './journaler';
 import { uniqueName } from './steward';
 import { strings } from '../src/lib/strings';
 
@@ -15,18 +15,6 @@ test.skip(
 	({ browserName }) => browserName !== 'chromium',
 	'context.setOffline + service workers need Chromium'
 );
-
-/** Warm the shell into the service-worker cache, as a real installed app already would have. */
-async function warmShell(page: Page): Promise<void> {
-	await page.goto('/home');
-	await page.evaluate(() => navigator.serviceWorker.ready);
-	// The first worker installs without claiming an already-loaded page, so control — and with
-	// it the offline navigation fallback — only arrives on the next navigation.
-	await page.reload();
-	await expect
-		.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
-		.toBe(true);
-}
 
 /** Settings -> Refresh now: wipe the mirror and re-pull from cursor 0. */
 async function refreshFromServer(page: Page): Promise<void> {

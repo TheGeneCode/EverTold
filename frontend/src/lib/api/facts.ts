@@ -52,6 +52,20 @@ export function saveJournalFact(journalId: string, input: LifeFactInput): Promis
 	return request<LifeFact>(`/admin/journals/${journalId}/facts`, { method: 'POST', body: input });
 }
 
+/**
+ * Correct one existing fact. Set-only: whatever is sent is what changes.
+ *
+ * `saveJournalFact` cannot do this job for a collection member — a POST with a `relation`
+ * mints a *second* sibling rather than renaming the one that is there (only a singleton `role`
+ * upserts). Renaming Ruth to Ruth Ann is a PATCH.
+ */
+export function patchJournalFact(factId: string, input: LifeFactPatch): Promise<LifeFact> {
+	return request<LifeFact>(`/admin/facts/${factId}`, { method: 'PATCH', body: input });
+}
+
+/** Mirrors `LifeFactPatch`. Every field optional: "not sent" and "set to null" differ. */
+export type LifeFactPatch = Partial<LifeFactInput>;
+
 export function confirmFact(factId: string): Promise<LifeFact> {
 	return request<LifeFact>(`/admin/facts/${factId}/confirm`, { method: 'POST' });
 }
