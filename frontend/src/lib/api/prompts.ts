@@ -19,10 +19,46 @@ export interface Prompt {
 	position: number;
 	about_entry_id: string | null;
 	reservoir_prompt_id: string | null;
+	/** The `template` row a fan-out child was expanded from; null for every other prompt. */
+	parent_prompt_id: string | null;
+	/** The life fact a fan-out child is *about*; null for every other prompt. */
+	source_fact_id: string | null;
+	/** Frozen render provenance: `{ fact_ids, missing, era?, engine }`. `{}` before phase 5. */
+	render_context: Record<string, unknown>;
 	created_at: string;
 	updated_at: string;
 	deleted_at: string | null;
 	rev: number;
+}
+
+/** One concrete question a fan-out would queue. Mirrors `FanoutInstanceOut`. */
+export interface FanoutInstance {
+	fact_id: string;
+	fact_name: string;
+	text: string;
+}
+
+/**
+ * What composing a template would do, before anything lands in the pile. Mirrors
+ * `PromptPreviewOut`.
+ *
+ * `count` is what the composer renders as "This will become 4 questions". When `is_fanout` is
+ * false the template is an ordinary one-question compose and `rendered_text` carries it.
+ */
+export interface PromptPreview {
+	is_fanout: boolean;
+	relation: string | null;
+	count: number;
+	instances: FanoutInstance[];
+	resolved: boolean;
+	missing: string[];
+	rendered_text: string;
+}
+
+/** Mirrors `FanoutComposeOut`. `parent` is null when the template was not a fan-out. */
+export interface FanoutComposeResult {
+	parent: Prompt | null;
+	prompts: Prompt[];
 }
 
 export function getToday(journalId: string): Promise<Prompt | null> {
@@ -33,5 +69,30 @@ export function drawPrompt(journalId: string, shuffle = false): Promise<Prompt> 
 	return request<Prompt>(`/journals/${journalId}/prompts/draw`, {
 		method: 'POST',
 		body: { shuffle }
+	});
+}
+
+/**
+ * Preview what a template would queue. Writes nothing server-side, so this is safe to call
+ * behind a keystroke debounce.
+ *
+ * Online-only by design, like `composeFanout` — a fan-out expands against the journal's
+ * life facts as they stand right now, which is not a decision a client mirror can make.
+ */
+export function previewPrompt(journalId: string, templateText: string): Promise<PromptPreview> {
+	return request<PromptPreview>(`/journals/${journalId}/prompts/preview`, {
+		method: 'POST',
+		body: { template_text: templateText }
+	});
+}
+
+/** Queue the questions the preview described — all of them, or none. Online-only. */
+export function composeFanout(
+	journalId: string,
+	templateText: string
+): Promise<FanoutComposeResult> {
+	return request<FanoutComposeResult>(`/journals/${journalId}/prompts/fanout`, {
+		method: 'POST',
+		body: { template_text: templateText }
 	});
 }

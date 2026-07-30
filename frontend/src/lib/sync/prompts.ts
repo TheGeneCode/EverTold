@@ -96,6 +96,12 @@ export async function composePrompt(journalId: string, text: string): Promise<Mi
 			position,
 			about_entry_id: null,
 			reservoir_prompt_id: null,
+			// A locally composed question is never a fan-out child: fan-out is online-only
+			// (see `api/prompts.ts`), so there is no parent, no source fact, and nothing was
+			// rendered against life facts on this device.
+			parent_prompt_id: null,
+			source_fact_id: null,
+			render_context: {},
 			created_at: nowIso,
 			updated_at: nowIso,
 			deleted_at: null,

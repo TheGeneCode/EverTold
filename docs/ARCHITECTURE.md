@@ -221,8 +221,18 @@ pile ──offered──▶ answered → Entry (answered_prompt_id) → notify a
 - **Personalization** is a pure, deterministic template engine (no LLM): variables like
   `{name}`, `{age_in(1972)}`, `{hometown}`, `{sibling.name}`; era-tagged reservoir prompts
   render with computed years ("When you were a teenager — around 1956–1962 — …").
-- **Fan-out** expands `for each sibling`-class templates into one pile prompt per matching
-  life fact, with a preview before queueing.
+- **Fan-out** expands `{each sibling}`-class templates into one pile prompt per matching
+  life fact, with a preview before queueing. `POST …/prompts/preview` plans it and writes
+  nothing (safe on every keystroke); `POST …/prompts/fanout` queues a hidden `template`
+  parent plus one `pile` child per member, **all in one transaction** — a half-queued
+  fan-out is a pile nobody could repair. Each child freezes its `rendered_text` and records
+  its `source_fact_id`, which is what makes "a sibling added later appears in later fan-outs
+  and nowhere else" true by construction rather than by a re-render rule.
+  Both routes exist twice — Journaler (`/api/journals/…`) and Steward (`/api/admin/journals/…`)
+  — and both are **online-only by design**: a fan-out expands against the collection as it
+  stands now, so an outbox replay would queue against a collection nobody previewed.
+  A template that turns out not to be a fan-out falls through to an ordinary single compose,
+  so the composer calls one endpoint whatever was typed.
 - **Cadence** (APScheduler, journal timezone): surfaces the next prompt as "Today's
   question" and (phase 11) sends the optional nudge email. On-demand "give me a question"
   always works.

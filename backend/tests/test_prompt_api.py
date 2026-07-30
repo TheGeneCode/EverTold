@@ -5,11 +5,22 @@ real questions. `login_as` puts a device session on the cookie jar; `steward_cli
 and signs in the family's Steward.
 """
 
-from factories import login_as, make_grant, make_journal, make_person, make_prompt, steward_client
+import pytest
+from factories import (
+    login_as,
+    make_grant,
+    make_journal,
+    make_life_fact,
+    make_person,
+    make_prompt,
+    steward_client,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from evertold.models import Prompt, PromptState, utcnow
+from evertold.models import Prompt, PromptState, Relation, utcnow
+
+SIBLING_TEMPLATE = "A memory of {each sibling}?"
 
 
 def test_today_endpoint(client: TestClient, app_db: Session) -> None:
@@ -118,6 +129,176 @@ def test_draw_shuffle_returns_old(client: TestClient, app_db: Session) -> None:
     app_db.expire_all()
     old = app_db.get(Prompt, first["id"])
     assert old is not None and old.state == PromptState.pile
+
+
+# --- fan-out preview and queue --------------------------------------------------------
+#
+# Online-only by design (see `api/prompts.py`'s module docstring): a fan-out expands against
+# the journal's life facts as they stand right now, so there is no offline outbox verb here.
+
+
+def _journal_with_siblings(
+    app_db: Session, names: tuple[str, ...] = ("Ada", "Bram", "Cleo", "Dov")
+) -> tuple[object, object]:
+    journaler = make_person(app_db, name="Rosa")
+    journal = make_journal(app_db, journaler)
+    for offset, name in enumerate(names):
+        make_life_fact(
+            app_db, journal, name=name, relation=Relation.sibling, birth_year=1930 + offset
+        )
+    return journaler, journal
+
+
+def test_api_journaler_preview_returns_count(client: TestClient, app_db: Session) -> None:
+    journaler, journal = _journal_with_siblings(app_db)
+    login_as(client, app_db, journaler)
+
+    response = client.post(
+        f"/api/journals/{journal.id}/prompts/preview", json={"template_text": SIBLING_TEMPLATE}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["is_fanout"] is True
+    assert body["count"] == 4
+    assert body["relation"] == "sibling"
+    assert [one["fact_name"] for one in body["instances"]] == ["Ada", "Bram", "Cleo", "Dov"]
+    # A preview writes nothing — no rows landed in the journal at all.
+    assert app_db.query(Prompt).filter(Prompt.journal_id == journal.id).count() == 0
+
+
+def test_api_journaler_preview_404_for_stranger(client: TestClient, app_db: Session) -> None:
+    # Same oracle rule as `today`: a stranger must not learn a real journal id from the
+    # difference between a 404 and a preview.
+    _, journal = _journal_with_siblings(app_db)
+    stranger = make_person(app_db, name="Nosy")
+    login_as(client, app_db, stranger)
+
+    response = client.post(
+        f"/api/journals/{journal.id}/prompts/preview", json={"template_text": SIBLING_TEMPLATE}
+    )
+
+    assert response.status_code == 404
+
+
+def test_api_journaler_fanout_returns_201(client: TestClient, app_db: Session) -> None:
+    journaler, journal = _journal_with_siblings(app_db)
+    login_as(client, app_db, journaler)
+
+    response = client.post(
+        f"/api/journals/{journal.id}/prompts/fanout", json={"template_text": SIBLING_TEMPLATE}
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["parent"] is not None
+    assert body["parent"]["state"] == "template"
+    assert len(body["prompts"]) == 4
+    assert [one["rendered_text"] for one in body["prompts"]] == [
+        f"A memory of {name}?" for name in ("Ada", "Bram", "Cleo", "Dov")
+    ]
+    # The fan-out provenance now travels on the wire, so a client mirror can group them.
+    assert all(one["parent_prompt_id"] == body["parent"]["id"] for one in body["prompts"])
+    assert all(one["source_fact_id"] is not None for one in body["prompts"])
+
+
+def test_api_journaler_fanout_of_plain_text_has_no_parent(
+    client: TestClient, app_db: Session
+) -> None:
+    """The composer calls one endpoint regardless of what was typed; a plain question comes
+    back as a single prompt with `parent` null rather than an error."""
+    journaler, journal = _journal_with_siblings(app_db)
+    login_as(client, app_db, journaler)
+
+    response = client.post(
+        f"/api/journals/{journal.id}/prompts/fanout",
+        json={"template_text": "What was 1972 like?"},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["parent"] is None
+    assert len(body["prompts"]) == 1
+    assert body["prompts"][0]["state"] == "pile"
+
+
+def test_api_journaler_fanout_empty_collection_is_409(client: TestClient, app_db: Session) -> None:
+    journaler, journal = _journal_with_siblings(app_db, names=())
+    login_as(client, app_db, journaler)
+
+    response = client.post(
+        f"/api/journals/{journal.id}/prompts/fanout", json={"template_text": SIBLING_TEMPLATE}
+    )
+
+    assert response.status_code == 409
+    # Kind plain-language copy, per docs/UX-PRINCIPLES.md — no jargon, and it says what to do.
+    assert "add them first" in response.json()["detail"]
+
+
+def test_api_journaler_fanout_404_for_stranger(client: TestClient, app_db: Session) -> None:
+    _, journal = _journal_with_siblings(app_db)
+    stranger = make_person(app_db, name="Nosy")
+    login_as(client, app_db, stranger)
+
+    response = client.post(
+        f"/api/journals/{journal.id}/prompts/fanout", json={"template_text": SIBLING_TEMPLATE}
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("path", ["preview", "fanout"])
+def test_api_preview_rejects_blank_template(client: TestClient, app_db: Session, path: str) -> None:
+    journaler, journal = _journal_with_siblings(app_db)
+    login_as(client, app_db, journaler)
+
+    blank = client.post(f"/api/journals/{journal.id}/prompts/{path}", json={"template_text": "   "})
+    empty = client.post(f"/api/journals/{journal.id}/prompts/{path}", json={"template_text": ""})
+
+    assert blank.status_code == 422
+    assert empty.status_code == 422
+
+
+@pytest.mark.parametrize("path", ["preview", "fanout"])
+def test_api_preview_rejects_overlong_template(
+    client: TestClient, app_db: Session, path: str
+) -> None:
+    journaler, journal = _journal_with_siblings(app_db)
+    login_as(client, app_db, journaler)
+
+    over = client.post(
+        f"/api/journals/{journal.id}/prompts/{path}", json={"template_text": "q" * 281}
+    )
+    at_cap = client.post(
+        f"/api/journals/{journal.id}/prompts/{path}", json={"template_text": "q" * 280}
+    )
+
+    assert over.status_code == 422
+    # The 280 boundary itself must not be refused, or a future `>=` typo would ship unseen.
+    assert at_cap.status_code in (200, 201)
+
+
+def test_api_fanout_child_text_can_exceed_the_280_char_template_cap(
+    client: TestClient, app_db: Session
+) -> None:
+    """`FanoutComposeIn.template_text` is bounded to 280 characters (`_strip_required_text`),
+    but a child's `rendered_text` column is an unbounded `Text` -- substituting a long member
+    name into a template near the cap produces a rendered question far past 280 characters.
+    Intentional per the plan doc, but previously untested end to end through the API."""
+    long_name = "A" * 250
+    journaler, journal = _journal_with_siblings(app_db, names=(long_name,))
+    login_as(client, app_db, journaler)
+    template = "Tell me the whole story about {each sibling}, from the very beginning to the end?"
+    assert len(template) <= 280
+
+    response = client.post(
+        f"/api/journals/{journal.id}/prompts/fanout", json={"template_text": template}
+    )
+
+    assert response.status_code == 201
+    rendered = response.json()["prompts"][0]["rendered_text"]
+    assert len(rendered) > 280
+    assert long_name in rendered
 
 
 def test_set_cadence_steward_only(client: TestClient, app_db: Session) -> None:

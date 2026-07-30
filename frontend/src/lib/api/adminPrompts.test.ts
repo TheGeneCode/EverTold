@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	composeJournalFanout,
 	composeJournalPrompt,
 	getJournal,
 	listJournalPrompts,
+	previewJournalPrompt,
 	reorderPrompt,
 	retirePrompt,
 	setCadence
@@ -96,6 +98,47 @@ describe('api/adminPrompts — each wrapper hits the right path, method, and bod
 			'/api/admin/journals/j1/prompts',
 			expect.objectContaining({ body: JSON.stringify({ text: '' }) })
 		);
+	});
+
+	it('previewJournalPrompt POSTs /admin/journals/{id}/prompts/preview with {template_text}', async () => {
+		const spy = stubFetch(200, { is_fanout: true, count: 4 });
+
+		await previewJournalPrompt('j1', 'A memory of {each sibling}?');
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts/preview',
+			expect.objectContaining({
+				method: 'POST',
+				body: JSON.stringify({ template_text: 'A memory of {each sibling}?' })
+			})
+		);
+	});
+
+	it('composeJournalFanout POSTs /admin/journals/{id}/prompts/fanout and returns parent + prompts', async () => {
+		const spy = stubFetch(201, { parent: { id: 'p0' }, prompts: [{ id: 'p1' }] });
+
+		const composed = await composeJournalFanout('j1', 'A memory of {each sibling}?');
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts/fanout',
+			expect.objectContaining({
+				method: 'POST',
+				body: JSON.stringify({ template_text: 'A memory of {each sibling}?' })
+			})
+		);
+		expect(composed.parent?.id).toBe('p0');
+		expect(composed.prompts).toHaveLength(1);
+	});
+
+	it('propagates the 409 a refused admin fan-out returns', async () => {
+		stubFetch(409, { detail: 'A question can ask about one group at a time.' });
+
+		const caught = await composeJournalFanout('j1', '{each sibling} and {each child}?').catch(
+			(e) => e
+		);
+
+		expect(caught).toBeInstanceOf(ApiError);
+		expect((caught as ApiError).status).toBe(409);
 	});
 
 	it('reorderPrompt PATCHes /admin/prompts/{id} with {position}', async () => {

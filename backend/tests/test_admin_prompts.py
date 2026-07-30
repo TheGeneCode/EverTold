@@ -11,6 +11,7 @@ from factories import (
     login_as,
     make_grant,
     make_journal,
+    make_life_fact,
     make_person,
     make_prompt,
     steward_client,
@@ -19,7 +20,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from evertold.models import GrantRole, Journal, Person, Prompt, PromptSource, PromptState
+from evertold.models import (
+    GrantRole,
+    Journal,
+    Person,
+    Prompt,
+    PromptSource,
+    PromptState,
+    Relation,
+)
+
+SIBLING_TEMPLATE = "A memory of {each sibling}?"
 
 
 def _journaler_with_journal(app_db: Session, name: str = "Grandma") -> tuple[Person, Journal]:
@@ -242,6 +253,115 @@ def test_compose_for_an_unknown_journal_is_404(client: TestClient) -> None:
     response = client.post("/api/admin/journals/nope/prompts", json={"text": "A question?"})
 
     assert response.status_code == 404
+
+
+# --- fan-out preview / queue ----------------------------------------------------------
+
+
+def _siblings(app_db: Session, journal: Journal, names: tuple[str, ...]) -> None:
+    for offset, name in enumerate(names):
+        make_life_fact(
+            app_db, journal, name=name, relation=Relation.sibling, birth_year=1930 + offset
+        )
+
+
+def test_api_admin_preview_and_fanout(client: TestClient, app_db: Session) -> None:
+    """The Steward writes into *someone else's* journal: the questions belong to the elder,
+    the authorship belongs to whoever asked them."""
+    steward_client(client)
+    steward_id = _steward_id(client)
+    _, journal = _journaler_with_journal(app_db)
+    _siblings(app_db, journal, ("Ada", "Bram", "Cleo", "Dov"))
+
+    previewed = client.post(
+        f"/api/admin/journals/{journal.id}/prompts/preview",
+        json={"template_text": SIBLING_TEMPLATE},
+    )
+    assert previewed.status_code == 200
+    assert previewed.json()["count"] == 4
+    assert app_db.query(Prompt).filter(Prompt.journal_id == journal.id).count() == 0
+
+    queued = client.post(
+        f"/api/admin/journals/{journal.id}/prompts/fanout",
+        json={"template_text": SIBLING_TEMPLATE},
+    )
+    assert queued.status_code == 201
+    body = queued.json()
+    assert body["parent"] is not None
+    assert len(body["prompts"]) == 4
+    assert all(one["journal_id"] == journal.id for one in body["prompts"])
+    app_db.expire_all()
+    rows = [app_db.get(Prompt, one["id"]) for one in body["prompts"]]
+    assert all(row.author_person_id == steward_id for row in rows)
+
+
+def test_api_admin_fanout_parent_stays_out_of_the_control_panel(
+    client: TestClient, app_db: Session
+) -> None:
+    """The parent is scaffolding, not a question a Steward curates — its children show in the
+    listing, it never does."""
+    steward_client(client)
+    _, journal = _journaler_with_journal(app_db)
+    _siblings(app_db, journal, ("Ada", "Bram"))
+
+    body = client.post(
+        f"/api/admin/journals/{journal.id}/prompts/fanout",
+        json={"template_text": SIBLING_TEMPLATE},
+    ).json()
+
+    listed = client.get(f"/api/admin/journals/{journal.id}/prompts").json()
+    listed_ids = {row["id"] for row in listed}
+    assert body["parent"]["id"] not in listed_ids
+    assert {one["id"] for one in body["prompts"]} <= listed_ids
+
+
+def test_api_admin_fanout_rejects_non_steward(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma, journal = _journaler_with_journal(app_db)
+    _siblings(app_db, journal, ("Ada",))
+    login_as(client, app_db, grandma)
+
+    previewed = client.post(
+        f"/api/admin/journals/{journal.id}/prompts/preview",
+        json={"template_text": SIBLING_TEMPLATE},
+    )
+    queued = client.post(
+        f"/api/admin/journals/{journal.id}/prompts/fanout",
+        json={"template_text": SIBLING_TEMPLATE},
+    )
+
+    assert previewed.status_code == 403
+    assert queued.status_code == 403
+
+
+def test_api_admin_fanout_for_an_unknown_journal_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    previewed = client.post(
+        "/api/admin/journals/nope/prompts/preview", json={"template_text": SIBLING_TEMPLATE}
+    )
+    queued = client.post(
+        "/api/admin/journals/nope/prompts/fanout", json={"template_text": SIBLING_TEMPLATE}
+    )
+
+    assert previewed.status_code == 404
+    assert queued.status_code == 404
+
+
+def test_api_admin_fanout_two_collections_is_409(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    _, journal = _journaler_with_journal(app_db)
+    _siblings(app_db, journal, ("Ada",))
+    make_life_fact(app_db, journal, name="Pat", relation=Relation.child)
+
+    response = client.post(
+        f"/api/admin/journals/{journal.id}/prompts/fanout",
+        json={"template_text": "{each sibling} and {each child}?"},
+    )
+
+    assert response.status_code == 409
+    assert "one group at a time" in response.json()["detail"]
+    assert app_db.query(Prompt).filter(Prompt.journal_id == journal.id).count() == 0
 
 
 # --- reorder / retire -----------------------------------------------------------------

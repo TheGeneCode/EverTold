@@ -225,6 +225,8 @@ gets the usual `401`.
 | `PUT` | `/api/admin/journals/{id}/default-audience` | Set (or clear) the standing default |
 | `GET` | `/api/admin/journals/{id}` | One journal's settings, including its cadence (a Steward is not a member of any journal, so `GET /api/journals` cannot answer this) |
 | `GET`/`POST` | `/api/admin/journals/{id}/prompts` | The full pile in every state / add a custom question, authored by the Steward |
+| `POST` | `/api/admin/journals/{id}/prompts/preview` | What a template would queue — count and exact questions. Writes nothing |
+| `POST` | `/api/admin/journals/{id}/prompts/fanout` | Queue one question per collection member (`{each sibling}`) → `201`; all of them or none |
 | `PATCH` | `/api/admin/prompts/{id}` | Move a custom question to a new pile position (reservoir questions are `409`) |
 | `POST` | `/api/admin/prompts/{id}/retire` | Retire a question to the 30-day trash; soft delete, idempotent |
 | `PATCH` | `/api/admin/journals/{id}/cadence` | How often the journal surfaces a question, and in which timezone |
@@ -263,6 +265,19 @@ content.
 | `PUT` | `/api/entries/{entry_id}/visibility` | Set visibility, replacing all shares |
 | `POST` | `/api/entries/{entry_id}/trash` | Soft-delete (idempotent) |
 | `POST` | `/api/entries/{entry_id}/restore` | Restore from trash (idempotent) |
+| `GET` | `/api/journals/{journal_id}/prompts/today` | Journaler-only: today's question, or `null` when none is offered |
+| `POST` | `/api/journals/{journal_id}/prompts/draw` | Journaler-only: pull a question on demand; `{"shuffle": true}` asks for a different one |
+| `POST` | `/api/journals/{journal_id}/prompts/preview` | Journaler-only: what a template would queue — count and exact questions. Writes nothing |
+| `POST` | `/api/journals/{journal_id}/prompts/fanout` | Journaler-only: queue one question per collection member → `201`; all of them or none |
+
+The prompt routes are **online-only by design**. Everything else about an elder's pile syncs
+through the offline outbox, but a fan-out expands against their life facts as those stand
+*right now* and writes N rows in one transaction — neither is a decision a client mirror can
+make, and a fan-out replayed later would queue against a collection nobody previewed. So
+`preview` plans without writing (safe behind a keystroke debounce) and `fanout` commits the
+whole set or none of it. A template with no `{each …}` in it falls through to an ordinary
+single compose with `parent: null`, so the composer calls one endpoint whatever was typed.
+An empty collection or two collections in one template is a `409` with plain-language copy.
 
 The two listing routes above are read-only and exist because the Steward's `/api/admin/...`
 audience routes are privilege-gated, while the Journaler is the only person who ever sets an

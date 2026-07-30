@@ -21,6 +21,7 @@ Two kinds of function live here:
 import logging
 import threading
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -36,7 +37,7 @@ from evertold.journals.service import (
 from evertold.models import Journal, Prompt, PromptSource, PromptState, ReservoirPrompt, utcnow
 from evertold.prompts.agemath import era_range, is_plausible_birth_year
 from evertold.prompts.facts import FactContext, build_context
-from evertold.prompts.template import RenderResult, is_fanout, render
+from evertold.prompts.template import FanoutInstance, RenderResult, expand, is_fanout, render
 from evertold.sync.revision import soft_delete
 
 logger = logging.getLogger(__name__)
@@ -246,6 +247,16 @@ def _fact_present(token: str, context: FactContext) -> bool:
     return False
 
 
+def journal_context(session: Session, journal_id: str) -> FactContext:
+    """The `FactContext` for one journal. The single place facts become a render input.
+
+    Every render in this module goes through here — the draw, the plain composer, and the
+    fan-out preview alike — so "which facts may personalize a prompt" is decided once, by
+    `confirmed_facts` (a Viewer's unconfirmed suggestion never reaches an elder's question).
+    """
+    return build_context(confirmed_facts(session, journal_id))
+
+
 def _era_for(reservoir: ReservoirPrompt, context: FactContext) -> tuple[int, int] | None:
     """The calendar band this prompt's age tags name for this journal, if computable."""
     if context.birth_year is None or not is_plausible_birth_year(context.birth_year):
@@ -330,7 +341,7 @@ def draw_reservoir(
     )
     excluded |= used
 
-    context = build_context(confirmed_facts(session, journal_id))
+    context = journal_context(session, journal_id)
     candidates: list[tuple[ReservoirPrompt, RenderResult]] = [
         (reservoir, result)
         for reservoir in session.execute(sa.select(ReservoirPrompt)).scalars()
@@ -502,6 +513,22 @@ def return_to_pile(session: Session, person_id: str, journal_id: str, prompt_id:
     return prompt
 
 
+def _next_custom_position(session: Session, journal_id: str) -> int:
+    """One past the bottom of this journal's live custom pile — where a new question lands.
+
+    Shared by `compose_custom` and `compose_fanout` so "added questions go to the bottom" is
+    one rule with one query, not two that could drift apart.
+    """
+    max_position = session.execute(
+        sa.select(sa.func.max(Prompt.position)).where(
+            Prompt.journal_id == journal_id,
+            Prompt.source == PromptSource.custom,
+            Prompt.deleted_at.is_(None),
+        )
+    ).scalar_one_or_none()
+    return 0 if max_position is None else max_position + 1
+
+
 def compose_custom(
     session: Session,
     person_id: str,
@@ -535,15 +562,8 @@ def compose_custom(
         raise ConflictStateError(
             "That question asks about each person — use the preview to add them."
         )
-    result = render(text, build_context(confirmed_facts(session, journal_id)))
-    max_position = session.execute(
-        sa.select(sa.func.max(Prompt.position)).where(
-            Prompt.journal_id == journal_id,
-            Prompt.source == PromptSource.custom,
-            Prompt.deleted_at.is_(None),
-        )
-    ).scalar_one_or_none()
-    position = 0 if max_position is None else max_position + 1
+    result = render(text, journal_context(session, journal_id))
+    position = _next_custom_position(session, journal_id)
     prompt = Prompt(
         **({"id": prompt_id} if prompt_id is not None else {}),
         journal_id=journal_id,
@@ -561,6 +581,169 @@ def compose_custom(
         "Composed custom prompt %s in journal %s (position %d)", prompt.id, journal_id, position
     )
     return prompt
+
+
+@dataclass(frozen=True)
+class FanoutPreview:
+    """What a fan-out would queue, ready to serialize. Writes nothing.
+
+    A superset of the phase-2 `FanoutPlan`: it also answers "was this a fan-out at all?" and
+    carries the plain render for when it was not, because the composer types into one text box
+    and shows one preview panel regardless of which kind of template came out of it.
+    """
+
+    is_fanout: bool
+    relation: str | None
+    count: int
+    instances: tuple[FanoutInstance, ...]
+    resolved: bool
+    missing: frozenset[str]
+    # The plain render, for a template that turns out not to be a fan-out at all — the
+    # composer shows one preview box either way. Empty for a real fan-out, where the
+    # per-instance texts are the preview and a plain render (which would strip `{each …}`
+    # and leave "A memory of?") would be actively misleading.
+    rendered_text: str
+
+
+def preview_fanout(session: Session, journal_id: str, *, template_text: str) -> FanoutPreview:
+    """Plan a composition without writing anything. Safe to call on every keystroke.
+
+    Fan-out is the one composer action that creates more than it shows, so the preview is
+    what keeps it from surprising anyone: it says exactly how many questions and exactly
+    which ones, before a single row lands in an elder's pile.
+
+    System function with no guard: the routers guard, exactly as `list_pile` and
+    `draw_reservoir` do.
+    """
+    context = journal_context(session, journal_id)
+    if not is_fanout(template_text):
+        # Not a fan-out: report the plain render's own resolution, not `expand`'s
+        # "no `{each …}` here" `resolved=False`, which would read to the composer as a
+        # broken template rather than an ordinary one-question compose.
+        result = render(template_text, context)
+        return FanoutPreview(
+            is_fanout=False,
+            relation=None,
+            count=0,
+            instances=(),
+            resolved=result.resolved,
+            missing=result.missing,
+            rendered_text=result.text,
+        )
+    plan = expand(template_text, context)
+    return FanoutPreview(
+        is_fanout=True,
+        relation=plan.relation,
+        count=plan.count,
+        instances=plan.instances,
+        resolved=plan.resolved,
+        missing=plan.missing,
+        rendered_text="",
+    )
+
+
+def compose_fanout(
+    session: Session,
+    person_id: str,
+    journal_id: str,
+    *,
+    template_text: str,
+    author_person_id: str,
+) -> list[Prompt]:
+    """Queue one question per collection member, plus the parent that produced them.
+
+    A non-fan-out template falls through to `compose_custom`, which returns a single-item
+    list — the composer calls one endpoint regardless of what was typed. Erroring on that
+    common case would be a trap, since the same text box produces both kinds.
+
+    Everything lands in one transaction: an interrupted fan-out that queued two of four
+    siblings would be a pile an elder cannot make sense of and a Steward cannot repair.
+
+    Each child freezes `rendered_text` at this instant and records its source fact, so a
+    sibling added tomorrow appears in tomorrow's fan-out and nowhere else. That is the whole
+    of "collections update later fan-outs, not already-queued ones" — there is no
+    re-rendering path to guard.
+    """
+    _require_journaler(session, person_id, journal_id)
+    plan = preview_fanout(session, journal_id, template_text=template_text)
+
+    if not plan.is_fanout:
+        return [
+            compose_custom(
+                session,
+                person_id,
+                journal_id,
+                text=template_text,
+                author_person_id=author_person_id,
+            )
+        ]
+    if plan.relation is None and plan.missing == {"multiple_collections"}:
+        raise ConflictStateError(
+            "A question can ask about one group at a time — try just siblings, or just children."
+        )
+    if plan.count == 0:
+        raise ConflictStateError(
+            "We don't know about anyone in that group yet — add them first and try again."
+        )
+
+    base_position = _next_custom_position(session, journal_id)
+    frozen_missing = sorted(plan.missing)
+    try:
+        parent = Prompt(
+            journal_id=journal_id,
+            author_person_id=author_person_id,
+            source=PromptSource.custom,
+            state=PromptState.template,
+            template_text=template_text,
+            # A template is its own display text; never blank. The parent is hidden from
+            # every list, but a blank `rendered_text` would still be a lie in an export.
+            rendered_text=template_text,
+            position=0,
+            render_context={"relation": plan.relation, "count": plan.count, "engine": 1},
+        )
+        session.add(parent)
+        # Flush for the parent's id before the children reference it. The `before_flush`
+        # rev-stamping listener gives every row its own rev (see `test_sync_conventions.py::
+        # test_multi_object_flush_gets_distinct_revs`), so parent and children page correctly
+        # through the sync cursor — do not try to batch them into one insert.
+        session.flush()
+        children = [
+            Prompt(
+                journal_id=journal_id,
+                author_person_id=author_person_id,
+                source=PromptSource.custom,
+                state=PromptState.pile,
+                parent_prompt_id=parent.id,
+                source_fact_id=instance.fact_id,
+                template_text=template_text,
+                rendered_text=instance.text,
+                position=base_position + index,
+                render_context={
+                    "fact_ids": list(instance.used_fact_ids),
+                    "missing": frozen_missing,
+                    "engine": 1,
+                },
+            )
+            for index, instance in enumerate(plan.instances)
+        ]
+        for child in children:
+            session.add(child)
+        session.commit()
+    except Exception:
+        # Four questions or none. Without the rollback a flushed-but-uncommitted parent
+        # would still be visible to this session, which is exactly the half-built pile the
+        # single transaction exists to prevent.
+        session.rollback()
+        raise
+
+    logger.info(
+        "Composed fan-out parent %s over %d %s in journal %s",
+        parent.id,
+        plan.count,
+        plan.relation,
+        journal_id,
+    )
+    return [parent, *children]
 
 
 def reorder_custom(

@@ -1,7 +1,8 @@
 """Request and response schemas for the auth, journals, and entries APIs."""
 
+from collections.abc import Sequence
 from datetime import date, datetime
-from typing import Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -19,6 +20,12 @@ from evertold.models import (
     Relation,
     Visibility,
 )
+
+if TYPE_CHECKING:
+    # Type-only: schemas describe the wire, and importing a domain service at runtime would
+    # invert that layering (every router imports schemas, not the other way round).
+    from evertold.models import Prompt
+    from evertold.prompts.service import FanoutPreview
 
 
 def normalize_optional_email(value: str | None) -> str | None:
@@ -353,10 +360,29 @@ class PromptOut(BaseModel):
     position: int
     about_entry_id: str | None
     reservoir_prompt_id: str | None
+    # Fan-out provenance (phase 5/6): the template row this question was expanded from, the
+    # life fact it is *about*, and the frozen record of what fed its `rendered_text`. All
+    # three are null/empty for an ordinary composed or drawn question.
+    parent_prompt_id: str | None
+    source_fact_id: str | None
+    render_context: dict[str, Any]
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None
     rev: int
+
+
+def _strip_required_text(value: str) -> str:
+    """A question's text, stripped, must still have words in it.
+
+    Runs *after* `min_length` (Pydantic v2 `mode="after"` default), so `""` is caught by the
+    length bound and `"   "` here. Shared by every composer input — the plain compose, the
+    fan-out preview, and the fan-out queue all enforce one rule, not three copies of it.
+    """
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("A question needs some words in it.")
+    return cleaned
 
 
 class PromptComposeIn(BaseModel):
@@ -368,19 +394,102 @@ class PromptComposeIn(BaseModel):
 
     text: str = Field(min_length=1, max_length=280)
 
-    @field_validator("text")
-    @classmethod
-    def _strip_text(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("A question needs some words in it.")
-        return cleaned
+    _strip = field_validator("text")(_strip_required_text)
 
 
 class PromptReorderIn(BaseModel):
     # `ge=0`: positions are an ordering within the custom pile, and a negative one would sort
     # above the frontmost question with no way to reach it from the admin controls.
     position: int = Field(ge=0)
+
+
+class PromptPreviewIn(BaseModel):
+    """A template the composer is asking about. Nothing is written for this request.
+
+    Same 1–280 bound and same strip-then-validate rule as `PromptComposeIn`: previewing text
+    the composer could not then submit would be a preview of nothing.
+    """
+
+    template_text: str = Field(min_length=1, max_length=280)
+
+    _strip = field_validator("template_text")(_strip_required_text)
+
+
+class FanoutInstanceOut(BaseModel):
+    """One concrete question a fan-out would queue, and the life fact it is about."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    fact_id: str
+    fact_name: str
+    text: str
+
+
+class PromptPreviewOut(BaseModel):
+    """What composing this template would do, before anything lands in an elder's pile.
+
+    `count` is what the composer renders as "This will become 4 questions", and `instances`
+    is the exact list shown underneath it — a fan-out creates more than it shows, so the
+    preview must say precisely how much more.
+
+    For a template that is *not* a fan-out, `is_fanout` is false, `count` is 0, and
+    `rendered_text` carries the single question that would be composed instead.
+    """
+
+    is_fanout: bool
+    relation: str | None
+    count: int
+    instances: list[FanoutInstanceOut]
+    resolved: bool
+    missing: list[str]
+    rendered_text: str
+
+    @classmethod
+    def from_preview(cls, preview: "FanoutPreview") -> "PromptPreviewOut":
+        return cls(
+            is_fanout=preview.is_fanout,
+            relation=preview.relation,
+            count=preview.count,
+            instances=[FanoutInstanceOut.model_validate(one) for one in preview.instances],
+            resolved=preview.resolved,
+            missing=sorted(preview.missing),
+            rendered_text=preview.rendered_text,
+        )
+
+
+class FanoutComposeIn(BaseModel):
+    """The template to queue. Deliberately a separate model from `PromptPreviewIn` so the
+    preview and the queue can diverge later without a breaking change to either."""
+
+    template_text: str = Field(min_length=1, max_length=280)
+
+    _strip = field_validator("template_text")(_strip_required_text)
+
+
+class FanoutComposeOut(BaseModel):
+    """The questions a fan-out queued, and the template row that produced them.
+
+    `parent` is `None` when the template turned out not to be a fan-out at all — one plain
+    question was composed and `prompts` holds it alone.
+    """
+
+    parent: PromptOut | None
+    prompts: list[PromptOut]
+
+    @classmethod
+    def from_prompts(cls, composed: "Sequence[Prompt]") -> "FanoutComposeOut":
+        """Split `compose_fanout`'s return into its parent and its children.
+
+        The parent is identifiable by its state rather than its position in the list, so the
+        fall-through case (a single `pile` prompt from `compose_custom`) needs no flag.
+        """
+        head, *rest = composed
+        if head.state is PromptState.template:
+            return cls(
+                parent=PromptOut.model_validate(head),
+                prompts=[PromptOut.model_validate(child) for child in rest],
+            )
+        return cls(parent=None, prompts=[PromptOut.model_validate(one) for one in composed])
 
 
 def _strip_required_name(value: str) -> str:

@@ -1,6 +1,10 @@
 import { request } from '$lib/api/client';
 import type { Journal } from '$lib/api/journals';
-import type { Prompt } from '$lib/api/prompts';
+import type { FanoutComposeResult, Prompt, PromptPreview } from '$lib/api/prompts';
+
+// Re-exported rather than redeclared: the admin routes are twins of the Journaler ones and
+// return the identical shapes, so one definition must serve both or they will drift.
+export type { FanoutComposeResult, FanoutInstance, PromptPreview } from '$lib/api/prompts';
 
 /**
  * The Steward's online-only view of a journal's question pile.
@@ -36,6 +40,31 @@ export function composeJournalPrompt(journalId: string, text: string): Promise<P
 	return request<Prompt>(`/admin/journals/${journalId}/prompts`, {
 		method: 'POST',
 		body: { text }
+	});
+}
+
+/**
+ * Preview what a template would queue into this journal's pile. Writes nothing, so it is
+ * safe behind a keystroke debounce.
+ */
+export function previewJournalPrompt(
+	journalId: string,
+	templateText: string
+): Promise<PromptPreview> {
+	return request<PromptPreview>(`/admin/journals/${journalId}/prompts/preview`, {
+		method: 'POST',
+		body: { template_text: templateText }
+	});
+}
+
+/** Queue one question per collection member — all of them, or none. Online-only by design. */
+export function composeJournalFanout(
+	journalId: string,
+	templateText: string
+): Promise<FanoutComposeResult> {
+	return request<FanoutComposeResult>(`/admin/journals/${journalId}/prompts/fanout`, {
+		method: 'POST',
+		body: { template_text: templateText }
 	});
 }
 

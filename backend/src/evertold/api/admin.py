@@ -24,6 +24,8 @@ from evertold.api.schemas import (
     CadenceUpdate,
     DefaultAudienceUpdate,
     DeviceOut,
+    FanoutComposeIn,
+    FanoutComposeOut,
     IssuedLinkOut,
     JournalOut,
     LifeFactCreate,
@@ -36,6 +38,8 @@ from evertold.api.schemas import (
     NewViewerIn,
     PromptComposeIn,
     PromptOut,
+    PromptPreviewIn,
+    PromptPreviewOut,
     PromptReorderIn,
     QrIn,
 )
@@ -350,6 +354,46 @@ def compose_journal_prompt(
         "Steward %s composed prompt %s in journal %s", current.person.id, prompt.id, journal_id
     )
     return PromptOut.model_validate(prompt)
+
+
+@router.post("/journals/{journal_id}/prompts/preview")
+def preview_journal_prompt(
+    journal_id: str, payload: PromptPreviewIn, db: DbDep
+) -> PromptPreviewOut:
+    """What this template would queue into the elder's pile — count and exact questions.
+
+    Read-only: nothing is written, so the Steward can watch the preview update as they type.
+    Online-only by design, like its Journaler twin (see `api/prompts.py`'s module docstring).
+    """
+    service.get_journal(db, journal_id)
+    preview = prompts_service.preview_fanout(db, journal_id, template_text=payload.template_text)
+    return PromptPreviewOut.from_preview(preview)
+
+
+@router.post("/journals/{journal_id}/prompts/fanout", status_code=status.HTTP_201_CREATED)
+def compose_journal_fanout(
+    journal_id: str, payload: FanoutComposeIn, current: StewardDep, db: DbDep
+) -> FanoutComposeOut:
+    """Queue one question per collection member into a journal, on the Steward's behalf.
+
+    Writes as the journaler and records the real author, the same rule the composing route
+    above documents. All the questions land in one transaction, or none of them do.
+    """
+    journal = service.get_journal(db, journal_id)
+    composed = prompts_service.compose_fanout(
+        db,
+        journal.journaler_person_id,
+        journal_id,
+        template_text=payload.template_text,
+        author_person_id=current.person.id,
+    )
+    logger.info(
+        "Steward %s composed %d fan-out question(s) in journal %s",
+        current.person.id,
+        len(composed),
+        journal_id,
+    )
+    return FanoutComposeOut.from_prompts(composed)
 
 
 @router.patch("/prompts/{prompt_id}")

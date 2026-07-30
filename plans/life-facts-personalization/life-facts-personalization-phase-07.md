@@ -1,5 +1,38 @@
 # Plan: Life facts & personalization — Phase 7: TypeScript engine & composer upgrades
 
+## Notes for future plans (from phase 6)
+
+- **`preview_fanout` splits on `is_fanout(text)`, not on `expand()`'s return.** A non-fan-out
+  template reports the *plain render's* own `resolved`/`missing`/`rendered_text`; `expand()`
+  returns `resolved=False` for "there is no `{each …}` here", which would read to the composer
+  as a broken template. The TS port must reproduce this split or the offline preview will
+  disagree with the server's.
+- **`rendered_text` is `""` for a real fan-out**, deliberately: a plain render strips
+  `{each sibling}` and emits "A memory of?". The instance list is the preview in that case.
+  Do not "fix" the empty string.
+- **The fan-out routes are online-only and must stay that way.** A fan-out expands against the
+  collection as it stands now and writes N rows in one transaction; an outbox replay would
+  queue against a collection nobody previewed. Phase 7 may preview offline (pure function, no
+  writes) but must **not** add an offline queue verb for `fanout`.
+- **`FanoutComposeOut.from_prompts` identifies the parent by `state is PromptState.template`,**
+  not by list position, so the non-fan-out fall-through (`parent: null`) needs no flag. Keep
+  that rule if the shape changes.
+- **Children freeze `rendered_text` at queue time and there is no re-render path.** That is the
+  entire implementation of "collections update later fan-outs, not already-queued ones" — do
+  not add re-rendering anywhere.
+- **`_next_custom_position` is shared by `compose_custom` and `compose_fanout`.** Both read
+  "the bottom of the pile" outside any lock, so two concurrent composes on one journal can
+  land on the same `position` — confirmed by
+  `test_prompt_fanout.py::test_compose_fanout_concurrent_calls_can_collide_on_position`, which
+  **asserts the gap still exists** and must be updated when it is closed. `list_pile` breaks
+  the tie deterministically on `created_at`, which is why this was left as-is rather than
+  fixed inside phase 6's scope. The fix, if taken, is `_journal_offer_lock`'s pattern applied
+  to the write half only — `compose_fanout`'s fall-through calls `compose_custom`, so a naive
+  shared `threading.Lock` around both would deadlock.
+- **`PromptOut` now carries `parent_prompt_id`, `source_fact_id`, and `render_context`,** and
+  the frontend `Prompt` interface has all three as required fields. Any new full `Prompt`
+  literal must set them (`sync/prompts.ts` and `sync/test-helpers.ts` are the existing two).
+
 ## Phase Context
 
 Phase 7 of 8. Phase 2 froze the grammar into `shared/template-cases.json`; phase 4 put the
