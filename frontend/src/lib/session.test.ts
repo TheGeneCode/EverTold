@@ -22,6 +22,7 @@ function journal(overrides: Partial<Journal> = {}): Journal {
 	return {
 		id: 'j1',
 		journaler_person_id: 'p1',
+		journaler_display_name: 'Grandma',
 		title: "Grandma's journal",
 		default_audience_id: null,
 		cadence: 'off',

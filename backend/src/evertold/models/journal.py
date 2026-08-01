@@ -2,11 +2,15 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from evertold.models.base import Base, UTCDateTime, enum_type, new_id, utcnow
+
+if TYPE_CHECKING:
+    from evertold.models.people import Person
 
 
 class Cadence(StrEnum):
@@ -42,6 +46,18 @@ class Journal(Base):
     cadence_n: Mapped[int | None] = mapped_column()
     timezone: Mapped[str] = mapped_column(String, nullable=False, default="UTC")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+    # Real FK, so no primaryjoin needed. Read-only: people are administered through
+    # `people/service.py`, never through a journal.
+    journaler: Mapped["Person"] = relationship("Person", viewonly=True, lazy="selectin")
+
+    @property
+    def journaler_display_name(self) -> str:
+        """Whose journal this is, in the words a Viewer's feed says out loud.
+
+        A Viewer holds no person directory — `/api/people` is Steward-only — so the name has
+        to arrive with the journal or the feed cannot render a single line.
+        """
+        return self.journaler.display_name
 
 
 class Grant(Base):

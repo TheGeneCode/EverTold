@@ -2,12 +2,16 @@
 
 from datetime import date
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy import CheckConstraint, ForeignKey, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from evertold.models.base import Base, SyncMixin, enum_type, new_id
+
+if TYPE_CHECKING:
+    from evertold.models.prompt import Prompt
 
 
 class EntryStatus(StrEnum):
@@ -58,7 +62,43 @@ class Entry(SyncMixin, Base):
     # real about_entry_id FK), and SQLite cannot add constraints after create. Same
     # rationale as journal.default_audience_id; the service layer validates it.
     answered_prompt_id: Mapped[str | None] = mapped_column(String(36))
+    # Read-only join over a deliberately-unconstrained column. `answered_prompt_id` carries no
+    # ForeignKey (the entry -> prompt -> entry cycle is broken on this side), so the join
+    # condition and the `foreign()` annotation have to be spelled out: without `foreign()`
+    # SQLAlchemy cannot tell which side is the many, and the mapper fails at configure time.
+    # A string `primaryjoin` is evaluated lazily against the class registry, so no import of
+    # Prompt is needed at module load. `viewonly` because the entry service owns this link and
+    # writes it as a plain string; `selectin` so a list of 200 entries costs one extra query,
+    # not 200.
+    #
+    # The join is scoped to the entry's own journal (`Entry.journal_id == Prompt.journal_id`),
+    # not `Prompt.id` alone. Because the column has no FK, a forged or corrupted
+    # `answered_prompt_id` could otherwise name a prompt in a *different* journal, and this
+    # denormalised link would leak that journal's rendered question to a Viewer who holds no
+    # grant on it. `create_entry` guards the write path, but a Viewer read must not depend on
+    # every write path being correct forever — same defense-in-depth reasoning as the
+    # journal-scoped audience checks in `journals/visibility.py`.
+    answered_prompt: Mapped["Prompt | None"] = relationship(
+        "Prompt",
+        primaryjoin=(
+            "and_(foreign(Entry.answered_prompt_id) == Prompt.id, "
+            "Entry.journal_id == Prompt.journal_id)"
+        ),
+        viewonly=True,
+        lazy="selectin",
+    )
     conflict_of_entry_id: Mapped[str | None] = mapped_column(ForeignKey("entry.id"))
+
+    @property
+    def answered_prompt_text(self) -> str | None:
+        """The finished question this entry answers, for a reader who has no prompt rows.
+
+        Prompts pull Journaler-only, so a Viewer never mirrors the reservoir question that
+        sparked an entry — denormalising the one string onto the entry payload is what lets
+        the reading view show it as context. `rendered_text`, never `template_text`: nobody
+        should be shown a raw `{hometown}`.
+        """
+        return self.answered_prompt.rendered_text if self.answered_prompt is not None else None
 
 
 class EntryShare(Base):

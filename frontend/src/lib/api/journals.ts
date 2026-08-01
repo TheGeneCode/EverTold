@@ -5,6 +5,8 @@ export interface Journal {
 	id: string;
 	journaler_person_id: string;
 	title: string;
+	/** Whose journal this is. Travels with the journal because Viewers hold no person directory. */
+	journaler_display_name: string;
 	default_audience_id: string | null;
 	cadence: 'off' | 'daily' | 'every_n_days' | 'weekly';
 	cadence_n: number | null;

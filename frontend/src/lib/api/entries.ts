@@ -17,6 +17,12 @@ export interface Entry {
 	occurred_end: string | null;
 	era_label: string | null;
 	answered_prompt_id: string | null;
+	/**
+	 * The finished question this entry answers, or null. Denormalised by the server because a
+	 * Viewer mirrors no prompt rows — this is the only way the reading view can show the
+	 * question as context.
+	 */
+	answered_prompt_text: string | null;
 	conflict_of_entry_id: string | null;
 	created_at: string;
 	updated_at: string;

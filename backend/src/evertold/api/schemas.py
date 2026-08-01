@@ -319,6 +319,9 @@ class EntryOut(BaseModel):
     occurred_end: date | None
     era_label: str | None
     answered_prompt_id: str | None
+    # The finished question this entry answers, denormalised for readers who hold no prompt
+    # rows (every Viewer). Null when the entry answers nothing. See models/entry.py.
+    answered_prompt_text: str | None
     conflict_of_entry_id: str | None
     created_at: datetime
     updated_at: datetime
@@ -332,6 +335,9 @@ class JournalOut(BaseModel):
     id: str
     journaler_person_id: str
     title: str
+    # Whose journal this is. A Viewer has no person directory, so the name travels with the
+    # journal rather than requiring a Steward-only lookup they would be refused.
+    journaler_display_name: str
     default_audience_id: str | None
     cadence: Cadence
     cadence_n: int | None

@@ -66,6 +66,7 @@ beforeEach(() => {
 	vi.mocked(getJournal).mockResolvedValue({
 		id: 'journal-1',
 		journaler_person_id: 'person-jo',
+		journaler_display_name: 'Marjorie',
 		title: "Marjorie's journal",
 		default_audience_id: null,
 		cadence: 'off',

@@ -19,6 +19,7 @@ function journal(over: Partial<Journal> = {}): Journal {
 	return {
 		id: 'journal-1',
 		journaler_person_id: 'person-1',
+		journaler_display_name: 'A Journaler',
 		title: 'A Journal',
 		default_audience_id: null,
 		cadence: 'off',
