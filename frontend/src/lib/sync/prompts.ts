@@ -90,6 +90,10 @@ export async function composePrompt(journalId: string, text: string): Promise<Mi
 			template_text: text,
 			rendered_text: text,
 			category: null,
+			// The server sets the author to the composing Journaler and fills the display name on
+			// the next pull; the optimistic row carries no attribution rather than guessing it.
+			author_person_id: null,
+			author_display_name: null,
 			state: 'pile',
 			snooze_until: null,
 			offered_at: null,

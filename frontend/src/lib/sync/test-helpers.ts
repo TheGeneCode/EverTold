@@ -76,6 +76,8 @@ export function makePrompt(overrides: Partial<Prompt> = {}): Prompt {
 		template_text: 'What did you do today?',
 		rendered_text: 'What did you do today?',
 		category: null,
+		author_person_id: null,
+		author_display_name: null,
 		state: 'pile',
 		snooze_until: null,
 		offered_at: null,

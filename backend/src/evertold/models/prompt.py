@@ -2,13 +2,16 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy import ForeignKey, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from evertold.models.base import Base, SyncMixin, UTCDateTime, enum_type, new_id
+
+if TYPE_CHECKING:
+    from evertold.models.people import Person
 
 
 class PromptSource(StrEnum):
@@ -34,6 +37,9 @@ class Prompt(SyncMixin, Base):
 
     journal_id: Mapped[str] = mapped_column(ForeignKey("journal.id"), nullable=False, index=True)
     author_person_id: Mapped[str | None] = mapped_column(ForeignKey("person.id"))
+    # Read-only, `selectin`-batched: the Journaler's pile renders "From Ruth" on every custom
+    # and follow-up question, so the join happens on every pile read.
+    author: Mapped["Person | None"] = relationship("Person", viewonly=True, lazy="selectin")
     source: Mapped[PromptSource] = mapped_column(enum_type(PromptSource), nullable=False)
     template_text: Mapped[str] = mapped_column(Text, nullable=False)
     rendered_text: Mapped[str] = mapped_column(Text, nullable=False)
@@ -62,6 +68,15 @@ class Prompt(SyncMixin, Base):
     snooze_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
     offered_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     position: Mapped[int] = mapped_column(nullable=False, default=0)
+
+    @property
+    def author_display_name(self) -> str | None:
+        """Who asked this, or None for a reservoir question nobody wrote.
+
+        The Journaler is shown this ("From Ruth: …") so a question from family reads as a
+        person reaching out rather than as the app producing more work.
+        """
+        return self.author.display_name if self.author is not None else None
 
 
 class ReservoirPrompt(Base):

@@ -3,6 +3,43 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From viewer-experience phase 2 (Viewer asks API)
+
+- **`compose_question` is the single door for a *self*-composed question** (the caller is the
+  author) and both REST and phase-4 sync push must call it — never `compose_custom` directly.
+  `compose_custom` stays the **Steward** path (author ≠ caller, journaler-guarded). `compose_question`
+  delegates to `compose_viewer_prompt`, whose guard (`_require_reader`) admits journaler *and*
+  grant-holder, so one rule covers Journaler and Viewer asks. Phase 4's `create` op has one call
+  site here and must not re-derive `source`.
+- **`source` is derived server-side, never trusted from the client:** `about_entry_id` present →
+  `followup`, absent → `custom`. A follow-up's entry is re-resolved through
+  `journals.service.get_entry` (the visibility predicate) *and* checked `entry.journal_id ==
+  journal_id`; a private/draft/trashed/foreign/nonexistent entry is the same **404**. Phase 4's
+  sync push must go through the service so it inherits this — do not validate in the router.
+- **`_require_reader(session, person_id, journal_id)` is the read-side twin of `_require_journaler`**
+  (journaler or grant-holder → pass, everyone else → **404 not 403**, no existence oracle; grant
+  *role* deliberately unchecked, matching `visible_entry_filter`). **Phase 3's notification-serving
+  guard should reuse it**, not roll a second predicate.
+- **`list_asks` resolves the answer through `visible_entry_filter` AND a same-journal
+  `journal_id` match**, never by id alone. A private/draft answer, or one whose grant was since
+  revoked, reports `answered: false` with the entry id/title absent from the payload entirely.
+  The `journal_id` leg guards a forged/corrupted `answered_prompt_id` (no FK — same gap class as
+  the phase-1 `Entry.answered_prompt` note) from mislabelling a cross-journal entry as the answer.
+  **Phase 3 notifications must re-check visibility at read time the same way** — eager rows,
+  read-time predicate.
+- **`PromptOut` now carries `author_person_id` + `author_display_name`, and it is in the sync
+  pull payload.** So once phase 4 widens `pull()` to a Viewer's own-authored prompts, those rows
+  already carry attribution — no extra field work. `author_display_name` is `None` for a reservoir
+  prompt (no author); the frontend `Prompt` interface mirrors both as `string | null`.
+- **The frontend `composePrompt` optimistic literal sets both author fields to `null`** (the
+  server sets the author to the composing Journaler and fills the display name on the next pull).
+  Any new mirror-writing path must set them, and the shared `makePrompt` test factory now includes
+  them — build fixtures through it, not fresh literals.
+- **`_next_custom_position` is still unlocked** — two concurrent asks/composes off one snapshot can
+  land on the same position (pre-existing pattern, shared with `compose_custom`/`compose_fanout`;
+  QA-documented, not fixed). Phase 4's offline replay must tolerate duplicate positions;
+  `movePrompt` already renumbers 0..n-1 rather than swapping, so this stays cosmetic.
+
 ## From life-facts-personalization phase 8 (facts UI, e2e, docs — feature complete)
 
 - **`CachedAuth` gained `display_name`.** The `self` life fact is written under the Journaler's

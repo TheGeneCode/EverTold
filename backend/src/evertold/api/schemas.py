@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     # Type-only: schemas describe the wire, and importing a domain service at runtime would
     # invert that layering (every router imports schemas, not the other way round).
     from evertold.models import Prompt
-    from evertold.prompts.service import FanoutPreview
+    from evertold.prompts.service import Ask, FanoutPreview
 
 
 def normalize_optional_email(value: str | None) -> str | None:
@@ -360,6 +360,10 @@ class PromptOut(BaseModel):
     template_text: str
     rendered_text: str
     category: str | None
+    # Who asked. Null for a reservoir draw. The Journaler's pile renders "From Ruth: …" from
+    # this, which is what makes a family question read as a person rather than as more work.
+    author_person_id: str | None
+    author_display_name: str | None
     state: PromptState
     snooze_until: datetime | None
     offered_at: datetime | None
@@ -401,6 +405,59 @@ class PromptComposeIn(BaseModel):
     text: str = Field(min_length=1, max_length=280)
 
     _strip = field_validator("text")(_strip_required_text)
+
+
+class ViewerAskIn(BaseModel):
+    """A question a family member is asking. Same 1–280 bound as every other composer input.
+
+    `about_entry_id` is what makes it a follow-up; the server derives `source` from its
+    presence rather than accepting a claimed one, and validates that the entry is one the
+    asker may actually see.
+    """
+
+    text: str = Field(min_length=1, max_length=280)
+    about_entry_id: str | None = None
+
+    _strip = field_validator("text")(_strip_required_text)
+
+
+class AskOut(BaseModel):
+    """One question the caller asked, as they see it.
+
+    `answered` is false whenever the answer is not readable by this caller — including when
+    an answer exists but its visibility excludes them. There is deliberately no third state
+    for "answered privately": that would be the leak itself.
+    """
+
+    id: str
+    journal_id: str
+    journal_title: str
+    journaler_display_name: str
+    rendered_text: str
+    source: PromptSource
+    state: PromptState
+    about_entry_id: str | None
+    answered: bool
+    answer_entry_id: str | None
+    answer_entry_title: str | None
+    created_at: datetime
+
+    @classmethod
+    def from_ask(cls, ask: "Ask") -> "AskOut":
+        return cls(
+            id=ask.prompt.id,
+            journal_id=ask.prompt.journal_id,
+            journal_title=ask.journal_title,
+            journaler_display_name=ask.journaler_display_name,
+            rendered_text=ask.prompt.rendered_text,
+            source=ask.prompt.source,
+            state=ask.prompt.state,
+            about_entry_id=ask.prompt.about_entry_id,
+            answered=ask.answer_entry_id is not None,
+            answer_entry_id=ask.answer_entry_id,
+            answer_entry_title=ask.answer_entry_title,
+            created_at=ask.prompt.created_at,
+        )
 
 
 class PromptReorderIn(BaseModel):

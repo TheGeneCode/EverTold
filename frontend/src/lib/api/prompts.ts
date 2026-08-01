@@ -13,6 +13,9 @@ export interface Prompt {
 	template_text: string;
 	rendered_text: string;
 	category: string | null;
+	/** Who asked. Null for a reservoir draw. The Journaler's pile renders "From Ruth" from this. */
+	author_person_id: string | null;
+	author_display_name: string | null;
 	state: PromptState;
 	snooze_until: string | null;
 	offered_at: string | null;

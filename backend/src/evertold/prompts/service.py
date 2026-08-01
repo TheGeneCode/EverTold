@@ -32,9 +32,20 @@ from evertold.facts.service import confirmed_facts
 from evertold.journals.service import (
     ConflictStateError,
     NotFoundError,
+    _has_grant,
     _require_journaler,
+    get_entry,
 )
-from evertold.models import Journal, Prompt, PromptSource, PromptState, ReservoirPrompt, utcnow
+from evertold.journals.visibility import visible_entry_filter
+from evertold.models import (
+    Entry,
+    Journal,
+    Prompt,
+    PromptSource,
+    PromptState,
+    ReservoirPrompt,
+    utcnow,
+)
 from evertold.prompts.agemath import era_range, is_plausible_birth_year
 from evertold.prompts.facts import FactContext, build_context
 from evertold.prompts.template import FanoutInstance, RenderResult, expand, is_fanout, render
@@ -97,6 +108,26 @@ def _require_prompt(
     if prompt.state is PromptState.template:
         raise ConflictStateError("That's the template behind a set of questions, not a question.")
     return prompt
+
+
+def _require_reader(session: Session, person_id: str, journal_id: str) -> Journal:
+    """Guard that the caller may *read* this journal — the read-side twin of `_require_journaler`.
+
+    Journaler or grant-holder passes; anyone else gets NotFound, never Forbidden. A 403 on a
+    real journal id next to a 404 on a fake one is an existence oracle, exactly the reasoning
+    in `_require_journaler`'s docstring — a stranger must not be able to enumerate journals by
+    asking questions of them.
+
+    Grant *role* is deliberately not checked, matching `visible_entry_filter`: a Steward's
+    grant reads like a Viewer's, and a Steward composing into a pile is an established path
+    (`/api/admin/...`) rather than something to forbid here.
+    """
+    journal = session.get(Journal, journal_id)
+    if journal is None:
+        raise NotFoundError("We couldn't find that journal.")
+    if journal.journaler_person_id != person_id and not _has_grant(session, journal_id, person_id):
+        raise NotFoundError("We couldn't find that journal.")
+    return journal
 
 
 def list_pile(session: Session, journal_id: str) -> list[Prompt]:
@@ -581,6 +612,172 @@ def compose_custom(
         "Composed custom prompt %s in journal %s (position %d)", prompt.id, journal_id, position
     )
     return prompt
+
+
+def compose_viewer_prompt(
+    session: Session,
+    person_id: str,
+    journal_id: str,
+    *,
+    text: str,
+    about_entry_id: str | None = None,
+    prompt_id: str | None = None,
+) -> Prompt:
+    """A question a family member asks — free-standing, or a follow-up on one entry.
+
+    The Viewer counterpart to `compose_custom`, sharing its render/position/provenance rules so
+    a question from Ruth sits in the same pile, in the same order, rendered by the same engine
+    as one the Journaler wrote. Three things differ, and only three:
+
+    * **The guard is `_require_reader`, not `_require_journaler`.** Asking is what a grant is
+      *for*; writing entries is not.
+    * **`source` is derived, never trusted.** `about_entry_id` present -> `followup`, absent ->
+      `custom`. A client cannot declare itself a follow-up without naming an entry.
+    * **A follow-up's entry must be one the asker can currently see**, resolved through
+      `journals.service.get_entry` so the visibility predicate decides. An entry in another
+      journal, a private one, a draft, or a trashed one is the same NotFound as a nonexistent
+      id — otherwise this endpoint would be an existence oracle for entries.
+
+    The text renders against the *journal's* facts (`journal_context`), so a `{name}` a Viewer
+    happens to type still resolves even though Viewers cannot read life facts and get no
+    preview. As in `compose_custom`, a degraded render is stored rather than refused: the
+    words were deliberately typed and must never be thrown away.
+
+    Fan-out is refused. A Viewer has no preview, and turning one unpreviewed box into four
+    questions in an elder's pile is precisely the surprise the preview exists to prevent.
+    """
+    _require_reader(session, person_id, journal_id)
+    if is_fanout(text):
+        raise ConflictStateError(
+            "That question asks about each person — ask about one at a time."
+        )
+    if about_entry_id is not None:
+        entry = get_entry(session, person_id, about_entry_id)
+        if entry.journal_id != journal_id:
+            # Same outcome as an unreadable entry on purpose: telling a caller "that entry is
+            # real but lives elsewhere" leaks which ids exist.
+            raise NotFoundError("We couldn't find that entry.")
+    result = render(text, journal_context(session, journal_id))
+    position = _next_custom_position(session, journal_id)
+    prompt = Prompt(
+        **({"id": prompt_id} if prompt_id is not None else {}),
+        journal_id=journal_id,
+        author_person_id=person_id,
+        source=PromptSource.followup if about_entry_id is not None else PromptSource.custom,
+        state=PromptState.pile,
+        about_entry_id=about_entry_id,
+        template_text=text,
+        rendered_text=result.text,
+        render_context=_provenance(result, era=None),
+        position=position,
+    )
+    session.add(prompt)
+    session.commit()
+    logger.info(
+        "Composed %s prompt %s in journal %s by %s",
+        prompt.source,
+        prompt.id,
+        journal_id,
+        person_id,
+    )
+    return prompt
+
+
+def compose_question(
+    session: Session,
+    person_id: str,
+    journal_id: str,
+    *,
+    text: str,
+    about_entry_id: str | None = None,
+    prompt_id: str | None = None,
+) -> Prompt:
+    """The one door every self-composed question goes through — REST and sync push alike.
+
+    Journaler and Viewer land in the same place because `compose_viewer_prompt`'s guard admits
+    both; this alias exists so phase 4's sync `create` op has a single call site and cannot
+    drift from what the REST route does. `compose_custom` stays separate: it is the *Steward*
+    path, where the author is somebody other than the caller.
+    """
+    return compose_viewer_prompt(
+        session,
+        person_id,
+        journal_id,
+        text=text,
+        about_entry_id=about_entry_id,
+        prompt_id=prompt_id,
+    )
+
+
+@dataclass(frozen=True)
+class Ask:
+    """One question the caller asked, and the answer if they may read it."""
+
+    prompt: Prompt
+    journal_title: str
+    journaler_display_name: str
+    answer_entry_id: str | None
+    answer_entry_title: str | None
+
+
+def list_asks(session: Session, person_id: str) -> list[Ask]:
+    """Every live question this person asked, newest first, with its answer *if visible*.
+
+    The answer is looked up through `visible_entry_filter`, never by id alone. A follow-up
+    answered by a `private` entry, by an entry shared with somebody else, or in a journal whose
+    grant has since been revoked reports `answer_entry_id is None` — the asker is told nothing,
+    not even that an answer exists. That is the phase-8 requirement "if the answer's visibility
+    excludes the asker, they simply never hear more", expressed as a property of this query
+    rather than as a check a future caller has to remember.
+
+    Trashed and `template` prompts are excluded, matching `list_pile`/`list_all_prompts`.
+    """
+    prompts = list(
+        session.execute(
+            sa.select(Prompt)
+            .where(
+                Prompt.author_person_id == person_id,
+                Prompt.deleted_at.is_(None),
+                Prompt.state != PromptState.template,
+            )
+            .order_by(Prompt.created_at.desc(), Prompt.id.desc())
+        ).scalars()
+    )
+    if not prompts:
+        return []
+
+    prompt_by_id = {p.id: p for p in prompts}
+    journals = {
+        journal.id: journal
+        for journal in session.execute(
+            sa.select(Journal).where(Journal.id.in_({p.journal_id for p in prompts}))
+        ).scalars()
+    }
+    # One predicate-filtered lookup for the whole page rather than one per prompt. The entry must
+    # also live in the *same journal* as the prompt it claims to answer: `answered_prompt_id`
+    # carries no FK, so a forged or corrupted value could name a prompt in another journal, and
+    # without this an entry the caller may otherwise see would be mislabelled as their answer.
+    answers = {
+        entry.answered_prompt_id: entry
+        for entry in session.execute(
+            sa.select(Entry).where(
+                Entry.answered_prompt_id.in_([p.id for p in prompts]),
+                visible_entry_filter(person_id),
+            )
+        ).scalars()
+        if entry.journal_id == prompt_by_id[entry.answered_prompt_id].journal_id
+    }
+    return [
+        Ask(
+            prompt=prompt,
+            journal_title=journals[prompt.journal_id].title,
+            journaler_display_name=journals[prompt.journal_id].journaler_display_name,
+            answer_entry_id=answers[prompt.id].id if prompt.id in answers else None,
+            answer_entry_title=answers[prompt.id].title if prompt.id in answers else None,
+        )
+        for prompt in prompts
+        if prompt.journal_id in journals
+    ]
 
 
 @dataclass(frozen=True)
