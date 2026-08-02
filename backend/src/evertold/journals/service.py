@@ -29,6 +29,7 @@ from evertold.models import (
     PromptState,
     Visibility,
 )
+from evertold.notifications import service as notifications
 from evertold.sync.revision import restore, soft_delete
 
 logger = logging.getLogger(__name__)
@@ -214,6 +215,9 @@ def create_entry(
         answered_prompt.state = PromptState.answered
     session.commit()
     logger.info("Created entry %s in journal %s", entry.id, journal_id)
+    # Deliberately no `notifications.record_answer` here: an entry is born a draft that only
+    # its writer can read, so announcing an answer now would ring a bell for something nobody
+    # else can open. The notification is raised at `publish_entry` / `set_visibility` instead.
     return entry
 
 
@@ -260,6 +264,10 @@ def publish_entry(session: Session, person_id: str, entry_id: str) -> Entry:
     entry.status = EntryStatus.published
     session.commit()
     logger.info("Published entry %s", entry.id)
+    # Publishing is the first moment an entry can be read by anyone but its writer, so it is
+    # where an answered question turns into a bell. `record_answer` is a no-op when the entry
+    # answers nothing, or answers a question the Journaler wrote themselves.
+    notifications.record_answer(session, entry)
     return entry
 
 
@@ -341,6 +349,10 @@ def set_visibility(
         len(audience_ids),
         len(person_ids),
     )
+    # Widening visibility can make an already-published answer readable by the asker for the
+    # first time. `record_answer` is idempotent on (person, kind, entry), so narrowing and
+    # re-widening cannot produce a second bell.
+    notifications.record_answer(session, entry)
     return entry
 
 

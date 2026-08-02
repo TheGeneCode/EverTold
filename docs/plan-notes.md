@@ -3,6 +3,44 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From viewer-experience phase 3 (Notifications)
+
+- **`notifications.record_answer` writes eagerly; `list_for` gates at read time — and only
+  `list_for` gates.** Rows are created at the two doors an entry becomes readable
+  (`publish_entry`, `set_visibility`); `create_entry` is deliberately un-hooked (entries are born
+  drafts). `list_for` joins the entry via `json_extract(payload,'$.entry_id')` and applies
+  `visible_entry_filter(person_id)`, so a since-privatised / trashed / revoked-grant answer stops
+  being served with no cleanup pass. **Phase 11's email digest reads these same rows** — that is
+  why they are stored and why `read_at` lives on the row; a digest job must re-apply the same
+  read-time visibility check, never trust a bare row.
+- **`list_for` resolves `Journal` in a *second* query, never joined into the main `select`.**
+  `visible_entry_filter`'s subqueries reference `Journal` internally, and adding it to the outer
+  FROM makes SQLAlchemy auto-correlate those references to the outer copy — the audience-membership
+  subquery then raises `InvalidRequestError: returned no FROM clauses`. This bit during the build;
+  `prompts.service.list_asks` composes the predicate the same way (bare `select(Entry)` + separate
+  journal lookup). **Any new read path that pairs the predicate with a Journal join must alias or
+  split it.**
+- **`record_answer` idempotency is check-then-insert with no lock and no unique constraint**
+  (key: `person_id, kind, json_extract(payload,'$.entry_id')`). Two concurrent `publish_entry`
+  calls off one un-published answer can both pass the existence check and write two rows —
+  the 4th occurrence of the codebase's documented TOCTOU shape (`_next_custom_position`,
+  `_journal_offer_lock`). Confirmed by a real-thread test, flagged not fixed. **If a bell ever
+  double-counts, this is why; the fix is a partial unique index on the JSON-extracted entry id,
+  which SQLite supports.**
+- **`record_answer` does not re-check `prompt.journal_id == entry.journal_id`.** `create_entry`
+  enforces it at write time, but `answered_prompt_id` carries no FK (same gap flagged in phases
+  1/2), so a forged value writes a misattributed row. Not a memory leak — `list_for` still gates
+  the recipient on `visible_entry_filter`, so they only ever see an entry they may already read;
+  it is a cosmetic mislinking. Documented by a test.
+- **`mark_read` is person-scoped in the WHERE clause and always 204** — an unknown id and
+  someone else's id are the same non-answer (no 403/404 oracle). **`mark_all_read` goes through
+  `list_for`, not a bulk UPDATE**, so it can only ever mark *visible* rows read: marking a row
+  read asserts the person saw it, and they cannot have seen one the visibility rule withholds.
+- **`GET /api/notifications` is online-only by design** (`frontend/src/lib/api/notifications.ts`).
+  A notification is a claim that something is readable *right now*, re-checked server-side every
+  call; caching the list would cache a permission decision. Phase 6's bell must not mirror it into
+  Dexie — unlike asks/entries, which do sync.
+
 ## From viewer-experience phase 2 (Viewer asks API)
 
 - **`compose_question` is the single door for a *self*-composed question** (the caller is the

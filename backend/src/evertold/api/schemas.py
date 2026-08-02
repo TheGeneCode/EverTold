@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     # Type-only: schemas describe the wire, and importing a domain service at runtime would
     # invert that layering (every router imports schemas, not the other way round).
     from evertold.models import Prompt
+    from evertold.notifications.service import NotificationView
     from evertold.prompts.service import Ask, FanoutPreview
 
 
@@ -457,6 +458,40 @@ class AskOut(BaseModel):
             answer_entry_id=ask.answer_entry_id,
             answer_entry_title=ask.answer_entry_title,
             created_at=ask.prompt.created_at,
+        )
+
+
+class NotificationOut(BaseModel):
+    """One notification, already joined to the entry it points at (and already visibility-checked).
+
+    Carries the entry's title and the Journaler's name so the bell reads as a sentence —
+    "Mary answered your question" — without a second request the client would have to make
+    while a menu is already open.
+    """
+
+    id: str
+    kind: str
+    entry_id: str
+    entry_title: str | None
+    journal_id: str
+    journaler_display_name: str
+    prompt_id: str | None
+    created_at: datetime
+    read_at: datetime | None
+
+    @classmethod
+    def from_view(cls, view: "NotificationView") -> "NotificationOut":
+        payload = view.notification.payload
+        return cls(
+            id=view.notification.id,
+            kind=view.notification.kind,
+            entry_id=view.entry_id,
+            entry_title=view.entry_title,
+            journal_id=view.journal_id,
+            journaler_display_name=view.journaler_display_name,
+            prompt_id=payload.get("prompt_id"),
+            created_at=view.notification.created_at,
+            read_at=view.notification.read_at,
         )
 
 

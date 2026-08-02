@@ -11,9 +11,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from evertold.api.schemas import AskOut, PromptOut, ViewerAskIn
+from evertold.api.schemas import AskOut, NotificationOut, PromptOut, ViewerAskIn
 from evertold.auth.deps import CurrentPersonDep
 from evertold.db import get_session
+from evertold.notifications import service as notifications
 from evertold.prompts import service
 
 router = APIRouter()
@@ -45,3 +46,24 @@ def ask_question(
 def list_asks(current: CurrentPersonDep, db: DbDep) -> list[AskOut]:
     """Questions the caller asked, newest first, with the answer only when they may read it."""
     return [AskOut.from_ask(ask) for ask in service.list_asks(db, current.person.id)]
+
+
+@router.get("/notifications")
+def list_notifications(current: CurrentPersonDep, db: DbDep) -> list[NotificationOut]:
+    """What the bell shows. Only notifications whose entry the caller may still read."""
+    return [
+        NotificationOut.from_view(view)
+        for view in notifications.list_for(db, current.person.id)
+    ]
+
+
+@router.post("/notifications/{notification_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+def read_notification(notification_id: str, current: CurrentPersonDep, db: DbDep) -> None:
+    """Mark one read. Always 204: an unknown id and somebody else's id are the same non-answer."""
+    notifications.mark_read(db, current.person.id, notification_id)
+
+
+@router.post("/notifications/read-all")
+def read_all_notifications(current: CurrentPersonDep, db: DbDep) -> dict[str, int]:
+    """Clear the bell. Returns how many were actually marked."""
+    return {"marked": notifications.mark_all_read(db, current.person.id)}
