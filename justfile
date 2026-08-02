@@ -9,9 +9,10 @@ setup:
     cd backend && uv sync
     cd frontend && npm install
 
-# Run the API with auto-reload (dev)
+# Run the API with auto-reload (dev). Claim links point at the Vite dev server (:5173),
+# not the API's own port, since that's where the SPA's /join route actually lives.
 dev-api:
-    cd backend && uv run uvicorn evertold.main:app --reload --port 8000
+    cd backend && EVERTOLD_PUBLIC_BASE_URL=http://localhost:5173 uv run uvicorn evertold.main:app --reload --port 8000
 
 # Backend tests
 test-api:

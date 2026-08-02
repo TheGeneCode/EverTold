@@ -14,6 +14,12 @@ export interface CachedAuth {
 	 * be asked for it there. `null` on a session remembered before this field existed.
 	 */
 	display_name: string | null;
+	/**
+	 * Whether this person can read a journal somebody else writes. Cached alongside
+	 * `journal_id` because the offline boot path decides the landing route from these two
+	 * alone, and a returning Viewer must reach their feed with no connection.
+	 */
+	has_grants: boolean;
 }
 
 /**
@@ -33,7 +39,11 @@ export async function rememberAuth(db: EvertoldDb, auth: CachedAuth): Promise<vo
 
 export async function readAuth(db: EvertoldDb): Promise<CachedAuth | null> {
 	const row = await db.meta.get(AUTH_KEY);
-	return (row?.value as CachedAuth | undefined) ?? null;
+	const cached = row?.value as CachedAuth | undefined;
+	if (cached === undefined) return null;
+	// A session remembered before `has_grants` existed is still a valid session. Defaulting it
+	// keeps a returning device booting; the first online boot rewrites the row with the truth.
+	return { ...cached, has_grants: cached.has_grants ?? false };
 }
 
 export async function forgetAuth(db: EvertoldDb): Promise<void> {

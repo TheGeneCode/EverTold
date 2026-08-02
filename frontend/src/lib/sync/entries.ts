@@ -2,7 +2,12 @@ import type { Entry, EntryDraft, Visibility } from '$lib/api/entries';
 import { db, type MirrorEntry } from '$lib/sync/db';
 import { engine } from '$lib/sync/engine';
 import { uuidv7 } from '$lib/sync/ids';
-import { getMirrorEntry, listMirrorEntries, putEntry } from '$lib/sync/mirror';
+import {
+	getMirrorEntry,
+	listAllMirrorEntries,
+	listMirrorEntries,
+	putEntry
+} from '$lib/sync/mirror';
 import { enqueue } from '$lib/sync/outbox';
 
 /**
@@ -21,6 +26,14 @@ export function listEntries(
 	options: { trashed?: boolean } = {}
 ): Promise<MirrorEntry[]> {
 	return listMirrorEntries(db, journalId, options);
+}
+
+/**
+ * Every live entry this device has pulled, across every journal — what the Viewer's family
+ * feed renders from. Mirror-only for the same reason as `listEntries`.
+ */
+export function listAllEntries(): Promise<MirrorEntry[]> {
+	return listAllMirrorEntries(db);
 }
 
 export function getEntry(entryId: string): Promise<MirrorEntry | undefined> {

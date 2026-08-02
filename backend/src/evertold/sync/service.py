@@ -86,13 +86,21 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     `new_cursor` is then pinned to the last row actually returned, never to a row that was cut.
 
     Entries are scoped to every journal the caller can reach (journaler or grant) and
-    partitioned by `visible_entry_filter`, unchanged from the entry-only pull. Prompts and
-    facts pull **Journaler-only** — a caller only ever sees prompts and facts in journals they
-    write — so the only partition for either is retirement: a live row is `deleted_at is None`,
-    a retired one is a tombstone, even for the Journaler who owns it. Unconfirmed *suggestions*
-    are sent live (not tombstoned) so the Journaler can review them; the client's own
-    `buildContext` filters `status === 'confirmed'` just as the server does, so a suggestion in
-    the mirror never personalizes a prompt.
+    partitioned by `visible_entry_filter`, unchanged from the entry-only pull.
+
+    Prompts pull **Journaler-or-author**: a Journaler mirrors every prompt in journals they
+    write, and anybody else mirrors exactly the questions they themselves asked — never the
+    pile, its ordering, or what was skipped. That widening (phase 8) is what lets a Viewer see
+    "waiting / answered" with no signal; a Viewer still never receives a prompt row they did
+    not author. The author arm deliberately does *not* consult `_reachable_journal_ids`: a
+    person whose grant is revoked keeps mirroring the questions they themselves asked, which
+    is their own text and tells them nothing new about the journal — while the entry arm,
+    which does carry the Journaler's memories, stops at revocation as it always has.
+    Facts stay Journaler-only. The only partition for either is retirement: a live
+    row is `deleted_at is None`, a retired one is a tombstone, even for the Journaler who owns
+    it. Unconfirmed *suggestions* are sent live (not tombstoned) so the Journaler can review
+    them; the client's own `buildContext` filters `status === 'confirmed'` just as the server
+    does, so a suggestion in the mirror never personalizes a prompt.
     """
     entry_rows = list(
         session.execute(
@@ -106,7 +114,13 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
         session.execute(
             sa.select(Prompt)
             .join(Journal, Journal.id == Prompt.journal_id)
-            .where(Prompt.rev > cursor, Journal.journaler_person_id == person_id)
+            .where(
+                Prompt.rev > cursor,
+                sa.or_(
+                    Journal.journaler_person_id == person_id,
+                    Prompt.author_person_id == person_id,
+                ),
+            )
             .order_by(Prompt.rev)
             .limit(limit + 1)
         ).scalars()
@@ -204,6 +218,9 @@ _NON_NULLABLE = frozenset({"body", "occurred_precision"})
 # through to whichever branch happens to be last (a latent trap once both entities share one
 # `SyncAction` literal).
 _ENTRY_ACTIONS = frozenset({"create", "update", "publish", "trash", "restore", "set_visibility"})
+# No per-role split is needed here even though a Viewer may push prompt ops (phase 8): `create`
+# is the only verb their guard admits, and every other one routes through `_require_prompt` ->
+# `_require_journaler`, which already turns a Viewer into a `NotFoundError` -> `rejected`.
 _PROMPT_ACTIONS = frozenset({"create", "skip", "snooze", "reorder", "answer", "retire"})
 # `suggest` is deliberately absent: only Viewers suggest and only Journalers push, so a
 # `suggest` op could never be legal on this path (see the plan's Approach section).
@@ -370,12 +387,16 @@ def _visible_or_none(session: Session, person_id: str, entry_id: str) -> Entry |
 def _visible_prompt_or_none(session: Session, person_id: str, prompt_id: str) -> Prompt | None:
     """The caller's own view of a prompt, or nothing — the prompt half of `_visible_or_none`.
 
-    Prompts pull Journaler-only (see `pull`), so "visible" here means "this journal's
-    Journaler"; a viewer replaying a prompt op id must get nothing back, not a leak.
+    "Visible" means what `pull` means by it: this journal's Journaler, **or** the person who
+    asked the question. A Viewer replaying their own `create` op must get their row back (that
+    is what makes a `duplicate` result useful), while a Viewer replaying somebody else's prompt
+    id must still get nothing rather than a leak.
     """
     prompt = session.get(Prompt, prompt_id)
     if prompt is None:
         return None
+    if prompt.author_person_id == person_id:
+        return prompt
     try:
         service._require_journaler(session, person_id, prompt.journal_id)
     except (service.NotFoundError, service.ForbiddenError):
@@ -400,14 +421,21 @@ def _apply_prompt_op(session: Session, person_id: str, op: Any) -> OpOutcome:
             return OpOutcome("duplicate", prompt=existing)
         journal_id = op.payload.get("journal_id")
         text = op.payload.get("text")
+        about_entry_id = op.payload.get("about_entry_id")
         if not isinstance(journal_id, str) or not isinstance(text, str):
             return OpOutcome("rejected", detail="We couldn't read that question.")
-        prompt = prompts_service.compose_custom(
+        if about_entry_id is not None and not isinstance(about_entry_id, str):
+            return OpOutcome("rejected", detail="We couldn't read that question.")
+        # One door for every self-composed question, REST and outbox alike (phase 8): the guard
+        # admits Journaler and grant-holder, and `source` is derived from `about_entry_id`
+        # rather than trusted from the payload. `compose_custom` stays the Steward's path,
+        # where the author is somebody other than the caller.
+        prompt = prompts_service.compose_question(
             session,
             person_id,
             journal_id,
             text=text,
-            author_person_id=person_id,
+            about_entry_id=about_entry_id,
             prompt_id=op.entity_id,
         )
         return OpOutcome("applied", prompt=prompt)

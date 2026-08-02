@@ -125,6 +125,62 @@ export async function composePrompt(journalId: string, text: string): Promise<Mi
 	return prompt;
 }
 
+/**
+ * Ask a question — free-standing, or a follow-up about one entry.
+ *
+ * The Viewer twin of `composePrompt`, and deliberately a separate function rather than an
+ * optional argument on it: `composePrompt` computes a pile position from the *journal's* pile,
+ * which a Viewer does not mirror. A Viewer's optimistic row therefore carries `position: 0`
+ * and lets the server's authoritative value arrive with the push ack — the position only
+ * matters to the Journaler's ordering, and the asker never renders it.
+ *
+ * `source` is derived here exactly as the server derives it, so the optimistic row and the
+ * row that comes back agree about what kind of question this is.
+ */
+export async function askQuestion(
+	journalId: string,
+	personId: string,
+	text: string,
+	aboutEntryId: string | null = null
+): Promise<MirrorPrompt> {
+	const nowIso = new Date().toISOString();
+	const created: MirrorPrompt = {
+		id: uuidv7(),
+		journal_id: journalId,
+		source: aboutEntryId === null ? 'custom' : 'followup',
+		template_text: text,
+		// No local render: a Viewer cannot read life facts, so the finished sentence is the
+		// server's to produce. The push ack overwrites this with the rendered text.
+		rendered_text: text,
+		category: null,
+		state: 'pile',
+		snooze_until: null,
+		offered_at: null,
+		position: 0,
+		about_entry_id: aboutEntryId,
+		reservoir_prompt_id: null,
+		parent_prompt_id: null,
+		source_fact_id: null,
+		author_person_id: personId,
+		author_display_name: null,
+		render_context: {},
+		created_at: nowIso,
+		updated_at: nowIso,
+		deleted_at: null,
+		rev: 0,
+		is_deleted: 0
+	};
+	await putPrompt(db, created);
+	await enqueue(db, {
+		entity: 'prompt',
+		entity_id: created.id,
+		action: 'create',
+		payload: { journal_id: journalId, text, about_entry_id: aboutEntryId }
+	});
+	void engine.syncNow();
+	return created;
+}
+
 export async function reorderPrompt(promptId: string, position: number): Promise<MirrorPrompt> {
 	const current = await requirePrompt(promptId);
 	const updated: MirrorPrompt = { ...current, position };

@@ -4,6 +4,7 @@ import { db } from '$lib/sync/db';
 import {
 	createEntry,
 	getEntry,
+	listAllEntries,
 	listEntries,
 	patchEntry,
 	publishEntry,
@@ -154,6 +155,15 @@ describe('mirror-first entry facade', () => {
 		expect(found.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
 		expect(syncPull).not.toHaveBeenCalled();
 		expect(syncPush).not.toHaveBeenCalled();
+	});
+
+	it('listAllEntries spans every journal the mirror holds, unlike listEntries', async () => {
+		await putEntry(db, makeEntry({ id: 'a', journal_id: 'journal-1' }));
+		await putEntry(db, makeEntry({ id: 'b', journal_id: 'journal-2' }));
+
+		const found = await listAllEntries();
+
+		expect(found.map((entry) => entry.id).sort()).toEqual(['a', 'b']);
 	});
 
 	it('a write against an entry the mirror never saw is refused, not invented', async () => {

@@ -7,9 +7,11 @@ import {
 	confirmedFacts,
 	getMirrorEntry,
 	getMirrorPrompt,
+	listAllMirrorEntries,
 	listConflicts,
 	listMirrorEntries,
 	listMirrorFacts,
+	markConflictResolved,
 	offeredPrompt,
 	pilePrompts,
 	type PullResponse,
@@ -301,6 +303,112 @@ describe('listMirrorEntries', () => {
 
 	it('returns an empty array for a journal with no entries', async () => {
 		expect(await listMirrorEntries(db, 'no-such-journal')).toEqual([]);
+	});
+});
+
+describe('listAllMirrorEntries', () => {
+	it('is empty for an empty mirror', async () => {
+		expect(await listAllMirrorEntries(db)).toEqual([]);
+	});
+
+	it('spans every journal the device has pulled, not just one', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({ id: 'a', journal_id: 'journal-1' }),
+					makeEntry({ id: 'b', journal_id: 'journal-2' })
+				],
+				new_cursor: 1
+			})
+		);
+
+		const rows = await listAllMirrorEntries(db);
+		expect(rows.map((row) => row.id).sort()).toEqual(['a', 'b']);
+	});
+
+	it('orders newest-written first across journals, with an id tiebreak', async () => {
+		const tied = '2026-05-01T00:00:00.000Z';
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({ id: 'aaa', journal_id: 'journal-1', created_at: tied }),
+					makeEntry({ id: 'zzz', journal_id: 'journal-2', created_at: tied }),
+					makeEntry({
+						id: 'older',
+						journal_id: 'journal-2',
+						created_at: '2026-04-01T00:00:00Z'
+					})
+				],
+				new_cursor: 1
+			})
+		);
+
+		const rows = await listAllMirrorEntries(db);
+		expect(rows.map((row) => row.id)).toEqual(['zzz', 'aaa', 'older']);
+	});
+
+	it('excludes soft-deleted rows regardless of which journal they belong to', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({ id: 'live', journal_id: 'journal-1' }),
+					makeEntry({
+						id: 'trashed',
+						journal_id: 'journal-2',
+						deleted_at: '2026-02-02T00:00:00Z'
+					})
+				],
+				new_cursor: 1
+			})
+		);
+
+		expect((await listAllMirrorEntries(db)).map((row) => row.id)).toEqual(['live']);
+	});
+
+	it('excludes an unresolved conflict copy but includes one this device has resolved', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({ id: 'live', journal_id: 'journal-1' }),
+					makeEntry({
+						id: 'unresolved-conflict',
+						journal_id: 'journal-1',
+						conflict_of_entry_id: 'live'
+					}),
+					makeEntry({
+						id: 'resolved-conflict',
+						journal_id: 'journal-2',
+						conflict_of_entry_id: 'live'
+					})
+				],
+				new_cursor: 1
+			})
+		);
+		await markConflictResolved(db, 'resolved-conflict');
+
+		const ids = (await listAllMirrorEntries(db)).map((row) => row.id);
+		expect(ids).toContain('live');
+		expect(ids).toContain('resolved-conflict');
+		expect(ids).not.toContain('unresolved-conflict');
+	});
+
+	it('does not filter by status — a mirrored draft still counts, unlike feedItems', async () => {
+		// Belt-and-braces lives in `viewer/feed.ts`'s `feedItems`, not here: this function's own
+		// contract is "live rows", not "published rows". A person who both writes and views
+		// mirrors their own drafts, and this is the query their feed's `highestRev` reads from.
+		await applyPull(
+			db,
+			page({
+				entries: [makeEntry({ id: 'draft', journal_id: 'journal-1', status: 'draft' })],
+				new_cursor: 1
+			})
+		);
+
+		expect((await listAllMirrorEntries(db)).map((row) => row.id)).toEqual(['draft']);
 	});
 });
 

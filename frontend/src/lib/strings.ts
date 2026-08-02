@@ -25,7 +25,10 @@ export const strings = {
 		trash: 'Trash — Evertold',
 		entry: 'A story — Evertold',
 		entryEdit: 'Change this story — Evertold',
-		conflict: 'Two versions — Evertold'
+		conflict: 'Two versions — Evertold',
+		feed: 'From your family — Evertold',
+		viewerJournal: 'Their journal — Evertold',
+		ask: 'Ask a question — Evertold'
 	},
 	health: {
 		loading: 'Checking the connection…',
@@ -201,6 +204,61 @@ export const strings = {
 		needHelpNoPhone: (steward: string) => `Need help? Ask ${steward}.`,
 		aboutYou: 'About you',
 		signOut: 'Sign out'
+	},
+	// The Viewer's app (UX-PRINCIPLES §22: a sibling or a spouse is often elderly too, so this
+	// copy binds exactly as hard as the Journaler's). No jargon: "question", never "prompt";
+	// "their journal", never "audience". Nobody's pronouns are assumed — a name or "they".
+	viewer: {
+		tabHome: 'Home',
+		tabJournal: (name: string) => `${name}'s Journal`,
+		tabAsk: 'Ask',
+		feedTitle: 'From your family',
+		// A feed line is a sentence about a person, not a row in a table — the name comes first
+		// because "who wrote" is what a reader scans for. The heading is `entryHeading`, so an
+		// untitled story still completes the sentence rather than trailing off.
+		feedHeadline: (name: string, heading: string) => `${name} wrote: ${heading}`,
+		feedEmpty: 'Nothing new just yet.',
+		feedEmptyHint: (name: string) =>
+			`${name}'s journal is here whenever you would like to read it.`,
+		feedEmptyAction: 'Open the journal',
+		// The count on the Home heading; `feedNewChip` is the flag on each unread card.
+		feedNewBadge: (count: number) => (count === 1 ? '1 new' : `${count} new`),
+		feedNewChip: 'New',
+		feedOpen: 'Read',
+		switcherLabel: 'Whose journal?',
+		readAskAction: (name: string) => `Ask ${name} about this`,
+		// Sits above the title as quiet context. Deliberately not "She was answering" — nobody's
+		// pronouns are guessed from a name.
+		readSparkedBy: 'In answer to:',
+		readMissing: 'We could not find that story on this device.',
+		readBack: 'Back to Home',
+		journalTitle: (name: string) => `${name}'s Journal`,
+		journalEmpty: (name: string) =>
+			`${name} has not shared anything yet. When they do, it will be here.`,
+		// The Ask screen. Phase 6 adds the list of questions already asked and the bell; the
+		// copy for both is authored here so the two phases never edit this block at once.
+		askTitle: 'Ask a question',
+		askLabel: (name: string) => `What would you like to ask ${name}?`,
+		askPlaceholder: 'Something you would love them to tell you about…',
+		askSubmit: 'Send my question',
+		askSending: 'Sending…',
+		askSent: 'Sent. It is waiting with their other questions.',
+		askAbout: (title: string) => `About "${title}"`,
+		askNobody: 'There is no journal to ask about yet.',
+		asksHeading: 'Questions you have asked',
+		askWaiting: 'Waiting for an answer',
+		askAnswered: (name: string) => `${name} answered this`,
+		askOpenAnswer: 'Read the answer',
+		bellLabel: 'What is new',
+		bellEmpty: 'Nothing new right now.',
+		bellAnswered: (name: string) => `${name} answered your question`,
+		bellMarkAll: 'Mark all as read',
+		// `relativeDay` in `$lib/viewer/feed.ts`; every other day is an Intl-formatted date.
+		whenToday: 'Today',
+		whenYesterday: 'Yesterday',
+		// §13: says what is true rather than hiding it. Shown only when the shell could not
+		// reach the server, never as a permanent banner.
+		offlineNote: 'Showing what is saved on this device.'
 	},
 	home: {
 		questionHeading: "Today's question",

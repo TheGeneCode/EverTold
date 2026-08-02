@@ -1,0 +1,200 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
+	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
+	import { strings } from '$lib/strings';
+	import { db, type MirrorJournal } from '$lib/sync/db';
+	import { cachedJournals, refreshJournals } from '$lib/sync/journals';
+	import { readAuth } from '$lib/sync/session';
+	import {
+		pickSelectedJournal,
+		readSelectedJournalId,
+		readableJournals,
+		writeSelectedJournalId
+	} from '$lib/viewer/selection';
+
+	/**
+	 * The Viewer's shell — the sibling of `(journaler)/+layout.svelte`, and bound by the same
+	 * rules (UX-PRINCIPLES §22): worded tabs, ≥48px targets, one fixed bottom region, no
+	 * hamburger, no hover-only affordance.
+	 */
+
+	let { children } = $props();
+
+	let help = $state<HelpContact | null>(null);
+	let journals = $state<MirrorJournal[]>([]);
+	let selectedId = $state<string | null>(null);
+
+	const selected = $derived(journals.find((journal) => journal.id === selectedId) ?? null);
+
+	/** Adopt a list of journals, keeping the remembered choice when it is still reachable. */
+	function adopt(all: MirrorJournal[], personId: string): void {
+		journals = readableJournals(all, personId);
+		selectedId = pickSelectedJournal(journals, selectedId ?? readSelectedJournalId())?.id ?? null;
+	}
+
+	onMount(() => {
+		// Apply the stored text size before first paint, so a reader who chose Larger never sees
+		// a flash of small type. Same reasoning as the Journaler shell.
+		applyTextSize(readTextSize(), document.documentElement);
+
+		fetchHelpContact()
+			.then((contact) => (help = contact))
+			.catch(() => {
+				// A missing help footer must never block reading (§14): stay null and render
+				// nothing rather than surfacing an error nobody can act on.
+			});
+
+		void (async () => {
+			const auth = await readAuth(db);
+			if (auth === null) return;
+			// Cache first so an offline boot still names the journal in the tab, then correct it
+			// from the server when there is a connection.
+			adopt(await cachedJournals(), auth.person_id);
+			const { journals: fresh } = await refreshJournals();
+			adopt(fresh, auth.person_id);
+		})();
+	});
+
+	function choose(journalId: string): void {
+		selectedId = journalId;
+		writeSelectedJournalId(journalId);
+	}
+
+	function isActive(path: string): boolean {
+		return page.url.pathname === path;
+	}
+</script>
+
+<header class="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4 py-2">
+	<!-- One journal is the ordinary case, and an empty or single-option control is clutter a
+		 reader has to think about (§19), so the switcher exists only when there is a choice. -->
+	{#if journals.length > 1}
+		<div class="flex items-center gap-2">
+			<label class="text-base text-neutral-700" for="viewer-journal-switcher">
+				{strings.viewer.switcherLabel}
+			</label>
+			<select
+				id="viewer-journal-switcher"
+				class="min-h-touch rounded-xl border border-neutral-400 px-3"
+				value={selectedId}
+				onchange={(event) => choose(event.currentTarget.value)}
+				data-testid="journal-switcher"
+			>
+				{#each journals as journal (journal.id)}
+					<option value={journal.id}>{journal.journaler_display_name}</option>
+				{/each}
+			</select>
+		</div>
+	{:else}
+		<div></div>
+	{/if}
+
+	<!-- Phase 6 fills this with the notification bell. Its place in the header is reserved now
+		 because §10 forbids a control appearing somewhere new between visits. -->
+	<div data-testid="viewer-bell-slot"></div>
+</header>
+
+<main class="mx-auto w-full max-w-2xl px-4 pb-40">
+	{@render children()}
+</main>
+
+<!-- The help footer and the tab bar share one fixed region pinned to the bottom of the
+	 viewport; `pb-40` on <main> reserves room so content never hides behind it. The bottom
+	 inset keeps both clear of the iPhone home indicator (app.html sets viewport-fit=cover). -->
+<div
+	class="fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
+>
+	{#if help}
+		<div
+			class="mx-auto flex max-w-2xl justify-center px-4 py-1 text-center"
+			data-testid="help-footer"
+		>
+			{#if help.phone}
+				<a class="flex min-h-touch items-center underline" href={`tel:${help.phone}`}>
+					{strings.journaler.needHelpCall(help.steward_name)}
+				</a>
+			{:else}
+				<span class="flex min-h-touch items-center">
+					{strings.journaler.needHelpNoPhone(help.steward_name)}
+				</span>
+			{/if}
+		</div>
+	{/if}
+
+	<nav aria-label="Main" class="mx-auto flex max-w-2xl">
+		<a
+			href={resolve('/feed')}
+			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			aria-current={isActive('/feed') ? 'page' : undefined}
+			data-testid="tab-feed"
+		>
+			<svg
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M3 10.5 12 3l9 7.5" />
+				<path d="M5 9.5V21h14V9.5" />
+			</svg>
+			<span>{strings.viewer.tabHome}</span>
+		</a>
+
+		{#if selected}
+			<a
+				href={resolve('/(viewer)/journals/[id]', { id: selected.id })}
+				class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+				aria-current={page.url.pathname.startsWith('/journals/') ? 'page' : undefined}
+				data-testid="tab-journal"
+			>
+				<svg
+					width="24"
+					height="24"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
+					<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
+				</svg>
+				<span>{strings.viewer.tabJournal(selected.journaler_display_name)}</span>
+			</a>
+		{/if}
+
+		<a
+			href={resolve('/ask')}
+			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			aria-current={isActive('/ask') ? 'page' : undefined}
+			data-testid="tab-ask"
+		>
+			<svg
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M9.2 9a3 3 0 1 1 4.2 2.7c-.9.4-1.4 1.2-1.4 2.1v.4" />
+				<path d="M12 17.5h.01" />
+				<circle cx="12" cy="12" r="9.5" />
+			</svg>
+			<span>{strings.viewer.tabAsk}</span>
+		</a>
+	</nav>
+</div>

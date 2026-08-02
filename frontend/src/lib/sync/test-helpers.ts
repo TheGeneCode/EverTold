@@ -1,5 +1,6 @@
 import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
+import type { Journal } from '$lib/api/journals';
 import type { Prompt } from '$lib/api/prompts';
 import { EvertoldDb } from '$lib/sync/db';
 
@@ -63,6 +64,22 @@ export function makeFact(overrides: Partial<LifeFact> = {}): LifeFact {
 		updated_at: '2026-01-01T00:00:00Z',
 		deleted_at: null,
 		rev: 1,
+		...overrides
+	};
+}
+
+/** A wire-shaped journal with sane defaults; override only what the assertion cares about. */
+export function makeJournal(overrides: Partial<Journal> = {}): Journal {
+	return {
+		id: 'journal-1',
+		journaler_person_id: 'person-1',
+		title: "Mary's journal",
+		journaler_display_name: 'Mary',
+		default_audience_id: null,
+		cadence: 'off',
+		cadence_n: null,
+		timezone: 'Europe/London',
+		created_at: '2026-01-01T00:00:00Z',
 		...overrides
 	};
 }

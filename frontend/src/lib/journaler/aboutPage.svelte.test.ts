@@ -31,7 +31,8 @@ describe('the about screen', () => {
 			person_id: 'person-1',
 			journal_id: JOURNAL,
 			is_steward: false,
-			display_name: 'Marjorie'
+			display_name: 'Marjorie',
+			has_grants: false
 		});
 	});
 

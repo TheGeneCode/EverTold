@@ -1,5 +1,39 @@
 # Plan: Viewer Experience — Phase 6: Ask flows, notification bell, and the Journaler's side
 
+## Notes for future plans (from phase 5, as implemented)
+
+- **`/ask` already exists and works.** Phase 5's tab bar needed a third tab, and shipping it as
+  a dead link was worse than shipping a small working screen, so `(viewer)/ask/+page.svelte`
+  composes and sends through `askQuestion` today (free-standing, or `?about=<entry id>`). It uses
+  only the `ask*` strings phase 5 authored. Phase 6 *adds* to it — the asks list
+  (`asksHeading`/`askWaiting`/`askAnswered`/`askOpenAnswer`) and the inline composer on the
+  reading view — rather than creating it. Its `loadFailed` branch is deliberately distinct from
+  its "nothing to ask" branch; keep them apart.
+- **The Viewer reading view is `/read/[id]`, not `/entries/[id]`.** Route groups do not affect
+  URLs, so `(viewer)/entries/[id]` collides with `(journaler)/entries/[id]` and fails the build.
+  Any new Viewer route must be checked against the Journaler's and admin's paths, not just
+  against the group.
+- **The bell's place in the header is already reserved**: an empty `<div data-testid=
+  "viewer-bell-slot">` in `(viewer)/+layout.svelte`. Fill that node; do not move the header.
+  `strings.viewer.bell*` is authored and unused, waiting for it.
+- **`markSeen` must only ever be given the revs of rows actually shown.** The watermark is one
+  number over the global `rev`, and the mirror also holds entries the feed never displays (the
+  reader's own journal above all) — drawing it from the raw mirror silently marks a sibling's
+  unread memory as seen. `highestRev` therefore takes `FeedItem[]`, which carries `rev` for
+  exactly this reason. Any new "seen" surface (an answered-ask badge, the bell) needs its own
+  watermark key rather than sharing `viewer_seen_rev`.
+- **`putJournals` replaces the journal cache, it does not merge.** Journals have no tombstone
+  stream, so an upsert-only cache kept naming a revoked journal until sign-out. Every caller must
+  therefore pass the complete `GET /api/journals` list, never a subset.
+- **Journals are read through `$lib/sync/journals.ts`** (`cachedJournals`, `cachedJournal`,
+  `refreshJournals`), which is cache-first and never throws. Do not call `listJournals` directly
+  from a screen — an offline boot must still name whose journal a tab points at.
+- **`CachedAuth` gained `has_grants`**, defaulted to `false` by `readAuth` for rows written by an
+  older build. Every fixture that constructs a `CachedAuth` literal needs the field.
+- **A Dexie-touching spec must be routed to the `idb` Vitest project** in `vite.config.ts`; the
+  `server` project has no IndexedDB. `src/lib/viewer/readState.test.ts` is named there explicitly.
+- **`pytest-xdist` is still not installed** — use plain `uv run pytest` (~3.5 min).
+
 ## Phase Context
 
 Phase 6 of 7. Phase 5 put a Viewer's reading experience on screen; its "Ask ⟨Name⟩ about this"

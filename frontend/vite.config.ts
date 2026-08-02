@@ -34,7 +34,11 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/lib/sync/**']
+					exclude: [
+						'src/**/*.svelte.{test,spec}.{js,ts}',
+						'src/lib/sync/**',
+						'src/lib/viewer/readState.test.ts'
+					]
 				}
 			},
 			{
@@ -46,7 +50,11 @@ export default defineConfig({
 					name: 'idb',
 					environment: 'node',
 					setupFiles: ['./src/lib/sync/test-setup.ts'],
-					include: ['src/lib/sync/**/*.test.ts']
+					// `viewer/readState` stores its watermark in the mirror's `meta` table, so its
+					// spec needs the same IndexedDB the sync specs do. Named file rather than the
+					// whole `viewer/` directory: everything else there is pure and belongs in the
+					// faster `server` project.
+					include: ['src/lib/sync/**/*.test.ts', 'src/lib/viewer/readState.test.ts']
 				}
 			},
 			{

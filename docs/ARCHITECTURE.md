@@ -141,9 +141,11 @@ sequenceDiagram
   own trash is not tombstoned**: it arrives as an ordinary entry carrying `deleted_at`,
   because the 30-day restore window only exists if the trash reaches the device. A Viewer,
   for whom that same trashed row *is* now invisible, does get the tombstone. Prompts pull
-  **Journaler-only** (no Viewer ever sees a prompt row), so their only tombstone case is
-  retirement — including the owning Journaler's, since prompts carry no client-visible trash
-  view. A tombstone carries `{id, rev}` and never any content.
+  **Journaler-or-author**: a Journaler mirrors every prompt in journals they write, and
+  anybody else mirrors exactly the questions they themselves asked — never the pile, its
+  ordering, or what was skipped, and never a question somebody else asked. So their only
+  tombstone case is still retirement — including the owning Journaler's, since prompts carry
+  no client-visible trash view. A tombstone carries `{id, rev}` and never any content.
 - **Push:** `POST /api/sync/push {ops: [{op_id, entity, action, entity_id, payload, base_rev}]}`.
   Each op is applied in its own transaction (one permanently-invalid op must not roll back its
   neighbours); `op_id` recorded in `sync_op` → replays are no-ops (safe retry forever).
@@ -181,10 +183,24 @@ sequenceDiagram
   `visibilitychange`, and every write. Backoff is exponential 1s→60s on the **engine**, not
   per-op (a network failure means the network is down, so retrying op 2 sooner than op 1 buys
   nothing), and is cleared on any success and on `online`.
-- **Reads are mirror-only** — never "mirror, then network on miss". Every journaler screen
-  renders from the mirror through `$lib/sync/entries.ts` and writes optimistically to the mirror
-  + outbox, which is what makes offline the same code path rather than a degraded mode. Only the
-  boot gate may `wipeMirror`, and only on an *awaited* signed-out/401 answer.
+- **Reads are mirror-only** — never "mirror, then network on miss". Every journaler *and*
+  viewer screen renders from the mirror through `$lib/sync/entries.ts` and writes optimistically
+  to the mirror + outbox, which is what makes offline the same code path rather than a degraded
+  mode. The Viewer's family feed is a consequence of this rule, not an exception to it: it is a
+  Dexie query over `listAllMirrorEntries` composed by `$lib/viewer/feed.ts`, deliberately **not**
+  a `/feed` endpoint, which would be a second read path re-deriving `visible_entry_filter`. Only
+  the boot gate may `wipeMirror`, and only on an *awaited* signed-out/401 answer.
+- **Journals are the one cached entity that does not sync.** They carry no `rev` and never
+  travel through `pull`, so `$lib/sync/journals.ts` is cache-first with a background refresh from
+  `GET /api/journals`: the shell names whose journal a tab points at on an offline boot, and
+  corrects it when there is a connection. That refresh **replaces** the cache rather than
+  merging into it — with no tombstone stream, an upsert-only cache would keep naming a journal
+  whose grant a Steward has revoked until the next sign-out.
+- **Viewer read state is per device and is one number.** `viewer_seen_rev` in `meta` is a
+  watermark over the global `rev` counter — "everything at or below this has been seen" — so
+  "what is new" needs no server round trip and no per-entry set. It deliberately survives
+  `wipeMirror`, which would otherwise re-announce months of family writing as new after a
+  re-pull.
 - **UI truth-telling:** subtle state chip — "Saved on this device · will share when online" →
   "Shared ✓". Never a blocking error for being offline.
 

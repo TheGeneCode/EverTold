@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
+import type { Journal } from '$lib/api/journals';
 import type { Prompt } from '$lib/api/prompts';
 
 /**
@@ -27,6 +28,14 @@ export interface MirrorPrompt extends Prompt {
 export interface MirrorFact extends LifeFact {
 	is_deleted: 0 | 1;
 }
+
+/**
+ * A mirrored journal. Unlike the other three this carries no `is_deleted` twin: journals are
+ * never soft-deleted in v1, and they do not sync through `pull` — the boot path writes them
+ * from `GET /api/journals` so the feed and the journal switcher have titles and names to
+ * render with no signal.
+ */
+export type MirrorJournal = Journal;
 
 export type OutboxAction =
 	| 'create'
@@ -83,6 +92,7 @@ export class EvertoldDb extends Dexie {
 	meta!: Table<MetaRow, string>;
 	prompts!: Table<MirrorPrompt, string>;
 	facts!: Table<MirrorFact, string>;
+	journals!: Table<MirrorJournal, string>;
 
 	constructor(name = 'evertold') {
 		super(name);
@@ -101,6 +111,14 @@ export class EvertoldDb extends Dexie {
 		// left untouched.
 		this.version(3).stores({
 			facts: 'id, journal_id, role, relation, status, is_deleted'
+		});
+		// Additive store plus one additive index, same reasoning as version(2) and version(3):
+		// no upgrade function, earlier versions left untouched. `prompts.author_person_id` is
+		// what makes "questions I asked" an index lookup rather than a full-table scan once a
+		// Viewer's mirror holds their own asks (phase 8 widened `pull`).
+		this.version(4).stores({
+			journals: 'id, journaler_person_id',
+			prompts: 'id, journal_id, state, is_deleted, offered_at, position, author_person_id'
 		});
 	}
 }
@@ -131,4 +149,12 @@ export function toMirrorFact(fact: LifeFact): MirrorFact {
 		...fact,
 		is_deleted: fact.deleted_at === null ? 0 : 1
 	};
+}
+
+/**
+ * Wire row -> mirror row. A copy rather than the caller's object, for symmetry with the other
+ * three converters; a journal needs no derived column because it has nothing nullable to index.
+ */
+export function toMirrorJournal(journal: Journal): MirrorJournal {
+	return { ...journal };
 }

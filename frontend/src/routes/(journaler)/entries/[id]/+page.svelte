@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { entryBadge, entryHeading } from '$lib/journaler/entryDisplay';
+	import { entryBadge, entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import type { MirrorEntry } from '$lib/sync/db';
 	import { getEntry, trashEntry } from '$lib/sync/entries';
 	import { strings } from '$lib/strings';
@@ -30,21 +30,7 @@
 
 	const badge = $derived(entry === null ? null : entryBadge(entry));
 
-	const occurred = $derived.by(() => {
-		if (entry === null) return null;
-		const { occurred_precision, occurred_start, occurred_end, era_label } = entry;
-		if (occurred_precision === 'era' && era_label) return strings.memoryDate.summaryEra(era_label);
-		if (occurred_precision === 'exact' && occurred_start)
-			return strings.memoryDate.summaryExact(new Date(occurred_start).toLocaleDateString());
-		if (occurred_precision === 'year' && occurred_start)
-			return strings.memoryDate.summaryYear(new Date(occurred_start).getUTCFullYear());
-		if (occurred_precision === 'range' && occurred_start && occurred_end)
-			return strings.memoryDate.summaryRange(
-				new Date(occurred_start).getUTCFullYear(),
-				new Date(occurred_end).getUTCFullYear()
-			);
-		return strings.memoryDate.summaryUnknown;
-	});
+	const occurred = $derived(entry === null ? null : memoryDateSummary(entry));
 
 	async function trash(): Promise<void> {
 		if (entry === null) return;

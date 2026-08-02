@@ -1,14 +1,17 @@
 import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
+import type { Journal } from '$lib/api/journals';
 import type { Prompt } from '$lib/api/prompts';
 import {
 	CURSOR_KEY,
 	type EvertoldDb,
 	type MirrorEntry,
 	type MirrorFact,
+	type MirrorJournal,
 	type MirrorPrompt,
 	toMirrorEntry,
 	toMirrorFact,
+	toMirrorJournal,
 	toMirrorPrompt
 } from '$lib/sync/db';
 
@@ -90,6 +93,65 @@ export async function putFact(db: EvertoldDb, fact: LifeFact): Promise<void> {
 }
 
 /**
+ * Cache the journals this person can reach. Not part of `applyPull` — journals carry no `rev`
+ * and are not a synced entity — so the boot path refreshes them from `GET /api/journals` and
+ * the feed renders from whatever was last seen when there is no signal.
+ *
+ * This **replaces** the cache rather than merging into it. `GET /api/journals` answers with the
+ * whole set every time, and journals have no tombstone stream to remove one the way entries and
+ * prompts do — so an upsert-only cache would keep naming a journal whose grant a Steward has
+ * revoked, in the switcher and in the tab bar, until the next sign-out. Callers must therefore
+ * pass a complete list, never a subset.
+ */
+export async function putJournals(db: EvertoldDb, journals: Journal[]): Promise<void> {
+	const rows = journals.map(toMirrorJournal);
+	const live = new Set(rows.map((row) => row.id));
+	await db.transaction('rw', db.journals, async () => {
+		const stale = (await db.journals.toCollection().primaryKeys()).filter((id) => !live.has(id));
+		if (stale.length > 0) await db.journals.bulkDelete(stale);
+		if (rows.length > 0) await db.journals.bulkPut(rows);
+	});
+}
+
+export function listMirrorJournals(db: EvertoldDb): Promise<MirrorJournal[]> {
+	return db.journals.orderBy('id').toArray();
+}
+
+export function getMirrorJournal(
+	db: EvertoldDb,
+	journalId: string
+): Promise<MirrorJournal | undefined> {
+	return db.journals.get(journalId);
+}
+
+/**
+ * Newest-written first, with a descending-id tiebreak.
+ *
+ * Shared by every mirror list that has an online twin, because the server orders
+ * `created_at desc, id desc` and two rows minted in the same millisecond would otherwise let
+ * the offline and online lists disagree about which comes first. Ids are UUIDv7, so descending
+ * id *is* newest-first.
+ */
+function newestFirst<T extends { id: string; created_at: string }>(a: T, b: T): number {
+	return a.created_at === b.created_at
+		? b.id.localeCompare(a.id)
+		: b.created_at.localeCompare(a.created_at);
+}
+
+/**
+ * Questions this person asked, newest first. Live rows only — a retired question is
+ * tombstoned out of the mirror by `applyPull`, so nothing extra to filter but the soft-delete
+ * flag and the hidden fan-out parents.
+ *
+ * The `id` tiebreak is not decoration: it is what the server's `list_asks` orders by. See
+ * `newestFirst`.
+ */
+export async function myAsks(db: EvertoldDb, personId: string): Promise<MirrorPrompt[]> {
+	const rows = await db.prompts.where('author_person_id').equals(personId).toArray();
+	return rows.filter((row) => row.is_deleted === 0 && row.state !== 'template').sort(newestFirst);
+}
+
+/**
  * A journal's live facts, ordered role holders first, then by relation, then by name — the
  * same ordering the server's `list_facts` uses, so a mirror list and a pulled list agree.
  * Suggestions are included: the Steward's inbox reads them (they just cannot personalize).
@@ -152,11 +214,26 @@ export async function listMirrorEntries(
 	const rows = await db.entries.where('journal_id').equals(journalId).toArray();
 	return rows
 		.filter((row) => row.is_deleted === wanted && (row.is_conflict === 0 || resolved.has(row.id)))
-		.sort((a, b) =>
-			a.created_at === b.created_at
-				? b.id.localeCompare(a.id)
-				: b.created_at.localeCompare(a.created_at)
-		);
+		.sort(newestFirst);
+}
+
+/**
+ * Every live entry in the mirror, newest-written first — across every journal this device has
+ * pulled.
+ *
+ * The Viewer's family feed reads this rather than looping `listMirrorEntries` once per journal:
+ * one Dexie pass answers a feed of any width, and a journal the mirror holds entries for but
+ * whose row has not been cached yet cannot silently drop out of the list. Same filters as
+ * `listMirrorEntries` — live rows, and an unresolved conflict copy stays hidden until its owner
+ * has decided. Deciding *whose* entries belong on a feed is `viewer/feed.ts`'s job, not this
+ * one's.
+ */
+export async function listAllMirrorEntries(db: EvertoldDb): Promise<MirrorEntry[]> {
+	const resolved = await readResolvedConflicts(db);
+	const rows = await db.entries.toArray();
+	return rows
+		.filter((row) => row.is_deleted === 0 && (row.is_conflict === 0 || resolved.has(row.id)))
+		.sort(newestFirst);
 }
 
 export function getMirrorEntry(db: EvertoldDb, entryId: string): Promise<MirrorEntry | undefined> {
@@ -215,12 +292,17 @@ export async function listConflicts(db: EvertoldDb, journalId: string): Promise<
  *
  * The outbox is deliberately left alone: it holds writes the server has never seen, and
  * wiping it would lose exactly the unsynced draft CLAUDE.md forbids losing.
+ *
+ * `db.journals` is cleared alongside the rest even though it never came from `pull`: a stale
+ * journal cache surviving a sign-out would name somebody else's journal on the next person's
+ * feed.
  */
 export async function wipeMirror(db: EvertoldDb): Promise<void> {
-	await db.transaction('rw', db.entries, db.prompts, db.facts, db.meta, async () => {
+	await db.transaction('rw', db.entries, db.prompts, db.facts, db.journals, db.meta, async () => {
 		await db.entries.clear();
 		await db.prompts.clear();
 		await db.facts.clear();
+		await db.journals.clear();
 		await db.meta.delete(CURSOR_KEY);
 	});
 }

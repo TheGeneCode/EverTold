@@ -12,7 +12,7 @@
 	import { decideBootRoute, landingRouteFor } from '$lib/session';
 	import { db } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
-	import { wipeMirror } from '$lib/sync/mirror';
+	import { putJournals, wipeMirror } from '$lib/sync/mirror';
 	import { forgetAuth, readAuth, rememberAuth, type CachedAuth } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
 
@@ -41,9 +41,14 @@
 				person_id: person.id,
 				journal_id: own?.id ?? null,
 				is_steward: person.is_steward,
-				display_name: person.display_name
+				display_name: person.display_name,
+				has_grants: journals.some((journal) => journal.journaler_person_id !== person.id)
 			};
 			await rememberAuth(db, auth);
+			// Journals carry no `rev` and never arrive through `pull`, so this is the only place
+			// they refresh. The Viewer's feed and switcher render from the cache, which is what
+			// lets them name a journal on an offline boot.
+			await putJournals(db, journals);
 			return auth;
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 0) return readAuth(db);
@@ -84,7 +89,7 @@
 
 	/**
 	 * `/` is a page for no one: send a signed-in person to the app they belong in — Steward
-	 * admin, or the Journaler home.
+	 * admin, the Journaler home, or the Viewer's feed.
 	 */
 	async function routeFromRoot(status: AuthStatus): Promise<void> {
 		// Signed out on '/' is the boot gate's business, and it has already answered it.
@@ -95,9 +100,11 @@
 			if (auth === null) return;
 			const to = landingRouteFor({
 				is_steward: auth.is_steward,
-				has_own_journal: auth.journal_id !== null
+				has_own_journal: auth.journal_id !== null,
+				has_grants: auth.has_grants
 			});
-			// A Viewer legitimately lands on '/' until their screens arrive in phase 8.
+			// A person with neither a journal nor a grant legitimately lands on '/': there is no
+			// app to send them to, and an empty feed would look broken rather than explain itself.
 			if (to !== '/') await goto(resolve(to), { replaceState: true });
 		} finally {
 			landing = false;

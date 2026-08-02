@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideBootRoute, decideLandingRoute } from '$lib/session';
+import { decideBootRoute, decideLandingRoute, landingRouteFor } from '$lib/session';
 import type { AuthStatus, Person } from '$lib/api/auth';
 import type { Journal } from '$lib/api/journals';
 
@@ -162,11 +162,47 @@ describe('decideLandingRoute', () => {
 		expect(decideLandingRoute(person(), [journal({ journaler_person_id: 'p1' })])).toBe('/home');
 	});
 
-	it('leaves a Viewer at root when the journal belongs to someone else', () => {
-		expect(decideLandingRoute(person(), [journal({ journaler_person_id: 'other' })])).toBe('/');
+	it('sends a Viewer to their feed when the journal belongs to someone else', () => {
+		expect(decideLandingRoute(person(), [journal({ journaler_person_id: 'other' })])).toBe('/feed');
 	});
 
 	it('leaves a person with no journals at root', () => {
+		// A person a Steward created but has not yet given anything to see. An empty feed would
+		// look broken; the root page at least explains itself.
 		expect(decideLandingRoute(person(), [])).toBe('/');
+	});
+});
+
+describe('landingRouteFor', () => {
+	it('sends a viewer to /feed', () => {
+		expect(landingRouteFor({ is_steward: false, has_own_journal: false, has_grants: true })).toBe(
+			'/feed'
+		);
+	});
+
+	it('sends a journaler who also views to /home', () => {
+		// Their own writing is what they came back for; the sibling's journal is reachable from
+		// inside the Journaler shell.
+		expect(landingRouteFor({ is_steward: false, has_own_journal: true, has_grants: true })).toBe(
+			'/home'
+		);
+	});
+
+	it('leaves a person with nothing at /', () => {
+		expect(landingRouteFor({ is_steward: false, has_own_journal: false, has_grants: false })).toBe(
+			'/'
+		);
+	});
+
+	it('lets a steward outrank everything', () => {
+		expect(landingRouteFor({ is_steward: true, has_own_journal: true, has_grants: true })).toBe(
+			'/admin'
+		);
+	});
+
+	it('sends a steward who is only a viewer to admin too', () => {
+		expect(landingRouteFor({ is_steward: true, has_own_journal: false, has_grants: true })).toBe(
+			'/admin'
+		);
 	});
 });

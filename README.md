@@ -65,7 +65,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 |---|---|
 | `just` | List all recipes |
 | `just setup` | Install backend and frontend dependencies |
-| `just dev-api` | Run the API with auto-reload on http://localhost:8000 |
+| `just dev-api` | Run the API with auto-reload on http://localhost:8000 (claim links point at :5173, where the SPA's `/join` route lives) |
 | `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8000) |
 | `just test-api` | Backend tests (`pytest -x -q`) |
 | `just test-web` | Frontend unit tests (Vitest) |
@@ -97,7 +97,7 @@ All settings are read from the environment with the `EVERTOLD_` prefix.
 | `EVERTOLD_DEV_SESSION_TOKEN` | optional | `dev-steward-token` | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`. Changing it between boots seeds an *additional* Steward, journal, and fact set (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
 | `EVERTOLD_PURGE_ENABLED` | optional | `0` | Allows `purge_expired_trash` to hard-delete entries past the retention window. **Off in v1, and nothing schedules the job** — this is the single irreversible operation in the app. |
 | `EVERTOLD_PURGE_RETENTION_DAYS` | optional | `30` | How long trashed entries survive before that job would consider them expired. |
-| `EVERTOLD_PUBLIC_BASE_URL` | optional | `http://localhost:8000` | Absolute public origin used to build claim links and their QR codes. |
+| `EVERTOLD_PUBLIC_BASE_URL` | optional | `http://localhost:8000` | Absolute public origin used to build claim links and their QR codes. The default is the API's own origin (correct behind `serve-prod`/the Cloudflare Tunnel, where there's one origin); `just dev-api` overrides it to `http://localhost:5173` since claim links must point at the Vite dev server, not the API port. |
 | `EVERTOLD_COOKIE_SECURE` | optional | `1` | Sets the `Secure` flag on the session cookie. Turn off **only** for plain-http local development; browsers drop `Secure` cookies on an http origin. |
 | `EVERTOLD_SESSION_TTL_DAYS` | optional | `396` | Session window for everyone who is not a Steward (~13 months). A session is live while `last_seen_at + window > now`. |
 | `EVERTOLD_STEWARD_SESSION_TTL_DAYS` | optional | `30` | The shorter window for a Steward, who can always re-enter a password. |
@@ -237,7 +237,12 @@ gets the usual `401`.
 # create Grandma and get her claim link (cookie jar from the bootstrap call above)
 curl -s -b jar -X POST http://localhost:8000/api/admin/people/journaler \
   -H 'content-type: application/json' -d '{"display_name":"Grandma"}'
+# {"person":{...},"link":{"id":"...","purpose":"claim",
+#  "url":"http://localhost:5173/join#<token>","expires_at":"..."}}
 ```
+
+Under `just dev-api`, `link.url` points at :5173 (the Vite dev server, where `/join` lives),
+not the API's own :8000 — see `EVERTOLD_PUBLIC_BASE_URL` above.
 
 The claim URL is returned **once**, by the endpoint that issues it. It is never in the link
 listing: a raw token exists exactly at issue time, and a Steward who loses it re-issues.
@@ -546,10 +551,10 @@ The Journaler lives inside the `(journaler)` route group — one shared shell (w
 bottom tab bar, a settings sheet, and the "Need help? Call ⟨Steward⟩" footer from
 [`/api/auth/help-contact`](#accounts-and-sessions)) that every writing screen inherits. A
 signed-in person who lands on `/` is routed by `decideLandingRoute`: a Steward to `/admin`,
-someone who writes a journal to `/home`, and anyone else (a Viewer, whose screens arrive in a
-later phase) is left on `/`. That decision is re-made whenever someone arrives at `/`, not
-only on first load — claiming a link ends there, and at first load the claimer was still
-signed out.
+someone who writes a journal to `/home`, someone who can read a journal they do not write to
+`/feed`, and a person with neither — created but not yet given anything to see — is left on
+`/`. That decision is re-made whenever someone arrives at `/`, not only on first load —
+claiming a link ends there, and at first load the claimer was still signed out.
 
 | Route | What it is for |
 |---|---|
@@ -631,6 +636,37 @@ restore returning an identical body. `frontend/e2e/a11y.spec.ts` runs axe-core o
 states and fails on any serious or critical violation, and checks the two rules axe cannot —
 every bottom tab at least 48px tall, and the editor's type at least 16px so iOS Safari does not
 zoom the viewport when the writer taps into it.
+
+### Viewer screens
+
+The family reads inside the `(viewer)` route group. It binds to exactly the same elder-first
+rules as the Journaler's shell — siblings and spouses are often elderly too — so it is the same
+shape: word-labelled bottom tabs, ≥48px targets, the same "Need help? Call ⟨Steward⟩" footer,
+and the same Larger-text preference.
+
+| Route | What it is for |
+|---|---|
+| `/feed` | Home: what the family has written, newest first, as sentences ("Mary wrote: The wedding") rather than rows. Unread ones carry a **New** chip and the heading carries the count. |
+| `/journals/[id]` | One person's journal end to end, each story with its memory date. |
+| `/read/[id]` | One story, read as written — paragraph breaks intact — with the question that sparked it as quiet context above the title. |
+| `/ask` | Ask a question, free-standing or about one story (`?about=<entry id>`). |
+
+**Every read comes from the mirror, never from a feed endpoint.** `/api/sync/pull` already
+delivers exactly the entries a Viewer may see, so Home is a Dexie query plus a sort — which
+means offline is the same code path rather than a degraded mode, and there is exactly one
+visibility predicate in the product and it lives on the server. A Viewer's own journal, if they
+also write one, is left out of the feed: a line telling somebody what *they* wrote last Tuesday
+is noise.
+
+**"New" is one number, not a list.** `rev` is a single monotonic server counter, so a watermark
+of "everything at or below this rev has been seen" answers the whole question. It is stored per
+device in the mirror's `meta` table and survives a mirror wipe — a re-pull rebuilds the entries,
+and re-announcing three months of family writing as new would be worse than useless.
+
+**Whose journal.** A Viewer who reads two journals gets a labelled switcher in the header and
+the Journal tab follows it; a Viewer who reads one gets no control at all, because a picker with
+one option is still something to think about. The choice is remembered on the device so the tab
+does not rename itself between visits.
 
 ### Production shape
 

@@ -42,7 +42,8 @@ describe('conflict resolution', () => {
 			person_id: 'person-1',
 			journal_id: 'journal-1',
 			is_steward: false,
-			display_name: 'Marjorie'
+			display_name: 'Marjorie',
+			has_grants: false
 		});
 	});
 

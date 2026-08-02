@@ -40,6 +40,29 @@ export function entryPreview(entry: Entry, maxLength = 120): string {
 	return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
+/**
+ * When the memory happened, in the fuzzy-friendly words the writer chose — "around 1972",
+ * "in her childhood", "sometime in 1955–1961".
+ *
+ * Lives here rather than in either read page because both the Journaler's and the Viewer's
+ * reading views show it, and a memory date that reads one way to the writer and another way
+ * to their family would be its own small betrayal of §13's truth-telling rule.
+ */
+export function memoryDateSummary(entry: Entry): string {
+	const { occurred_precision, occurred_start, occurred_end, era_label } = entry;
+	if (occurred_precision === 'era' && era_label) return strings.memoryDate.summaryEra(era_label);
+	if (occurred_precision === 'exact' && occurred_start)
+		return strings.memoryDate.summaryExact(new Date(occurred_start).toLocaleDateString());
+	if (occurred_precision === 'year' && occurred_start)
+		return strings.memoryDate.summaryYear(new Date(occurred_start).getUTCFullYear());
+	if (occurred_precision === 'range' && occurred_start && occurred_end)
+		return strings.memoryDate.summaryRange(
+			new Date(occurred_start).getUTCFullYear(),
+			new Date(occurred_end).getUTCFullYear()
+		);
+	return strings.memoryDate.summaryUnknown;
+}
+
 /** The confirmation copy for whatever visibility the entry was saved with. */
 export function confirmationFor(entry: Entry, audienceName: string | null): string {
 	if (entry.visibility === 'private') return strings.publish.confirmPrivate;

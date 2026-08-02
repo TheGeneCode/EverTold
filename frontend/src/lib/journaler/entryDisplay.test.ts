@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Entry, EntryStatus, Visibility } from '$lib/api/entries';
-import { confirmationFor, entryBadge, entryHeading, entryPreview } from './entryDisplay';
+import {
+	confirmationFor,
+	entryBadge,
+	entryHeading,
+	entryPreview,
+	memoryDateSummary
+} from './entryDisplay';
 import { strings } from '$lib/strings';
 
 function entry(overrides: Partial<Entry> = {}): Entry {
@@ -146,6 +152,82 @@ describe('entryPreview', () => {
 		const preview = entryPreview(entry({ body }), 4);
 		const hasLoneHighSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(preview);
 		expect(hasLoneHighSurrogate).toBe(true);
+	});
+});
+
+describe('memoryDateSummary', () => {
+	it('names an era in the writer’s own words', () => {
+		expect(memoryDateSummary(entry({ occurred_precision: 'era', era_label: 'my childhood' }))).toBe(
+			strings.memoryDate.summaryEra('my childhood')
+		);
+	});
+
+	it('falls through to the unknown copy for an era with no label', () => {
+		// Rather than rendering "around null" at a reader: an era nobody named says nothing.
+		expect(memoryDateSummary(entry({ occurred_precision: 'era', era_label: null }))).toBe(
+			strings.memoryDate.summaryUnknown
+		);
+	});
+
+	it('formats an exact day', () => {
+		const iso = '1972-03-12T00:00:00Z';
+		expect(memoryDateSummary(entry({ occurred_precision: 'exact', occurred_start: iso }))).toBe(
+			strings.memoryDate.summaryExact(new Date(iso).toLocaleDateString())
+		);
+	});
+
+	it('formats a year', () => {
+		expect(
+			memoryDateSummary(
+				entry({ occurred_precision: 'year', occurred_start: '1972-01-01T00:00:00Z' })
+			)
+		).toBe(strings.memoryDate.summaryYear(1972));
+	});
+
+	it('formats a range', () => {
+		expect(
+			memoryDateSummary(
+				entry({
+					occurred_precision: 'range',
+					occurred_start: '1955-01-01T00:00:00Z',
+					occurred_end: '1961-01-01T00:00:00Z'
+				})
+			)
+		).toBe(strings.memoryDate.summaryRange(1955, 1961));
+	});
+
+	it('falls through when a range is missing its end', () => {
+		expect(
+			memoryDateSummary(
+				entry({
+					occurred_precision: 'range',
+					occurred_start: '1955-01-01T00:00:00Z',
+					occurred_end: null
+				})
+			)
+		).toBe(strings.memoryDate.summaryUnknown);
+	});
+
+	it('falls through when a precision is set but no date was ever entered', () => {
+		expect(memoryDateSummary(entry({ occurred_precision: 'year', occurred_start: null }))).toBe(
+			strings.memoryDate.summaryUnknown
+		);
+	});
+
+	it('is the unknown copy for an unknown precision', () => {
+		expect(memoryDateSummary(entry({ occurred_precision: 'unknown' }))).toBe(
+			strings.memoryDate.summaryUnknown
+		);
+	});
+
+	it('reads a year in UTC, so a New Year’s Day memory keeps its year in every timezone', () => {
+		// `getUTCFullYear` rather than `getFullYear`: 1 January 1972 UTC is still 1972 for a
+		// reader in Los Angeles, where local time makes it 31 December 1971.
+		expect(
+			memoryDateSummary(
+				entry({ occurred_precision: 'year', occurred_start: '1972-01-01T00:00:00Z' })
+			)
+		).toBe(strings.memoryDate.summaryYear(1972));
 	});
 });
 

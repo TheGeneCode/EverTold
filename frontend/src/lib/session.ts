@@ -3,7 +3,7 @@ import type { Journal } from '$lib/api/journals';
 
 export type BootRoute = { kind: 'stay' } | { kind: 'redirect'; to: '/setup' | '/login' };
 
-export type LandingRoute = '/admin' | '/home' | '/';
+export type LandingRoute = '/admin' | '/home' | '/feed' | '/';
 
 /**
  * Where an arriving browser belongs, given the server's auth status and the URL it asked
@@ -25,10 +25,12 @@ export function decideBootRoute(status: AuthStatus, pathname: string): BootRoute
 	return pathname === '/login' ? { kind: 'stay' } : { kind: 'redirect', to: '/login' };
 }
 
-/** The only two things about a person that decide where they land. */
+/** The only three things about a person that decide where they land. */
 export interface LandingFacts {
 	is_steward: boolean;
 	has_own_journal: boolean;
+	/** Can they read somebody else's journal? A Viewer's whole app hangs off this. */
+	has_grants: boolean;
 }
 
 /**
@@ -37,21 +39,26 @@ export interface LandingFacts {
  *
  * A Steward goes to admin even if they also write a journal: administering is why they
  * signed in, and they reach their own journal from there. Someone who writes a journal gets
- * the Journaler shell. Everyone else — a Viewer, whose screens land in phase 8 — stays on
- * the root page rather than being bounced somewhere that does not exist yet.
+ * the Journaler shell — including someone who also reads a sibling's, because their own
+ * writing is the thing they came back for. A Viewer gets the Viewer shell.
  *
  * Stated over `LandingFacts` rather than over `Person` + `Journal[]` because the offline boot
- * path has only the two flags: the persisted session (`$lib/sync/session`) caches exactly
+ * path has only the flags: the persisted session (`$lib/sync/session`) caches exactly
  * these, never the full rows.
  */
 export function landingRouteFor(facts: LandingFacts): LandingRoute {
 	if (facts.is_steward) return '/admin';
-	return facts.has_own_journal ? '/home' : '/';
+	if (facts.has_own_journal) return '/home';
+	// `/` stays the answer for somebody with neither a journal nor a grant — a person a Steward
+	// created but has not yet given anything to see. Sending them to an empty feed would look
+	// broken; the root page at least explains itself.
+	return facts.has_grants ? '/feed' : '/';
 }
 
 export function decideLandingRoute(person: Person, journals: Journal[]): LandingRoute {
 	return landingRouteFor({
 		is_steward: person.is_steward,
-		has_own_journal: journals.some((journal) => journal.journaler_person_id === person.id)
+		has_own_journal: journals.some((journal) => journal.journaler_person_id === person.id),
+		has_grants: journals.some((journal) => journal.journaler_person_id !== person.id)
 	});
 }

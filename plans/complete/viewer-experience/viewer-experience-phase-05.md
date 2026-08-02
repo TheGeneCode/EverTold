@@ -1,5 +1,32 @@
 # Plan: Viewer Experience — Phase 5: Viewer shell, feed, and reading view
 
+## Notes for future plans (from phase 4, as implemented)
+
+- **The journal cache is boot-path work, and phase 4 did not wire it.** `putJournals` /
+  `listMirrorJournals` exist in `sync/mirror.ts` and the Dexie `journals` store exists at
+  `version(4)`, but nothing calls `putJournals` yet. Phase 5's feed/switcher must refresh it
+  from `GET /api/journals` on boot, or the store stays empty and the offline feed renders
+  nothing.
+- **`askQuestion(journalId, personId, text, aboutEntryId)` takes an explicit `personId`.** It
+  does not read the session itself, unlike `composePrompt`. Pass the signed-in person's id
+  from the caller — an optimistic row with the wrong author disappears from `myAsks` the
+  moment the real row arrives.
+- **`MirrorJournal` is `export type MirrorJournal = Journal`**, not an interface. ESLint's
+  no-empty-object-type rule rejects the empty-`extends` form; keep the alias if the type ever
+  needs re-exporting.
+- **`docs/ARCHITECTURE.md`'s "Prompts pull Journaler-only" line was already corrected** to
+  Journaler-or-author during phase 4 (a false security invariant should not sit in docs for
+  three phases). Phase 7 should verify rather than re-edit it.
+- **`myAsks` orders `created_at desc, id desc`**, matching the server's `list_asks` exactly.
+  Any new mirror list that has an online twin should tiebreak the same way — a
+  `created_at`-only sort lets the offline and online lists disagree on same-millisecond rows.
+- **A revoked grant does not stop a person mirroring their own past asks.** The `or_`'s author
+  arm deliberately skips `_reachable_journal_ids` (their own text tells them nothing new);
+  the entry arm still stops at revocation. If a phase needs asks to vanish on revocation, that
+  is a deliberate change to `pull`, not a bug fix.
+- **`pytest-xdist` is not installed** — `uv run pytest -n auto` fails. Use plain
+  `uv run pytest` (full backend suite is ~4 minutes).
+
 ## Phase Context
 
 Phase 5 of 7. Phases 1–4 built the whole server surface and brought Viewer asks into the

@@ -1,0 +1,126 @@
+import { render as mount, screen } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import FeedPage from '../../routes/(viewer)/feed/+page.svelte';
+import { db } from '$lib/sync/db';
+import { putJournals } from '$lib/sync/mirror';
+import { rememberAuth } from '$lib/sync/session';
+import { makeEntry, makeJournal } from '$lib/sync/test-helpers';
+import { readSeenRev } from '$lib/viewer/readState';
+import { strings } from '$lib/strings';
+
+vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+
+const VIEWER = 'viewer-person';
+const MARY = makeJournal({
+	id: 'j-mary',
+	journaler_person_id: 'mary',
+	journaler_display_name: 'Mary'
+});
+
+async function seedViewer(): Promise<void> {
+	await rememberAuth(db, {
+		status: { setup_complete: true, signed_in: true },
+		person_id: VIEWER,
+		journal_id: null,
+		is_steward: false,
+		display_name: 'Ruth',
+		has_grants: true
+	});
+}
+
+async function putOwnEntry(id: string, rev: number): Promise<void> {
+	await db.entries.put({
+		...makeEntry({ id, journal_id: 'j-mine', status: 'published', rev }),
+		is_deleted: 0,
+		is_conflict: 0
+	});
+}
+
+async function putMaryEntry(id: string, rev: number): Promise<void> {
+	await db.entries.put({
+		...makeEntry({ id, journal_id: 'j-mary', status: 'published', rev }),
+		is_deleted: 0,
+		is_conflict: 0
+	});
+}
+
+describe('the family feed', () => {
+	beforeEach(async () => {
+		await db.entries.clear();
+		await db.journals.clear();
+		await db.meta.clear();
+	});
+
+	it('shows the loading state, then an offline error when there is no session', async () => {
+		mount(FeedPage);
+
+		expect(await screen.findByTestId('feed-error')).toHaveTextContent(strings.errors.offline);
+	});
+
+	it('renders the empty state with a way into the one journal there is', async () => {
+		await seedViewer();
+		await putJournals(db, [MARY]);
+
+		mount(FeedPage);
+
+		const empty = await screen.findByTestId('feed-empty');
+		expect(empty).toHaveTextContent(strings.viewer.feedEmpty);
+		expect(screen.getByText(strings.viewer.feedEmptyHint('Mary'))).toBeInTheDocument();
+	});
+
+	it('renders a fresh family entry as new, with a badge and a count', async () => {
+		await seedViewer();
+		await putJournals(db, [MARY]);
+		await putMaryEntry('m1', 5);
+
+		mount(FeedPage);
+
+		await screen.findByTestId('feed-list');
+		expect(screen.getByTestId('feed-item-new')).toBeInTheDocument();
+		expect(screen.getByTestId('feed-new-count')).toHaveTextContent(strings.viewer.feedNewBadge(1));
+	});
+
+	it('does not let the reader’s own writing mark a sibling’s memory as seen', async () => {
+		// Visit 1: only the viewer's own journal has synced so far (a real ordering — their own
+		// journal was pulled first, the newly granted sibling journal's entries arrive on a
+		// later cycle). The own entry never appears in the feed, but it holds the highest rev
+		// this device has ever mirrored.
+		await seedViewer();
+		await putJournals(db, [makeJournal({ id: 'j-mine', journaler_person_id: VIEWER })]);
+		await putOwnEntry('mine-1', 10);
+
+		const firstVisit = mount(FeedPage);
+		await screen.findByTestId('feed-empty');
+		// Nothing was shown, so nothing is remembered as seen.
+		expect(await readSeenRev(db)).toBe(0);
+		firstVisit.unmount();
+
+		// Visit 2: Mary's journal and her entry arrive. Her rev (3) was stamped before the
+		// viewer's own rev-10 write, so it is lower — and they have genuinely never seen it.
+		await putJournals(db, [makeJournal({ id: 'j-mine', journaler_person_id: VIEWER }), MARY]);
+		await putMaryEntry('m1', 3);
+
+		mount(FeedPage);
+		await screen.findByTestId('feed-list');
+
+		expect(screen.getByTestId('feed-item-new')).toBeInTheDocument();
+		expect(screen.getByTestId('feed-new-count')).toHaveTextContent(strings.viewer.feedNewBadge(1));
+	});
+
+	it('clears the badge once the reader has actually looked', async () => {
+		await seedViewer();
+		await putJournals(db, [MARY]);
+		await putMaryEntry('m1', 5);
+
+		const firstVisit = mount(FeedPage);
+		await screen.findByTestId('feed-list');
+		await vi.waitFor(async () => expect(await readSeenRev(db)).toBe(5));
+		firstVisit.unmount();
+
+		mount(FeedPage);
+
+		await screen.findByTestId('feed-list');
+		expect(screen.queryByTestId('feed-item-new')).toBeNull();
+		expect(screen.queryByTestId('feed-new-count')).toBeNull();
+	});
+});
