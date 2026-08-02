@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
+	import NotificationBell from '$lib/components/NotificationBell.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorJournal } from '$lib/sync/db';
@@ -26,6 +27,12 @@
 	let help = $state<HelpContact | null>(null);
 	let journals = $state<MirrorJournal[]>([]);
 	let selectedId = $state<string | null>(null);
+	/**
+	 * Whether this reader also writes a journal of their own. A Journaler who follows the Family
+	 * tab into this shell would otherwise be stranded: the Viewer tab bar has no route back to
+	 * their own writing, and §7 says a screen must never be a dead end.
+	 */
+	let ownJournal = $state(false);
 
 	const selected = $derived(journals.find((journal) => journal.id === selectedId) ?? null);
 
@@ -50,6 +57,7 @@
 		void (async () => {
 			const auth = await readAuth(db);
 			if (auth === null) return;
+			ownJournal = auth.journal_id !== null;
 			// Cache first so an offline boot still names the journal in the tab, then correct it
 			// from the server when there is a connection.
 			adopt(await cachedJournals(), auth.person_id);
@@ -92,9 +100,20 @@
 		<div></div>
 	{/if}
 
-	<!-- Phase 6 fills this with the notification bell. Its place in the header is reserved now
-		 because §10 forbids a control appearing somewhere new between visits. -->
-	<div data-testid="viewer-bell-slot"></div>
+	<div class="flex items-center gap-3" data-testid="viewer-bell-slot">
+		{#if ownJournal}
+			<!-- Only for a Journaler who also reads: for a pure Viewer there is no own journal to
+				 go back to, and a link to one would be a promise the app cannot keep. -->
+			<a
+				class="flex min-h-touch items-center underline"
+				href={resolve('/home')}
+				data-testid="viewer-back-to-own"
+			>
+				{strings.journal.backToJournal}
+			</a>
+		{/if}
+		<NotificationBell />
+	</div>
 </header>
 
 <main class="mx-auto w-full max-w-2xl px-4 pb-40">

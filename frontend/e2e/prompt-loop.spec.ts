@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { claimAsJournaler, signInAsNewJournaler, writeBody } from './journaler';
-import { createJournaler, signInAsSteward, uniqueName } from './steward';
+import { STEWARD_NAME, createJournaler, signInAsSteward, uniqueName } from './steward';
 import type { Entry } from '../src/lib/api/entries';
 import type { Prompt } from '../src/lib/api/prompts';
 import { strings } from '../src/lib/strings';
@@ -204,11 +204,13 @@ test('a Steward curates the pile and the elder gets it in that order', async ({
 		const app = journaler.page;
 		await expect(app.getByTestId('todays-question-text')).toHaveText(questions[2]);
 
-		// The remaining question is on their own list, credited to the family rather than the
-		// library — and the retired one is nowhere.
+		// The remaining question is on their own list, credited to the person who wrote it rather
+		// than to the library — and the retired one is nowhere.
 		await app.getByTestId('tab-questions').click();
 		await expect(app.getByTestId('question-text')).toHaveText([questions[1]]);
-		await expect(app.getByTestId('question-source')).toHaveText([strings.prompts.fromFamily]);
+		await expect(app.getByTestId('question-attribution')).toHaveText([
+			strings.prompts.fromPerson(STEWARD_NAME)
+		]);
 		await expect(app.getByTestId('question-text').filter({ hasText: questions[0] })).toHaveCount(0);
 
 		// And it is answerable from there, the same as from Home.

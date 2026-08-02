@@ -35,8 +35,13 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Cadence** — how often a prompt is automatically offered (daily / every N days / weekly /
   on-demand only). Set per journal.
 - **Follow-up question** — a Viewer's question attached to a specific entry ("What happened
-  to that car?"). It enters the pile linked to the entry, and the asker is notified when
-  it's answered.
+  to that car?"). It enters the pile linked to the entry (`source=followup`, `about_entry_id`
+  set), and the asker is notified when it's answered — provided the answer is one they may
+  read.
+- **Ask** — any question a Viewer authored, whether a Follow-up or free-standing
+  (`source=custom` with no `about_entry_id`). "Ask" is the asker's word for it and names their
+  screen and their list ("Questions you have asked"); "Prompt" is the Journaler's word for the
+  same row once it reaches their pile. In code: `askQuestion`, `myAsks`, `listAsks`.
 - **Template prompt** — a prompt whose `template_text` still holds variables. A fan-out's
   parent is stored in the `template` state: it is never offered to anyone, and exists so its
   children have something to point back at.

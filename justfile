@@ -14,6 +14,19 @@ setup:
 dev-api:
     cd backend && EVERTOLD_PUBLIC_BASE_URL=http://localhost:5173 uv run uvicorn evertold.main:app --reload --port 8000
 
+# Same as dev-api, but bound to the LAN and pointing claim links at a real IP instead of
+# localhost, so a QR code scanned from another device (e.g. testing the join flow on a
+# phone) actually resolves. `localhost` in a link only ever means "this device" — it can
+# never work from a second device by construction. Pass your machine's LAN IP:
+# `just dev-api-lan 192.168.1.23` (see `ipconfig` / `ifconfig` for the address). Pair with
+# `dev-web-lan`.
+#
+# Always plain http by construction (a LAN IP is never a browser-trusted secure context,
+# unlike localhost), so the Secure cookie flag has to come off here too — otherwise the
+# session cookie from /api/claim is silently dropped and the second device never signs in.
+dev-api-lan ip:
+    cd backend && EVERTOLD_PUBLIC_BASE_URL=http://{{ip}}:5173 EVERTOLD_COOKIE_SECURE=0 uv run uvicorn evertold.main:app --reload --host 0.0.0.0 --port 8000
+
 # Backend tests
 test-api:
     cd backend && uv run pytest -x -q
@@ -37,6 +50,11 @@ revision message:
 # Run the SPA dev server (Vite, proxies /api to :8000)
 dev-web:
     cd frontend && npm run dev
+
+# Same as dev-web, but bound to the LAN (0.0.0.0) so another device can reach the Vite
+# dev server. Pair with dev-api-lan.
+dev-web-lan:
+    cd frontend && npm run dev -- --host 0.0.0.0
 
 # Frontend unit tests
 test-web:

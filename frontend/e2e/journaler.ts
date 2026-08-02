@@ -62,9 +62,13 @@ export async function claimAsJournaler(
  * Every offline spec needs this before `setOffline(true)`, or the first navigation with no
  * connection has no cached shell to fall back to and fails for a reason that has nothing to do
  * with what the test is about.
+ *
+ * `path` is the first screen to load, and it must be one this identity actually has: a Viewer
+ * warming `/home` would be warming the Journaler's shell, which is not the one they will then
+ * be asked to use offline.
  */
-export async function warmShell(page: Page): Promise<void> {
-	await page.goto('/home');
+export async function warmShell(page: Page, path = '/home'): Promise<void> {
+	await page.goto(path);
 	await page.evaluate(() => navigator.serviceWorker.ready);
 	// The first worker installs without claiming an already-loaded page, so control — and with
 	// it the offline navigation fallback — only arrives on the next navigation.

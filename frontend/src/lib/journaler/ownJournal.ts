@@ -15,10 +15,11 @@ import { readAuth } from '$lib/sync/session';
  * cached `journal_id: null` still falls through to the network. That is deliberate for a
  * Journaler whose journal did not yet exist when the cache was written, but it means a Viewer
  * — who legitimately has no journal — re-asks on every call and cannot answer offline. Harmless
- * today because no Viewer screen calls this; phase 8 must give the Viewer case its own cached
- * answer before wiring one through here.
+ * today because no Viewer screen calls this: the `(viewer)` routes read `readAuth` and
+ * `cachedJournals` directly. Anything that does wire a Viewer through here must give the
+ * Viewer case its own cached answer first.
  *
- * `null` means this person writes no journal at all — a Viewer, whose screens land in phase 8.
+ * `null` means this person writes no journal at all — a Viewer.
  */
 export async function ownJournalId(): Promise<string | null> {
 	const cached = await readAuth(db);

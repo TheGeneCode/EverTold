@@ -10,6 +10,21 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/svelte';
 import { afterEach } from 'vitest';
 
+// jsdom implements `<dialog>` markup but not `showModal()` / `close()`, and the app's two
+// panels (`SettingsSheet`, `NotificationBell`) drive the native modal from a prop. Without
+// these the effect throws out of band and the failure surfaces as an unhandled error rather
+// than as an assertion. The focus trap and inertness are the browser's job — Playwright covers
+// those — so this only has to move the `open` attribute and fire `close`.
+if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {
+	HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement): void {
+		this.open = true;
+	};
+	HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement): void {
+		this.open = false;
+		this.dispatchEvent(new Event('close'));
+	};
+}
+
 // Components mounted by one test would otherwise still be in the document for the next one, and
 // `getByTestId` would throw on the duplicate rather than on the real defect.
 afterEach(() => {

@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { signInAsNewJournaler, warmShell, writeOffline } from './journaler';
 import { uniqueName } from './steward';
+import { aFamily, publishEntry, reloadUntil, type Family } from './viewer';
 import { strings } from '../src/lib/strings';
 
 /**
@@ -177,5 +178,138 @@ test('a stale base_rev produces a notice, and keep-both keeps both stories', asy
 		await expect(app.getByTestId('conflict-notice')).toHaveCount(0);
 	} finally {
 		await journaler.dispose();
+	}
+});
+
+/**
+ * The same promise, kept for the other half of the family: a reader on a train can still read
+ * what is already on their phone, and a question they type there is not lost waiting for a bar
+ * of signal.
+ *
+ * The reading side is where "offline" is easiest to get wrong, because nothing on these screens
+ * looks like it needs a network — `/feed`, `/journals/[id]` and `/read/[id]` are Dexie queries,
+ * and that is exactly the point (§13: offline is a status, never a mode).
+ */
+
+/** A published memory, opened once online by a reader whose shell is already cached. */
+async function aReaderMidStory(
+	browser: Browser,
+	page: Page,
+	prefix: string
+): Promise<{ family: Family; title: string; body: string }> {
+	const family = await aFamily(browser, page, prefix);
+	const title = `The station platform — ${uniqueName('memory')}`;
+	const body = 'We waited two hours and neither of us minded in the slightest.';
+	await publishEntry(family.journaler.page, title, body);
+
+	const reader = family.viewer.page;
+	// Warmed on the Viewer's own first screen, not the Journaler's: the offline navigation
+	// fallback is the shell this identity will actually be asked to use.
+	await warmShell(reader, '/feed');
+	const row = await reloadUntil(reader, '/feed', (target) =>
+		target.getByTestId('feed-item').filter({ hasText: title })
+	);
+	await row.click();
+	await expect(reader.getByTestId('viewer-entry-body')).toHaveText(body);
+
+	return { family, title, body };
+}
+
+test('a viewer re-reads an opened entry offline', async ({ browser, page }) => {
+	test.slow();
+
+	const { family, body } = await aReaderMidStory(browser, page, 'ORd');
+	const reader = family.viewer.page;
+	try {
+		await reader.context().setOffline(true);
+
+		// Reload with no connection at all. The mirror served this once; it has to serve it
+		// again, in full — a truncated or placeholder body would be worse than an honest error.
+		await reader.reload();
+		await expect(reader.getByTestId('viewer-entry-read')).toBeVisible();
+		await expect(reader.getByTestId('viewer-entry-body')).toHaveText(body);
+		await expect(reader.getByTestId('boot-error')).toHaveCount(0);
+		await expect(reader.getByTestId('viewer-entry-error')).toHaveCount(0);
+	} finally {
+		await family.dispose();
+	}
+});
+
+test("a viewer's offline question survives and lands", async ({ browser, page }) => {
+	test.slow();
+
+	const { family } = await aReaderMidStory(browser, page, 'OAsk');
+	const reader = family.viewer.page;
+	try {
+		await reader.context().setOffline(true);
+
+		// The composer takes it with no connection: `askQuestion` writes the mirror and the
+		// outbox before any request, so the send is complete from the reader's point of view.
+		const question = `Where were we going, ${uniqueName('ask')}?`;
+		await reader.getByTestId('viewer-entry-ask').click();
+		await reader.getByTestId('viewer-followup-text').fill(question);
+		await reader.getByTestId('viewer-followup-submit').click();
+		await expect(reader.getByTestId('viewer-followup-sent')).toHaveText(strings.viewer.askSent);
+		// The words are gone from the box because they were *accepted*, not because they were
+		// dropped — the list below is what proves the difference.
+		await expect(reader.getByTestId('viewer-followup-text')).toHaveValue('');
+
+		// And her own list already knows about it, still with no connection, listed as waiting.
+		await reader.goto('/ask');
+		const askRow = reader.getByTestId('ask-row').filter({ hasText: question });
+		await expect(askRow).toBeVisible();
+		await expect(askRow.getByTestId('ask-row-status')).toHaveText(strings.viewer.askWaiting);
+		await expect(reader.getByTestId('ask-error')).toHaveCount(0);
+
+		// Back on a connection, with no tap from anybody: it reaches the writer's pile, in the
+		// asker's name. The attribution can only have come from the server — a question composed
+		// offline carries no author name locally.
+		await reader.context().setOffline(false);
+		const pileRow = await reloadUntil(family.journaler.page, '/questions', (target) =>
+			target.getByTestId('question-row').filter({ hasText: question })
+		);
+		await expect(pileRow.getByTestId('question-attribution')).toHaveText(
+			strings.prompts.fromPerson(family.viewer.name)
+		);
+	} finally {
+		await family.dispose();
+	}
+});
+
+test('the bell degrades quietly offline', async ({ browser, page }) => {
+	test.slow();
+
+	const family = await aFamily(browser, page, 'OBel');
+	const reader = family.viewer.page;
+	try {
+		await warmShell(reader, '/feed');
+
+		// Dismissed rather than merely recorded, for the same reason the journaler spec above
+		// dismisses: an unanswered dialog blocks the page and turns the failure being asserted
+		// against into an unreadable timeout.
+		const dialogs: string[] = [];
+		reader.on('dialog', (dialog) => {
+			dialogs.push(dialog.message());
+			void dialog.dismiss();
+		});
+
+		await reader.context().setOffline(true);
+		await reader.goto('/feed');
+
+		// The bell is online-only and uncached by design, so with no signal it is a bell with no
+		// badge — never a zero, which would be a claim, and never an error, which would be a
+		// dialog about something nobody can act on (§13).
+		await expect(reader.getByTestId('bell-open')).toBeVisible();
+		await expect(reader.getByTestId('bell-count')).toHaveCount(0);
+
+		await reader.getByTestId('bell-open').click();
+		await expect(reader.getByTestId('bell-panel')).toBeVisible();
+		await expect(reader.getByTestId('bell-empty')).toHaveText(strings.viewer.bellEmpty);
+
+		await expect(reader.getByTestId('boot-error')).toHaveCount(0);
+		await expect(reader.getByTestId('feed-error')).toHaveCount(0);
+		expect(dialogs).toEqual([]);
+	} finally {
+		await family.dispose();
 	}
 });

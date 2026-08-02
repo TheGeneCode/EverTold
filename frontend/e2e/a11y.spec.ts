@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { signInAsNewJournaler, writeBody } from './journaler';
 import { createJournaler, signInAsSteward, uniqueName } from './steward';
+import { aFamily, answerPileQuestion, reloadUntil } from './viewer';
 import { strings } from '../src/lib/strings';
 
 /**
@@ -97,6 +98,96 @@ test('every journaler screen passes axe', async ({ browser, page }) => {
 		expect(await scan(app), 'about you (repeating card)').toEqual([]);
 	} finally {
 		await journaler.dispose();
+	}
+});
+
+/**
+ * §21's gate is "core screens", and the Viewer's screens are now core — so they are swept
+ * here rather than in a file of their own.
+ *
+ * One Viewer for every state, for the same reason the Journaler sweep uses one Journaler. The
+ * order is load-bearing: the empty feed can only be scanned before anything has been published
+ * to it, so it comes first and the family is then built up around the same reader.
+ *
+ * One state on the plan's list is deliberately missing: the journal switcher, which renders
+ * only for a Viewer who can read two journals. Nothing in the product can produce one — a
+ * Viewer's grant is created with their person (`create_viewer`, one journal), reissuing a link
+ * copies the grant payload it already had, and there is no endpoint that adds a second. When a
+ * surface for that lands, its scan belongs here.
+ */
+test('every viewer screen passes axe', async ({ browser, page }) => {
+	// Three identities, a full question round trip, and eight axe scans in one test. Alone it
+	// finishes well inside the default budget; sharing eight workers with the rest of the suite
+	// it does not, and a timeout here would read as an accessibility regression.
+	test.slow();
+
+	const family = await aFamily(browser, page, 'AxeV');
+	const { journaler: writer, viewer: reader, journalerName } = family;
+	const app = reader.page;
+	try {
+		// Empty first: publishing anything makes this state unreachable for this reader, and the
+		// empty state is markup of its own (a heading, a line of guidance, and a call to action).
+		await expect(app.getByTestId('feed-empty')).toBeVisible();
+		expect(await scan(app), 'feed (empty)').toEqual([]);
+
+		await app.getByTestId('tab-ask').click();
+		await expect(app.getByTestId('asks-empty')).toBeVisible();
+		expect(await scan(app), 'ask (nothing asked yet)').toEqual([]);
+
+		// A free-standing question, so the answer that follows carries a sparking question the
+		// reading view will render as context.
+		const question = `What did the house smell like, ${uniqueName('axeq')}?`;
+		await app.getByTestId('ask-composer-text').fill(question);
+		await app.getByTestId('ask-composer-submit').click();
+		await expect(app.getByTestId('ask-status')).toHaveText(strings.viewer.askSent);
+
+		const answerTitle = `Bread and coal — ${uniqueName('axea')}`;
+		await reloadUntil(writer.page, '/questions', (target) =>
+			target.getByTestId('question-row').filter({ hasText: question })
+		);
+		await answerPileQuestion(
+			writer.page,
+			question,
+			answerTitle,
+			'Bread on a Tuesday and coal the rest of the week.'
+		);
+
+		const feedRow = await reloadUntil(app, '/feed', (target) =>
+			target.getByTestId('feed-item').filter({ hasText: answerTitle })
+		);
+		expect(await scan(app), 'feed (populated)').toEqual([]);
+
+		await app.getByTestId('tab-journal').click();
+		await expect(app.getByTestId('viewer-journal-list')).toBeVisible();
+		expect(await scan(app), 'one journal').toEqual([]);
+
+		// The reading view *with* the sparking-question line: an extra block above the heading,
+		// and the one arrangement where a heading-order violation could appear.
+		await app.goto('/feed');
+		await feedRow.click();
+		await expect(app.getByTestId('viewer-entry-sparked')).toBeVisible();
+		expect(await scan(app), 'reading view (sparked by a question)').toEqual([]);
+
+		await app.getByTestId('viewer-entry-ask').click();
+		await expect(app.getByTestId('viewer-followup-text')).toBeVisible();
+		expect(await scan(app), 'reading view (follow-up composer open)').toEqual([]);
+
+		await app.getByTestId('tab-ask').click();
+		await expect(app.getByTestId('asks-list')).toBeVisible();
+		expect(await scan(app), 'ask (questions asked)').toEqual([]);
+
+		// A <dialog> is where focus-trap and labelling failures actually live, so it is scanned
+		// open rather than closed — closed it is markup nobody can reach.
+		await expect(app.getByTestId('bell-count')).toHaveText('1');
+		await app.getByTestId('bell-open').click();
+		await expect(app.getByTestId('bell-item')).toHaveCount(1);
+		expect(await scan(app), 'notification bell (open)').toEqual([]);
+
+		// The header carries the writer's name in the tab label; if that ever stopped rendering
+		// the sweep above would still pass against a shell missing its main navigation.
+		await expect(app.getByTestId('tab-journal')).toContainText(journalerName);
+	} finally {
+		await family.dispose();
 	}
 });
 

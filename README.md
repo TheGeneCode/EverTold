@@ -67,6 +67,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just setup` | Install backend and frontend dependencies |
 | `just dev-api` | Run the API with auto-reload on http://localhost:8000 (claim links point at :5173, where the SPA's `/join` route lives) |
 | `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8000) |
+| `just dev-api-lan <ip>` / `just dev-web-lan` | Same as above, but bound to `0.0.0.0` with claim links pointing at `<ip>` instead of `localhost`, so a QR code scanned from another device (testing the join flow on a phone) can actually resolve — `localhost` in a link only ever means "this device". Pass your machine's LAN IP. |
 | `just test-api` | Backend tests (`pytest -x -q`) |
 | `just test-web` | Frontend unit tests (Vitest) |
 | `just test-e2e` | Playwright e2e against the built app (desktop Chrome + iPhone 13) |
@@ -341,8 +342,12 @@ everything"; `limit` is 1–1000, default 200) and answers:
 ```
 
 Entries, prompts and facts share one global `rev` sequence, fetched and merged in rev order
-so the cursor can never skew between them and skip a row. Prompts *and* facts pull
-**Journaler-only** — a Viewer's `prompts`, `facts`, and their tombstones are always empty.
+so the cursor can never skew between them and skip a row. Prompts pull
+**Journaler-or-author**: a Journaler mirrors every prompt in journals they write, and anybody
+else mirrors exactly the questions they themselves asked — never the pile, its ordering, what
+was skipped, or a question somebody else asked. That is what lets a Viewer see their own
+"waiting / answered" list with no signal. Facts stay **Journaler-only** — a Viewer's `facts`
+and their tombstones are always empty.
 Unconfirmed life-fact suggestions arrive **live** (not as tombstones) so the Journaler can
 review them; the client filters `status === 'confirmed'` before a fact personalizes a prompt,
 exactly as the server does.
@@ -648,8 +653,21 @@ and the same Larger-text preference.
 |---|---|
 | `/feed` | Home: what the family has written, newest first, as sentences ("Mary wrote: The wedding") rather than rows. Unread ones carry a **New** chip and the heading carries the count. |
 | `/journals/[id]` | One person's journal end to end, each story with its memory date. |
-| `/read/[id]` | One story, read as written — paragraph breaks intact — with the question that sparked it as quiet context above the title. |
-| `/ask` | Ask a question, free-standing or about one story (`?about=<entry id>`). |
+| `/read/[id]` | One story, read as written — paragraph breaks intact — with the question that sparked it as quiet context above the title. Its one action is asking a follow-up, in place: tap **Ask ⟨name⟩ about this**, type, Send — no navigation. |
+| `/ask` | Ask a question, free-standing or about one story (`?about=<entry id>`), above **Questions you have asked** — each with what became of it, and a link to the answer when there is one to read. |
+
+Every screen in the group carries the **What is new** bell in its header: the questions this
+person asked that have since been answered *and are still readable by them*. It is online-only
+and uncached on purpose — a notification is a claim that something is readable right now, and
+the server re-checks that on every call, so caching it would be caching a permission decision.
+With no signal it renders as a bell with no badge: never a zero (which would be a claim) and
+never an error (which would be a dialog about something nobody can act on).
+
+**An answer the asker may not read is never mentioned to them.** The mirror knows a question's
+state; only the server knows whether the answering entry is readable, so an answered question
+with no server-resolved answer renders as answered *with nothing to open* — no title, no link,
+no hint that an entry exists. The same shape covers three cases at once: offline, an answer
+written privately, and access revoked after the fact.
 
 **Every read comes from the mirror, never from a feed endpoint.** `/api/sync/pull` already
 delivers exactly the entries a Viewer may see, so Home is a Dexie query plus a sort — which

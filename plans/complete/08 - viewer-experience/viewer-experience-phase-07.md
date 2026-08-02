@@ -1,5 +1,37 @@
 # Plan: Viewer Experience — Phase 7: End-to-end family simulation, accessibility, and docs
 
+## Notes for future plans (from phase 6, as implemented)
+
+- **Selectors the e2e simulation will need.** The Viewer's ask composer is the shared
+  `PromptComposer`, so its parts are `ask-composer` / `ask-composer-text` / `ask-composer-submit`
+  on `/ask`, and `viewer-followup*` on the reading view — there is no `ask-text` / `ask-submit`
+  any more. The asks list is `asks-list` / `ask-row` / `ask-row-status` / `ask-row-open`, and the
+  bell is `bell-open` / `bell-count` / `bell-panel` / `bell-item` / `bell-mark-all` /
+  `bell-empty`. The Journaler's pile now renders `question-attribution` ("From Ruth") when the
+  server named an author and `question-source` only when it did not — `prompt-loop.spec.ts` was
+  updated for that and is the model to copy.
+- **The no-leak assertion has a precise shape.** A private answer renders `ask-row` with
+  `askAnswered(name)` and **no** `ask-row-open` at all; assert the *absence of a link*, not the
+  presence of different copy. The same holds offline: `listAsks` rejecting is a plain
+  `catch(() => [])`, so every answered row degrades to link-less rather than the list failing.
+- **The bell is online-only and uncached by design.** With no signal it renders as a bell with
+  no badge — never a zero and never an error. An offline e2e assertion must therefore expect
+  `bell-count` to be *absent*, and must not expect a bell to work at all in an offline context.
+- **`(viewer)/ask` drops its `?about` when the entry's journal is not the one being asked.**
+  Following the reading view's inline composer keeps the context; opening `/ask?about=<id>` and
+  then switching journals in the picker deliberately sends a free-standing question. An e2e that
+  switches journals mid-flow must not expect a follow-up.
+- **jsdom has no `HTMLDialogElement.showModal`/`close`;** `src/lib/components/test-setup.ts`
+  polyfills them for the `client` Vitest project. Real focus-trapping and inertness are therefore
+  **only** covered by Playwright — the bell panel and the settings sheet both need an e2e
+  keyboard/focus check rather than a component one.
+- **A fifth Journaler tab exists** (`tab-family` → `/feed`) for a writer with `has_grants`, and
+  the Viewer header carries `viewer-back-to-own` → `/home` for a reader with `journal_id`. Both
+  read the *cached* session, so an axe/tab-count sweep must seed `rememberAuth` accordingly
+  rather than assuming four tabs.
+- **`viewer.askSending` was deleted** from `strings.ts` (the shared composer owns its own working
+  label). Do not reintroduce it.
+
 ## Phase Context
 
 Phase 7 of 7. Phases 1–6 built the Viewer's server surface, sync path, shell, reading view,

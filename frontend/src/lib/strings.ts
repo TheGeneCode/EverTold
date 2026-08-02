@@ -197,6 +197,8 @@ export const strings = {
 		tabWrite: 'Write',
 		tabJournal: 'My Journal',
 		tabQuestions: 'Questions',
+		// The fifth tab, for a Journaler who also reads somebody else's journal.
+		tabFamily: 'Family',
 		settings: 'Settings',
 		close: 'Close',
 		// UX-PRINCIPLES §14. Rendered as a tel: link when a number exists.
@@ -241,11 +243,12 @@ export const strings = {
 		askLabel: (name: string) => `What would you like to ask ${name}?`,
 		askPlaceholder: 'Something you would love them to tell you about…',
 		askSubmit: 'Send my question',
-		askSending: 'Sending…',
 		askSent: 'Sent. It is waiting with their other questions.',
 		askAbout: (title: string) => `About "${title}"`,
 		askNobody: 'There is no journal to ask about yet.',
 		asksHeading: 'Questions you have asked',
+		// §18: the empty state teaches what this list is for rather than reporting emptiness.
+		asksEmpty: 'Nothing yet. Anything you ask will wait here until it is answered.',
 		askWaiting: 'Waiting for an answer',
 		askAnswered: (name: string) => `${name} answered this`,
 		askOpenAnswer: 'Read the answer',
@@ -287,6 +290,10 @@ export const strings = {
 		myQuestionsEmpty: 'Nothing waiting right now. Write your own question below.',
 		fromLibrary: 'From the questions library',
 		fromFamily: 'Asked by your family',
+		// The warmer line, used whenever the server has told us who asked. `fromFamily` stays the
+		// fallback for a question nobody in particular asked, or one no name reached us for.
+		fromPerson: (name: string) => `From ${name}`,
+		aboutAnEntry: 'About one of your stories',
 		savedForLaterNote: 'You saved this one for later',
 		answerThis: 'Answer this one',
 		// The composer's live preview. It shows the *finished* question, never the template —

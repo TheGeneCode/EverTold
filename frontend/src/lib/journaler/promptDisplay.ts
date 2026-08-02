@@ -11,11 +11,25 @@ import { strings } from '$lib/strings';
  *
  * Only two answers in v1, because only two matter to the person being asked: the app
  * suggested it, or someone in their family did. `custom` and `followup` are both the latter
- * — a follow-up *is* a family member asking. Naming the individual asker needs
- * `author_person_id` on the wire, which lands with the Viewer surfaces in phase 8.
+ * — a follow-up *is* a family member asking. This is the fallback for the cases
+ * `promptAttribution` cannot answer, where no name reached us.
  */
 export function promptSourceLabel(prompt: Prompt): string {
 	return prompt.source === 'reservoir' ? strings.prompts.fromLibrary : strings.prompts.fromFamily;
+}
+
+/**
+ * Who asked this, by name — "From Ruth" — or null when nobody in particular did.
+ *
+ * Supersedes nothing: `promptSourceLabel` still answers "the app or my family?" for the cases
+ * where a name is unavailable (a Steward-composed question carries the Steward's id, and an
+ * offline-composed row has not been named by the server yet). This is the warmer, more
+ * specific line, shown whenever the server has told us a name.
+ */
+export function promptAttribution(prompt: Prompt): string | null {
+	return prompt.author_display_name === null
+		? null
+		: strings.prompts.fromPerson(prompt.author_display_name);
 }
 
 /**

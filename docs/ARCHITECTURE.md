@@ -80,6 +80,7 @@ life_fact         id, journal_id, kind (person|place|event|freeform),
                   suggested_by_person_id?                            -- set only by a Viewer's suggestion
                   created_at, updated_at, deleted_at?, rev
 notification      id, person_id, kind, payload JSON, created_at, read_at?
+                  -- kind="answered": payload {entry_id, prompt_id, journal_id}
 email_job         id, person_id, kind, payload JSON, due_at, sent_at?, error?
 sync_op           id (client op uuid), device_session_id, applied_at   -- idempotency ledger
 entry_fts         FTS5 virtual table over entry title+body (+ triggers)
@@ -94,8 +95,17 @@ editor for elders, clean FTS/export; a `body_format` column can arrive with rich
 A published entry is visible to person P iff P has a journal grant AND:
 `visibility=standing` → P ∈ default audience; `private` → P is the Journaler (Steward does
 **not** see private entries); `custom` → P ∈ any `entry_share` row (audience membership or
-direct person share). Search, feeds, exports, and notifications all filter through this one
-predicate — implement it once, test it hard.
+direct person share). Search, feeds, exports, the sync pull, the asker's "questions I asked"
+resolution, and notifications all filter through this one predicate — implement it once, test
+it hard.
+
+**Notifications are records, never permissions.** A `notification` row is written eagerly when
+an entry answers somebody's question, without checking whether they can read it; **every read
+re-resolves the referenced entry through `visible_entry_filter`** and simply stops returning
+rows that no longer pass. That is why there is no cleanup pass and no cache to invalidate: an
+answer published privately is never announced, one whose grant is revoked stops being
+announced, and one that becomes readable later starts. Anything that reads these rows
+(phase 11's email delivery included) must compose the predicate the same way.
 
 ## Auth flows
 
@@ -126,8 +136,11 @@ sequenceDiagram
 
 - **Pull:** `POST /api/sync/pull {cursor, limit}` → all rows (in P's visibility) with
   `rev > cursor`, including tombstones, + `new_cursor` and `has_more`. Journaler devices
-  mirror their whole journal (entries, prompts, facts, audiences); Viewer devices mirror only
-  lightweight feed metadata + entries they've opened (plus pinned). Each entity kind is
+  mirror their whole journal (entries, prompts, facts, audiences); Viewer devices mirror every
+  entry `visible_entry_filter` lets through, plus the questions they themselves asked, and
+  nothing else. (An earlier plan proposed mirroring only feed metadata with entry bodies
+  fetched on open; that was dropped when the feed landed, because a second read path on open
+  would re-derive the visibility predicate outside the one place it lives.) Each entity kind is
   fetched with its own `rev`-ordered, `limit`-bounded query and the results are **tagged,
   merged, and re-sorted by `rev`** before trimming to `limit` — one query per table rather
   than one query total, but still exactly one merge pass, so the cursor can never skew
@@ -330,7 +343,9 @@ reliable even with stemming.
 
 ## Milestones
 
-- **Usable MVP after phase 8:** steward sets up, grandma answers "Today's question"
-  (offline-tolerant), family reads and asks follow-ups.
+- **Usable MVP after phase 8 — reached.** Steward sets up, grandma answers "Today's question"
+  (offline-tolerant), family reads and asks follow-ups. Proven end to end across real browser
+  contexts by `frontend/e2e/viewer-family-loop.spec.ts`, with the two negative cases
+  (an answer the asker may not see, and revoked access) in `frontend/e2e/viewer-no-leak.spec.ts`.
 - Phases 9–13 make it complete (search, export, email, ops, elder-UX audit) before wider
   family rollout.

@@ -963,3 +963,56 @@ one bullet per rule, with the reason. Later plans must respect these.
   documents the current behaviour (`conflicts.test.ts` → "promotes text onto an original trashed
   in between (TOCTOU)"). Fix it when conflict UX gets a deliberate revisit; conflicts are rare by
   design (single-writer reality) so this is low-priority but real.
+
+## From viewer-experience phase 7 (End-to-end simulation)
+
+- **KNOWN DEFECT — a device can conflict with itself, and the newer text loses.** Found by
+  `viewer-family-loop.spec.ts` on `mobile-iphone`, reproduced with push-level tracing. When a
+  second edit to one entry is enqueued while the first is still in flight, `enqueue` cannot
+  coalesce (the queued row is `claimed`, and mutating a claimed row would let `ack` delete a
+  payload the server never saw), so it queues a fresh op — and that op takes its `base_rev` from
+  the mirror, which the in-flight op has already moved the server past. The server's rule is
+  `entry.rev != op.base_rev → conflict copy`, so the **later** text becomes a `private` + `draft`
+  conflict copy and the **earlier** text stays live. Publish then ships the earlier version.
+  Observed shape: two rows, same title, one `body: ""` published and one carrying the real body
+  as a draft. Reachable by an elder, not just by a test — type a title, tab to the body (blur
+  flushes and pushes), type the body: on a slow connection the second op is queued while the
+  first is in flight. `enqueue`'s own docstring names this hazard ("let the device conflict with
+  *itself*") and relies on coalescing to prevent it; coalescing is exactly what is skipped here.
+  Nothing is lost (the text is in the conflict copy, and the conflict notice fires) but the
+  family reads an empty story, and a one-person single-box edit should never produce a
+  "two versions" screen. **Fix belongs in `ack`**: when a push settles `applied`, refresh the
+  `base_rev` of any still-queued unclaimed ops for that entity to the rev the server just
+  returned — that is literally "the rev this device last saw from the server", and it keeps the
+  cross-device check intact (a `conflict` response must *not* refresh). Out of scope for phase 7,
+  which is an e2e/docs phase; it needs its own plan and sync test matrix.
+- **e2e helpers must not provoke it.** `e2e/viewer.ts::writeStory` writes the body first, waits
+  for "Shared ✓", then the title, waiting "Saving…" → "Shared ✓". The second wait is not
+  belt-and-braces: the chip belongs to the whole entry, so after the body settles it already
+  reads "Shared ✓" and a single assertion would pass against the previous save.
+- **Cross-context hand-offs wait on a fresh load, never a timeout.** `e2e/viewer.ts::reloadUntil`
+  is the rule: the mirror-backed screens (`/feed`, `/journals/[id]`, `/read/[id]`, `/ask`) read
+  once per mount, so a pull landing after first render never reaches the DOM on its own.
+- **Revocation has no dedicated control and produces no tombstone.** The only way a Steward can
+  take a Viewer's access away is removing them from the journal's standing audience on
+  `/admin/audiences`; that changes no entry's `rev`, so an incremental pull revisits nothing and
+  an open tab keeps stale mirror rows. Server-checked surfaces (the bell, the answered-ask link)
+  go quiet immediately; the mirror only empties on a cursor-0 re-mirror. Both halves are asserted
+  in `viewer-no-leak.spec.ts`.
+- **A Viewer cannot be given a second journal through any surface** (`create_viewer` makes the
+  grant with the person, link reissue copies the payload it already had, no add-grant endpoint).
+  The journal switcher and the `/ask` journal picker are therefore unreachable in e2e, which is
+  why `a11y.spec.ts` does not scan them.
+- **KNOWN DEFECT — a failed *refresh* after a successful send reads as a failed send.** Found by
+  the phase-7 QA pass. `(viewer)/ask/+page.svelte::send` and `(journaler)/questions/+page.svelte::compose`
+  both do `await askQuestion(...)` / `await composePrompt(...)` and then `await refresh(...)`
+  inside the one call `PromptComposer::submit` wraps in a single `try`. The composer cannot tell
+  the two apart, so a throwing refresh (a Dexie read) shows `composeFailed` and keeps the typed
+  words — correct when the send failed, wrong here: the question was already written, and a user
+  who believes the error and retries composes a duplicate. On `/ask` it is worse, because `sent`
+  has already flipped: the page renders "Sent" and "Something went wrong" at the same time. The
+  fix is to make the refresh non-fatal in both callers, the way `refreshAsked`'s own secondary
+  read already is (`listAsks().catch(() => [])`) — one shared shape, so fix it once. Characterized
+  (not asserted correct) by `askPage.svelte.test.ts` → "a refresh failure right after a successful
+  send is not the same as the send failing" and `questionsPage.svelte.test.ts` → "a refresh failure
+  right after composing successfully reads as the compose having failed".

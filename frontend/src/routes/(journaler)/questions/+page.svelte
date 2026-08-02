@@ -3,10 +3,15 @@
 	import { composeFanout } from '$lib/api/prompts';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import { ownJournalId } from '$lib/journaler/ownJournal';
-	import { promptSourceLabel, promptStatusNote } from '$lib/journaler/promptDisplay';
+	import {
+		promptAttribution,
+		promptSourceLabel,
+		promptStatusNote
+	} from '$lib/journaler/promptDisplay';
 	import { buildContext, type FactContext } from '$lib/prompts/facts';
 	import { db, type MirrorPrompt } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
+	import { getEntry } from '$lib/sync/entries';
 	import { confirmedFacts } from '$lib/sync/mirror';
 	import { composePrompt, listPile } from '$lib/sync/prompts';
 	import { strings } from '$lib/strings';
@@ -26,6 +31,10 @@
 	// The journal's own facts, so the composer can preview a personalized question with no
 	// signal. Mirror-backed for the same reason the pile is: this screen must work offline.
 	let context = $state<FactContext | null>(null);
+	// Which follow-ups point at a story this device actually holds. A follow-up is about the
+	// Journaler's own entry, so in practice it always will — but a link to a story that is not
+	// in the mirror would open the "we could not find that" screen, which is worse than no link.
+	let aboutInMirror = $state<Set<string>>(new Set());
 	let loading = $state(true);
 	let failed = $state(false);
 
@@ -60,6 +69,16 @@
 		const [pile, facts] = await Promise.all([listPile(id), confirmedFacts(db, id)]);
 		questions = pile;
 		context = buildContext(facts);
+
+		const aboutIds = [
+			...new Set(
+				pile
+					.map((prompt) => prompt.about_entry_id)
+					.filter((entryId): entryId is string => entryId !== null)
+			)
+		];
+		const found = await Promise.all(aboutIds.map((entryId) => getEntry(entryId)));
+		aboutInMirror = new Set(aboutIds.filter((_unused, index) => found[index] !== undefined));
 	}
 
 	async function compose(text: string): Promise<void> {
@@ -100,13 +119,33 @@
 		<ul class="mt-6 flex flex-col gap-5" data-testid="questions-list">
 			{#each questions as question (question.id)}
 				{@const note = promptStatusNote(question)}
+				{@const attribution = promptAttribution(question)}
 				<li class="rounded-2xl border border-neutral-300 p-5" data-testid="question-row">
-					<p class="text-xl leading-relaxed" data-testid="question-text">
+					<!-- Who asked, above the words: a question reads differently when you can see
+						 whose voice it is in. Falls back to "the app or my family" when the server has
+						 not named anybody — an offline-composed row has no name on it yet. Two testids
+						 rather than one, so a spec can tell "we named them" from "we could not". -->
+					{#if attribution}
+						<p class="text-neutral-600" data-testid="question-attribution">{attribution}</p>
+					{:else}
+						<p class="text-neutral-600" data-testid="question-source">
+							{promptSourceLabel(question)}
+						</p>
+					{/if}
+
+					<p class="mt-1 text-xl leading-relaxed" data-testid="question-text">
 						{question.rendered_text}
 					</p>
-					<p class="mt-2 text-neutral-600" data-testid="question-source">
-						{promptSourceLabel(question)}
-					</p>
+
+					{#if question.about_entry_id && aboutInMirror.has(question.about_entry_id)}
+						<a
+							class="mt-2 inline-flex min-h-touch items-center underline"
+							href={resolve('/(journaler)/entries/[id]', { id: question.about_entry_id })}
+							data-testid="question-about"
+						>
+							{strings.prompts.aboutAnEntry}
+						</a>
+					{/if}
 					{#if note}
 						<p class="mt-1 text-neutral-600" data-testid="question-note">{note}</p>
 					{/if}

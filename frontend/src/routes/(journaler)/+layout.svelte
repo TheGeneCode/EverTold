@@ -8,16 +8,27 @@
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
 	import { strings } from '$lib/strings';
+	import { db } from '$lib/sync/db';
+	import { readAuth } from '$lib/sync/session';
 
 	let { children } = $props();
 
 	let help = $state<HelpContact | null>(null);
 	let settingsOpen = $state(false);
+	/**
+	 * Whether this writer can also read somebody else's journal. Drives a fifth tab, and it is a
+	 * property of the *person*, not of the current screen — so the tab never appears or
+	 * disappears between visits (§10). A pure Journaler's four-tab bar is untouched.
+	 */
+	let hasGrants = $state(false);
 
 	onMount(() => {
 		// Apply the stored text size before first paint of any journaler screen, so an elder who
 		// chose Larger never sees a flash of small type.
 		applyTextSize(readTextSize(), document.documentElement);
+		// The cached session, not a request: the tab bar is the elder's whole map of the app (§2)
+		// and it must be complete on an offline boot, not one tab short until the network answers.
+		void readAuth(db).then((auth) => (hasGrants = auth?.has_grants ?? false));
 		fetchHelpContact()
 			.then((contact) => (help = contact))
 			.catch(() => {
@@ -167,6 +178,33 @@
 			</svg>
 			<span>{strings.journaler.tabJournal}</span>
 		</a>
+
+		{#if hasGrants}
+			<a
+				href={resolve('/feed')}
+				class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+				aria-current={isActive('/feed') ? 'page' : undefined}
+				data-testid="tab-family"
+			>
+				<svg
+					width="24"
+					height="24"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<circle cx="9" cy="8" r="3.5" />
+					<path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" />
+					<path d="M16 5.2a3.5 3.5 0 0 1 0 5.6" />
+					<path d="M18 14.8c1.9.9 3 2.7 3 5.2" />
+				</svg>
+				<span>{strings.journaler.tabFamily}</span>
+			</a>
+		{/if}
 	</nav>
 </div>
 

@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
-	import type { MirrorEntry } from '$lib/sync/db';
+	import { db, type MirrorEntry } from '$lib/sync/db';
 	import { getEntry } from '$lib/sync/entries';
 	import { cachedJournal } from '$lib/sync/journals';
+	import { askQuestion } from '$lib/sync/prompts';
+	import { readAuth } from '$lib/sync/session';
 
 	/**
 	 * The Viewer's reading view.
@@ -15,11 +18,16 @@
 	 * separate path is also the honest one — this screen owns nothing, and the Journaler's does.
 	 *
 	 * One primary action, and no others (§3). A Viewer cannot edit, trash or re-share a memory
-	 * somebody else wrote, so none of those controls exist here to be mis-tapped.
+	 * somebody else wrote, so none of those controls exist here to be mis-tapped. The one action
+	 * is asking a follow-up, and it happens *here* rather than on another screen: "tap Ask →
+	 * type → Send" with no navigation is one fewer place to get lost.
 	 */
 
 	let entry = $state<MirrorEntry | null>(null);
 	let writerName = $state('');
+	let personId = $state<string | null>(null);
+	let asking = $state(false);
+	let sent = $state(false);
 	let failed = $state(false);
 
 	$effect(() => {
@@ -37,12 +45,27 @@
 					return;
 				}
 				entry = found;
-				writerName = (await cachedJournal(found.journal_id))?.journaler_display_name ?? '';
+				const [journal, auth] = await Promise.all([cachedJournal(found.journal_id), readAuth(db)]);
+				writerName = journal?.journaler_display_name ?? '';
+				personId = auth?.person_id ?? null;
 			})
 			.catch(() => (failed = true));
 	});
 
 	const occurred = $derived(entry === null ? null : memoryDateSummary(entry));
+	const canAsk = $derived(writerName !== '' && personId !== null);
+
+	/**
+	 * The composer keeps the typed words on a rejection and reports it itself, so this only has
+	 * to let the failure through — swallowing it would clear the box and lose them.
+	 */
+	async function ask(text: string): Promise<void> {
+		const current = entry;
+		const person = personId;
+		if (current === null || person === null) return;
+		await askQuestion(current.journal_id, person, text, current.id);
+		sent = true;
+	}
 </script>
 
 <svelte:head><title>{strings.titles.entry}</title></svelte:head>
@@ -72,14 +95,37 @@
 			{entry.body}
 		</p>
 
-		{#if writerName}
-			<a
-				class="mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
-				href="{resolve('/ask')}?about={entry.id}"
-				data-testid="viewer-entry-ask"
-			>
-				{strings.viewer.readAskAction(writerName)}
-			</a>
+		{#if canAsk}
+			<!-- A disclosure rather than a link: the question is about the story that is on screen,
+				 so leaving the story to ask it would be the app losing the reader's place. -->
+			{#if asking}
+				<section class="mt-8" data-testid="viewer-followup-section">
+					<PromptComposer
+						onsubmit={ask}
+						context={null}
+						label={strings.viewer.askLabel(writerName)}
+						placeholder={strings.viewer.askPlaceholder}
+						submitLabel={strings.viewer.askSubmit}
+						testId="viewer-followup"
+					/>
+					{#if sent}
+						<!-- §13: loud warm success, and the box stays open — asking a second thing is
+							 the ordinary next move, not an unusual one. -->
+						<p class="mt-3 text-lg" role="status" data-testid="viewer-followup-sent">
+							{strings.viewer.askSent}
+						</p>
+					{/if}
+				</section>
+			{:else}
+				<button
+					type="button"
+					class="mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
+					onclick={() => (asking = true)}
+					data-testid="viewer-entry-ask"
+				>
+					{strings.viewer.readAskAction(writerName)}
+				</button>
+			{/if}
 		{/if}
 	</article>
 {:else if failed}

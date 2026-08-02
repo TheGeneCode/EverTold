@@ -99,8 +99,9 @@ describe('ownJournalId', () => {
 		// short-circuit here — every call re-asks the network. That contradicts this function's
 		// own docstring ("The network is only asked when nothing was remembered"), and means a
 		// Viewer opening this code path offline gets a network error instead of the cached
-		// `null` it already has on hand. Not yet reachable from the UI (Viewer screens land in
-		// phase 8), but worth a look before that phase wires a screen through this function.
+		// `null` it already has on hand. Still not reachable from the UI — the `(viewer)` routes
+		// read `readAuth` and `cachedJournals` directly — but worth a look before anything does
+		// wire a Viewer screen through this function.
 		cached.mockResolvedValue(auth({ journal_id: null }));
 		me.mockResolvedValue(person());
 		journals.mockResolvedValue([]);

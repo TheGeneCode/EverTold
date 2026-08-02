@@ -1,10 +1,11 @@
-import { render as mount, screen } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ViewerLayout from '../../routes/(viewer)/+layout.svelte';
 import ReadingView from '../../routes/(viewer)/read/[id]/+page.svelte';
 import { db } from '$lib/sync/db';
 import { putJournals } from '$lib/sync/mirror';
+import { askQuestion } from '$lib/sync/prompts';
 import { rememberAuth } from '$lib/sync/session';
 import { makeEntry, makeJournal } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
@@ -21,10 +22,18 @@ vi.mock('$app/state', () => ({
 	page: { url: new URL('http://localhost/feed'), params: { id: 'e1' } }
 }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
 vi.mock('$lib/sync/engine', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
 vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+// The bell rides in the shell's header. Offline here like everything else: it must render as a
+// bell with no count rather than as an error.
+vi.mock('$lib/api/notifications', () => ({
+	listNotifications: vi.fn(() => Promise.reject(new Error('offline'))),
+	markNotificationRead: vi.fn(),
+	markAllNotificationsRead: vi.fn()
+}));
 // Offline on purpose: the shell must name the journal from the cache, and the help footer must
 // simply not render rather than surfacing an error.
 vi.mock('$lib/api/journals', () => ({
@@ -33,6 +42,12 @@ vi.mock('$lib/api/journals', () => ({
 vi.mock('$lib/api/auth', () => ({
 	fetchHelpContact: vi.fn(() => Promise.reject(new Error('offline')))
 }));
+// The real mirror write by default, spied so the follow-up specs can assert what it was given
+// and simulate a rejection without changing every other test's otherwise-real behaviour.
+vi.mock('$lib/sync/prompts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/sync/prompts')>();
+	return { ...actual, askQuestion: vi.fn(actual.askQuestion) };
+});
 
 const VIEWER = 'viewer-person';
 const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
@@ -112,12 +127,40 @@ describe('the viewer shell', () => {
 		expect(screen.queryByTestId('journal-switcher')).toBeNull();
 	});
 
-	it("reserves the bell's place in the header for phase 6", async () => {
-		// §10: a control must not appear somewhere new between visits, so the slot ships empty
-		// rather than the header moving later.
+	it('carries the notification bell in the header slot phase 5 reserved', async () => {
+		// §10: a control must not appear somewhere new between visits, which is why the slot
+		// shipped empty a phase early rather than the header moving now.
 		mount(ViewerLayout, { props: { children } });
 
-		expect(await screen.findByTestId('viewer-bell-slot')).toBeInTheDocument();
+		const slot = await screen.findByTestId('viewer-bell-slot');
+		expect(slot).toContainElement(screen.getByTestId('bell-open'));
+	});
+
+	it('offers no way back to a journal a pure Viewer does not have', async () => {
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		await screen.findByTestId('tab-journal');
+		expect(screen.queryByTestId('viewer-back-to-own')).toBeNull();
+	});
+
+	it('offers a way back for a Journaler who also reads', async () => {
+		// A writer who followed the Family tab in here must never be stranded: the Viewer tab bar
+		// has no route to their own writing.
+		await rememberAuth(db, {
+			status: { setup_complete: true, signed_in: true },
+			person_id: VIEWER,
+			journal_id: 'j-mine',
+			is_steward: false,
+			display_name: 'Ruth',
+			has_grants: true
+		});
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		expect(await screen.findByTestId('viewer-back-to-own')).toHaveAttribute('href', '/home');
 	});
 });
 
@@ -126,6 +169,8 @@ describe('the viewer reading view', () => {
 		vi.clearAllMocks();
 		await db.entries.clear();
 		await db.journals.clear();
+		await db.prompts.clear();
+		await db.outbox.clear();
 		await db.meta.clear();
 		await seedViewer();
 		await putJournals(db, [
@@ -176,15 +221,75 @@ describe('the viewer reading view', () => {
 		// A Viewer owns none of these, so they must not exist to be mis-tapped.
 		expect(screen.queryByTestId('entry-edit-link')).toBeNull();
 		expect(screen.queryByTestId('entry-trash')).toBeNull();
-		expect(screen.queryAllByRole('button')).toEqual([]);
+		// Asking is the only button on the screen, and until it is tapped there is no form either.
+		expect(screen.queryAllByRole('button')).toEqual([ask]);
+		expect(screen.queryByTestId('viewer-followup')).toBeNull();
 	});
 
-	it('carries the entry through to the ask screen', async () => {
+	it('reveals the composer in place rather than navigating away', async () => {
+		// §16 counts screens: "tap Ask → type → Send" without leaving the story is one fewer
+		// place to get lost, and the story stays on screen to be asked about.
+		await seedEntry({ title: 'The wedding' });
+
+		mount(ReadingView);
+		await fireEvent.click(await screen.findByTestId('viewer-entry-ask'));
+
+		expect(await screen.findByTestId('viewer-followup')).toBeInTheDocument();
+		expect(screen.getByTestId('viewer-entry-read')).toBeInTheDocument();
+	});
+
+	it('composes in the plain box, with no life-fact helper or preview', async () => {
+		// A Viewer cannot read life facts, so there is nothing to personalize against and
+		// nothing to preview.
 		await seedEntry();
 
 		mount(ReadingView);
+		await fireEvent.click(await screen.findByTestId('viewer-entry-ask'));
+		await fireEvent.input(await screen.findByTestId('viewer-followup-text'), {
+			target: { value: 'What was {hometown} like?' }
+		});
 
-		expect(await screen.findByTestId('viewer-entry-ask')).toHaveAttribute('href', '/ask?about=e1');
+		expect(screen.queryByTestId('viewer-followup-variables')).toBeNull();
+		expect(screen.queryByTestId('viewer-followup-preview')).toBeNull();
+	});
+
+	it('sends the follow-up against the entry it is about', async () => {
+		await seedEntry();
+
+		mount(ReadingView);
+		await fireEvent.click(await screen.findByTestId('viewer-entry-ask'));
+		await fireEvent.input(await screen.findByTestId('viewer-followup-text'), {
+			target: { value: 'Who else was there?' }
+		});
+		await fireEvent.submit(screen.getByTestId('viewer-followup'));
+
+		await waitFor(() =>
+			expect(vi.mocked(askQuestion)).toHaveBeenCalledWith(
+				'journal-1',
+				VIEWER,
+				'Who else was there?',
+				'e1'
+			)
+		);
+		// Success is loud and warm, and the box stays open: asking a second thing is normal.
+		expect(await screen.findByTestId('viewer-followup-sent')).toHaveAttribute('role', 'status');
+		expect(screen.getByTestId('viewer-followup')).toBeInTheDocument();
+	});
+
+	it('keeps the typed words when the send fails', async () => {
+		await seedEntry();
+		vi.mocked(askQuestion).mockRejectedValueOnce(new Error('offline'));
+
+		mount(ReadingView);
+		await fireEvent.click(await screen.findByTestId('viewer-entry-ask'));
+		const box = (await screen.findByTestId('viewer-followup-text')) as HTMLTextAreaElement;
+		await fireEvent.input(box, { target: { value: 'Who else was there?' } });
+		await fireEvent.submit(screen.getByTestId('viewer-followup'));
+
+		const status = await screen.findByTestId('viewer-followup-error');
+		expect(status).toHaveAttribute('role', 'status');
+		expect(box.value).toBe('Who else was there?');
+		expect(screen.queryByTestId('viewer-followup-sent')).toBeNull();
 	});
 
 	it('renders kind copy and a way back when the story is not on this device', async () => {

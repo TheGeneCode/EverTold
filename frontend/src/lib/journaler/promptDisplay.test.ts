@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { promptSourceLabel, promptStatusNote } from '$lib/journaler/promptDisplay';
+import {
+	promptAttribution,
+	promptSourceLabel,
+	promptStatusNote
+} from '$lib/journaler/promptDisplay';
 import { makePrompt } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
 
@@ -16,6 +20,18 @@ describe('promptSourceLabel', () => {
 
 	it('credits the family for a follow-up too — a follow-up is a person asking', () => {
 		expect(promptSourceLabel(makePrompt({ source: 'followup' }))).toBe(strings.prompts.fromFamily);
+	});
+});
+
+describe('promptAttribution', () => {
+	it('names the asker', () => {
+		expect(promptAttribution(makePrompt({ author_display_name: 'Ruth' }))).toBe(
+			strings.prompts.fromPerson('Ruth')
+		);
+	});
+
+	it('is null without a name, so the caller falls back to promptSourceLabel', () => {
+		expect(promptAttribution(makePrompt({ author_display_name: null }))).toBeNull();
 	});
 });
 
