@@ -1,5 +1,33 @@
 # Plan: Search — Phase 4: Search UI in both shells
 
+## Notes for future plans (from phase 3 as built)
+
+- **Marks on the wire are UTF-16 code units, not code points.** JS `String.slice` is the only
+  consumer of an offset and the device-side highlighter cannot count any other way, so the
+  server converts at `service._build_hit` via the new `highlight.to_utf16`. Render a mark with
+  a plain `text.slice(start, end)` — no code-point gymnastics — and keep an emoji body in any
+  new fixture corpus so a regression cannot hide.
+- **`runSearch` clamps to 200 by code point** (`[...query].slice(0, 200)`), matching how
+  Pydantic counts `max_length`. The input field does not need its own maxlength for
+  correctness; add one only as a courtesy.
+- **`EMPTY_RESULT` carries `source: 'server'` even from the device path.** An empty result has
+  nothing to attribute, so the source chip must be rendered from `groups.length > 0`, never
+  unconditionally — otherwise a mirror search that found nothing claims the server answered.
+  It is a shared exported object: never mutate it, spread it.
+- **Groups arrive in rank order and hits within a group are already ranked.** Do not re-sort
+  in a component; the first group holds the strongest hit because that hit created its bucket.
+- **`matched_names` is always `[]` on a device result** — no life-fact seeding client-side. A
+  "found because you searched for a person" affordance must degrade to nothing offline rather
+  than looking broken.
+- **`searchMirror` drops entries whose journal is not in `cachedJournals()`**, the same rule
+  `feedItems` follows. A screen that searches before the journals cache is warm shows nothing;
+  boot refreshes the cache, so order the page's loads accordingly.
+- **`runSearch` re-throws a 401 and swallows everything else.** The screen needs a real branch
+  for "signed out" (the shell's existing handling) separate from the silent device fallback.
+- **The ports are duplication on purpose and the two test tables mirror each other.** Any
+  change to `highlight.ts` or `ranking.ts` must land in `search/highlight.py` / `ranking.py`
+  and both suites, or the snippet a reader sees changes when they reconnect.
+
 ## Phase Context
 
 Phase 4 of 5. Phase 3 built `$lib/search/`: `types.ts` (the one `SearchResult` shape),

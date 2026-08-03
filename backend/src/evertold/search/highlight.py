@@ -98,6 +98,34 @@ def make_snippet(text: str, terms: list[str], radius: int = SNIPPET_RADIUS) -> S
     return Snippet(text=f"{prefix}{window}{suffix}", marks=inside)
 
 
+def to_utf16(text: str, marks: tuple[tuple[int, int], ...]) -> tuple[tuple[int, int], ...]:
+    """Re-base code-point offsets onto UTF-16 code units — the unit the client slices with.
+
+    Python indexes strings by code point. JavaScript's `String.prototype.slice`, which is what
+    actually renders these marks, indexes by UTF-16 code unit, and every astral character —
+    which is to say every emoji a family types — counts as two there. Uncorrected, one 🎂
+    earlier in a body shifts every `<mark>` on that card one character to the left, and the
+    highlight lands on the wrong word.
+
+    The device-side port in `$lib/search/highlight.ts` works in code units natively, because it
+    has no choice. This is what makes the server agree with it rather than the other way round:
+    the offsets exist to be sliced, so they are stated in the slicer's units. Applied at the
+    hit-building boundary, so the functions above stay in Python's own indexing and the marks
+    only change basis on their way to a client.
+    """
+    if not marks or text.isascii():
+        return marks
+    shift_at: list[int] = []
+    extra = 0
+    for character in text:
+        shift_at.append(extra)
+        if ord(character) > 0xFFFF:
+            extra += 1
+    # One past the end: a mark may end exactly at len(text).
+    shift_at.append(extra)
+    return tuple((start + shift_at[start], end + shift_at[end]) for start, end in marks)
+
+
 def _forward_to_space(text: str, index: int) -> int:
     """Move `index` forward to just after the next space, so a window starts on a word."""
     if index <= 0:

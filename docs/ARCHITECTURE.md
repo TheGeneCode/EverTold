@@ -309,11 +309,28 @@ pile ──offered──▶ answered → Entry (answered_prompt_id) → notify a
 
 ## Search
 
-Server: FTS5 (porter stemming) over title+body, joined through the visibility predicate;
-results grouped per journal with highlighted snippets ("all entries I can see that mention
-Ruth"). Client: offline search over the Journaler's own mirror (Dexie scan is fine at
-family scale). Life-fact names get a secondary exact-match pass so people-search stays
-reliable even with stemming.
+`GET /api/search?q=` — one endpoint every signed-in person calls with the same meaning, on
+its own router because it is neither Journaler-only nor Viewer-only. Two candidate passes run
+first and produce **ids only**: FTS5 (porter stemming) over title+body ranked by
+`bm25(entry_fts, 10.0, 1.0)`, so a title match outweighs a body mention; plus a literal
+case-insensitive pass seeded from `life_fact.name`, because stemming is unreliable on exactly
+the thing families search for most. A single `visible_entry_filter` query then decides which
+of those ids become results, so a pass written later cannot leak by forgetting to check.
+Drafts are kept (their writer is who is hunting for them); **trash is withheld from
+everybody, the Journaler included** — offering back a memory somebody put away is the app
+second-guessing them, and the trash screen is where it belongs. Results are grouped per
+journal, capped at `MAX_HITS = 50` with a `truncated` flag rather than pagination, and
+highlights ship as half-open `[start, end)` integer offsets — never HTML, so the client never
+renders a family member's own prose through `{@html}`. Those offsets are **UTF-16 code
+units**, not Python code points: the only thing that ever consumes them is a JavaScript
+`slice`, and the device-side highlighter cannot count any other way, so `_build_hit` converts
+before serialising (`highlight.to_utf16`). `GET /api/search` returns 200 with
+empty groups for a blank or punctuation-only query: an elder mid-keystroke is not a bad
+request. Client: offline search over the Journaler's own mirror (Dexie scan is fine at family
+scale), returning the same shape tagged `source: "device"` so one component renders both —
+`$lib/search/` holds line-for-line ports of the highlighter and ranker (the one deliberate
+duplication in the codebase, so both sources agree about where a match begins) and `runSearch`
+tries the server first, falling back to the mirror on any failure but a 401.
 
 ## Export / import
 

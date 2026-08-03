@@ -2,7 +2,13 @@
 
 import pytest
 
-from evertold.search.highlight import ELLIPSIS, Snippet, make_snippet, mark_all
+from evertold.search.highlight import ELLIPSIS, Snippet, make_snippet, mark_all, to_utf16
+
+
+def utf16_slice(text: str, start: int, end: int) -> str:
+    """Slice `text` the way JavaScript does — by UTF-16 code unit, not by code point."""
+    units = text.encode("utf-16-le")
+    return units[start * 2 : end * 2].decode("utf-16-le")
 
 
 def test_mark_all_finds_every_occurrence() -> None:
@@ -147,3 +153,65 @@ def test_make_snippet_multibyte_emoji_offsets_stay_code_point_aligned() -> None:
     assert snippet.marks
     for s, e in snippet.marks:
         assert snippet.text[s:e].lower() == "ruth"
+
+
+def test_to_utf16_leaves_ascii_marks_alone() -> None:
+    """Nothing to re-base when every character is one code unit — the common case."""
+    text = "Ruth and Ruth"
+    assert to_utf16(text, mark_all(text, ["ruth"])) == ((0, 4), (9, 13))
+
+
+def test_to_utf16_leaves_bmp_non_ascii_marks_alone() -> None:
+    """"é" is non-ASCII but still one UTF-16 unit; only astral characters shift anything."""
+    text = "café Ruth"
+    assert to_utf16(text, mark_all(text, ["ruth"])) == ((5, 9),)
+
+
+def test_to_utf16_shifts_marks_past_astral_characters() -> None:
+    """Each emoji ahead of a mark is two code units in JavaScript, so the mark moves right."""
+    text = "🎂🎉 Ruth"
+    code_point_marks = mark_all(text, ["ruth"])
+    assert code_point_marks == ((3, 7),)
+    assert to_utf16(text, code_point_marks) == ((5, 9),)
+
+
+def test_to_utf16_marks_slice_back_to_the_term_in_javascript_units() -> None:
+    """The whole point: a JS `slice` with these offsets must land on the term.
+
+    `snippet.text[s:e]` (code points) and `utf16_slice` (code units) both cover "ruth" only
+    when the basis matches the slicer. This is the assertion the TS port's astral test mirrors.
+    """
+    body = "🎂🎉 " + ("x " * 50) + "ruth" + (" y" * 50)
+    snippet = make_snippet(body, ["ruth"])
+    marks = to_utf16(snippet.text, snippet.marks)
+    assert marks
+    for s, e in marks:
+        assert utf16_slice(snippet.text, s, e).lower() == "ruth"
+
+
+def test_to_utf16_mark_ending_at_end_of_text_is_in_range() -> None:
+    """A mark may end exactly at len(text); the shift table has to cover that index."""
+    text = "🎂ruth"
+    assert to_utf16(text, mark_all(text, ["ruth"])) == ((2, 6),)
+
+
+def test_to_utf16_no_marks_is_not_an_error() -> None:
+    """Nothing to convert is the ordinary title-did-not-match case, not an edge."""
+    assert to_utf16("🎂 anything", ()) == ()
+
+
+def test_to_utf16_mark_spans_an_astral_character() -> None:
+    """The astral character sits *inside* the mark, not merely ahead of it.
+
+    Every other case here has the emoji before the match; this one is reachable because
+    `service.search` seeds `highlight_terms` with the raw typed phrase (`_unique([raw_query,
+    *terms, *seed_names])`), so a literal phrase match like "🎂 ruth" marks the emoji along
+    with the word that follows it. The shift table has to keep working when the index it is
+    asked about falls on the far side of an astral character counted *within* the span, not
+    only at its edges."""
+    text = "🎂 ruth"
+    marks = mark_all(text, ["🎂 ruth"])
+    assert marks == ((0, 6),)
+    converted = to_utf16(text, marks)
+    assert converted == ((0, 7),)
+    assert utf16_slice(text, *converted[0]).lower() == "🎂 ruth"

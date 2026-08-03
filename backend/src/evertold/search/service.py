@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from evertold.journals.visibility import visible_entry_filter
 from evertold.models import Entry, Journal, LifeFact
 from evertold.search import query as query_module
-from evertold.search.highlight import Snippet, make_snippet, mark_all
+from evertold.search.highlight import Snippet, make_snippet, mark_all, to_utf16
 from evertold.search.ranking import Candidate, merge, rank
 
 logger = logging.getLogger(__name__)
@@ -165,12 +165,20 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
 
 
 def _build_hit(entry: Entry, highlight_terms: list[str], seed_names: list[str]) -> SearchHit:
-    """One result card's worth of evidence: where to mark, what to show, which names hit."""
+    """One result card's worth of evidence: where to mark, what to show, which names hit.
+
+    Marks leave here in UTF-16 code units, not Python code points. `to_utf16` explains why;
+    the short version is that the only consumer of an offset is a JavaScript `slice`, and the
+    device-side highlighter cannot produce anything else. This is the boundary where the two
+    are made to agree.
+    """
     haystack = f"{entry.title or ''}\n{entry.body}".lower()
+    title = entry.title or ""
+    snippet = make_snippet(entry.body, highlight_terms)
     return SearchHit(
         entry=entry,
-        title_marks=mark_all(entry.title or "", highlight_terms),
-        snippet=make_snippet(entry.body, highlight_terms),
+        title_marks=to_utf16(title, mark_all(title, highlight_terms)),
+        snippet=Snippet(text=snippet.text, marks=to_utf16(snippet.text, snippet.marks)),
         matched_names=tuple(name for name in seed_names if name.lower() in haystack),
     )
 

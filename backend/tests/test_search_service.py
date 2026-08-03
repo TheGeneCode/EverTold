@@ -344,3 +344,29 @@ def test_search_candidate_pool_over_cap_can_drop_a_readable_entry(
     # the cap back up finds it, proving the empty result above is the cap's doing.
     monkeypatch.setattr(search_service, "MAX_CANDIDATES", 500)
     assert len(_hits(search(db_session, viewer.id, "zbqx"))) == 1
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("100%", "100\\%"),
+        ("a_b", "a\\_b"),
+        ("a\\b", "a\\\\b"),
+        ("%_\\", "\\%\\_\\\\"),
+        ("plain", "plain"),
+        ("", ""),
+    ],
+)
+def test_escape_like_neutralises_wildcards(value: str, expected: str) -> None:
+    """`%`, `_`, and the escape character itself must each survive as literal text rather than
+    as SQL LIKE wildcards — a person searching "100%" or "a_b" is typing text, not a pattern.
+    `test_search_percent_sign_is_literal_not_wildcard` and
+    `test_search_underscore_is_literal_not_wildcard` in test_search_api.py prove this holds
+    through a real SQLite ILIKE too; this is the pure-function version, one input at a time."""
+    assert search_service._escape_like(value) == expected
+
+
+def test_contains_wraps_the_escaped_value_not_the_raw_one() -> None:
+    """`_contains` must escape before wrapping in `%…%`, or the wrapping wildcards would be
+    the only ones defused and an embedded `%` in the value would still slip through."""
+    assert search_service._contains("50%") == "%50\\%%"

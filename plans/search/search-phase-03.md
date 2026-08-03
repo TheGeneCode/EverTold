@@ -1,5 +1,38 @@
 # Plan: Search — Phase 3: Frontend search library
 
+## Notes for future plans (from phase 2 as built)
+
+- **The wire shape is now fixed and pinned by a test.** `test_search_api.py::HIT_KEYS`
+  asserts the exact key set of a hit. Adding a field to `SearchHitOut` fails that test until
+  it is edited too — deliberate, so nothing reaches the wire by accident. A hit carries
+  `entry_id`, `journal_id`, `title`, `title_marks`, `snippet`, `matched_names`, `status`, the
+  four `occurred_*` fields, and `created_at`. **No `body`** — a result list is not a reading
+  view, so a card that wants full text must fetch the entry.
+- **`marks` arrive as JSON arrays of two ints (`[[0, 4]]`), not objects.** Half-open
+  `[start, end)` code-point offsets. The TS port must round-trip these exactly and slice with
+  them directly; never build HTML server-side or client-side from them except as `<mark>`
+  around a plain-text slice.
+- **`source` is `"server"` here; the device path must emit the identical shape with
+  `"device"`** — same type, same key set, `truncated` included. One component renders both.
+- **`MAX_QUERY_LEN = 200` lives in `evertold/api/search.py` and 201 chars is a 422.** The
+  client must clamp its input to 200 rather than let a paste become a failed request; there
+  is no friendlier server-side behaviour to lean on.
+- **Empty / whitespace / punctuation-only `q` is 200 with `groups: []`**, and missing `q` is
+  too. The client should not special-case those into "don't call" for correctness reasons —
+  only to save a request.
+- **`truncated`, not pagination.** There is no offset parameter and adding one needs
+  `MAX_CANDIDATES` rethought first. The UI says "showing the first 50".
+- **Trash is invisible to everybody including the Journaler; drafts are visible to their
+  writer only.** The device-side Dexie scan must reproduce both rules, because a Journaler's
+  mirror *does* hold their trashed entries (that is what the 30-day trash screen lists).
+- **The permission proof lives at `tests/test_search_visibility.py`** and runs the phase-2
+  oracle against the endpoint over 15 random worlds. Any change to what search returns has to
+  keep `returned ⊆ oracle_visible` true; if a future phase adds a filter or a second route,
+  extend that file rather than starting a fresh matrix from the same code.
+- **Four files were already unformatted on `main` before phase 2** and were left alone:
+  `api/viewer.py`, `prompts/service.py`, `tests/test_notifications.py`,
+  `tests/test_viewer_asks.py`. `just lint-api` fails on those for reasons unrelated to search.
+
 ## Phase Context
 
 Phase 3 of 4. Phase 1 built the backend search core; phase 2 exposed it as

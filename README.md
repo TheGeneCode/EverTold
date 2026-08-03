@@ -442,6 +442,71 @@ before any network call, which is why the editor has no unsaved-changes prompt: 
 "Saved on this device — will share when online", then "Shared ✓" once the push lands. Being
 offline is a status, never an error dialog.
 
+### Search API
+
+One endpoint, for everybody:
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `GET` | `/api/search?q=` | Any signed-in person | Everything the caller may read that matches `q`, grouped by journal |
+
+`q` is optional and capped at 200 characters (longer is a 422). Blank, whitespace, and
+punctuation-only queries return `200` with `groups: []` — an elder mid-keystroke is not a bad
+request, and there is no "browse everything" mode hiding behind the search box. There is
+deliberately **no `journal_id` parameter**: "every entry I'm allowed to see" crosses journals,
+which is what lets a Viewer holding two grants search their whole family at once.
+
+Two candidate passes run first — FTS5 over title+body (`bm25(entry_fts, 10.0, 1.0)`, title
+weighted ten to one) and a literal pass seeded from life-fact names, since stemming is
+unreliable on people's names — and both produce ids only. A single `visible_entry_filter`
+query then decides which of those become results. Drafts are findable by their own writer;
+**trash is withheld from everybody, the Journaler included**. Results cap at 50 with a
+`truncated` flag rather than paging.
+
+```sh
+curl -s -b evertold_session=dev-steward-token \
+  'http://localhost:8000/api/search?q=ruth'
+```
+
+```jsonc
+{
+  "query": "ruth",
+  "source": "server",          // "device" when the client answers from its Dexie mirror
+  "truncated": false,
+  "groups": [
+    {
+      "journal_id": "…", "journal_title": "Mary's journal",
+      "journaler_display_name": "Mary",
+      "hits": [
+        {
+          "entry_id": "…", "journal_id": "…",
+          "title": "The wedding", "title_marks": [],
+          "snippet": { "text": "…we all went to Ruth's wedding…", "marks": [[20, 24]] },
+          "matched_names": ["Ruth Ellen"],
+          "status": "published",
+          "occurred_precision": "year", "occurred_start": "1972-01-01",
+          "occurred_end": null, "era_label": null,
+          "created_at": "…"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Highlights are half-open `[start, end)` **integer offsets**, never HTML — the client slices
+and wraps in `<mark>` itself, so a family member's own prose is never rendered through
+`{@html}`. They are counted in **UTF-16 code units**, the unit `String.prototype.slice`
+consumes, so a body containing an emoji highlights the same word on the device as on the
+server. The `occurred_*` quartet ships raw for the same kind of reason: the fuzzy memory
+date ("around 1972") is authored copy and lives in `frontend/src/lib/strings.ts`. Hits carry
+no `body`; a result list is not a reading view.
+
+Offline, the same shape comes from `frontend/src/lib/search/` — TypeScript ports of the
+highlighter and ranker over the Dexie mirror, tagged `source: "device"`. `runSearch()` asks
+the server first and falls back to the mirror on any failure except a 401; device results may
+be stale, because revoking a grant changes no entry's `rev`, and `source` is what says so.
+
 ### Installing it (PWA)
 
 Evertold is installable, and on an elder's phone it is meant to be installed rather than
