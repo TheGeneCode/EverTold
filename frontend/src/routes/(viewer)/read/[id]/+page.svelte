@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
@@ -54,6 +55,8 @@
 
 	const occurred = $derived(entry === null ? null : memoryDateSummary(entry));
 	const canAsk = $derived(writerName !== '' && personId !== null);
+	/** The words that led here, when a search did. Highlighted in the body, never shown as text. */
+	const q = $derived(page.url.searchParams.get('q') ?? '');
 
 	/**
 	 * The composer keeps the typed words on a rejection and reports it itself, so this only has
@@ -87,13 +90,7 @@
 			<p class="mt-1 text-neutral-600" data-testid="viewer-entry-occurred">{occurred}</p>
 		{/if}
 
-		<!-- pre-wrap so the writer's own paragraph breaks survive exactly as typed. -->
-		<p
-			class="mt-6 text-lg leading-relaxed break-words whitespace-pre-wrap"
-			data-testid="viewer-entry-body"
-		>
-			{entry.body}
-		</p>
+		<HighlightedBody text={entry.body} query={q} testId="viewer-entry-body" />
 
 		{#if canAsk}
 			<!-- A disclosure rather than a link: the question is about the story that is on screen,

@@ -332,6 +332,18 @@ scale), returning the same shape tagged `source: "device"` so one component rend
 duplication in the codebase, so both sources agree about where a match begins) and `runSearch`
 tries the server first, falling back to the mirror on any failure but a 401.
 
+One screen serves both shells: `$lib/components/SearchScreen.svelte`, mounted by
+`(viewer)/search` and `(journaler)/find`, which differ only in where a hit leads and whether a
+draft may carry a badge. The two paths differ because route groups do not change the URL, and
+`/search` went to the Viewer because that shell has a search *tab* — the Journaler's tab bar
+already carries four tabs plus a conditional fifth, so the writer reaches search through a
+header button and the field on My Journal instead. Search runs on submit, never per keystroke.
+Offsets become `<mark>` in `$lib/components/Marked.svelte`, which slices text and renders the
+slices as text nodes; nothing in the search path is ever parsed as HTML. A hit links to its
+reading view with `?q=` appended rather than an offset, and `$lib/components/HighlightedBody.svelte`
+re-finds those words in the body that is actually on screen — right even when the story was
+edited between the search and the tap — then scrolls the first match into view.
+
 ## Export / import
 
 - **Export:** zip with `manifest.json` (schema version, journal, counts), one canonical

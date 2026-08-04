@@ -1,6 +1,6 @@
 import { ApiError } from '$lib/api/client';
 import { searchEntries } from '$lib/api/search';
-import { terms } from '$lib/search/highlight';
+import { stripMarkup, terms } from '$lib/search/highlight';
 import { searchThisDevice } from '$lib/search/local';
 import { EMPTY_RESULT, type SearchResult } from '$lib/search/types';
 
@@ -12,7 +12,15 @@ import { EMPTY_RESULT, type SearchResult } from '$lib/search/types';
 export const MAX_QUERY_LEN = 200;
 
 /**
- * The first `MAX_QUERY_LEN` characters, counted the way the server counts them.
+ * The first `MAX_QUERY_LEN` characters of what is actually searchable, counted the way the
+ * server counts them.
+ *
+ * Markup is stripped *before* the count, not after. Clamping the raw text first can land the
+ * cut mid-tag — `<b` with its closing `>` beyond the 200th character — and an unclosed tag is
+ * not markup by `without_markup`'s own rule: its letters survive into a token, and a stray
+ * mandatory "b" is the exact bug this module exists to prevent, reintroduced at the query's
+ * length boundary instead of by a pasted `<b>`. Stripping first also means the two hundred
+ * characters are spent on words a person typed, not on tag noise.
  *
  * By code point, not by `slice`: Pydantic's `max_length` counts Python code points, and a
  * UTF-16 `slice` would both disagree with that and be able to cut an emoji in half — leaving
@@ -20,7 +28,7 @@ export const MAX_QUERY_LEN = 200;
  * iterates whole code points, so a 🎂 either survives or is dropped, never halved.
  */
 function clamp(query: string): string {
-	return [...query].slice(0, MAX_QUERY_LEN).join('');
+	return [...stripMarkup(query)].slice(0, MAX_QUERY_LEN).join('');
 }
 
 /**

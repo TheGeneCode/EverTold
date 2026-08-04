@@ -49,7 +49,18 @@
 	}
 </script>
 
-<header class="mx-auto flex w-full max-w-2xl items-center justify-end px-4 py-2">
+<header class="mx-auto flex w-full max-w-2xl items-center justify-end gap-3 px-4 py-2">
+	<!-- Search lives here rather than in the tab bar. The bar already carries four tabs and a
+		 conditional fifth (Family); a sixth would put five-and-a-bit tabs on a 375px screen and
+		 would reflow the moment a grant appears, which §8 budgets against and §10 forbids. The
+		 writer's own doorway to search is this button and the field on My Journal. -->
+	<a
+		class="flex min-h-touch items-center rounded-xl border border-neutral-400 px-4"
+		href={resolve('/find')}
+		data-testid="journaler-search"
+	>
+		{strings.search.journalerAction}
+	</a>
 	<button
 		type="button"
 		class="min-h-touch rounded-xl border border-neutral-400 px-4"

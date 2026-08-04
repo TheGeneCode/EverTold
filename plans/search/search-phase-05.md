@@ -1,5 +1,39 @@
 # Plan: Search — Phase 5: FTS integrity, maintenance, and e2e
 
+## Notes for future plans (from phase 4 as built)
+
+- **The Journaler's search is `/find`, the Viewer's is `/search`.** Route groups do not change
+  the URL, so both shells naming the page `search` would collide. Any e2e that drives the
+  writer must go to `/find`; `/search` in a Journaler spec silently lands in the other shell.
+- **One component behind both**: `$lib/components/SearchScreen.svelte`, mounted by two thin
+  wrappers that pass `readHref` / `homeHref` / `homeLabel` / `showDraftBadge`. Test screen
+  behaviour once against the component; test only the wiring against the routes.
+- **Search runs on submit, never per keystroke.** An e2e that types and waits for results will
+  hang — it must submit (click `search-submit`, or press Enter in `search-input`).
+- **Test IDs**: `search-input`, `search-submit`, `search-hit`, `search-group`, `search-count`,
+  `search-source`, `search-truncated`, `search-empty`, `search-idle`, `search-recent`,
+  `search-recent-clear`, `search-badge-draft`, `search-error`; entry points `tab-search`
+  (Viewer), `journaler-search` (header), `journal-search-field` (My Journal).
+- **A hit's `?q=` carries the query, not an offset.** The reading view re-marks the words in
+  whatever body is on screen via `$lib/components/HighlightedBody.svelte`, so an entry edited
+  between the search and the tap still highlights correctly — and a query that no longer
+  matches leaves the page where it opened rather than scrolling.
+- **`title_marks` index the title exactly as stored, and `entryHeading` trims.** The screen
+  renders the raw title when there is one so the offsets still line up; a heading passed
+  through any further normalisation will silently lose its highlight, because `Marked` drops
+  out-of-range marks by design.
+- **Overlapping searches are resolved by a ticket** (`newest` in `SearchScreen`): only the
+  most recent search may write `result`, `submitted`, or clear `busy`. Anything that adds a
+  second way to start a search must go through `search()`, not around it.
+- **`svelte/no-navigation-without-resolve` is suppressed in three places** with comments — the
+  hrefs were already `resolve()`d by the route wrappers, and `goto` on `/find?q=…` appends a
+  query string `resolve` cannot carry. Do not "fix" them by double-resolving.
+- **`entryHeading` / `memoryDateSummary` now take structural subsets** (`Pick<Entry, …>`), not
+  a whole `Entry`, so a `SearchHit` satisfies them directly. Narrowing them back breaks the
+  search screen.
+- **`Element.prototype.scrollIntoView` is stubbed in `$lib/components/test-setup.ts`** — jsdom
+  ships none. Where the view actually lands is a Playwright question.
+
 ## Phase Context
 
 Phase 5 of 5. Phases 1–2 built and exposed the backend search; phase 3 built `$lib/search/`;

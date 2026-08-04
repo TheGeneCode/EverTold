@@ -91,4 +91,17 @@ describe('runSearch', () => {
 		expect(sent.endsWith('🎂')).toBe(true);
 		expect(() => encodeURIComponent(sent)).not.toThrow();
 	});
+
+	it('strips markup before clamping, so a tag straddling the boundary is never severed', async () => {
+		vi.mocked(searchEntries).mockResolvedValue(serverResult);
+		// Clamped raw first, this would cut "<b>wedding</b>" down to a dangling "<b" — no closing
+		// ">", so `without_markup` could not recognise it as a tag, and "b" would survive into a
+		// spurious mandatory token. Search "boundary" isolates the case: the padding is chosen so
+		// only the tag straddles character 200, not any real word.
+		await runSearch('a'.repeat(198) + '<b>wedding</b>');
+		const sent = vi.mocked(searchEntries).mock.calls[0][0];
+		expect(sent).not.toContain('<');
+		expect(sent).not.toContain('>');
+		expect([...sent]).toHaveLength(MAX_QUERY_LEN);
+	});
 });

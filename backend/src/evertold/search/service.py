@@ -64,6 +64,9 @@ class SearchGroup:
 
 @dataclass(frozen=True)
 class SearchResults:
+    #: The query that was actually searched — what somebody typed, trimmed and with any
+    #: tag-shaped runs removed (`query.without_markup`). It is echoed rather than dropped so
+    #: the screen can name the words it really looked for instead of the ones it ignored.
     query: str
     groups: tuple[SearchGroup, ...]
     truncated: bool
@@ -91,21 +94,27 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
     hunting for, and the predicate already gives drafts to nobody else.
 
     An empty or all-punctuation query returns no groups rather than everything.
-    """
-    terms = query_module.tokens(raw_query)
-    if not terms:
-        return SearchResults(query=raw_query, groups=(), truncated=False)
 
-    seed_names = _seed_names(session, person_id, raw_query)
+    Markup is stripped once, here, and every pass below sees only what is left. Doing it at
+    this door rather than inside each pass is what keeps them agreeing: the literal LIKE would
+    otherwise still be hunting the exact string `<b>blah</b>` while FTS had moved on to the
+    word, and the highlighter would mark every letter "b" in the body it returned.
+    """
+    searched = query_module.without_markup(raw_query).strip()
+    terms = query_module.tokens(searched)
+    if not terms:
+        return SearchResults(query=searched, groups=(), truncated=False)
+
+    seed_names = _seed_names(session, person_id, searched)
     candidates = rank(
         merge(
-            _fts_pass(session, raw_query),
-            _literal_pass(session, raw_query, seed_names),
+            _fts_pass(session, searched),
+            _literal_pass(session, searched, seed_names),
         )
     )
     if not candidates:
         logger.info("Search by %s matched nothing", person_id)
-        return SearchResults(query=raw_query, groups=(), truncated=False)
+        return SearchResults(query=searched, groups=(), truncated=False)
 
     considered = candidates[:MAX_CANDIDATES]
     rows = session.execute(
@@ -118,7 +127,7 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
     visible = {entry.id: entry for entry in rows}
     if not visible:
         logger.info("Search by %s matched %d entries, none readable", person_id, len(considered))
-        return SearchResults(query=raw_query, groups=(), truncated=False)
+        return SearchResults(query=searched, groups=(), truncated=False)
 
     readable = [candidate for candidate in considered if candidate.entry_id in visible]
     kept = [visible[candidate.entry_id] for candidate in readable[:MAX_HITS]]
@@ -133,7 +142,7 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
 
     # The whole typed phrase first, so "Ruth Ellen" marks as one span rather than two
     # adjacent ones with a gap between them.
-    highlight_terms = _unique([raw_query.strip(), *terms, *seed_names])
+    highlight_terms = _unique([searched, *terms, *seed_names])
 
     grouped: dict[str, list[SearchHit]] = {}
     for entry in kept:
@@ -148,7 +157,7 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
         len(kept),
     )
     return SearchResults(
-        query=raw_query,
+        query=searched,
         # Insertion order is rank order — the first journal is the one holding the strongest
         # hit, because that hit is what created its bucket.
         groups=tuple(
@@ -183,7 +192,7 @@ def _build_hit(entry: Entry, highlight_terms: list[str], seed_names: list[str]) 
     )
 
 
-def _fts_pass(session: Session, raw_query: str) -> list[Candidate]:
+def _fts_pass(session: Session, searched: str) -> list[Candidate]:
     """Candidate rowids from the FTS5 index, with bm25 scores.
 
     Raw `sa.text` rather than an ORM construct because `entry_fts` is a virtual table with
@@ -203,7 +212,7 @@ def _fts_pass(session: Session, raw_query: str) -> list[Candidate]:
     token so this should be unreachable, but the alternative to catching it is a 500 in
     front of somebody who typed a perfectly reasonable sentence.
     """
-    expression = query_module.match_expression(raw_query)
+    expression = query_module.match_expression(searched)
     if expression is None:
         return []
     statement = sa.text(
@@ -216,9 +225,7 @@ def _fts_pass(session: Session, raw_query: str) -> list[Candidate]:
     try:
         rows = session.execute(statement).all()
     except sa.exc.OperationalError:
-        logger.warning(
-            "FTS rejected %r; falling back to the literal pass", raw_query, exc_info=True
-        )
+        logger.warning("FTS rejected %r; falling back to the literal pass", searched, exc_info=True)
         return []
     return [
         Candidate(
@@ -234,18 +241,18 @@ def _fts_pass(session: Session, raw_query: str) -> list[Candidate]:
     ]
 
 
-def _literal_pass(session: Session, raw_query: str, seed_names: list[str]) -> list[Candidate]:
+def _literal_pass(session: Session, searched: str, seed_names: list[str]) -> list[Candidate]:
     """Exact/prefix candidates from `entry.title` and `entry.body`.
 
     This pass exists because porter stemming is unreliable on names — the one thing families
-    search for most. It runs the raw phrase and every seeded life-fact name as plain
+    search for most. It runs the searched phrase and every seeded life-fact name as plain
     case-insensitive LIKEs, which is slower and dumber than FTS and, at family scale,
     entirely affordable.
 
     `title_hit` and `name_hit` are set here rather than inferred later: this is the only
     pass that has looked at the real, unstemmed text, so it is the only one that can say so.
     """
-    phrase = raw_query.strip()
+    phrase = searched.strip()
     name_patterns = [_contains(name) for name in seed_names]
     all_patterns = ([_contains(phrase)] if phrase else []) + name_patterns
     if not all_patterns:
@@ -294,7 +301,7 @@ def _literal_pass(session: Session, raw_query: str, seed_names: list[str]) -> li
     ]
 
 
-def _seed_names(session: Session, person_id: str, raw_query: str) -> list[str]:
+def _seed_names(session: Session, person_id: str, searched: str) -> list[str]:
     """Life-fact names that look like what was typed, from journals this person can reach.
 
     Scoped by a `visible_entry_filter`-backed subquery over the *journals* the caller has an
@@ -312,7 +319,7 @@ def _seed_names(session: Session, person_id: str, raw_query: str) -> list[str]:
     `visible_entry_filter` like everything else, so nothing becomes readable that was not.
     Someone hunting for a half-remembered name is exactly who the unconfirmed spelling helps.
     """
-    prefix = raw_query.strip()
+    prefix = searched.strip()
     if not prefix:
         return []
 

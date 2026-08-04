@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
 	import { entryBadge, entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import type { MirrorEntry } from '$lib/sync/db';
 	import { getEntry, trashEntry } from '$lib/sync/entries';
@@ -31,6 +32,9 @@
 	const badge = $derived(entry === null ? null : entryBadge(entry));
 
 	const occurred = $derived(entry === null ? null : memoryDateSummary(entry));
+
+	/** The words that led here, when a search did. Highlighted in the body, never shown as text. */
+	const q = $derived(page.url.searchParams.get('q') ?? '');
 
 	async function trash(): Promise<void> {
 		if (entry === null) return;
@@ -64,13 +68,7 @@
 			<p class="mt-1 text-neutral-600">{occurred}</p>
 		{/if}
 
-		<!-- pre-wrap so the writer's own paragraph breaks survive exactly as typed. -->
-		<p
-			class="mt-6 text-lg leading-relaxed break-words whitespace-pre-wrap"
-			data-testid="entry-body-read"
-		>
-			{entry.body}
-		</p>
+		<HighlightedBody text={entry.body} query={q} testId="entry-body-read" />
 
 		<a
 			class="mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"

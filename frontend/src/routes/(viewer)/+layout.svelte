@@ -193,6 +193,29 @@
 		{/if}
 
 		<a
+			href={resolve('/search')}
+			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			aria-current={isActive('/search') ? 'page' : undefined}
+			data-testid="tab-search"
+		>
+			<svg
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<circle cx="11" cy="11" r="7" />
+				<path d="m16.5 16.5 4 4" />
+			</svg>
+			<span>{strings.search.journalerAction}</span>
+		</a>
+
+		<a
 			href={resolve('/ask')}
 			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/ask') ? 'page' : undefined}

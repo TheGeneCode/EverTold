@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ELLIPSIS, MAX_TOKENS, makeSnippet, markAll, terms } from '$lib/search/highlight';
+import {
+	ELLIPSIS,
+	MAX_TOKENS,
+	makeSnippet,
+	markAll,
+	stripMarkup,
+	terms
+} from '$lib/search/highlight';
 
 /**
  * The same table as `backend/tests/test_search_highlight.py` and the tokeniser half of
@@ -206,5 +213,62 @@ describe('terms', () => {
 
 	it('returns nothing for an empty query', () => {
 		expect(terms('')).toEqual([]);
+	});
+
+	it('ignores markup, so a tag name never becomes a term', () => {
+		// The bug this pins: tag names became AND terms the server could not satisfy, and here
+		// they made `markAll` emphasise every letter "b" in the body it was handed.
+		expect(terms('<b>blah</b>')).toEqual(['blah']);
+	});
+
+	it('returns nothing for markup-only input', () => {
+		expect(terms('<b></b>')).toEqual([]);
+	});
+
+	it('ignores markup however it is shaped', () => {
+		// The TS half of `test_tokens_ignores_markup_however_it_is_shaped`. Each of these is the
+		// reported bug reached by a different paste, and each would otherwise contribute a term
+		// ("b", "note") that no entry contains.
+		expect(terms('<a title="a>b">blah')).toEqual(['blah']);
+		expect(terms('<!-- note -->blah')).toEqual(['blah']);
+		expect(terms('<b><i>blah</i></b>')).toEqual(['blah']);
+	});
+});
+
+describe('stripMarkup', () => {
+	// The table from `test_without_markup_drops_tags_and_keeps_everything_else` in
+	// `backend/tests/test_search_query.py`. Change one, change both — a query the two normalise
+	// differently is the server and the device answering the same search differently.
+	it.each([
+		['<b>blah</b>', ' blah '],
+		['<B>blah</B >', ' blah '],
+		["<span class='x'>Ruth</span>", ' Ruth '],
+		['one<br>two', 'one two'],
+		['born < 1940', 'born < 1940'],
+		['i <3 nan', 'i <3 nan'],
+		['5 > 3', '5 > 3'],
+		['<b', '<b'],
+		['Ruth', 'Ruth'],
+		// Nested/doubled brackets: only the inner "<b>" opens a tag-shaped run, so only it is
+		// matched; the outer "<" and ">" are not tag-shaped and survive.
+		['<<b>>', '< >'],
+		// Whitespace on both sides of the tag name is still a tag.
+		['< b >', ' '],
+		// Unicode and astral characters inside a tag are just more non-bracket characters.
+		['<b>café</b>', ' café '],
+		['<b>🎂</b>', ' 🎂 '],
+		// A ">" inside a quoted attribute value does not end the tag — stopping at it would leave
+		// `b">blah`, whose "b" is the reported bug reached through a second door.
+		['<a title="a>b">blah', ' blah'],
+		["<a title='a>b'>blah", ' blah'],
+		// Comments, DOCTYPE, CDATA and processing instructions are markup too, and go whole.
+		['<!-- x -->blah', ' blah'],
+		['<!DOCTYPE blah>', ' '],
+		["<?xml version='1.0'?>Ruth", ' Ruth'],
+		// An unterminated quote is malformed past guessing, and guessing wrong would eat the words
+		// after it — so the run stays literal.
+		['<a title="x>Ruth', '<a title="x>Ruth']
+	])('normalises %o to %o like the Python port', (raw, expected) => {
+		expect(stripMarkup(raw)).toBe(expected);
 	});
 });

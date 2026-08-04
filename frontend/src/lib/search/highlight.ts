@@ -36,9 +36,28 @@ export const MAX_TOKENS = 12;
  */
 const TOKEN_RE = /[\p{L}\p{N}]+/gu;
 
+/**
+ * Tag-shaped runs, the port of `_MARKUP_RE` in `search/query.py` — see that comment for why
+ * each piece is there, in particular why a quoted run is consumed whole.
+ */
+const MARKUP_RE = /<\s*(?:\/?\s*[A-Za-z]|[!?])(?:"[^"]*"|'[^']*'|[^<>"'])*>/g;
+
+/**
+ * `query` with tag-shaped runs removed, the port of `query.without_markup`.
+ *
+ * See that docstring for why: markup is never what somebody is searching for, and left in it
+ * both contributes tag names as AND terms the server cannot satisfy and makes this file's
+ * `markAll` emphasise every letter "b" in a body it is handed.
+ */
+export function stripMarkup(query: string): string {
+	return query.replace(MARKUP_RE, ' ');
+}
+
 /** The words in `query`, lowercased and capped. The port of `query.tokens`. */
 export function terms(query: string): string[] {
-	return (query.match(TOKEN_RE) ?? []).map((token) => token.toLowerCase()).slice(0, MAX_TOKENS);
+	return (stripMarkup(query).match(TOKEN_RE) ?? [])
+		.map((token) => token.toLowerCase())
+		.slice(0, MAX_TOKENS);
 }
 
 /**

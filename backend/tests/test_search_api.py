@@ -398,6 +398,42 @@ def test_search_marks_are_integer_pairs_not_markup(client: TestClient, app_db: S
     assert "<b>hello</b>" in hit["snippet"]["text"]
 
 
+def test_search_wrapped_in_markup_finds_what_the_words_find(
+    client: TestClient, app_db: Session
+) -> None:
+    """A query pasted with formatting searches the words inside it, and says that it did.
+
+    The reported bug, end to end: `<b>blah</b>` tokenised to ["b", "blah", "b"], the implicit
+    AND demanded a standalone "b" no entry contains, and a memory holding the word was reported
+    missing — while typing it plainly found it.
+    """
+    mary, journal = _mary(app_db)
+    make_entry(app_db, journal, body="A day of blah and quiet.")
+    login_as(client, app_db, mary)
+
+    wrapped = _search(client, "<b>blah</b>").json()
+    plain = _search(client, "blah").json()
+
+    assert [hit["entry_id"] for hit in _hits(wrapped)] == [hit["entry_id"] for hit in _hits(plain)]
+    assert _hits(wrapped) != []
+    # The echoed query is what was searched, so the screen can name it instead of the markup.
+    assert wrapped["query"] == "blah"
+    # And the marks are the word, not every stray "b" the tag name used to match.
+    assert wrapped["groups"][0]["hits"][0]["snippet"]["marks"] == [[9, 13]]
+
+
+def test_search_markup_only_query_returns_empty_groups(client: TestClient, app_db: Session) -> None:
+    """Markup and nothing else is like punctuation and nothing else: nothing to search for."""
+    mary, journal = _mary(app_db)
+    make_entry(app_db, journal, body="A day of blah and quiet.")
+    login_as(client, app_db, mary)
+
+    body = _search(client, "<b></b>").json()
+
+    assert body["groups"] == []
+    assert body["query"] == ""
+
+
 def test_search_orphan_entry_row_is_never_returned(client: TestClient, app_db: Session) -> None:
     """A signed-in person with no journal at all gets a clean empty answer, not a 500 from a
     group lookup that assumed there was something to group."""

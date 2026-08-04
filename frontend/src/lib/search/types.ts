@@ -45,6 +45,11 @@ export interface SearchGroup {
  * reads this field is how the app stays honest about which one the reader is looking at.
  */
 export interface SearchResult {
+	/**
+	 * The query that was actually searched: trimmed, with tag-shaped runs stripped
+	 * (`stripMarkup`). Both sources set it the same way, so the screen can name the words it
+	 * really looked for rather than the ones it ignored. Empty on `EMPTY_RESULT`.
+	 */
 	readonly query: string;
 	readonly source: 'server' | 'device';
 	readonly groups: readonly SearchGroup[];

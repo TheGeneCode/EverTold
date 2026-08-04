@@ -122,10 +122,24 @@ describe('searchMirror', () => {
 		expect(result.truncated).toBe(false);
 	});
 
-	it.each(['   ', '', '!!! ...'])('returns the empty result for %p', (query) => {
+	it.each(['   ', '', '!!! ...', '<b></b>'])('returns the empty result for %p', (query) => {
 		expect(searchMirror([entry({ body: 'Ruth came to tea.' })], [MARY], query)).toEqual(
 			EMPTY_RESULT
 		);
+	});
+
+	it('searches a query wrapped in markup for the words inside it', () => {
+		// The device half of the reported bug. It failed differently from the server rather than
+		// not at all: `contains` is a substring test, so the stray "b" term matched inside "Ruth"
+		// and this path returned the hit the server denied — the same query, two answers,
+		// depending only on whether the network was there.
+		const result = searchMirror([entry({ body: 'Ruth came to tea.' })], [MARY], '<b>Ruth</b>');
+
+		expect(result.query).toBe('Ruth');
+		expect(result.groups.flatMap((group) => group.hits)).toHaveLength(1);
+		// The marks are the words, not the tags: "b" is no longer a term, so nothing emphasises
+		// the "b" hiding in another word.
+		expect(result.groups[0].hits[0].snippet.marks).toEqual([[0, 4]]);
 	});
 
 	it('matches on the title and marks it', () => {

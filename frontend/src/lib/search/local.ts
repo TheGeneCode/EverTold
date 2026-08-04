@@ -11,7 +11,7 @@
 import { cachedJournals } from '$lib/sync/journals';
 import { listAllEntries } from '$lib/sync/entries';
 import type { MirrorEntry, MirrorJournal } from '$lib/sync/db';
-import { makeSnippet, markAll, terms } from '$lib/search/highlight';
+import { makeSnippet, markAll, stripMarkup, terms } from '$lib/search/highlight';
 import { rank, type Candidate } from '$lib/search/ranking';
 import {
 	EMPTY_RESULT,
@@ -32,10 +32,14 @@ export function searchMirror(
 	journals: readonly MirrorJournal[],
 	query: string
 ): SearchResult {
-	const searchTerms = terms(query);
+	// Stripped before anything is compared, exactly where `service.search` strips it: the phrase
+	// LIKE below is this file's `_literal_pass`, and hunting the literal string `<b>blah</b>`
+	// while the terms had moved on to the word is the disagreement that split the two sources.
+	const searched = stripMarkup(query).trim();
+	const searchTerms = terms(searched);
 	if (searchTerms.length === 0) return EMPTY_RESULT;
 
-	const phrase = query.trim().toLowerCase();
+	const phrase = searched.toLowerCase();
 	// The whole typed phrase first, so "Ruth Ellen" marks as one span rather than two adjacent
 	// ones with a gap between them — the same ordering `service._build_hit` uses.
 	const highlightTerms = unique([phrase, ...searchTerms]);
@@ -95,7 +99,8 @@ export function searchMirror(
 		};
 	});
 
-	return { query, source: 'device', groups, truncated: ranked.length > MAX_HITS };
+	// `searched`, not `query`: the field means what was looked for, and the screen names it.
+	return { query: searched, source: 'device', groups, truncated: ranked.length > MAX_HITS };
 }
 
 /** Read the mirror and search it. The device-side half of `runSearch`. */

@@ -507,6 +507,14 @@ highlighter and ranker over the Dexie mirror, tagged `source: "device"`. `runSea
 the server first and falls back to the mirror on any failure except a 401; device results may
 be stale, because revoking a grant changes no entry's `rev`, and `source` is what says so.
 
+Both shells render the same screen. A Viewer gets a **Search** tab (`/search`); a Journaler
+gets a **Search** button in the header and a "Look for a story" field on My Journal, both
+landing on `/find` — the tab bar is already full, and a sixth tab would reflow the moment a
+grant appears. Searching happens when the form is submitted, not while somebody is typing.
+Tapping a result opens the reading view with `?q=` on the URL, which marks the same words in
+the story itself and scrolls the first one into view; a query that no longer matches leaves
+the page where it opened rather than jumping.
+
 ### Installing it (PWA)
 
 Evertold is installable, and on an elder's phone it is meant to be installed rather than

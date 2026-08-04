@@ -74,4 +74,19 @@ describe('the journaler tab bar', () => {
 		expect(await screen.findByTestId('tab-home')).toBeInTheDocument();
 		expect(screen.queryByTestId('tab-family')).toBeNull();
 	});
+
+	it('renders a header search link', async () => {
+		await seedJournaler(false);
+
+		mount(JournalerLayout, { props: { children } });
+
+		const search = await screen.findByTestId('journaler-search');
+		expect(search).toHaveAttribute('href', '/find');
+		// The tab bar itself is untouched — search lives in the header, not as a sixth tab.
+		expect(screen.getByTestId('tab-home')).toBeInTheDocument();
+		expect(screen.getByTestId('tab-write')).toBeInTheDocument();
+		expect(screen.getByTestId('tab-questions')).toBeInTheDocument();
+		expect(screen.getByTestId('tab-journal')).toBeInTheDocument();
+		expect(screen.queryByTestId('tab-search')).toBeNull();
+	});
 });

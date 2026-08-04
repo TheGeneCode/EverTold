@@ -25,6 +25,14 @@ if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.sho
 	};
 }
 
+// jsdom has no layout, so it ships no `scrollIntoView` at all — and `HighlightedBody` calls it on
+// the first `<mark>` whenever a reader arrives from a search. Without this the effect throws out
+// of band and the failure surfaces as an unhandled error rather than as an assertion. Where the
+// view actually lands is a real-browser question, so Playwright owns it; this only has to exist.
+if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
+	Element.prototype.scrollIntoView = function scrollIntoView(): void {};
+}
+
 // Components mounted by one test would otherwise still be in the document for the next one, and
 // `getByTestId` would throw on the duplicate rather than on the real defect.
 afterEach(() => {

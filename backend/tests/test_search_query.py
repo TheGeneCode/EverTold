@@ -2,12 +2,90 @@
 
 import pytest
 
-from evertold.search.query import MAX_TOKENS, match_expression, tokens
+from evertold.search.query import MAX_TOKENS, match_expression, tokens, without_markup
 
 
 def test_tokens_splits_on_punctuation() -> None:
     """Tokens are word characters only, lowercased."""
     assert tokens("mum's 60th - Ruth!") == ["mum", "s", "60th", "ruth"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("<b>blah</b>", " blah "),
+        ("<B>blah</B >", " blah "),
+        ("<span class='x'>Ruth</span>", " Ruth "),
+        ("one<br>two", "one two"),
+        # Not markup, and every character of it is what somebody typed.
+        ("born < 1940", "born < 1940"),
+        ("i <3 nan", "i <3 nan"),
+        ("5 > 3", "5 > 3"),
+        ("<b", "<b"),
+        ("Ruth", "Ruth"),
+        # Nested/doubled brackets: the inner "<b>" is the only run with a letter directly after
+        # a "<", so it alone is matched and removed; the outer "<" and ">" have no letter next
+        # to them and are not tag-shaped, so they survive.
+        ("<<b>>", "< >"),
+        # Whitespace on both sides of the tag name is still a tag.
+        ("< b >", " "),
+        # Unicode and astral characters inside a tag's content are consumed by `[^<>]*` like any
+        # other non-bracket character — the tag name itself is checked, not what follows it.
+        ("<b>café</b>", " café "),
+        ("<b>🎂</b>", " 🎂 "),
+        # A ">" inside a quoted attribute value does not end the tag. This is the reported bug
+        # reached through a second door: matching up to the first ">" would leave `b">blah`, and
+        # its "b" is the same spurious mandatory token as the original `<b>blah</b>`.
+        ('<a title="a>b">blah', " blah"),
+        ("<a title='a>b'>blah", " blah"),
+        # Comments, DOCTYPE, CDATA and processing instructions are markup too, so they go whole
+        # rather than tokenising into "x", "doctype" and friends.
+        ("<!-- x -->blah", " blah"),
+        ("<!DOCTYPE blah>", " "),
+        ("<?xml version='1.0'?>Ruth", " Ruth"),
+        # An unterminated quote is malformed past guessing, and a wrong guess would eat the words
+        # after it — so the run stays literal rather than being consumed to the end of the query.
+        ('<a title="x>Ruth', '<a title="x>Ruth'),
+    ],
+)
+def test_without_markup_drops_tags_and_keeps_everything_else(raw: str, expected: str) -> None:
+    """Tag-shaped runs become a space; arithmetic and half-typed brackets survive intact.
+
+    The table is copied into `highlight.test.ts` against `stripMarkup`, the TS port. Change one,
+    change both — a query the two normalise differently is the server and the device answering
+    the same search differently the moment a reader goes offline.
+    """
+    assert without_markup(raw) == expected
+
+
+def test_tokens_ignores_markup() -> None:
+    """The reported bug: tag names must not become AND terms no entry can satisfy.
+
+    Left in, `<b>blah</b>` tokenised to ["b", "blah", "b"], and the implicit AND then demanded a
+    standalone "b" — so an entry holding "blah" was reported missing while typing the word
+    plainly found it.
+    """
+    assert tokens("<b>blah</b>") == ["blah"]
+    assert match_expression("<b>blah</b>") == match_expression("blah")
+
+
+def test_tokens_ignores_markup_however_it_is_shaped() -> None:
+    """Every markup shape reduces to the words a person meant, not the tag around them.
+
+    Each of these is the reported bug reached by a different paste: an attribute value holding a
+    ">", a comment, a declaration. Left in, every one of them contributes a mandatory AND term
+    ("b", "x", "doctype") that no entry contains, and the memory is reported missing.
+    """
+    plain = match_expression("blah")
+    for raw in ('<a title="a>b">blah', "<!-- note -->blah", "<b><i>blah</i></b>"):
+        assert tokens(raw) == ["blah"], raw
+        assert match_expression(raw) == plain, raw
+
+
+def test_tokens_markup_only_query_has_nothing_to_search() -> None:
+    """Markup and nothing else is like punctuation and nothing else: no tokens, no MATCH."""
+    assert tokens("<b></b>") == []
+    assert match_expression("<i><br></i>") is None
 
 
 def test_tokens_caps_at_max() -> None:

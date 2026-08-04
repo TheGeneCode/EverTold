@@ -162,6 +162,17 @@ describe('the viewer shell', () => {
 
 		expect(await screen.findByTestId('viewer-back-to-own')).toHaveAttribute('href', '/home');
 	});
+
+	it('renders a search tab', async () => {
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const search = await screen.findByTestId('tab-search');
+		expect(search).toHaveAttribute('href', '/search');
+		// Same treatment as its siblings — a fourth tab must not read as a different kind of thing.
+		expect(search.className).toContain('min-h-touch-lg');
+	});
 });
 
 describe('the viewer reading view', () => {

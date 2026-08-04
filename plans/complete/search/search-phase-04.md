@@ -400,5 +400,7 @@ just build-web
 3. Back, search again → the previous query appears under "You looked for".
 4. As a Journaler: the header **Search** button and the field on My Journal both land on
    `/find`, the field carrying the typed words straight into results. The tab bar is unchanged.
-5. Type `<b>hi</b>` into the box — it renders as literal text in the empty state, never as
-   markup.
+5. Type `<b>hi</b>` into the box, wrapping a word one of your entries actually contains — the
+   tags are dropped, the box is rewritten to the bare word, and the same results come back as
+   typing the word plainly. Then type `<b>` alone: nothing to search for, and the empty state
+   names it as literal text, never as markup.

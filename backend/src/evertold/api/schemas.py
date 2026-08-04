@@ -585,6 +585,8 @@ class SearchOut(BaseModel):
     re-mirror. Server results are current; device results may not be, and the chip says so.
     """
 
+    #: What was actually searched: the query trimmed, with tag-shaped runs stripped. The screen
+    #: names this rather than the raw typing, so it never reports back words the search ignored.
     query: str
     source: Literal["server", "device"]
     groups: list[SearchGroupOut]

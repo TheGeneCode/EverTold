@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { entryBadge, entryHeading, entryPreview } from '$lib/journaler/entryDisplay';
@@ -11,6 +12,7 @@
 	let loading = $state(true);
 	let failed = $state(false);
 	let announcement = $state('');
+	let lookingFor = $state('');
 
 	const isTrash = $derived(page.url.searchParams.get('view') === 'trash');
 
@@ -50,6 +52,23 @@
 	function writtenOn(entry: MirrorEntry): string {
 		return strings.journal.writtenOn(new Date(entry.created_at).toLocaleDateString());
 	}
+
+	/**
+	 * The writer's real doorway into search: they are already on the screen that lists their
+	 * stories when they realise they cannot see the one they want.
+	 *
+	 * The words travel in the URL and `/find` runs them on arrival, so the field hands over a
+	 * result rather than a second empty box with the same words in it.
+	 */
+	async function find(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		const trimmed = lookingFor.trim();
+		if (trimmed === '') return;
+		// The destination *is* `resolve('/find')`; the lint rule only recognises the call when it
+		// is the whole argument, and a query string is the one thing `resolve` cannot carry.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		await goto(`${resolve('/find')}?q=${encodeURIComponent(trimmed)}`);
+	}
 </script>
 
 <svelte:head><title>{isTrash ? strings.titles.trash : strings.titles.journal}</title></svelte:head>
@@ -65,6 +84,24 @@
 <p class="sr-only" role="status" aria-live="polite" data-testid="journal-announcement">
 	{announcement}
 </p>
+
+{#if !isTrash}
+	<!-- Not in the trash view: nothing there is a story anybody is looking for yet. -->
+	<form class="mt-6 flex flex-col gap-2" onsubmit={find}>
+		<label class="text-lg" for="journal-search-field">{strings.search.journalFieldLabel}</label>
+		<input
+			id="journal-search-field"
+			type="search"
+			inputmode="search"
+			enterkeyhint="search"
+			autocomplete="off"
+			class="min-h-touch-lg w-full rounded-2xl border-2 border-neutral-400 px-4 text-xl"
+			placeholder={strings.search.placeholder}
+			bind:value={lookingFor}
+			data-testid="journal-search-field"
+		/>
+	</form>
+{/if}
 
 {#if loading}
 	<p class="mt-4" data-testid="journal-loading">{strings.errors.loading}</p>

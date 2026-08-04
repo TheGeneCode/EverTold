@@ -25,8 +25,14 @@ export function entryBadge(entry: Entry): EntryBadge {
 	return null;
 }
 
-/** The card's heading. An untitled entry is normal — the title is optional. */
-export function entryHeading(entry: Entry): string {
+/**
+ * The card's heading. An untitled entry is normal — the title is optional.
+ *
+ * Typed to the fields it reads rather than to `Entry` so a `SearchHit` — the same memory seen
+ * through the search API's narrower shape — satisfies it directly. An adapter would be a second
+ * place for "what an untitled story is called" to drift.
+ */
+export function entryHeading(entry: Pick<Entry, 'title'>): string {
 	const title = entry.title?.trim();
 	return title && title.length > 0 ? title : strings.journal.untitled;
 }
@@ -47,8 +53,13 @@ export function entryPreview(entry: Entry, maxLength = 120): string {
  * Lives here rather than in either read page because both the Journaler's and the Viewer's
  * reading views show it, and a memory date that reads one way to the writer and another way
  * to their family would be its own small betrayal of §13's truth-telling rule.
+ *
+ * Typed to the four date fields for the same reason `entryHeading` is: a search hit carries
+ * them and nothing else, and must date a memory identically to the reading view.
  */
-export function memoryDateSummary(entry: Entry): string {
+export function memoryDateSummary(
+	entry: Pick<Entry, 'occurred_precision' | 'occurred_start' | 'occurred_end' | 'era_label'>
+): string {
 	const { occurred_precision, occurred_start, occurred_end, era_label } = entry;
 	if (occurred_precision === 'era' && era_label) return strings.memoryDate.summaryEra(era_label);
 	if (occurred_precision === 'exact' && occurred_start)

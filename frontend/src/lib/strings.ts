@@ -28,7 +28,8 @@ export const strings = {
 		conflict: 'Two versions — Evertold',
 		feed: 'From your family — Evertold',
 		viewerJournal: 'Their journal — Evertold',
-		ask: 'Ask a question — Evertold'
+		ask: 'Ask a question — Evertold',
+		search: 'Search — Evertold'
 	},
 	health: {
 		loading: 'Checking the connection…',
@@ -262,6 +263,37 @@ export const strings = {
 		// §13: says what is true rather than hiding it. Shown only when the shell could not
 		// reach the server, never as a permanent banner.
 		offlineNote: 'Showing what is saved on this device.'
+	},
+	search: {
+		title: 'Search — Evertold',
+		heading: 'Find a story',
+		// §18: the placeholder teaches what search is for. A person's name is the example
+		// because it is the thing families actually look for, and the thing stemming would
+		// otherwise be least reliable at.
+		placeholder: 'A name, a place, a few words…',
+		label: 'What are you looking for?',
+		submit: 'Search',
+		clear: 'Clear',
+		searching: 'Looking…',
+		// The idle state, before anything has been typed.
+		idleHint: 'Type a name or a few words and we will find the stories that mention them.',
+		recentHeading: 'You looked for',
+		recentClear: 'Forget these',
+		resultCount: (count: number) => (count === 1 ? '1 story' : `${count} stories`),
+		groupHeading: (name: string) => `In ${name}'s journal`,
+		// §13 and §18 together: says what happened, then what to try — and suggests the thing
+		// most likely to work, which is a person's name.
+		noResults: (query: string) => `Nothing here mentions “${query}”.`,
+		noResultsHint: 'Try a person’s name, or fewer words.',
+		// The status chip. Never an error dialog (§13) — device results are results.
+		sourceDevice: 'Showing what is saved on this device.',
+		truncated: 'Showing the first 50. Try a few more words to narrow it down.',
+		// On a Journaler's own results only; a Viewer never sees a draft.
+		badgeDraft: 'Not shared yet',
+		open: 'Read this',
+		// The Journaler's entry points.
+		journalerAction: 'Search',
+		journalFieldLabel: 'Look for a story'
 	},
 	home: {
 		questionHeading: "Today's question",
