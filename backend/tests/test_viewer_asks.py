@@ -327,9 +327,7 @@ def test_asks_listing_hides_the_answer_after_a_grant_is_revoked(
     assert client.get("/api/asks").json()[0]["answered"] is False
 
 
-def test_asks_listing_excludes_other_peoples_questions(
-    client: TestClient, app_db: Session
-) -> None:
+def test_asks_listing_excludes_other_peoples_questions(client: TestClient, app_db: Session) -> None:
     fam = _family(app_db)
     make_grant(app_db, _journal(app_db, fam.journal_id), fam.eve, role=GrantRole.viewer)
     login_as(client, app_db, fam.eve)
@@ -611,9 +609,7 @@ def test_asks_listing_breaks_created_at_ties_by_id_descending(
 
     items = client.get("/api/asks").json()
 
-    assert [item["id"] for item in items] == sorted(
-        [first["id"], second["id"]], reverse=True
-    )
+    assert [item["id"] for item in items] == sorted([first["id"], second["id"]], reverse=True)
 
 
 def test_asks_listing_ignores_a_forged_cross_journal_answer(

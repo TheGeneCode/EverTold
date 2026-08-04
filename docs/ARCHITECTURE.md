@@ -344,6 +344,11 @@ reading view with `?q=` appended rather than an offset, and `$lib/components/Hig
 re-finds those words in the body that is actually on screen — right even when the story was
 edited between the search and the tap — then scrolls the first match into view.
 
+**Maintenance:** `evertold.search.maintenance` (`check_integrity`, `rebuild_index`) re-derives
+`entry_fts` from `entry` via FTS5's own `rebuild` command, for the moments the triggers cannot
+have run — a restore from backup, or a future migration that rewrites `entry` directly. Run it
+with `just rebuild-index`; the phase-12 restore drill runs it as a matter of course.
+
 ## Export / import
 
 - **Export:** zip with `manifest.json` (schema version, journal, counts), one canonical

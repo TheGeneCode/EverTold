@@ -73,9 +73,7 @@ def _journal(session: Session, journal_id: str) -> Journal:
 
 def _authored_prompt(session: Session, fam: Family, *, author: Person) -> str:
     """A custom prompt in Mary's journal, authored by `author` — the thing an answer answers."""
-    prompt = make_prompt(
-        session, _journal(session, fam.journal_id), author_person_id=author.id
-    )
+    prompt = make_prompt(session, _journal(session, fam.journal_id), author_person_id=author.id)
     return prompt.id
 
 
@@ -109,9 +107,7 @@ def _answer(
 def _rows_for(session: Session, person_id: str) -> list[Notification]:
     session.expire_all()
     return list(
-        session.execute(
-            select(Notification).where(Notification.person_id == person_id)
-        ).scalars()
+        session.execute(select(Notification).where(Notification.person_id == person_id)).scalars()
     )
 
 
@@ -155,9 +151,7 @@ def test_private_answer_never_reaches_the_asker(client: TestClient, app_db: Sess
     assert "the-secret-answer-title" not in response.text
 
 
-def test_custom_share_excluding_the_asker_is_silent(
-    client: TestClient, app_db: Session
-) -> None:
+def test_custom_share_excluding_the_asker_is_silent(client: TestClient, app_db: Session) -> None:
     fam = _family(app_db)
     make_grant(app_db, _journal(app_db, fam.journal_id), fam.eve, role=GrantRole.viewer)
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
@@ -184,9 +178,7 @@ def test_widening_visibility_later_delivers_it(client: TestClient, app_db: Sessi
     login_as(client, app_db, fam.ruth)
     assert client.get("/api/notifications").json() == []
 
-    journals_service.set_visibility(
-        app_db, fam.mary.id, entry.id, visibility=Visibility.standing
-    )
+    journals_service.set_visibility(app_db, fam.mary.id, entry.id, visibility=Visibility.standing)
 
     items = client.get("/api/notifications").json()
     assert len(items) == 1
@@ -200,9 +192,7 @@ def test_narrowing_visibility_later_withdraws_it(client: TestClient, app_db: Ses
     login_as(client, app_db, fam.ruth)
     assert len(client.get("/api/notifications").json()) == 1
 
-    journals_service.set_visibility(
-        app_db, fam.mary.id, entry.id, visibility=Visibility.private
-    )
+    journals_service.set_visibility(app_db, fam.mary.id, entry.id, visibility=Visibility.private)
 
     assert client.get("/api/notifications").json() == []
 
@@ -250,18 +240,12 @@ def test_double_publish_produces_one_notification(client: TestClient, app_db: Se
     assert len(_rows_for(app_db, fam.ruth.id)) == 1
 
 
-def test_narrow_then_rewiden_produces_one_notification(
-    client: TestClient, app_db: Session
-) -> None:
+def test_narrow_then_rewiden_produces_one_notification(client: TestClient, app_db: Session) -> None:
     fam = _family(app_db)
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     entry = _answer(app_db, fam, prompt_id, visibility=Visibility.standing)
-    journals_service.set_visibility(
-        app_db, fam.mary.id, entry.id, visibility=Visibility.private
-    )
-    journals_service.set_visibility(
-        app_db, fam.mary.id, entry.id, visibility=Visibility.standing
-    )
+    journals_service.set_visibility(app_db, fam.mary.id, entry.id, visibility=Visibility.private)
+    journals_service.set_visibility(app_db, fam.mary.id, entry.id, visibility=Visibility.standing)
 
     assert len(_rows_for(app_db, fam.ruth.id)) == 1
     login_as(client, app_db, fam.ruth)
@@ -293,9 +277,7 @@ def test_reservoir_answer_notifies_nobody(client: TestClient, app_db: Session) -
     )
     _answer(app_db, fam, drawn.id)
 
-    assert (
-        app_db.execute(select(sa.func.count()).select_from(Notification)).scalar_one() == 0
-    )
+    assert app_db.execute(select(sa.func.count()).select_from(Notification)).scalar_one() == 0
 
 
 def test_draft_answer_notifies_nobody_yet(client: TestClient, app_db: Session) -> None:
@@ -303,9 +285,7 @@ def test_draft_answer_notifies_nobody_yet(client: TestClient, app_db: Session) -
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     _answer(app_db, fam, prompt_id, publish=False)  # never published — no hook is reached
 
-    assert (
-        app_db.execute(select(sa.func.count()).select_from(Notification)).scalar_one() == 0
-    )
+    assert app_db.execute(select(sa.func.count()).select_from(Notification)).scalar_one() == 0
 
 
 # --- Read state -------------------------------------------------------------------------
@@ -324,9 +304,7 @@ def test_mark_read(client: TestClient, app_db: Session) -> None:
     assert client.get("/api/notifications").json()[0]["read_at"] is not None
 
 
-def test_mark_read_on_someone_elses_id_is_a_no_op(
-    client: TestClient, app_db: Session
-) -> None:
+def test_mark_read_on_someone_elses_id_is_a_no_op(client: TestClient, app_db: Session) -> None:
     fam = _family(app_db)
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     _answer(app_db, fam, prompt_id)

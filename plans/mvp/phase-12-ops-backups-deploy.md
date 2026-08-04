@@ -1,5 +1,17 @@
 # Phase 12 — Ops, backups & NAS deployment
 
+## Notes for future plans (from search-phase-05 as built)
+
+- **The FTS rebuild this phase's restore drill needs already exists**: `just rebuild-index`
+  (runs `uv run python -m evertold.search.maintenance`, which wraps
+  `evertold.search.maintenance.check_integrity` / `rebuild_index`). It checks, rebuilds via
+  FTS5's own `'rebuild'` command, checks again, and exits non-zero if the post-rebuild check
+  still fails — wire the drill script to that exit code rather than re-deriving the check.
+- **`check_integrity` requires FTS5's `rank=1` argument, not `rank=0`** — `rank=0` only
+  validates the b-tree's internal structure and silently passes on real content drift; `rank=1`
+  is what actually compares the index against `entry`. If the drill reimplements this check
+  rather than calling the module, keep `rank=1`.
+
 Builds on Phase 1 (can start any time after it; must land before real family data).
 Paste into `/plan-feature`:
 

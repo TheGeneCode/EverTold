@@ -80,6 +80,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just icons` | Regenerate the PWA icons from `frontend/static/icons/icon.svg` (output is committed) |
 | `just migrate` | Apply Alembic migrations (`alembic upgrade head`) |
 | `just revision "message"` | Create a new migration revision |
+| `just rebuild-index` | Rebuild the full-text search index from `entry` (run after restoring from backup) |
 | `just smoke` | Build the image, start compose, assert `/api/health` reports WAL, tear down (needs Docker) |
 | `just check` | Pre-commit gate: lint + tests, both stacks (extended in later phases) |
 

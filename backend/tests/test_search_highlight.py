@@ -162,7 +162,7 @@ def test_to_utf16_leaves_ascii_marks_alone() -> None:
 
 
 def test_to_utf16_leaves_bmp_non_ascii_marks_alone() -> None:
-    """"é" is non-ASCII but still one UTF-16 unit; only astral characters shift anything."""
+    """ "é" is non-ASCII but still one UTF-16 unit; only astral characters shift anything."""
     text = "café Ruth"
     assert to_utf16(text, mark_all(text, ["ruth"])) == ((5, 9),)
 

@@ -47,6 +47,12 @@ migrate:
 revision message:
     cd backend && uv run alembic revision -m "{{message}}"
 
+# Rebuild the full-text search index from `entry`. Run this after restoring the database
+# from a backup — the FTS triggers cannot have fired for rows a restore wrote directly.
+# Safe to run at any time; it only ever rewrites `entry_fts`, never an entry.
+rebuild-index:
+    cd backend && uv run python -m evertold.search.maintenance
+
 # Run the SPA dev server (Vite, proxies /api to :8000)
 dev-web:
     cd frontend && npm run dev

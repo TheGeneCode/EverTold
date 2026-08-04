@@ -648,9 +648,7 @@ def compose_viewer_prompt(
     """
     _require_reader(session, person_id, journal_id)
     if is_fanout(text):
-        raise ConflictStateError(
-            "That question asks about each person — ask about one at a time."
-        )
+        raise ConflictStateError("That question asks about each person — ask about one at a time.")
     if about_entry_id is not None:
         entry = get_entry(session, person_id, about_entry_id)
         if entry.journal_id != journal_id:

@@ -71,6 +71,14 @@ test('every journaler screen passes axe', async ({ browser, page }) => {
 		await expect(app.getByTestId('journal-entry')).toHaveCount(1);
 		expect(await scan(app), 'journal (one entry)').toEqual([]);
 
+		// A query already run, so the results, the group heading, and the <mark> elements
+		// are all in the DOM when axe runs — an empty search box would scan almost nothing.
+		await app.goto('/find');
+		await app.getByTestId('search-input').fill('afternoon');
+		await app.getByTestId('search-submit').click();
+		await expect(app.getByTestId('search-hit')).toHaveCount(1);
+		expect(await scan(app), 'find (journaler search results)').toEqual([]);
+
 		await app.getByRole('link', { name: strings.journal.open }).click();
 		await expect(app.getByTestId('entry-read')).toBeVisible();
 		expect(await scan(app), 'entry read view').toEqual([]);
@@ -175,6 +183,14 @@ test('every viewer screen passes axe', async ({ browser, page }) => {
 		await app.getByTestId('tab-ask').click();
 		await expect(app.getByTestId('asks-list')).toBeVisible();
 		expect(await scan(app), 'ask (questions asked)').toEqual([]);
+
+		// A query already run, so the results, the group heading, and the <mark> elements are
+		// all in the DOM when axe runs — an empty search box would scan almost nothing.
+		await app.goto('/search');
+		await app.getByTestId('search-input').fill('bread');
+		await app.getByTestId('search-submit').click();
+		await expect(app.getByTestId('search-hit')).toHaveCount(1);
+		expect(await scan(app), 'search (viewer search results)').toEqual([]);
 
 		// A <dialog> is where focus-trap and labelling failures actually live, so it is scanned
 		// open rather than closed — closed it is markup nobody can reach.

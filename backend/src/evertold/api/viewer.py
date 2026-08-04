@@ -52,8 +52,7 @@ def list_asks(current: CurrentPersonDep, db: DbDep) -> list[AskOut]:
 def list_notifications(current: CurrentPersonDep, db: DbDep) -> list[NotificationOut]:
     """What the bell shows. Only notifications whose entry the caller may still read."""
     return [
-        NotificationOut.from_view(view)
-        for view in notifications.list_for(db, current.person.id)
+        NotificationOut.from_view(view) for view in notifications.list_for(db, current.person.id)
     ]
 
 
