@@ -1,3 +1,17 @@
+## Notes for future plans (from phase 5)
+
+- `key_of(member, record)` in `evertold.importer.reader` covers all nine `DATA_MEMBERS`, not
+  just the seven with a plain `id`: `data/grants.json` and `data/audience_members.json` return
+  a composite key (`journal_id:person_id` / `audience_id:person_id`) via
+  `_COMPOSITE_KEYS`. Use `key_of` rather than reaching for `record["id"]` directly when
+  matching archive records against local rows — those two members don't have one.
+- `Archive.instance_id` / `Archive.journal_id` are already validated non-empty strings by the
+  time phase 5 hands back an `Archive` — no need to re-check them before the rev-vs-updated_at
+  branch this phase's Approach section describes.
+- `read_archive` never writes to disk and raises only `ArchiveError` (mapped to 400 in
+  `main.py`). Phase 6 code that calls it can treat any failure there as "reject the upload",
+  with no cleanup step needed on the caller's side.
+
 # Plan: Export & Import — Phase 6: Import plan (dry run)
 
 ## Phase Context
