@@ -76,7 +76,7 @@
 	}
 </script>
 
-<header class="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4 py-2">
+<header class="no-print mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4 py-2">
 	<!-- One journal is the ordinary case, and an empty or single-option control is clutter a
 		 reader has to think about (§19), so the switcher exists only when there is a choice. -->
 	{#if journals.length > 1}
@@ -124,7 +124,7 @@
 	 viewport; `pb-40` on <main> reserves room so content never hides behind it. The bottom
 	 inset keeps both clear of the iPhone home indicator (app.html sets viewport-fit=cover). -->
 <div
-	class="fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
+	class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
 >
 	{#if help}
 		<div

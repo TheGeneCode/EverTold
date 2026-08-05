@@ -164,6 +164,16 @@
 			{/if}
 		</section>
 
+		<section class="mt-6">
+			<a
+				class="mt-2 inline-flex min-h-touch items-center underline"
+				href={resolve('/export')}
+				data-testid="settings-export-link"
+			>
+				{strings.exportArchive.settingsLink}
+			</a>
+		</section>
+
 		<button
 			type="button"
 			class="mt-8 min-h-touch w-full rounded-xl border border-neutral-400"

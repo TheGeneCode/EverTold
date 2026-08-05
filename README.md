@@ -526,7 +526,16 @@ see, and nothing more:
 | `GET` | `/api/journals/{journal_id}/export` | Any signed-in person | A `.zip` of that journal, optionally narrowed |
 | `GET` | `/api/entries/{entry_id}/export` | Any signed-in person | A `.zip` of one memory, same format |
 
-The Steward's own copy of this lives at `/admin/journals/{id}/export` and arrives in phase 8.
+The Steward's own copy of this lives at `/admin/journals/{id}/export`, plus a personal one at
+`/export` (linked from Settings) for the Journaler themselves, and one Print/Save-as-file pair
+on every reading screen for a single memory — see [Import API](#import-api) and
+[the print keepsake](#the-print-keepsake) below. **A Steward exporting a journal they hold no
+`Grant` on gets zero entries**, even though the manifest's `includes_drafts`/`includes_trash`
+flags read `true` for them: `visible_entry_filter` has no Steward branch on purpose (drafts and
+private entries stay journaler-only), so the admin export screen's "this file includes drafts
+and anything in the trash" note is only a promise about those flags, not about what is actually
+in `data/entries.json`. There is currently no UI path for a Steward to grant themselves reading
+access to someone else's journal.
 
 Query parameters on the journal route (all optional; **any** of them makes the archive a
 `selection` rather than a whole `journal` — there is no `scope=` parameter, since a `scope`
@@ -558,6 +567,45 @@ curl -s -b evertold_session=dev-steward-token \
 unzip -l evertold-mary-2026-08-04.zip
 # manifest.json, journal.md, then data/*.json in FK-safe load order
 ```
+
+### Import API
+
+Steward-only, and always a dry-run before it writes anything:
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `POST` | `/api/admin/import/preview` | Steward | Multipart `file` upload → a plan: per-collection new/updated/identical/conflict counts, a conflicts list (each with a plain-language reason), and one row per archive person with a suggested match/action |
+| `POST` | `/api/admin/import/apply` | Steward | Multipart `file` **and** a `decisions` form field (a JSON array, not a JSON body — the request is already multipart for the file) → what actually got written |
+
+Apply always re-reads and re-plans the uploaded bytes itself rather than trusting whatever
+`/preview` returned — "the diff the Steward saw is the diff that ran" is a property of the
+code, not a promise about it. For each archive person the Steward chooses **map** (this is
+someone already here), **create** (add them as new, unclaimed), or **skip** (drop them and
+everything only they hold) — with an optional "let them read this journal again" tick that
+inserts a grant only when checked, never automatically. A person matched `by_name` (same
+display name, different id — the ordinary case restoring onto a fresh instance) always starts
+with that tick unticked, even if they already hold an identical grant locally: there is no
+signal today that distinguishes "no grant yet" from "already has one" for a name match, only
+for an exact id match. Re-submitting the same archive, or re-ticking a grant someone already
+holds, is a no-op rather than an error.
+
+A conflicting `entries`/`prompts`/`life_facts` row is never overwritten: the archive's version
+is kept as a `private`, `draft` **conflict copy** beside the local one (`journals/service.py`'s
+`create_conflict_copy` — the same mechanism the sync engine uses for an offline write race), so
+it is reachable by the Journaler alone. This means importing over a *trashed* (not truly
+absent) entry never restores it into a Viewer's feed, only into the Journaler's own `/journal`
+as a new draft — a genuine fresh-instance restore, where the row is truly gone rather than
+merely trashed, is the only case that reproduces the archive's original sharing untouched.
+
+### The print keepsake
+
+Every reading screen — the Journaler's own and a Viewer's — carries two actions below the
+story: **Print this memory** (`window.print()`) and **Save this memory as a file** (the
+single-entry export above). A `@media print` stylesheet (`frontend/src/routes/layout.css`)
+hides everything but the memory itself — the tab bar, the header, and both of those buttons —
+and sets the story in a serif, generously-sized typeface with the question that sparked it (if
+any) and the memory date as quiet context above the body. Nothing about it needs a server round
+trip beyond the one that already loaded the story.
 
 ### Installing it (PWA)
 
@@ -627,6 +675,8 @@ The Steward does everything from the browser; no one else sees these pages.
 | `/admin/audiences` | Groups, and who sees new stories by default. |
 | `/admin/journals/[id]/prompts` | One journal's questions and cadence: the whole pile in every state, a box to add your own, up/down and Retire on the ones the family wrote, and how often to ask. Reached from that person's page. |
 | `/admin/journals/[id]/facts` | One journal's life details, and the inbox for a Viewer's suggestions. Confirm or Decline a suggestion; add, change, or remove the confirmed ones. Also reached from that person's page. |
+| `/admin/journals/[id]/export` | Download one journal's archive, with the optional year-range/era filter. Reached from that journaler's row on `/admin`. |
+| `/admin/import` | Upload an archive, review the plan (counts, conflicts, one row per archive person), then apply it. |
 | `/admin/install` | How to put Evertold on the elder's phone, per platform. Written as instructions to give, not to follow. |
 
 **Life details and suggestions.** A journal's life facts — birth year, hometown, spouse,
@@ -687,6 +737,7 @@ claiming a link ends there, and at first load the claimer was still signed out.
 | `/journal` | My Journal: every story newest-written first, each with its badge. `?view=trash` shows the trash instead. |
 | `/entries/[id]` | One story, read as written — paragraph breaks intact — with the way to change it, and, well away from it, the way to move it to the trash. |
 | `/about` | About you: five gentle questions about the writer's own life, one card at a time, and a read-back of what is already known. Reached from the settings sheet, not the tab bar. Fully offline — answers go to the mirror and the outbox before any network call. |
+| `/export` | Download my journal: one primary action, plus an optional year-range/era filter. Reached from the settings sheet. |
 
 **About you.** The questions that get asked are only as good as what the app knows, so the
 writer can fill that in themselves: *When were you born? Where did you grow up? Who did you
@@ -770,7 +821,7 @@ and the same Larger-text preference.
 |---|---|
 | `/feed` | Home: what the family has written, newest first, as sentences ("Mary wrote: The wedding") rather than rows. Unread ones carry a **New** chip and the heading carries the count. |
 | `/journals/[id]` | One person's journal end to end, each story with its memory date. |
-| `/read/[id]` | One story, read as written — paragraph breaks intact — with the question that sparked it as quiet context above the title. Its one action is asking a follow-up, in place: tap **Ask ⟨name⟩ about this**, type, Send — no navigation. |
+| `/read/[id]` | One story, read as written — paragraph breaks intact — with the question that sparked it as quiet context above the title. Its one action is asking a follow-up, in place: tap **Ask ⟨name⟩ about this**, type, Send — no navigation. Also carries the print keepsake's Print/Save-as-file actions (see [The print keepsake](#the-print-keepsake)). |
 | `/ask` | Ask a question, free-standing or about one story (`?about=<entry id>`), above **Questions you have asked** — each with what became of it, and a link to the answer when there is one to read. |
 
 Every screen in the group carries the **What is new** bell in its header: the questions this

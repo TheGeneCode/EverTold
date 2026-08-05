@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
+	import { downloadArchive, entryExportUrl } from '$lib/api/export';
 	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorEntry } from '$lib/sync/db';
@@ -69,16 +70,28 @@
 		await askQuestion(current.journal_id, person, text, current.id);
 		sent = true;
 	}
+
+	let exportError = $state('');
+
+	async function saveAsFile(): Promise<void> {
+		if (entry === null) return;
+		exportError = '';
+		try {
+			await downloadArchive(entryExportUrl(entry.id), 'memory.zip');
+		} catch {
+			exportError = strings.errors.generic;
+		}
+	}
 </script>
 
 <svelte:head><title>{strings.titles.entry}</title></svelte:head>
 
 {#if entry}
-	<article class="mt-4" data-testid="viewer-entry-read">
+	<article class="mt-4" data-print="entry" data-testid="viewer-entry-read">
 		<!-- The question that sparked it, as quiet context above the title: a memory reads
 			 differently when you can see what was asked. Absent entirely when nothing sparked it. -->
 		{#if entry.answered_prompt_text}
-			<p class="text-neutral-600" data-testid="viewer-entry-sparked">
+			<p class="text-neutral-600" data-print="question" data-testid="viewer-entry-sparked">
 				{strings.viewer.readSparkedBy}
 				<span class="italic">{entry.answered_prompt_text}</span>
 			</p>
@@ -87,16 +100,44 @@
 		<h1 class="mt-1 text-2xl font-semibold">{entryHeading(entry)}</h1>
 
 		{#if occurred}
-			<p class="mt-1 text-neutral-600" data-testid="viewer-entry-occurred">{occurred}</p>
+			<p class="mt-1 text-neutral-600" data-print="date" data-testid="viewer-entry-occurred">
+				{occurred}
+			</p>
 		{/if}
 
-		<HighlightedBody text={entry.body} query={q} testId="viewer-entry-body" />
+		<div data-print="body">
+			<HighlightedBody text={entry.body} query={q} testId="viewer-entry-body" />
+		</div>
+
+		<!-- The print keepsake actions: printing the page as-is, or saving this one memory as
+			 its own file. Both no-print — neither belongs on the paper it produces. -->
+		<div class="no-print mt-6 flex flex-col gap-3">
+			<button
+				type="button"
+				class="min-h-touch w-full rounded-xl border border-neutral-400"
+				onclick={() => window.print()}
+				data-testid="entry-print"
+			>
+				{strings.exportArchive.entryPrint}
+			</button>
+			<button
+				type="button"
+				class="min-h-touch w-full rounded-xl border border-neutral-400"
+				onclick={saveAsFile}
+				data-testid="entry-export"
+			>
+				{strings.exportArchive.entrySave}
+			</button>
+			{#if exportError}
+				<p class="text-neutral-700" role="status">{exportError}</p>
+			{/if}
+		</div>
 
 		{#if canAsk}
 			<!-- A disclosure rather than a link: the question is about the story that is on screen,
 				 so leaving the story to ask it would be the app losing the reader's place. -->
 			{#if asking}
-				<section class="mt-8" data-testid="viewer-followup-section">
+				<section class="no-print mt-8" data-testid="viewer-followup-section">
 					<PromptComposer
 						onsubmit={ask}
 						context={null}
@@ -116,7 +157,7 @@
 			{:else}
 				<button
 					type="button"
-					class="mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
+					class="no-print mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
 					onclick={() => (asking = true)}
 					data-testid="viewer-entry-ask"
 				>

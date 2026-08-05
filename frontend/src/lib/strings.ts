@@ -29,7 +29,10 @@ export const strings = {
 		feed: 'From your family — Evertold',
 		viewerJournal: 'Their journal — Evertold',
 		ask: 'Ask a question — Evertold',
-		search: 'Search — Evertold'
+		search: 'Search — Evertold',
+		export: 'Download my journal — Evertold',
+		adminExport: 'Export a journal — Evertold',
+		adminImport: 'Import an archive — Evertold'
 	},
 	health: {
 		loading: 'Checking the connection…',
@@ -624,5 +627,69 @@ export const strings = {
 		secondVersionSuffix: (title: string) => `${title} (second version)`,
 		back: 'Back to My Journal',
 		none: 'Nothing needs a look right now.'
+	},
+	// The Journaler's own download (settings + `/export`) and the Steward's version of the same
+	// action on `/admin/journals/[id]/export`. One vocabulary for both — only the Steward's
+	// screen adds the drafts-and-trash note, since only they can see those.
+	exportArchive: {
+		settingsLink: 'Download my journal',
+		action: 'Download my journal',
+		explain: 'This makes one file with every memory in it. Keep it somewhere safe.',
+		partHeading: 'Just part of it',
+		partExplain: 'Choose a year range or a time of life. Leave both blank for everything.',
+		eraFilterLabel: 'A time of their life (optional)',
+		working: 'Preparing your file…',
+		done: 'Downloaded. Keep it somewhere safe.',
+		adminHeading: (journaler: string) => `${journaler}'s journal`,
+		adminNote: 'This file includes drafts and anything in the trash.',
+		// The print-keepsake actions under a single memory (both reading views).
+		entryPrint: 'Print this memory',
+		entrySave: 'Save this memory as a file'
+	},
+	// The Steward's import screen (`/admin/import`). Three stages, no modals: choose a file,
+	// review what it would do, then confirm. Vocabulary matches `exportArchive` on purpose —
+	// an import is just an export read back in.
+	importArchive: {
+		title: 'Import an archive',
+		intro:
+			"Bring back memories from a file exported by Evertold — a backup, or someone else's copy of this family's journal.",
+		chooseFile: 'Choose a file',
+		chooseFileHint: 'A .zip file downloaded from Evertold',
+		previewWorking: 'Reading the file…',
+		countsHeading: 'What this would do',
+		conflictsHeading: 'Where the two disagree',
+		conflictsIntro: "Nothing is overwritten — we'll keep both versions of these.",
+		peopleHeading: 'Choose what to bring back',
+		peopleIntro: 'For each person in the file, say whether they are already someone here.',
+		personActionLabel: 'What should happen to them?',
+		actionMap: 'This is someone already here',
+		actionCreate: 'Add as someone new',
+		actionSkip: 'Leave them out',
+		localPersonLabel: 'Who is this?',
+		localPersonPlaceholder: 'Choose who…',
+		restoreGrantLabel: 'Let them read this journal again',
+		submit: 'Import',
+		submitWorking: 'Importing…',
+		nothingToDo: 'Nothing to import — everything in this file is already here.',
+		resultHeading: 'Done',
+		resultConflictCopies: (count: number) =>
+			count === 1
+				? '1 story was kept as a second version — nothing was lost.'
+				: `${count} stories were kept as second versions — nothing was lost.`,
+		resultLink: 'Take a look',
+		summaryAllIdentical: 'Everything in this file is already here.',
+		summaryNew: (count: number) => `${count} new ${count === 1 ? 'memory' : 'memories'}`,
+		summaryUpdated: (count: number) => `${count} updated`,
+		summaryAlreadyHere: (count: number) => `${count} already here`,
+		summaryNeedsDecision: (count: number) =>
+			`${count} ${count === 1 ? 'needs' : 'need'} your decision`,
+		matchById: 'Already here',
+		matchByName: 'Someone here has this name',
+		matchAmbiguous: 'More than one person here has this name',
+		matchNone: 'New — nobody here yet',
+		problemJournalerSkipped: (name: string) =>
+			`${name} can't be left out — they write this journal.`,
+		problemMapNeedsTarget: 'Choose who each "already here" person is before importing.',
+		problemDuplicateMap: "Two people in this file can't be matched to the same person here."
 	}
 } as const;

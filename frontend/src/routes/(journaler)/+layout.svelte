@@ -49,7 +49,7 @@
 	}
 </script>
 
-<header class="mx-auto flex w-full max-w-2xl items-center justify-end gap-3 px-4 py-2">
+<header class="no-print mx-auto flex w-full max-w-2xl items-center justify-end gap-3 px-4 py-2">
 	<!-- Search lives here rather than in the tab bar. The bar already carries four tabs and a
 		 conditional fifth (Family); a sixth would put five-and-a-bit tabs on a 375px screen and
 		 would reflow the moment a grant appears, which §8 budgets against and §10 forbids. The
@@ -80,7 +80,7 @@
 	 viewport; `pb-40` on <main> reserves room so content never hides behind it. The bottom
 	 inset keeps both clear of the iPhone home indicator (app.html sets viewport-fit=cover). -->
 <div
-	class="fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
+	class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
 >
 	{#if help}
 		<div

@@ -220,7 +220,7 @@ describe('the viewer reading view', () => {
 		expect(screen.queryByTestId('viewer-entry-sparked')).toBeNull();
 	});
 
-	it('offers exactly one primary action, and none of the writer’s controls', async () => {
+	it('offers one primary action plus the print keepsake, and none of the writer’s controls', async () => {
 		await seedEntry({ title: 'The wedding' });
 
 		mount(ReadingView);
@@ -232,8 +232,14 @@ describe('the viewer reading view', () => {
 		// A Viewer owns none of these, so they must not exist to be mis-tapped.
 		expect(screen.queryByTestId('entry-edit-link')).toBeNull();
 		expect(screen.queryByTestId('entry-trash')).toBeNull();
-		// Asking is the only button on the screen, and until it is tapped there is no form either.
-		expect(screen.queryAllByRole('button')).toEqual([ask]);
+		// Asking, printing and saving a keepsake are the only buttons on the screen — the
+		// latter two are `no-print` (invisible on the paper they produce), not absent here;
+		// jsdom does not evaluate `@media print`, so this only pins their existence and order.
+		expect(screen.queryAllByRole('button')).toEqual([
+			await screen.findByTestId('entry-print'),
+			await screen.findByTestId('entry-export'),
+			ask
+		]);
 		expect(screen.queryByTestId('viewer-followup')).toBeNull();
 	});
 

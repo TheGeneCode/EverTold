@@ -34,3 +34,48 @@
 		font-size: 125%;
 	}
 }
+
+@media print {
+	/* Chrome and Safari drop background colours by default; nothing in the print layout may
+	   depend on one to be legible. */
+	.no-print {
+		display: none !important;
+	}
+	:root {
+		font-size: 14pt;
+	}
+	body {
+		background: #fff;
+		color: #000;
+	}
+	[data-print='entry'] {
+		font-family: Georgia, 'Times New Roman', serif;
+		max-width: 100%;
+		line-height: 1.6;
+	}
+	[data-print='entry'] h1 {
+		font-size: 22pt;
+		margin-bottom: 0.2em;
+	}
+	[data-print='entry'] [data-print='date'] {
+		font-style: italic;
+		font-size: 12pt;
+	}
+	[data-print='entry'] [data-print='question'] {
+		font-style: italic;
+		border-left: 2pt solid #000;
+		padding-left: 1em;
+	}
+	[data-print='entry'] [data-print='body'] {
+		font-size: 14pt;
+		white-space: pre-wrap;
+	}
+	/* A memory should not be cut mid-sentence across a page break. */
+	[data-print='entry'] p {
+		orphans: 3;
+		widows: 3;
+	}
+	a[href]::after {
+		content: '';
+	} /* no "(https://...)" URL suffixes on a keepsake */
+}

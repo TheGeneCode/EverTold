@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
+	import { downloadArchive, entryExportUrl } from '$lib/api/export';
 	import { entryBadge, entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import type { MirrorEntry } from '$lib/sync/db';
 	import { getEntry, trashEntry } from '$lib/sync/entries';
@@ -46,17 +47,36 @@
 			error = strings.errors.generic;
 		}
 	}
+
+	let exportError = $state('');
+
+	async function saveAsFile(): Promise<void> {
+		if (entry === null) return;
+		exportError = '';
+		try {
+			await downloadArchive(entryExportUrl(entry.id), 'memory.zip');
+		} catch {
+			exportError = strings.errors.generic;
+		}
+	}
 </script>
 
 <svelte:head><title>{strings.titles.entry}</title></svelte:head>
 
 {#if entry}
-	<article class="mt-4" data-testid="entry-read">
+	<article class="mt-4" data-print="entry" data-testid="entry-read">
+		{#if entry.answered_prompt_text}
+			<p class="text-neutral-600" data-print="question">
+				{strings.prompts.answeringHeading}
+				<span class="italic">{entry.answered_prompt_text}</span>
+			</p>
+		{/if}
+
 		<div class="flex flex-wrap items-baseline gap-3">
 			<h1 class="text-2xl font-semibold">{entryHeading(entry)}</h1>
 			{#if badge}
 				<span
-					class="rounded-full bg-neutral-200 px-3 py-1 text-base text-neutral-800"
+					class="no-print rounded-full bg-neutral-200 px-3 py-1 text-base text-neutral-800"
 					data-testid={badge.testId}
 				>
 					{badge.label}
@@ -65,22 +85,48 @@
 		</div>
 
 		{#if occurred}
-			<p class="mt-1 text-neutral-600">{occurred}</p>
+			<p class="mt-1 text-neutral-600" data-print="date">{occurred}</p>
 		{/if}
 
-		<HighlightedBody text={entry.body} query={q} testId="entry-body-read" />
+		<div data-print="body">
+			<HighlightedBody text={entry.body} query={q} testId="entry-body-read" />
+		</div>
 
 		<a
-			class="mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
+			class="no-print mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
 			href={resolve('/(journaler)/entries/[id]/edit', { id: entry.id })}
 			data-testid="entry-edit-link"
 		>
 			{strings.journal.edit}
 		</a>
 
+		<!-- The print keepsake actions: printing the page as-is, or saving this one memory as
+			 its own file. Both no-print — neither belongs on the paper it produces. -->
+		<div class="no-print mt-6 flex flex-col gap-3">
+			<button
+				type="button"
+				class="min-h-touch w-full rounded-xl border border-neutral-400"
+				onclick={() => window.print()}
+				data-testid="entry-print"
+			>
+				{strings.exportArchive.entryPrint}
+			</button>
+			<button
+				type="button"
+				class="min-h-touch w-full rounded-xl border border-neutral-400"
+				onclick={saveAsFile}
+				data-testid="entry-export"
+			>
+				{strings.exportArchive.entrySave}
+			</button>
+			{#if exportError}
+				<p class="text-neutral-700" role="status">{exportError}</p>
+			{/if}
+		</div>
+
 		<!-- Deliberately far from the primary action and visually separated (§12): moving a
 			 memory to the trash must never be a mis-tap away from editing it. -->
-		<div class="mt-16 border-t border-neutral-300 pt-6">
+		<div class="no-print mt-16 border-t border-neutral-300 pt-6">
 			<button
 				type="button"
 				class="min-h-touch w-full rounded-xl border border-neutral-400 text-neutral-700"

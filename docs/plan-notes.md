@@ -3,6 +3,69 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From export-import phase 8 (UI, print keepsake, e2e — feature complete)
+
+- **The phase-4 note above ("a Steward's archive contains no drafts and no trash") is now a
+  user-visible product gap, confirmed end-to-end.** `/admin/journals/{id}/export`'s screen
+  copy says "This file includes drafts and anything in the trash", which is only true of the
+  manifest flags (`is_owner`), never of `data/entries.json`, for a Steward with no `Grant` of
+  their own on that journal — the ordinary case. There is no UI path for a Steward to grant
+  themselves reading access either. `e2e/export-import.spec.ts`'s first spec works around this
+  by using the **Journaler's own** download for the entries the test actually needs, and only
+  proves the admin screen's download mechanism fires. **If a future phase wants the admin
+  export screen's copy to stop over-promising, the fix is either honest copy (say what the
+  Steward will actually get) or a real feature to grant a Steward read access** — not a change
+  to `visible_entry_filter`, which phase 4 already pinned deliberately.
+- **`create_conflict_copy` (`journals/service.py`) is always `private`+`draft`, never visible
+  to a Viewer.** This means a same-lineage reimport over a *trashed* (not truly absent) entry
+  never restores it into anyone's feed but the Journaler's own `/journal` — it only ever adds a
+  private draft beside the still-trashed original. The only way this phase could prove a true
+  "wipe and restore" is the backend's own `test_roundtrip_content_is_byte_identical`
+  (fresh-instance, no browser reachable). **Any future UI work that wants to promise "you can
+  get everything back" needs to be precise about which of these two properties it means.**
+- **`localPeopleOptions`/`decisionProblem` (`frontend/src/lib/admin/importPlan.ts`) restrict a
+  `map` decision's target to local ids that appear as *some* archive person's own suggested
+  match** (mirrors backend `resolve_id_map`'s `known_local_ids` exactly). Consequence: an
+  `ambiguous` match (two local people share a name) has **no real candidate in its own
+  dropdown** — its `local_person_id` is always `null` from `match_people`, so unless some
+  *other* archive person's `by_id`/`by_name` match happens to expose one of those two local
+  ids, the Steward cannot resolve it to either from this screen at all. Same gap the phase-7
+  notes flagged for `suggested_restore_grant`; would need `PersonCandidate`/`match_people`
+  changes (`importer/people.py`) to close, not a frontend fix. Left open on purpose.
+- **`downloadArchive`'s `filenameFrom` (`frontend/src/lib/api/export.ts`) only parses a quoted
+  `filename="..."` Content-Disposition param.** An unquoted filename or an RFC 5987
+  `filename*=UTF-8''...` form silently falls back to the caller's default name — indistinguishable
+  from a hostile header. Never triggers against this app's own backend (`archive_filename`
+  always emits a quoted, `[a-z0-9-]`-scrubbed name), so left unhandled; revisit only if a export
+  filename source ever changes shape.
+- **A unit test that touches `document`/`URL.createObjectURL`/an anchor click must be named
+  `*.svelte.test.ts`, not `*.test.ts`**, to route into this repo's `client`/jsdom Vitest project
+  (`vite.config.ts`) — even when the file under test (`export.ts`) has no Svelte component and
+  no runes. The `server`/node project provides neither `document` nor DOM globals. See
+  `frontend/src/lib/api/export.svelte.test.ts`.
+- **`vi.fn(async () => ...)` with no declared parameters types `.mock.calls[0]` as an empty
+  tuple**, so indexing or destructuring a call's arguments fails `svelte-check` even though the
+  mock is called correctly at runtime. Fix: `vi.fn<typeof fetch>(async () => ...)` (or whatever
+  the real function type is) — declare the type explicitly rather than typing the params.
+- **The print keepsake's markers are `data-print="entry"/"date"/"question"/"body"`**
+  (`layout.css`'s `@media print` block), present unconditionally once an entry loads —
+  `memoryDateSummary` never returns empty, so the date marker always renders even for an
+  undated memory. Chrome/DevTools cannot preview `@media print` computed styles without
+  `page.emulateMedia({ media: 'print' })` (Playwright) or the browser's own device-toolbar
+  print-preview; a plain visual check in a normal tab will not show the print styles at all.
+  Any future screen added to the keepsake (if ever) reuses these four attributes, not new ones.
+- **`no-print` must be added to *every* button on a keepsake-eligible screen, including the
+  print/save buttons themselves** — printing the button that says "Print this memory" onto the
+  actual keepsake would be absurd. Both `(journaler)/+layout.svelte` and `(viewer)/+layout.svelte`
+  also need it on their header row and fixed bottom tab-bar/help-footer div; a screen nested in
+  either shell inherits print-safety from the shell, but its own action buttons do not.
+- **Answering a Steward-composed pile question right after `claimAsJournaler` must go through
+  Home (`todays-question-text`/`todays-question-answer`), not straight to `/questions`.**
+  `/questions`' `listPile()` reads the mirror as a one-time snapshot per mount and going there
+  immediately after claiming races the very first sync pull; Home's own load is the proven
+  settled sync point (`prompt-loop.spec.ts`'s "a Steward curates the pile" spec already relies
+  on this). A bare `page.goto('/questions')` right after a fresh claim is not reliable.
+
 ## From export-import phase 4 (export API + permission proof)
 
 - **`export.build_export(...) -> BuiltArchive(path, filename)` is the entry point for any

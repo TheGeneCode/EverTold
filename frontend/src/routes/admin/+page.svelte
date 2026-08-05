@@ -96,7 +96,7 @@
 	{:else}
 		<ul class="flex flex-col gap-3" data-testid="admin-people">
 			{#each people as person (person.id)}
-				<li>
+				<li class="flex flex-col gap-1">
 					<!-- The whole row is one target: no icon-only buttons, labels are words. -->
 					<a
 						class="flex min-h-touch-lg flex-col justify-center rounded-xl border border-neutral-300 p-4"
@@ -111,6 +111,17 @@
 							{/if}
 						</span>
 					</a>
+					<!-- Outside the row's own link — nesting an anchor inside it would be invalid
+						 markup. Only a journaler has a journal of their own to export. -->
+					{#if person.role === 'journaler' && person.journal_id}
+						<a
+							class="flex min-h-touch items-center px-4 underline"
+							href={resolve('/admin/journals/[id]/export', { id: person.journal_id })}
+							data-testid="admin-person-export-link"
+						>
+							{strings.exportArchive.action}
+						</a>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -181,4 +192,12 @@
 			</button>
 		</form>
 	</details>
+
+	<a
+		class="flex min-h-touch items-center underline"
+		href={resolve('/admin/import')}
+		data-testid="admin-import-link"
+	>
+		{strings.importArchive.title}
+	</a>
 </main>
