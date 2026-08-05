@@ -351,13 +351,34 @@ with `just rebuild-index`; the phase-12 restore drill runs it as a matter of cou
 
 ## Export / import
 
-- **Export:** zip with `manifest.json` (schema version, journal, counts), one canonical
-  JSON per entry/prompt/fact, plus a human-readable `journal.md` mirror. Scopes: whole
-  journal / date-or-era selection / single entry. Available to the Journaler and Steward
-  (Viewers export only what they can see).
+- **Archive format v1** (`export/manifest.py` `ALL_MEMBERS`): `manifest.json`, `journal.md`,
+  then nine `data/*.json` collections in FK-safe insert order — `journal`, `people`,
+  `grants`, `audiences`, `audience_members`, `life_facts`, `entries`, `prompts`,
+  `entry_shares`. `PRAGMA foreign_keys=ON` (`db.py:25`) makes this order load-bearing on
+  import, so the writer and the reader share one list rather than two that can drift.
+- **One file per collection, not per record.** `data/entries.json` is a JSON array of every
+  entry in scope; only `data/journal.json` is a single object, since a journal is exactly
+  one row. Deterministic ordering is expressible once this way, an unpacked archive stays
+  `git diff`-readable, and a family-scale journal is one small file rather than hundreds of
+  tiny ones — a deliberate narrowing of this section's earlier "one canonical JSON per
+  entry" wording.
+- **Scope, decided in one place.** `export/scope.py::resolve()` composes the same predicates
+  every other read path uses — `visible_entry_filter` for entries, the sync pull's
+  journaler-or-author rule for prompts, its journaler-only rule for facts — rather than
+  inventing export-only permission logic. A Viewer's archive is exactly what a Viewer's
+  sync pull would mirror, with no second rule to keep in sync; a Journaler or Steward's
+  archive additionally includes drafts and trash. Scopes: whole journal / date-or-era/
+  entry-id selection / single entry.
+- **Deterministic bytes.** `canonical.dump_json` sorts keys and fixes the indent so two runs
+  over equal data produce equal bytes; `archive.py::write_archive` gives every zip member an
+  explicit `ZipInfo` (fixed 1980-01-01 timestamp, fixed mode, fixed member order, no archive
+  comment) because `ZipFile.writestr(name, data)` alone stamps the current clock into each
+  local header. Two exports of unchanged data are byte-identical.
 - **Import:** same zip into a fresh or existing instance; ids preserved, collisions
   resolved by `rev`/timestamp with a dry-run report first. This doubles as
   disaster-recovery and the "leave the platform" guarantee.
+- See `plans/10 - export-import/strategy-export-import.md` for the full phase breakdown and
+  the format's stack decisions.
 - Print-friendly single-entry view (browser print CSS) ships early; typeset book export is
   a future feature.
 

@@ -3,6 +3,68 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From export-import phase 4 (export API + permission proof)
+
+- **`export.build_export(...) -> BuiltArchive(path, filename)` is the entry point for any
+  caller that needs the download name.** `archive_filename` needs `ScopedRows`, which
+  `build_archive` never returned, and `resolve()` is the permission query — running it twice
+  per export would double every read. `build_archive(...) -> Path` survives as a thin wrapper
+  so phase-3 callers and tests are unchanged; **new callers should use `build_export`.**
+- **A Steward's archive contains no drafts and no trash.** `visible_entry_filter` has no
+  steward branch (ARCHITECTURE.md keeps drafts and private entries journaler-only), and export
+  composes that predicate like every other read path. This phase's plan claimed otherwise in
+  its Tests table; the test asserts the true behaviour and says so in its docstring. **Do not
+  widen the predicate to make an export "complete" for a Steward.**
+- **Known manifest inaccuracy, deliberately unfixed:** `includes_drafts` / `includes_trash` are
+  `rows.is_owner` (phase 3's pinned contract), so they read `true` for a Steward whose archive
+  holds neither. **The importer (phases 5–7) must not treat those booleans as a promise about
+  the payload** — count what is in `data/entries.json` instead. If a later phase wants them
+  accurate, the honest source is `journal.journaler_person_id == person_id`.
+- **The export routes live in `api/export.py`, their own module**, for the reason `api/search.py`
+  documents: a route with no uniform guard must not sit among routes that all share one.
+  Phase 8's Steward-facing `/admin/journals/{id}/export` is a *different* route with a
+  Steward guard and belongs on the admin router, not here.
+- **`export_journal` has no `scope=` parameter** — any of `entry_id` / `occurred_from` /
+  `occurred_to` / `era_label` makes it a `selection`, none makes it a `journal`. Note
+  `era_label=""` counts as present (the check is `is None`), so an explicit empty value is a
+  selection filtering for a literal empty label; pinned by a test.
+- **The route is the sole owner of the temp file** and deletes it with
+  `BackgroundTask(path.unlink, missing_ok=True)`, which Starlette runs after the body *and* on
+  client disconnect. Both 400 guards run before `build_export`, so a rejected request never
+  creates one. Any new endpoint returning an archive must repeat this pairing.
+- **`backend/tests/test_export_visibility.py` asserts *equality* against the phase-2 oracle,
+  not the subset `test_search_visibility.py` settles for.** Search may withhold; an export may
+  not — "a family must be able to walk away with a complete archive" makes over-hiding a bug
+  too. A change to `visible_entry_filter` now fails in search and export at once.
+- **`entry_ids_in(payload)` lives in `tests/test_export_api.py`** and is imported by the
+  visibility proof, so both files agree on what "in the archive" means. Import test modules by
+  bare name (`from test_export_api import ...`), matching `test_search_visibility.py`.
+
+## From export-import phase 3 (scope, manifest, deterministic zip)
+
+- **`export/scope.py::resolve()` raises `evertold.journals.service.NotFoundError` for every
+  permission/existence failure** (missing journal, no access, invisible/missing entry, and —
+  after a QA-found gap was closed — a malformed `entry`-kind scope with empty `entry_ids`,
+  which previously raised a bare `IndexError`). Same "no oracle" copy discipline as
+  `journals/service.py`. **Phase 4's router should map it through `main.py`'s existing
+  `_ERROR_MAP`; it does not need a new exception type.**
+- **`export.build_archive(...) -> Path` writes to `NamedTemporaryFile(delete=False)` — the
+  caller owns deleting the returned path.** Phase 4's streaming endpoint must delete it after
+  the response finishes (`finally` / `BackgroundTask`), or temp files accumulate on the NAS.
+- **`export.archive_filename(rows, scope, generated_at)` takes `scope` but ignores it**
+  (`del scope` documents this) — the filename does not vary by scope kind today. If a future
+  phase wants scope-specific filenames, that is the function to extend; don't add a second
+  filename builder.
+- **A Steward exporting a journal they hold no explicit `Grant` on is a real, tested path:**
+  `is_owner` is `True` (drafts/trash included) but `rows.people` will not include the Steward
+  themselves unless independently referenced (grant/audience/share/prompt-author/
+  fact-suggester) — the archive describes the journal's people, not the exporter. Deliberate;
+  do not "fix" it into symmetry.
+- **Archive member order is FK-safe insert order** (`export/manifest.py::ALL_MEMBERS` /
+  `DATA_MEMBERS`) and is load-bearing for the importer (phases 5–7): journal, people, grants,
+  audiences, audience_members, life_facts, entries, prompts, entry_shares. Do not reorder
+  without updating both the writer and every importer assumption.
+
 ## From viewer-experience phase 3 (Notifications)
 
 - **`notifications.record_answer` writes eagerly; `list_for` gates at read time — and only

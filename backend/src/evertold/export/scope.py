@@ -1,0 +1,239 @@
+"""What an archive contains, decided in exactly one place.
+
+Every collection is scoped by composing the rule that already governs the equivalent read:
+entries through `visible_entry_filter`, prompts through the sync pull's journaler-or-author
+rule, facts through its journaler-only rule. Export deliberately owns no permission logic of
+its own — an archive that contained more than a pull would be a leak with a nicer name.
+"""
+
+import logging
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from evertold.journals.service import NotFoundError
+from evertold.journals.visibility import visible_entry_filter
+from evertold.models import (
+    Audience,
+    AudienceMember,
+    Entry,
+    EntryShare,
+    Grant,
+    Journal,
+    LifeFact,
+    Person,
+    Prompt,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ScopeKind(StrEnum):
+    journal = "journal"
+    selection = "selection"
+    entry = "entry"
+
+
+@dataclass(frozen=True)
+class ExportScope:
+    kind: ScopeKind
+    journal_id: str
+    entry_ids: tuple[str, ...] = ()
+    occurred_from: date | None = None
+    occurred_to: date | None = None
+    era_label: str | None = None
+
+
+@dataclass(frozen=True)
+class ScopedRows:
+    journal: Journal
+    journaler_display_name: str
+    entries: list[Entry]
+    entry_shares: list[EntryShare]
+    prompts: list[Prompt]
+    life_facts: list[LifeFact]
+    audiences: list[Audience]
+    audience_members: list[AudienceMember]
+    people: list[Person]
+    grants: list[Grant]
+    questions: dict[str, str]
+    is_owner: bool
+
+
+def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
+    """Turn `scope` into the concrete rows a caller may archive.
+
+    Every collection here mirrors an existing read path exactly (see module docstring); this
+    function's job is composing those rules for one journal, not inventing new ones.
+    """
+    journal = session.get(Journal, scope.journal_id)
+    if journal is None:
+        raise NotFoundError("We couldn't find that journal.")
+
+    person = session.get(Person, person_id)
+    is_journaler = journal.journaler_person_id == person_id
+    is_owner = is_journaler or (person is not None and person.is_steward)
+
+    has_grant = (
+        session.execute(
+            sa.select(Grant.journal_id).where(
+                Grant.journal_id == journal.id, Grant.person_id == person_id
+            )
+        ).scalar_one_or_none()
+        is not None
+    )
+    if not is_owner and not has_grant:
+        # No oracle: a journal you cannot reach is indistinguishable from one that does not
+        # exist, matching `list_entries` / `_require_journaler`.
+        raise NotFoundError("We couldn't find that journal.")
+
+    entry_query = sa.select(Entry).where(
+        Entry.journal_id == journal.id, visible_entry_filter(person_id)
+    )
+    if scope.kind == ScopeKind.entry:
+        if not scope.entry_ids:
+            # A malformed request, not a permission question — but the same "not found"
+            # copy as an id that names nothing keeps this from becoming a second oracle.
+            raise NotFoundError("We couldn't find that memory.")
+        entry_query = entry_query.where(Entry.id == scope.entry_ids[0])
+    elif scope.kind == ScopeKind.selection:
+        if scope.entry_ids:
+            entry_query = entry_query.where(Entry.id.in_(scope.entry_ids))
+        if scope.occurred_from is not None:
+            entry_query = entry_query.where(
+                Entry.occurred_start.is_not(None), Entry.occurred_start >= scope.occurred_from
+            )
+        if scope.occurred_to is not None:
+            entry_query = entry_query.where(
+                Entry.occurred_start.is_not(None), Entry.occurred_start <= scope.occurred_to
+            )
+        if scope.era_label is not None:
+            entry_query = entry_query.where(Entry.era_label == scope.era_label)
+    # ScopeKind.journal narrows nothing further.
+
+    entries = list(session.execute(entry_query.order_by(Entry.id)).scalars())
+    if scope.kind == ScopeKind.entry and not entries:
+        raise NotFoundError("We couldn't find that memory.")
+
+    entry_ids_found = [entry.id for entry in entries]
+
+    entry_shares = list(
+        session.execute(
+            sa.select(EntryShare)
+            .where(EntryShare.entry_id.in_(entry_ids_found))
+            .order_by(EntryShare.id)
+        ).scalars()
+    )
+
+    if is_journaler or (person is not None and person.is_steward):
+        prompt_query = sa.select(Prompt).where(Prompt.journal_id == journal.id)
+    else:
+        prompt_query = sa.select(Prompt).where(
+            Prompt.journal_id == journal.id, Prompt.author_person_id == person_id
+        )
+    prompts_by_id = {
+        prompt.id: prompt for prompt in session.execute(prompt_query.order_by(Prompt.id)).scalars()
+    }
+
+    # An answered prompt outside the journaler/author set above (e.g. a reservoir-drawn
+    # prompt a Viewer did not author, answered by an entry the Viewer can see) still owes
+    # `journal.md` its question text — the entry is visible, so the question that sparked it
+    # is not new information. Scoped to this journal, mirroring `Entry.answered_prompt`'s own
+    # join condition, so a forged cross-journal id cannot pull in a foreign prompt.
+    missing_prompt_ids = {
+        entry.answered_prompt_id
+        for entry in entries
+        if entry.answered_prompt_id is not None and entry.answered_prompt_id not in prompts_by_id
+    }
+    if missing_prompt_ids:
+        extra_prompts = session.execute(
+            sa.select(Prompt).where(
+                Prompt.id.in_(missing_prompt_ids), Prompt.journal_id == journal.id
+            )
+        ).scalars()
+        for prompt in extra_prompts:
+            prompts_by_id[prompt.id] = prompt
+
+    prompts = [prompts_by_id[key] for key in sorted(prompts_by_id)]
+
+    questions = {
+        entry.id: prompts_by_id[entry.answered_prompt_id].rendered_text
+        for entry in entries
+        if entry.answered_prompt_id is not None and entry.answered_prompt_id in prompts_by_id
+    }
+
+    life_facts = (
+        list(
+            session.execute(
+                sa.select(LifeFact).where(LifeFact.journal_id == journal.id).order_by(LifeFact.id)
+            ).scalars()
+        )
+        if is_owner
+        else []
+    )
+
+    audiences = list(
+        session.execute(
+            sa.select(Audience).where(Audience.journal_id == journal.id).order_by(Audience.id)
+        ).scalars()
+    )
+    audience_ids = [audience.id for audience in audiences]
+    audience_members = list(
+        session.execute(
+            sa.select(AudienceMember)
+            .where(AudienceMember.audience_id.in_(audience_ids))
+            .order_by(AudienceMember.audience_id, AudienceMember.person_id)
+        ).scalars()
+    )
+
+    grants = list(
+        session.execute(
+            sa.select(Grant)
+            .where(Grant.journal_id == journal.id)
+            .order_by(Grant.journal_id, Grant.person_id)
+        ).scalars()
+    )
+
+    referenced_person_ids: set[str] = {journal.journaler_person_id}
+    referenced_person_ids.update(grant.person_id for grant in grants)
+    referenced_person_ids.update(member.person_id for member in audience_members)
+    referenced_person_ids.update(
+        share.person_id for share in entry_shares if share.person_id is not None
+    )
+    referenced_person_ids.update(
+        prompt.author_person_id for prompt in prompts if prompt.author_person_id is not None
+    )
+    referenced_person_ids.update(
+        fact.suggested_by_person_id
+        for fact in life_facts
+        if fact.suggested_by_person_id is not None
+    )
+
+    people = list(
+        session.execute(
+            sa.select(Person).where(Person.id.in_(referenced_person_ids)).order_by(Person.id)
+        ).scalars()
+    )
+    found_person_ids = {found.id for found in people}
+    for missing_id in sorted(referenced_person_ids - found_person_ids):
+        logger.warning(
+            "Export %s references a person that no longer exists: %s", journal.id, missing_id
+        )
+
+    return ScopedRows(
+        journal=journal,
+        journaler_display_name=journal.journaler_display_name,
+        entries=entries,
+        entry_shares=entry_shares,
+        prompts=prompts,
+        life_facts=life_facts,
+        audiences=audiences,
+        audience_members=audience_members,
+        people=people,
+        grants=grants,
+        questions=questions,
+        is_owner=is_owner,
+    )

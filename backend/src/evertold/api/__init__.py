@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from evertold.api.admin import router as admin_router
 from evertold.api.auth import router as auth_router
 from evertold.api.entries import router as entries_router
+from evertold.api.export import router as export_router
 from evertold.api.facts import router as facts_router
 from evertold.api.health import router as health_router
 from evertold.api.journals import router as journals_router
@@ -22,3 +23,4 @@ api_router.include_router(facts_router)
 api_router.include_router(entries_router)
 api_router.include_router(sync_router)
 api_router.include_router(search_router)
+api_router.include_router(export_router)

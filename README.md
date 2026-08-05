@@ -516,6 +516,49 @@ Tapping a result opens the reading view with `?q=` on the URL, which marks the s
 the story itself and scrolls the first one into view; a query that no longer matches leaves
 the page where it opened rather than jumping.
 
+### Export API
+
+Two endpoints, for everybody — any signed-in person can download an archive of what they can
+see, and nothing more:
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `GET` | `/api/journals/{journal_id}/export` | Any signed-in person | A `.zip` of that journal, optionally narrowed |
+| `GET` | `/api/entries/{entry_id}/export` | Any signed-in person | A `.zip` of one memory, same format |
+
+The Steward's own copy of this lives at `/admin/journals/{id}/export` and arrives in phase 8.
+
+Query parameters on the journal route (all optional; **any** of them makes the archive a
+`selection` rather than a whole `journal` — there is no `scope=` parameter, since a `scope`
+string that disagreed with the filters would just be a fourth way to be wrong):
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `entry_id` | string, repeatable | — | Export only these entries. Capped at 500 per request (`400` beyond that) |
+| `occurred_from` | `YYYY-MM-DD` | — | Only entries whose memory date is on or after this |
+| `occurred_to` | `YYYY-MM-DD` | — | Only entries whose memory date is on or before this. Earlier than `occurred_from` is a `400` |
+| `era_label` | string ≤200 chars | — | Only entries carrying this era label |
+
+Contents are decided by the same `visible_entry_filter` every other read path uses, so an
+archive can never hold an entry its downloader could not have opened on screen — proved
+against the phase-2 permission oracle in `backend/tests/test_export_visibility.py`. A
+Journaler gets their own drafts and trash; a Viewer gets only what was shared with them; a
+Steward can reach any journal but still cannot read drafts or private entries. A journal the
+caller has no relationship with answers `404`, the same as one that does not exist.
+
+The download name is `evertold-{journaler-slug}-{YYYY-MM-DD}.zip`, where the slug is the
+journaler's display name collapsed to `[a-z0-9-]` — the scrub lives in the archive builder, so
+nothing a family typed can reach the `Content-Disposition` header. The response streams from a
+temp file that is deleted once the body is sent, including when the client disconnects
+mid-download.
+
+```sh
+curl -s -b evertold_session=dev-steward-token \
+  'http://localhost:8000/api/journals/YOUR_JOURNAL_ID/export' -O -J
+unzip -l evertold-mary-2026-08-04.zip
+# manifest.json, journal.md, then data/*.json in FK-safe load order
+```
+
 ### Installing it (PWA)
 
 Evertold is installable, and on an elder's phone it is meant to be installed rather than

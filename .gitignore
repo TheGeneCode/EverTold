@@ -23,6 +23,9 @@ data/
 *.db-shm
 *.sqlite*
 
+# Export archives (smoke-test output, etc.)
+*.zip
+
 # Env / secrets
 .env
 .env.*
