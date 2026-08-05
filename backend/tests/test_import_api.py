@@ -1,0 +1,231 @@
+"""`api/imports.py`: the Steward-only HTTP surface — the guard, the upload size cap, and that
+a rejected request never writes anything.
+"""
+
+import io
+import json
+import zipfile
+
+from factories import (
+    login_as,
+    make_entry,
+    make_grant,
+    make_journal,
+    make_person,
+    steward_client,
+)
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from evertold.export.scope import ExportScope, ScopeKind
+from evertold.export.service import build_archive
+from evertold.importer.reader import MAX_ARCHIVE_BYTES
+from evertold.models import Entry, Grant, GrantRole, Journal, Person
+
+_PREVIEW = "/api/admin/import/preview"
+_APPLY = "/api/admin/import/apply"
+
+
+def _good_archive(session: Session) -> bytes:
+    journaler = make_person(session, name="journaler")
+    journal = make_journal(session, journaler)
+    make_entry(session, journal)
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(session, journaler.id, scope)
+    try:
+        return path.read_bytes()
+    finally:
+        path.unlink()
+
+
+def _with_traversal_member(payload: bytes) -> bytes:
+    """The reader's allowlist-only design (phase 5) rejects any member name it did not ask
+    for — reused here at the API boundary rather than re-deriving a new hostile shape."""
+    with zipfile.ZipFile(io.BytesIO(payload)) as src:
+        members = {name: src.read(name) for name in src.namelist()}
+    members["../../etc/passwd"] = b"pwned"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _table_counts(session: Session) -> dict[str, int]:
+    return {
+        model.__tablename__: session.execute(select(func.count()).select_from(model)).scalar_one()
+        for model in (Person, Journal, Entry)
+    }
+
+
+def _upload(payload: bytes) -> dict[str, tuple[str, bytes, str]]:
+    return {"file": ("archive.zip", payload, "application/zip")}
+
+
+def test_preview_requires_the_steward(client: TestClient, app_db: Session) -> None:
+    grandma = make_person(app_db, name="Grandma")
+    make_journal(app_db, grandma)
+    login_as(client, app_db, grandma)
+
+    response = client.post(_PREVIEW, files=_upload(_good_archive(app_db)))
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Only the family's helper can do that."
+
+
+def test_apply_requires_the_steward(client: TestClient, app_db: Session) -> None:
+    grandma = make_person(app_db, name="Grandma")
+    make_journal(app_db, grandma)
+    login_as(client, app_db, grandma)
+    payload = _good_archive(app_db)
+    before = _table_counts(app_db)
+
+    response = client.post(_APPLY, files=_upload(payload), data={"decisions": "[]"})
+
+    assert response.status_code == 403
+    assert _table_counts(app_db) == before
+
+
+def test_preview_writes_nothing(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    payload = _good_archive(app_db)
+    before = _table_counts(app_db)
+
+    response = client.post(_PREVIEW, files=_upload(payload))
+
+    assert response.status_code == 200
+    assert _table_counts(app_db) == before
+
+
+def test_upload_over_the_cap_is_rejected(client: TestClient) -> None:
+    steward_client(client)
+    oversized = b"x" * (MAX_ARCHIVE_BYTES + 1)
+
+    response = client.post(_PREVIEW, files=_upload(oversized))
+
+    assert response.status_code == 400
+
+
+def test_malformed_decisions_are_rejected(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    payload = _good_archive(app_db)
+    before = _table_counts(app_db)
+
+    response = client.post(_APPLY, files=_upload(payload), data={"decisions": "not json"})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "We couldn't read the choices you made."
+    assert _table_counts(app_db) == before
+
+
+def test_hostile_zip_through_the_api(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    payload = _with_traversal_member(_good_archive(app_db))
+    before = _table_counts(app_db)
+
+    response = client.post(_PREVIEW, files=_upload(payload))
+
+    assert response.status_code == 400
+    assert "passwd" in response.json()["detail"]
+    assert _table_counts(app_db) == before
+
+
+def test_preview_reports_a_conflict_with_a_display_title(
+    client: TestClient, app_db: Session
+) -> None:
+    """`ImportPlanOut.from_plan` / `_conflict_title` are otherwise only reached indirectly
+    (`test_preview_writes_nothing` never inspects the body) — exercised here at the real HTTP
+    boundary the Steward's diff screen depends on."""
+    journaler = make_person(app_db, name="journaler")
+    journal = make_journal(app_db, journaler)
+    entry = make_entry(app_db, journal, title="Original title", body="original body")
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(app_db, journaler.id, scope)
+    payload = path.read_bytes()
+    path.unlink()
+
+    entry.title = "Edited locally after export"
+    app_db.commit()
+
+    steward_client(client)
+    response = client.post(_PREVIEW, files=_upload(payload))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["totals"]["conflict"] == 1
+    conflicts = body["conflicts"]
+    assert len(conflicts) == 1
+    assert conflicts[0]["collection"] == "entries"
+    assert conflicts[0]["key"] == entry.id
+    # The *archive's* copy is the one titled, since that's what would replace/sit beside the
+    # local row — its title is "Original title", not the since-edited local one.
+    assert conflicts[0]["title"] == "Original title"
+
+
+def test_preview_reports_no_title_for_a_titleless_collection(
+    client: TestClient, app_db: Session
+) -> None:
+    """Grants/audiences/audience_members/entry_shares never classify as `conflict`
+    (`plan.py::_classify_join`), so `_CONFLICT_TITLE_FIELD` has no entry for them — confirming
+    `_conflict_title` returns `None` rather than raising a `KeyError` is the point of this
+    test; it can only be reached by hand-building a `RecordPlan` since the real classifier
+    never produces one for these collections."""
+    from evertold.api.schemas import _conflict_title
+
+    grant_record = {"journal_id": "j", "person_id": "p", "role": "viewer"}
+    assert _conflict_title("grants", grant_record) is None
+    assert _conflict_title("audiences", {"id": "a", "name": "Family"}) is None
+    assert _conflict_title("entries", None) is None
+
+
+def test_apply_restores_a_ticked_grant_over_http(client: TestClient, app_db: Session) -> None:
+    """The route's `ImportDecisionIn -> PersonDecision` mapping (`api/imports.py::apply_import`)
+    isn't exercised by any other API-level test — every other `/apply` test sends `"[]"` or a
+    malformed body. This proves `restore_grant` actually threads through JSON -> Pydantic ->
+    the dataclass -> `apply_plan` and lands a real grant row."""
+    journaler = make_person(app_db, name="journaler")
+    viewer = make_person(app_db, name="viewer")
+    journal = make_journal(app_db, journaler)
+    make_grant(app_db, journal, viewer, role=GrantRole.viewer)
+    make_entry(app_db, journal)
+    viewer_id, journal_id = viewer.id, journal.id
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(app_db, journaler.id, scope)
+    payload = path.read_bytes()
+    path.unlink()
+
+    # Delete the local grant after archiving it: reimporting into the *same* instance would
+    # otherwise see it as already `identical` (never `new`), and restore_grant only inserts a
+    # `new`-disposition grant — this is what makes "restore a missing grant" observable without
+    # standing up a second instance. Every person still matches by_id, since the person rows
+    # themselves are untouched.
+    app_db.query(Grant).filter_by(journal_id=journal_id, person_id=viewer_id).delete()
+    app_db.commit()
+
+    steward_client(client)
+    preview = client.post(_PREVIEW, files=_upload(payload)).json()
+    decisions = [
+        {
+            "archive_person_id": person["archive_person_id"],
+            "action": person["suggested_action"],
+            "local_person_id": person["local_person_id"],
+            "restore_grant": person["archive_person_id"] == viewer_id,
+        }
+        for person in preview["people"]
+    ]
+
+    response = client.post(
+        _APPLY,
+        files=_upload(payload),
+        data={"decisions": json.dumps(decisions)},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["restored_grant_person_ids"] == [viewer_id]
+
+    grant = app_db.execute(
+        select(Grant).where(Grant.journal_id == journal_id, Grant.person_id == viewer_id)
+    ).scalar_one()
+    assert grant.role == GrantRole.viewer

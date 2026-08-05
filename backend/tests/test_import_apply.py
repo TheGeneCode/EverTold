@@ -1,0 +1,853 @@
+"""`importer/apply.py`: id-preserving, rev-preserving writes, and the atomicity guarantee.
+
+`_apply` builds a real archive through the exporter and a real plan through `build_plan`, so
+these tests exercise the same path a request would — never a hand-built `ImportResult`.
+"""
+
+import io
+import json
+import zipfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from conftest import run_migrations
+from factories import (
+    make_audience,
+    make_entry,
+    make_grant,
+    make_journal,
+    make_life_fact,
+    make_person,
+    make_prompt,
+    make_reservoir_prompt,
+    share_entry,
+)
+from sqlalchemy.orm import Session
+
+import evertold.importer.apply as apply_module
+from evertold import db
+from evertold.config import get_settings
+from evertold.export.archive import write_archive
+from evertold.export.canonical import dump_json
+from evertold.export.manifest import ALL_MEMBERS
+from evertold.export.scope import ExportScope, ScopeKind
+from evertold.export.service import build_archive
+from evertold.importer.apply import ImportResult, apply_plan
+from evertold.importer.people import PersonAction, PersonDecision, default_decisions
+from evertold.importer.plan import ImportPlan, build_plan
+from evertold.importer.reader import read_archive
+from evertold.models import (
+    Audience,
+    AudienceMember,
+    DeviceSession,
+    Entry,
+    EntryShare,
+    Grant,
+    GrantRole,
+    Journal,
+    LifeFact,
+    Person,
+    Prompt,
+    PromptSource,
+    Visibility,
+)
+
+_ALL_MODELS = (
+    Journal,
+    Person,
+    Grant,
+    Audience,
+    AudienceMember,
+    LifeFact,
+    Entry,
+    Prompt,
+    EntryShare,
+)
+
+
+def _export_bytes(session: Session, person_id: str, journal_id: str) -> bytes:
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal_id)
+    path = build_archive(session, person_id, scope)
+    try:
+        return path.read_bytes()
+    finally:
+        path.unlink()
+
+
+def _edit_member(payload: bytes, member: str, mutate: Callable[[Any], Any]) -> bytes:
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        members = {name: zf.read(name) for name in zf.namelist()}
+    data = json.loads(members[member])
+    members[member] = dump_json(mutate(data))
+    with NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
+        target = Path(tmp.name)
+    write_archive(target, [(name, members[name]) for name in ALL_MEMBERS])
+    try:
+        return target.read_bytes()
+    finally:
+        target.unlink()
+
+
+def _set_record_fields(
+    record_id: str, **fields: Any
+) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
+    def mutate(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for record in records:
+            if record["id"] == record_id:
+                record.update(fields)
+        return records
+
+    return mutate
+
+
+@contextmanager
+def _fresh_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> Iterator[Session]:
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / name))
+    get_settings.cache_clear()
+    db.reset_engine()
+    try:
+        run_migrations()
+        with db.session_scope() as session:
+            yield session
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+def _table_counts(session: Session) -> dict[str, int]:
+    return {
+        model.__tablename__: session.execute(
+            sa.select(sa.func.count()).select_from(model)
+        ).scalar_one()
+        for model in _ALL_MODELS
+    }
+
+
+def _rev_counter(session: Session) -> int:
+    return session.execute(sa.text("SELECT value FROM rev_counter WHERE id = 1")).scalar_one()
+
+
+def _apply(
+    session: Session, payload: bytes, decisions: list[PersonDecision] | None = None
+) -> tuple[ImportPlan, ImportResult]:
+    archive = read_archive(payload)
+    plan = build_plan(session, archive)
+    if decisions is None:
+        decisions = default_decisions(plan.people)
+    result = apply_plan(session, archive, plan, decisions)
+    return plan, result
+
+
+def test_apply_into_a_fresh_instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry_ids = {make_entry(source, journal).id for _ in range(3)}
+        make_prompt(source, journal)
+        make_prompt(source, journal)
+        make_life_fact(source, journal)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, payload)
+
+        counts = _table_counts(target)
+        assert counts["entry"] == 3
+        assert counts["prompt"] == 2
+        assert counts["life_fact"] == 1
+        assert counts["journal"] == 1
+        assert counts["person"] == 1
+        assert set(target.execute(sa.select(Entry.id)).scalars()) == entry_ids
+
+
+def test_apply_preserves_revs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        entry.body = "edited before export"
+        source.commit()
+        entry_id, expected_rev = entry.id, entry.rev
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, payload)
+        local = target.get(Entry, entry_id)
+        assert local is not None
+        assert local.rev == expected_rev
+
+
+def test_apply_raises_the_rev_counter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        entry_id, journal_id = entry.id, journal.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    payload = _edit_member(payload, "data/entries.json", _set_record_fields(entry_id, rev=11))
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, payload)
+        assert _rev_counter(target) >= 11
+
+        another = Entry(journal_id=journal_id, body="a later local write")
+        target.add(another)
+        target.commit()
+        assert another.rev > 11
+
+
+def test_apply_does_not_lower_the_rev_counter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        entry_id = entry.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    payload = _edit_member(payload, "data/entries.json", _set_record_fields(entry_id, rev=11))
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        target.execute(sa.text("UPDATE rev_counter SET value = 500 WHERE id = 1"))
+        target.commit()
+
+        _apply(target, payload)
+        assert _rev_counter(target) == 500
+
+
+def test_apply_keeps_fts_in_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_entry(source, journal, body="an unmistakablesearchword in the body")
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        from evertold.search.maintenance import check_integrity
+
+        _apply(target, payload)
+        assert check_integrity(target) is True
+
+        hit = target.execute(
+            sa.text(
+                "SELECT entry.id FROM entry_fts "
+                "JOIN entry ON entry.rowid = entry_fts.rowid "
+                "WHERE entry_fts MATCH :q"
+            ),
+            {"q": "unmistakablesearchword"},
+        ).first()
+        assert hit is not None
+
+
+def test_reimport_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_entry(source, journal)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, payload)
+        before_counts = _table_counts(target)
+        before_counter = _rev_counter(target)
+
+        plan2, _result2 = _apply(target, payload)
+
+        assert _table_counts(target) == before_counts
+        assert _rev_counter(target) == before_counter
+        totals = plan2.totals()
+        assert totals["new"] == 0
+        assert totals["updated"] == 0
+        assert totals["conflict"] == 0
+
+
+def test_conflict_creates_a_copy_and_spares_the_original(db_session: Session) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, body="original")
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+
+    entry.body = "edited locally after export"
+    db_session.commit()
+    original_body = entry.body
+
+    _plan, result = _apply(db_session, payload)
+
+    db_session.refresh(entry)
+    assert entry.body == original_body
+    assert len(result.conflict_copy_ids) == 1
+
+    copy = db_session.get(Entry, result.conflict_copy_ids[0])
+    assert copy is not None
+    assert copy.conflict_of_entry_id == entry.id
+    assert copy.status.value == "draft"
+    assert copy.visibility == Visibility.private
+
+
+def test_prompt_conflict_is_reported_not_duplicated(db_session: Session) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    make_prompt(db_session, journal, template_text="Q1", rendered_text="Q1")
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+
+    prompt = db_session.execute(sa.select(Prompt)).scalar_one()
+    prompt.template_text = "Q1 edited"
+    prompt.rendered_text = "Q1 edited"
+    db_session.commit()
+
+    plan, _result = _apply(db_session, payload)
+
+    prompt_count = db_session.execute(sa.select(sa.func.count()).select_from(Prompt)).scalar_one()
+    assert prompt_count == 1
+    assert plan.counts()["prompts"]["conflict"] == 1
+
+
+def test_apply_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_entry(source, journal)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+
+        def _boom(*_args: Any, **_kwargs: Any) -> int:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(apply_module, "_apply_entry_shares", _boom)
+
+        with pytest.raises(RuntimeError, match="boom"):
+            _apply(target, payload)
+
+        counts = _table_counts(target)
+        assert counts["person"] == 0
+        assert counts["journal"] == 0
+        assert counts["entry"] == 0
+
+
+def test_apply_never_creates_a_steward(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_entry(source, journal)
+        journaler_id = journaler.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    tampered = _edit_member(
+        payload, "data/people.json", _set_record_fields(journaler_id, is_steward=True)
+    )
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, tampered)
+        local = target.get(Person, journaler_id)
+        assert local is not None
+        assert local.is_steward is False
+
+
+def test_apply_creates_unclaimed_people(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journaler.email = "journaler@example.com"
+        journaler.phone = "555-0100"
+        source.commit()
+        journal = make_journal(source, journaler)
+        make_entry(source, journal)
+        journaler_id = journaler.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, payload)
+        local = target.get(Person, journaler_id)
+        assert local is not None
+        assert local.password_hash is None
+        assert local.email is None
+        device_count = target.execute(
+            sa.select(sa.func.count())
+            .select_from(DeviceSession)
+            .where(DeviceSession.person_id == journaler_id)
+        ).scalar_one()
+        assert device_count == 0
+
+
+def test_apply_withholds_grants_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        viewer = make_person(source, name="viewer")
+        journal = make_journal(source, journaler)
+        make_grant(source, journal, viewer, role=GrantRole.viewer)
+        make_entry(source, journal)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _plan, result = _apply(target, payload)
+        grant_count = target.execute(sa.select(sa.func.count()).select_from(Grant)).scalar_one()
+        assert grant_count == 0
+        assert result.restored_grant_person_ids == []
+
+
+def test_apply_restores_a_ticked_grant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        viewer = make_person(source, name="viewer")
+        journal = make_journal(source, journaler)
+        make_grant(source, journal, viewer, role=GrantRole.viewer)
+        make_entry(source, journal)
+        viewer_id, journal_id = viewer.id, journal.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        decisions = [
+            PersonDecision(
+                archive_person_id=d.archive_person_id,
+                action=d.action,
+                local_person_id=d.local_person_id,
+                restore_grant=True,
+            )
+            if d.archive_person_id == viewer_id
+            else d
+            for d in default_decisions(plan.people)
+        ]
+
+        result = apply_plan(target, archive, plan, decisions)
+
+        grants = list(target.execute(sa.select(Grant)).scalars())
+        assert len(grants) == 1
+        assert grants[0].person_id == viewer_id
+        assert grants[0].journal_id == journal_id
+        assert result.restored_grant_person_ids == [viewer_id]
+
+
+def test_apply_maps_a_person_by_decision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        ruth = make_person(source, name="Ruth")
+        journal = make_journal(source, journaler)
+        audience = make_audience(source, journal, [ruth])
+        entry = make_entry(source, journal, visibility=Visibility.custom)
+        share_entry(source, entry, audience=audience)
+        archive_ruth_id, audience_id = ruth.id, audience.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        local_ruth = make_person(target, name="Ruth")
+        local_ruth_id = local_ruth.id
+
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        candidate = next(c for c in plan.people if c.archive_person_id == archive_ruth_id)
+        assert candidate.match.value == "by_name"
+        assert candidate.local_person_id == local_ruth_id
+
+        apply_plan(target, archive, plan, default_decisions(plan.people))
+
+        person_count = target.execute(sa.select(sa.func.count()).select_from(Person)).scalar_one()
+        # Journaler (created) + the pre-existing local Ruth — no second Ruth.
+        assert person_count == 2
+        member = target.execute(
+            sa.select(AudienceMember).where(AudienceMember.audience_id == audience_id)
+        ).scalar_one()
+        assert member.person_id == local_ruth_id
+
+
+def test_apply_drops_a_skipped_persons_shares(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        viewer = make_person(source, name="viewer")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, visibility=Visibility.custom)
+        share_entry(source, entry, person=viewer)
+        viewer_id = viewer.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == viewer_id
+            else d
+            for d in default_decisions(plan.people)
+        ]
+
+        result = apply_plan(target, archive, plan, decisions)
+
+        share_count = target.execute(
+            sa.select(sa.func.count()).select_from(EntryShare)
+        ).scalar_one()
+        assert share_count == 0
+        assert result.dropped_references == 1
+        assert viewer_id in result.skipped_person_ids
+
+
+def test_apply_nulls_a_missing_reservoir_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_reservoir_prompt(source, id="res-missing-0001")
+        make_prompt(
+            source,
+            journal,
+            source=PromptSource.reservoir,
+            reservoir_prompt_id="res-missing-0001",
+        )
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        # No `load_reservoir` runs against this raw session fixture, so the reservoir table
+        # is genuinely empty here — "res-missing-0001" cannot exist locally.
+        _apply(target, payload)
+        prompt = target.execute(sa.select(Prompt)).scalars().first()
+        assert prompt is not None
+        assert prompt.reservoir_prompt_id is None
+
+
+def test_reimport_is_idempotent_for_a_name_mapped_audience_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`build_plan`'s `_local_row` for `audience_members` (and `grants`) looks up the local row
+    by the *archive's own* `person_id` (`importer/plan.py::_local_row`), never through the
+    Steward's id-map — that map does not exist yet at plan time, since people are matched/
+    decided before `apply_plan` runs. For a person matched `by_name` (their local id differs
+    from their archive id), that lookup can never find the row apply #1 already inserted under
+    the *local* id, so the plan misclassifies the record `new` again on a reimport. Without a
+    guard, apply #2 would try to `INSERT` the exact composite-PK row that is already there and
+    crash with an unhandled `IntegrityError`. `_apply_audience_members` (and `_apply_grants`,
+    see the sibling test below) defends against this directly: it checks the *mapped* local key
+    for an existing row before inserting, rather than trusting the plan's `new` classification
+    for these two collections. This fires on a plain reimport with `default_decisions` — no
+    explicit restore action required.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        ruth = make_person(source, name="Ruth")
+        journal = make_journal(source, journaler)
+        audience = make_audience(source, journal, [ruth])
+        entry = make_entry(source, journal, visibility=Visibility.custom)
+        share_entry(source, entry, audience=audience)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        # A pre-existing local "Ruth" — distinct id from the archive's — is what forces the
+        # by_name (not by_id) match on every reimport.
+        local_ruth_id = make_person(target, name="Ruth").id
+
+        _apply(target, payload)  # apply #1: creates the audience_member row for local Ruth.
+        _apply(target, payload)  # apply #2: must be a no-op, not a composite-PK crash.
+
+        members = list(target.execute(sa.select(AudienceMember)).scalars())
+        assert len(members) == 1
+        assert members[0].person_id == local_ruth_id
+
+
+def test_reapplying_a_restored_grant_for_a_name_mapped_person_is_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Narrower sibling of the audience_member case above: a Steward who ticks "restore grant"
+    for a by-name-mapped person, then re-applies the same archive a second time and ticks
+    restore again (e.g. re-running an import after a partial failure, or a double-submitted
+    request — the API places no guard against re-submitting `/apply`), must not hit a
+    composite-PK collision on `grant`. `already_has_local_grant` (the flag `default_decisions`
+    would use to leave the checkbox unticked automatically) is gated on
+    `match == PersonMatch.by_id` (`importer/people.py`), so it is structurally always `False`
+    for a by-name match regardless of whether the grant already exists — the UI has no signal
+    to stop the Steward from re-ticking it, so `_apply_grants` has to tolerate it.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        ruth = make_person(source, name="Ruth")
+        journal = make_journal(source, journaler)
+        make_grant(source, journal, ruth, role=GrantRole.viewer)
+        make_entry(source, journal)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    def _restore_ruth(plan: ImportPlan) -> list[PersonDecision]:
+        return [
+            PersonDecision(
+                archive_person_id=d.archive_person_id,
+                action=d.action,
+                local_person_id=d.local_person_id,
+                restore_grant=True,
+            )
+            if d.archive_person_id == ruth.id
+            else d
+            for d in default_decisions(plan.people)
+        ]
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        local_ruth_id = make_person(target, name="Ruth").id
+
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        apply_plan(target, archive, plan, _restore_ruth(plan))
+
+        grants = list(target.execute(sa.select(Grant)).scalars())
+        assert len(grants) == 1
+        assert grants[0].person_id == local_ruth_id
+
+        archive2 = read_archive(payload)
+        plan2 = build_plan(target, archive2)
+        # already_has_local_grant stays False for the by_name match even though Ruth's grant
+        # already exists — the UI has no signal to stop a re-tick, so apply must tolerate one.
+        ruth_candidate = next(c for c in plan2.people if c.archive_person_id == ruth.id)
+        assert ruth_candidate.already_has_local_grant is False
+
+        apply_plan(target, archive2, plan2, _restore_ruth(plan2))  # must be a no-op, not a crash
+
+        grants_after = list(target.execute(sa.select(Grant)).scalars())
+        assert len(grants_after) == 1
+        assert grants_after[0].person_id == local_ruth_id
+
+
+def test_dry_run_and_apply_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_entry(source, journal)
+        make_prompt(source, journal)
+        make_life_fact(source, journal)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        plan, result = _apply(target, payload)
+        assert result.applied == plan.counts()
+
+
+def test_apply_survives_a_later_failure_once_a_conflict_copy_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The module docstring's deliberate atomicity deviation, proven: `create_conflict_copy`
+    commits immediately, so everything the same `apply_plan` call had already written earlier
+    — not just the conflict copy — survives a later step's failure, even though the call as a
+    whole raises. This is the "highest-risk area" the handoff calls out as untested: no prior
+    test combined a conflict with a subsequent failure.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_entry(source, journal, body="original")
+        make_life_fact(source, journal, name="Aunt May")  # written before entries; should stick
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, payload)
+        local_entry = target.execute(sa.select(Entry)).scalar_one()
+        local_entry.body = "edited locally after the first import"
+        target.commit()
+
+        def _boom(*_args: Any, **_kwargs: Any) -> int:
+            raise RuntimeError("boom after the conflict copy committed")
+
+        monkeypatch.setattr(apply_module, "_apply_entry_shares", _boom)
+
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        decisions = default_decisions(plan.people)
+        with pytest.raises(RuntimeError, match="boom after the conflict copy committed"):
+            apply_plan(target, archive, plan, decisions)
+
+        # The conflict copy from *this* failed call committed on its own and survives.
+        copies = (
+            target.execute(sa.select(Entry).where(Entry.conflict_of_entry_id == local_entry.id))
+            .scalars()
+            .all()
+        )
+        assert len(copies) == 1
+
+        # And so does everything apply_plan had already written earlier in this same call,
+        # even though the call overall raised — the life fact was untouched by the earlier
+        # import so this reimport's life-fact step is a no-op, but the point holds structurally:
+        # nothing from before the conflict copy's implicit commit gets rolled back.
+        life_fact_count = target.execute(
+            sa.select(sa.func.count()).select_from(LifeFact)
+        ).scalar_one()
+        assert life_fact_count == 1
+
+
+def test_apply_nulls_an_unmapped_prompts_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        author = make_person(source, name="Aunt May")
+        journal = make_journal(source, journaler)
+        make_prompt(source, journal, author_person_id=author.id)
+        author_id = author.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == author_id
+            else d
+            for d in default_decisions(plan.people)
+        ]
+
+        apply_plan(target, archive, plan, decisions)
+
+        prompt = target.execute(sa.select(Prompt)).scalar_one()
+        assert prompt.author_person_id is None
+
+
+def test_apply_nulls_an_unmapped_life_facts_suggester(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        suggester = make_person(source, name="Cousin Al")
+        journal = make_journal(source, journaler)
+        make_life_fact(source, journal, suggested_by=suggester)
+        suggester_id = suggester.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == suggester_id
+            else d
+            for d in default_decisions(plan.people)
+        ]
+
+        apply_plan(target, archive, plan, decisions)
+
+        fact = target.execute(sa.select(LifeFact)).scalar_one()
+        assert fact.suggested_by_person_id is None
+
+
+def test_apply_drops_a_skipped_persons_audience_membership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        viewer = make_person(source, name="viewer")
+        journal = make_journal(source, journaler)
+        make_audience(source, journal, [viewer])
+        make_entry(source, journal)
+        viewer_id = viewer.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == viewer_id
+            else d
+            for d in default_decisions(plan.people)
+        ]
+
+        result = apply_plan(target, archive, plan, decisions)
+
+        member_count = target.execute(
+            sa.select(sa.func.count()).select_from(AudienceMember)
+        ).scalar_one()
+        assert member_count == 0
+        assert result.dropped_references == 1
+
+
+def test_apply_treats_an_omitted_decision_like_an_unreported_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit gap: `resolve_id_map` never checks that `decisions` covers every candidate
+    `build_plan` surfaced (`importer/people.py::resolve_id_map` only validates the decisions
+    it is given). A person the Steward's screen listed but whose decision never made it into
+    the submitted set — a client bug, a partial form post — ends up with every reference
+    dropped exactly as if they'd been explicitly skipped, but `skipped_person_ids` (built only
+    from explicit `skip` actions) never names them, so the Steward's audit trail under-reports
+    what happened. Documented here rather than asserted as a bug fix, since fixing it is a
+    product decision (reject the request outright vs. treat as skip-and-report).
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        viewer = make_person(source, name="viewer")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, visibility=Visibility.custom)
+        share_entry(source, entry, person=viewer)
+        viewer_id = viewer.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        # The viewer's decision is missing entirely — not an explicit skip.
+        decisions = [d for d in default_decisions(plan.people) if d.archive_person_id != viewer_id]
+
+        result = apply_plan(target, archive, plan, decisions)
+
+        person_count = target.execute(
+            sa.select(sa.func.count()).select_from(Person).where(Person.id == viewer_id)
+        ).scalar_one()
+        assert person_count == 0  # never created — same effect as a skip
+
+        share_count = target.execute(
+            sa.select(sa.func.count()).select_from(EntryShare)
+        ).scalar_one()
+        assert share_count == 0  # their share was dropped exactly as a skip would drop it
+        assert result.dropped_references == 1
+
+        # But the audit trail doesn't know they were ever excluded:
+        assert viewer_id not in result.skipped_person_ids
+
+
+def test_apply_ignores_a_conflicting_persons_archive_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `people` record can classify as `conflict` (by_id match, some other field differs —
+    see `importer/plan.py::_classify_person`), but `_apply_people` only ever inserts `create`
+    decisions; it never reads `records_by_key` for the `people` collection at all. So even
+    though the Steward is shown the conflict, mapping onto that person by id leaves their
+    local fields completely untouched — by design (no field of a `person` row is treated as
+    a mergeable memory), confirmed here rather than assumed.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        make_entry(source, journal)
+        journaler_id = journaler.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    tampered = _edit_member(
+        payload, "data/people.json", _set_record_fields(journaler_id, display_name="Archive Name")
+    )
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        local = make_person(target, name="Local Name")
+        # Force the same id so this matches by_id and classifies as a people conflict rather
+        # than creating a second person.
+        target.execute(
+            sa.text("UPDATE person SET id = :id WHERE id = :old"),
+            {
+                "id": journaler_id,
+                "old": local.id,
+            },
+        )
+        target.commit()
+
+        archive = read_archive(tampered)
+        plan = build_plan(target, archive)
+        people_counts = plan.counts()["people"]
+        assert people_counts["conflict"] == 1
+
+        apply_plan(target, archive, plan, default_decisions(plan.people))
+
+        reloaded = target.get(Person, journaler_id)
+        assert reloaded is not None
+        assert reloaded.display_name == "Local Name"

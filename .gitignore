@@ -31,6 +31,10 @@ data/
 .env.*
 !.env.example
 
+# curl cookie jars (dev/test session tokens)
+jar
+*.cookiejar
+
 # OS / editor
 .DS_Store
 Thumbs.db

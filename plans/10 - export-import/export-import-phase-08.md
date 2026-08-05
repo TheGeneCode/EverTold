@@ -1,3 +1,29 @@
+## Notes for future plans (from phase 7)
+
+- `/api/admin/import/apply` takes the archive file *and* a `decisions` **form field** (not a
+  JSON body — the request is multipart because of the file), holding a JSON array of
+  `ImportDecisionIn` (`archive_person_id`, `action`, `local_person_id`, `restore_grant`). Build
+  it client-side as `JSON.stringify(decisions)` into a `FormData` field alongside the file, the
+  same way `imports.ts`'s upload gap already has to depart from the plain `request` helper's
+  JSON content-type.
+- Apply always re-reads and re-plans the uploaded bytes itself — it never trusts a plan the
+  client got from a prior `/preview` call. The UI's preview plan is display-only; nothing about
+  its shape needs to round-trip back to the server beyond the Steward's per-person decisions.
+- `PersonCandidate.suggested_restore_grant` (surfaced on the wire as
+  `ImportPersonOut.suggested_restore_grant`) is **only ever true for a `by_id` match** — a
+  person matched `by_name` (same display name, different id — the common case for a genuine
+  disaster-recovery restore onto a fresh instance) always starts unticked, even when they
+  already hold an identical grant locally. There is currently no signal the API can give the
+  UI to distinguish "this by-name match has no local grant yet" from "they already do" — if
+  phase 8's screen wants to avoid a Steward re-ticking an already-held grant, that distinction
+  doesn't exist yet and would need adding to `PersonCandidate`/`match_people`
+  (`importer/people.py`), not just to the frontend.
+- That gap is safe to leave unresolved for phase 8, though: `apply_plan` (`importer/apply.py`)
+  now checks the *local, id-mapped* key before inserting a `grant` or `audience_member` row, so
+  re-ticking "restore" for someone who already holds the grant — or simply re-submitting
+  `/apply` with the same archive — is a no-op, not a crash. The UI does not need its own guard
+  against a double-submitted or re-ticked apply.
+
 # Plan: Export & Import — Phase 8: UI, print keepsake, and e2e
 
 ## Phase Context
