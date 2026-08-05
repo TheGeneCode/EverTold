@@ -3,14 +3,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from alembic import command
 from evertold import db
 from evertold.auth.ratelimit import limiter
 from evertold.config import get_settings
+from evertold.migrations import upgrade_to_head
 
 SPA_SHELL = "<html><body>spa-shell</body></html>"
 SPA_ASSET = "console.log(1)"
@@ -42,14 +41,8 @@ def run_migrations() -> None:
     Tests build their schema the same way `scripts/entrypoint.sh` does rather than via
     `create_all`, which both catches model<->migration drift and gives the suite the
     FTS5 table and triggers (raw SQL that `create_all` cannot produce).
-
-    Caller must set EVERTOLD_DATA_DIR and clear the settings cache first: alembic/env.py
-    reads `get_settings()` to resolve the database URL.
     """
-    backend_dir = Path(__file__).resolve().parents[1]
-    cfg = Config(backend_dir / "alembic.ini")
-    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
-    command.upgrade(cfg, "head")
+    upgrade_to_head()
 
 
 @contextmanager

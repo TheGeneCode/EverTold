@@ -26,6 +26,9 @@ data/
 # Export archives (smoke-test output, etc.)
 *.zip
 
+# Demo-seed manifest (claim link tokens — local smoke-test output, never commit)
+.demo/
+
 # Env / secrets
 .env
 .env.*
