@@ -13,6 +13,7 @@ from evertold import __version__, db
 from evertold.api import api_router
 from evertold.config import get_settings
 from evertold.dev_seed import ensure_dev_fixture
+from evertold.importer.people import ImportPlanError
 from evertold.importer.reader import ArchiveError
 from evertold.jobs.cadence import run_cadence_tick
 from evertold.journals.service import (
@@ -40,6 +41,7 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 # Fallback copy is plain-language per the elder-first error rule (docs/UX-PRINCIPLES.md).
 _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     (ArchiveError, 400, "We couldn't read that file."),
+    (ImportPlanError, 400, "We couldn't work out what that import would change."),
     (NotFoundError, 404, "We couldn't find that."),
     (ForbiddenError, 403, "Only the journal's writer can change entries."),
     (ConflictStateError, 409, "This entry is in the trash — restore it first."),

@@ -1,3 +1,32 @@
+## Notes for future plans (from phase 6)
+
+- `ImportPlanError` is defined in `evertold.importer.people`, not `evertold.importer.plan`,
+  to avoid a circular import (`plan.py` imports `match_people`/`PersonCandidate` from
+  `people.py`). It's re-exported from `plan.py`'s `__all__`, so
+  `from evertold.importer.plan import ImportPlanError` still works — import from either module.
+- `PersonCandidate` carries one field beyond the phase-6 plan's literal listing:
+  `already_has_local_grant: bool = False`. It exists because `default_decisions(candidates)`
+  takes no `session` but its `restore_grant` rule needs a DB grant comparison; `match_people`
+  (which has the session) computes it once per candidate instead. Appended last with a
+  default, so existing positional/keyword construction is unaffected.
+- `resolve_id_map`'s "unknown local person" check validates a `map` decision's
+  `local_person_id` against the set of ids `match_people` actually surfaced as candidates —
+  **not** a fresh query against every local `Person`. A Steward manually mapping onto a local
+  person `match_people` never suggested (two families, unrelated names) is currently rejected
+  as unknown. If phase 7's UI wants free-form manual mapping beyond the suggested matches,
+  either widen this check (pass `session` and validate against `Person` directly) or treat it
+  as an intentional v1 constraint — decide explicitly rather than assuming apply-time code can
+  paper over it.
+- `grants`, `audiences`, `audience_members`, `entry_shares` never produce
+  `Disposition.conflict` in the phase-6 plan — a local row's mere existence is `identical`,
+  even if e.g. a `Grant.role` or an `Audience.name` differs from the archive's copy. If apply
+  needs to *know* about such a divergence (not just presence), that comparison doesn't exist
+  yet and would need adding to `plan.py`'s `_classify_join`.
+- `_guard_journal_identity` (in `plan.py`) only logs when a new archive journal's writer
+  already has a different local journal — it never blocks the import. Apply should not assume
+  this case was rejected upstream; if two-journals-per-person needs special handling at apply
+  time, check `journaler_person_id` collisions again there.
+
 # Plan: Export & Import — Phase 7: Import apply + API + round-trip proof
 
 ## Phase Context
