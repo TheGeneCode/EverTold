@@ -131,24 +131,32 @@ def test_instance_id_path_occupied_by_a_directory_raises(_data_dir: Path) -> Non
         get_instance_id()
 
 
-def test_concurrent_first_mints_can_diverge_from_the_persisted_file(
+def test_concurrent_first_mints_from_a_second_process_can_diverge_from_the_persisted_file(
     _data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No file lock guards mint-then-write: this simulates a second process winning the
-    write race between this call's tmp-write and its `tmp.replace(path)`. The caller still
-    returns *its own* minted id even though a different id ends up persisted — so two
-    concurrent first callers can walk away believing in two different instance identities,
-    and the one embedded in an in-flight export may not match what a later read returns."""
+    """`_mint_lock` is a `threading.Lock`: in-process only. This simulates a *second OS
+    process* — which never touches this process's lock at all — winning the write race
+    between this call's tmp-write and its `tmp.replace(path)`. The caller still returns
+    *its own* minted id even though a different id ends up persisted, because nothing
+    outside this process is excluded from writing `path` concurrently. Two concurrent
+    first-touch processes (e.g. two workers, or a second container pointed at the same
+    data volume) can still walk away believing in two different instance identities. This
+    is a residual, believed-acceptable gap given the single-Uvicorn-process deployment,
+    not a regression of the in-process fix — see `test_concurrent_mints_from_many_threads_
+    agree_on_one_id` for the in-process guarantee the lock does provide."""
     path = instance_id_path()
     original_replace = Path.replace
     state = {"raced": False}
 
     def racing_replace(self: Path, target: Any) -> Path:
         result = original_replace(self, target)
-        if self.name == "instance_id.tmp" and not state["raced"]:
+        is_our_tmp = self.name.startswith(f"{path.name}.") and self.name.endswith(".tmp")
+        if is_our_tmp and not state["raced"]:
             state["raced"] = True
             # A second process's own write-then-replace finishes a moment later, after this
             # call already decided (via its local `minted` variable) what it will return.
+            # A real second process would use its own unique tmp name too; a fixed name
+            # here is just the simplest way to land a write after ours.
             path.write_text("concurrent-winner", encoding="utf-8")
         return result
 
@@ -160,3 +168,68 @@ def test_concurrent_first_mints_can_diverge_from_the_persisted_file(
     assert state["raced"], "test setup did not exercise the tmp-file replace path"
     assert returned != persisted
     assert persisted == "concurrent-winner"
+
+
+def test_concurrent_mints_from_many_threads_agree_on_one_id(
+    _data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The property `_mint_lock` exists to guarantee: every thread in this process that
+    races `get_instance_id()` on first touch — before any file exists — must agree on the
+    exact same id, and exactly one id must ever be persisted. A slow mint (simulated here)
+    widens the window between the unlocked fast-path read and the lock acquisition, so
+    without the lock (or with a broken double-check) this reliably produces divergent ids
+    across threads instead of only rarely."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import evertold.instance as instance_module
+
+    original_new_id = instance_module.new_id
+
+    def slow_new_id() -> str:
+        threading.Event().wait(0.01)
+        return original_new_id()
+
+    monkeypatch.setattr(instance_module, "new_id", slow_new_id)
+
+    barrier = threading.Barrier(8)
+
+    def call() -> str:
+        barrier.wait()
+        return get_instance_id()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: call(), range(8)))
+
+    assert len(set(results)) == 1, f"threads disagreed on the instance id: {set(results)}"
+    path = instance_id_path()
+    assert path.read_text(encoding="utf-8") == results[0]
+    # No stray unique-named tmp files left behind by threads that lost the lock race.
+    assert list(path.parent.glob(f"{path.name}.*.tmp")) == []
+
+
+def test_replace_failure_leaves_an_orphaned_tmp_file(
+    _data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There is no try/finally around `tmp.replace(path)`: if it raises (disk full,
+    permission error, an antivirus holding the handle open, ...) the exception propagates
+    uncleaned and the unique-named tmp file this call created is never unlinked. This
+    documents that known gap rather than asserting it is fixed — repeated failures (e.g. a
+    scheduler thread retrying `get_instance_id()` on every cadence tick) would accumulate
+    one orphaned tmp file per failed attempt."""
+    path = instance_id_path()
+    original_replace = Path.replace
+
+    def failing_replace(self: Path, target: Any) -> Path:
+        if self.name.startswith(f"{path.name}.") and self.name.endswith(".tmp"):
+            raise OSError("simulated disk-full during replace")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+
+    with pytest.raises(OSError, match="simulated disk-full"):
+        get_instance_id()
+
+    assert not path.exists(), "a failed replace must not leave a half-written instance_id"
+    orphans = list(path.parent.glob(f"{path.name}.*.tmp"))
+    assert len(orphans) == 1, f"expected exactly one orphaned tmp file, found {orphans}"
