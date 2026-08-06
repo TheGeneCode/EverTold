@@ -11,6 +11,7 @@ from evertold.models.entry import (
 from evertold.models.journal import Audience, AudienceMember, Cadence, Grant, GrantRole, Journal
 from evertold.models.misc import (
     EmailJob,
+    EmailJobStatus,
     LifeFact,
     LifeFactKind,
     LifeFactStatus,
@@ -28,6 +29,7 @@ __all__ = [
     "Cadence",
     "DeviceSession",
     "EmailJob",
+    "EmailJobStatus",
     "Entry",
     "EntryShare",
     "EntryStatus",

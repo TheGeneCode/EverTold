@@ -148,3 +148,19 @@ def test_purge_retention_days_accepts_the_supported_range(
     monkeypatch.setenv("EVERTOLD_PURGE_RETENTION_DAYS", good_value)
 
     assert Settings().purge_retention_days == int(good_value)
+
+
+def test_ssl_and_starttls_together_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVERTOLD_SMTP_USE_SSL", "true")
+    monkeypatch.setenv("EVERTOLD_SMTP_USE_TLS", "true")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_dev_mailbox_dir_follows_data_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", "/tmp/x")
+
+    settings = get_settings()
+
+    assert settings.dev_mailbox_dir == Path("/tmp/x/dev-mail")

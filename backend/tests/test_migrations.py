@@ -381,8 +381,10 @@ def test_migration_downgrade_refuses_with_template_rows(migrated_engine: sa.Engi
 
     cfg = _alembic_config()
     db.reset_engine()
+    # Anchored to the revision before the fan-out migration rather than a relative `-1`, so
+    # a later head migration (phase-11's `a1c7e4b90d31` is one) does not silently retarget it.
     with pytest.raises(RuntimeError, match="template"):
-        command.downgrade(cfg, "-1")
+        command.downgrade(cfg, "d7e2a9c4b1f0")
 
 
 def test_migration_round_trips_when_clean(migrated_engine: sa.Engine) -> None:
@@ -390,7 +392,9 @@ def test_migration_round_trips_when_clean(migrated_engine: sa.Engine) -> None:
     cfg = _alembic_config()
     db.reset_engine()
 
-    command.downgrade(cfg, "-1")
+    # Anchored rather than a relative `-1` — see
+    # test_migration_downgrade_refuses_with_template_rows.
+    command.downgrade(cfg, "d7e2a9c4b1f0")
     engine = db.get_engine()
     cols = {c["name"] for c in sa.inspect(engine).get_columns("prompt")}
     assert "source_fact_id" not in cols and "render_context" not in cols
@@ -439,7 +443,9 @@ def test_migration_downgrade_drops_source_fact_index_and_fk(migrated_engine: sa.
     cfg = _alembic_config()
     db.reset_engine()
 
-    command.downgrade(cfg, "-1")
+    # Anchored rather than a relative `-1` — see
+    # test_migration_downgrade_refuses_with_template_rows.
+    command.downgrade(cfg, "d7e2a9c4b1f0")
     engine = db.get_engine()
     indexes = {ix["name"] for ix in sa.inspect(engine).get_indexes("prompt")}
     fks = {fk["name"] for fk in sa.inspect(engine).get_foreign_keys("prompt")}

@@ -157,6 +157,29 @@ introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` fo
 | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for redeeming claim links. |
 | `EVERTOLD_CADENCE_ENABLED` | optional | `1` | Runs the APScheduler job that surfaces "Today's question" on each journal's own schedule. Set to `0` to disable the background thread entirely; on-demand "give me a question" keeps working either way. The test suite forces it off. |
 | `EVERTOLD_CADENCE_TICK_MINUTES` | optional | `15` | How often that job wakes up (1–1440). It is a sweep, not an alarm clock: each wake checks every journal against its own cadence and timezone, so this only bounds how late a question can be. |
+| `EVERTOLD_MAIL_ENABLED` | optional | `1` | Master switch for all outbound email. `0` means nothing is ever enqueued or sent; every screen and flow still works. The test suite forces it off. |
+| `EVERTOLD_SMTP_HOST` | optional | unset | Provider-agnostic SMTP relay host. Leave unset (and `EVERTOLD_DEV_MAILBOX=0`) to run with no email transport at all — `enqueue()` becomes a no-op rather than accumulating a backlog. |
+| `EVERTOLD_SMTP_PORT` | optional | `587` | SMTP relay port. |
+| `EVERTOLD_SMTP_USERNAME` / `EVERTOLD_SMTP_PASSWORD` | optional | unset | Relay credentials, if the relay requires auth. |
+| `EVERTOLD_SMTP_USE_TLS` | optional | `1` | STARTTLS on an already-open connection (port 587). Mutually exclusive with `EVERTOLD_SMTP_USE_SSL`. |
+| `EVERTOLD_SMTP_USE_SSL` | optional | `0` | Implicit TLS from the first byte (port 465). Setting both this and `EVERTOLD_SMTP_USE_TLS` is refused at boot. |
+| `EVERTOLD_SMTP_TIMEOUT_SECONDS` | optional | `15` | Socket timeout for the SMTP connection. |
+| `EVERTOLD_MAIL_FROM` / `EVERTOLD_MAIL_FROM_NAME` | optional | `evertold@localhost` / `Evertold` | The envelope address and display name family members see and may reply to. |
+| `EVERTOLD_DEV_MAILBOX` | optional | `0` | Dev only. Write each outgoing message to `data/dev-mail/*.json` instead of contacting a relay. |
+| `EVERTOLD_DEV_MAILBOX_API` | optional | `0` | Dev only. Mounts `GET /api/dev/mailbox` so the e2e suite can read that directory. **Never enable in production** — it serves every emailed link in plaintext. |
+| `EVERTOLD_EMAIL_TICK_MINUTES` | optional | `5` | How often the outbox worker wakes (1–1440). Unlike the cadence job it does **not** run at boot, so a restart cannot flush a backlog before an operator can intervene. |
+| `EVERTOLD_EMAIL_MAX_ATTEMPTS` | optional | `5` | Attempts include the first try. Past this a job becomes a dead letter, visible to the Steward in admin, and is never retried automatically. |
+| `EVERTOLD_EMAIL_BACKOFF_BASE_MINUTES` | optional | `5` | Exponential backoff base: attempt N waits `base * 2^(N-1)` minutes, capped at 24 hours. |
+| `EVERTOLD_EMAIL_BATCH_SIZE` | optional | `20` | How many jobs one worker tick will attempt. |
+
+### Email
+
+Email is optional for every person and optional for the instance as a whole — no address is
+ever required, and every screen and flow works with mail off. Leave `EVERTOLD_SMTP_HOST`
+unset (and `EVERTOLD_DEV_MAILBOX=0`) to run with no email at all: `mail.queue.enqueue()`
+becomes a logged no-op instead of accumulating a backlog. A message that fails to send
+retries with exponential backoff and, past `EVERTOLD_EMAIL_MAX_ATTEMPTS`, becomes a dead
+letter — visible (and revivable) from the Steward's admin screen (phase 6).
 
 ### Health check
 

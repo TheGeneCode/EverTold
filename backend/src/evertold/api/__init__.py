@@ -26,3 +26,8 @@ api_router.include_router(entries_router)
 api_router.include_router(sync_router)
 api_router.include_router(search_router)
 api_router.include_router(export_router)
+
+# Dev-only mailbox route is registered per-app in main.py::create_app rather than here:
+# `evertold.api` is imported once per process (module caching), so a module-level check of
+# `get_settings().dev_mailbox_api` would only ever see the value from the first import and
+# never react to a later test flipping the env var.

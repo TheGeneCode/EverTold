@@ -23,6 +23,7 @@ from evertold.journals.service import (
     InvalidShareTargetError,
     NotFoundError,
 )
+from evertold.mail.worker import run_email_tick
 from evertold.models import utcnow
 from evertold.people.service import (
     InvalidAudienceError,
@@ -80,10 +81,21 @@ def _cadence_job() -> None:
         logger.exception("Cadence job crashed; the scheduler thread survives for the next tick")
 
 
+def _email_job() -> None:
+    """The email scheduler's entry point, same shape as `_cadence_job`: its own session per
+    run, and no exception is ever allowed to escape and kill the background thread."""
+    try:
+        with db.session_scope() as session:
+            sent, failed = run_email_tick(session)
+        logger.info("Email job complete: %d sent, %d failed", sent, failed)
+    except Exception:
+        logger.exception("Email job crashed; the scheduler thread survives for the next tick")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup work: seed the reservoir (always), the flag-gated dev fixture, then start the
-    cadence scheduler; shut the scheduler down cleanly on the way out."""
+    shared cadence/email scheduler; shut the scheduler down cleanly on the way out."""
     # The reservoir is product content, not a dev convenience — load it on every boot so a
     # fresh instance always has curated questions to draw from. The upsert is idempotent.
     # An unmigrated database (no reservoir_prompt table) is a degraded-health signal, not a
@@ -117,8 +129,27 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             coalesce=True,
             next_run_time=utcnow(),
         )
+        logger.info("Cadence job scheduled (every %d min)", settings.cadence_tick_minutes)
+
+    if settings.mail_enabled:
+        # Two differences from the cadence job: no `next_run_time=utcnow()` (a boot must not
+        # fire a burst of queued mail before the operator can intervene), and the scheduler
+        # object is shared rather than a second one.
+        scheduler = scheduler or BackgroundScheduler(timezone="UTC")
+        scheduler.add_job(
+            _email_job,
+            "interval",
+            minutes=settings.email_tick_minutes,
+            id="email",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        logger.info("Email job scheduled (every %d min)", settings.email_tick_minutes)
+
+    if scheduler is not None:
         scheduler.start()
-        logger.info("Cadence scheduler started (every %d min)", settings.cadence_tick_minutes)
+        logger.info("Background scheduler started")
     try:
         yield
     finally:
@@ -165,6 +196,15 @@ def create_app() -> FastAPI:
     _register_error_handlers(app)
 
     settings = get_settings()
+    if settings.dev_mailbox_api:
+        # Dev-only and off by default: this route exposes every emailed link in plaintext.
+        # Mounted here (per app instance) rather than at api/__init__.py import time, since
+        # `evertold.api` is only ever imported once per process.
+        from evertold.api.dev import router as dev_router
+
+        logger.warning("EVERTOLD_DEV_MAILBOX_API is on — /api/dev/mailbox is exposed")
+        app.include_router(dev_router, prefix="/api")
+
     static_dir = settings.static_dir
     if static_dir is not None and not static_dir.is_dir():
         # Misconfigured EVERTOLD_STATIC_DIR (missing, or pointing at a file) would

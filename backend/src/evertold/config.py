@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -48,6 +48,39 @@ class Settings(BaseSettings):
     # .. 1 day; the sweep is idempotent, so a tighter interval only costs a cheap query.
     cadence_tick_minutes: int = Field(default=15, ge=1, le=1440)
 
+    # --- Email ---------------------------------------------------------------
+    # Master switch. Off means nothing is ever enqueued or sent; every screen and
+    # flow still works, which is the "usable with zero addresses" invariant.
+    mail_enabled: bool = True
+    # Provider-agnostic SMTP relay. With no host set and the dev mailbox off, there is
+    # no transport and `mail.queue.enqueue` becomes a logged no-op.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    # STARTTLS on an already-open connection (587). Mutually exclusive with smtp_use_ssl.
+    smtp_use_tls: bool = True
+    # Implicit TLS from the first byte (465).
+    smtp_use_ssl: bool = False
+    smtp_timeout_seconds: int = Field(default=15, ge=1, le=300)
+    mail_from: str = "evertold@localhost"
+    mail_from_name: str = "Evertold"
+    # Dev only: write each message to data/dev-mail/ instead of talking to a relay.
+    dev_mailbox: bool = False
+    # Dev only: mount GET /api/dev/mailbox so Playwright can read that directory.
+    # NEVER enable in production — it exposes every link the app has ever emailed.
+    dev_mailbox_api: bool = False
+    email_tick_minutes: int = Field(default=5, ge=1, le=1440)
+    # Attempts include the first try. 5 attempts at a 5-minute base is ~2.5 hours of
+    # retrying before a job dead-letters into the admin screen.
+    email_max_attempts: int = Field(default=5, ge=1, le=20)
+    email_backoff_base_minutes: int = Field(default=5, ge=1, le=1440)
+    email_batch_size: int = Field(default=20, ge=1, le=500)
+
+    @property
+    def dev_mailbox_dir(self) -> Path:
+        return self.data_dir / "dev-mail"
+
     def session_window(self, *, is_steward: bool) -> timedelta:
         """How long a session stays live past its last_seen_at."""
         days = self.steward_session_ttl_days if is_steward else self.session_ttl_days
@@ -63,6 +96,18 @@ class Settings(BaseSettings):
         """
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("smtp_use_ssl")
+    @classmethod
+    def _ssl_and_starttls_are_exclusive(cls, value: bool, info: ValidationInfo) -> bool:
+        """Refuse the one SMTP misconfiguration that fails *late*.
+
+        Implicit TLS plus STARTTLS is not a slow path or a warning — the relay rejects the
+        second handshake and every nudge dead-letters hours later. Caught at boot instead.
+        """
+        if value and info.data.get("smtp_use_tls", True):
+            raise ValueError("Set EVERTOLD_SMTP_USE_TLS=0 when using EVERTOLD_SMTP_USE_SSL=1.")
         return value
 
     @property

@@ -79,16 +79,53 @@ class Notification(Base):
     read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
+class EmailJobStatus(StrEnum):
+    """Where a queued message is in its life.
+
+    There is no `sending` state: the app is a single container with one worker thread, and the
+    claim is a conditional UPDATE that bumps `attempts` before the send. A crash mid-send leaves
+    the row `pending` with an attempt spent, which is the behaviour wanted — it retries once
+    fewer rather than forever.
+    """
+
+    pending = "pending"
+    sent = "sent"
+    dead = "dead"
+
+
 class EmailJob(Base):
     __tablename__ = "email_job"
+    # Named explicitly to match the migration's `create_index` calls exactly — the model↔
+    # migration drift check (`test_migrations.py::test_migration_matches_metadata`) compares
+    # index names, not just column sets.
+    __table_args__ = (
+        sa.Index("ix_email_job_dedupe_key", "dedupe_key", unique=True),
+        # The worker's only hot query: "pending and due, oldest first".
+        sa.Index("ix_email_job_status_due_at", "status", "due_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     person_id: Mapped[str] = mapped_column(ForeignKey("person.id"), nullable=False)
     kind: Mapped[str] = mapped_column(String, nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False, default=dict)
+    # Doubles as the next-attempt time: backoff pushes this out rather than adding a
+    # second clock the worker's due-query would have to keep in sync.
     due_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     error: Mapped[str | None] = mapped_column(String)
+    status: Mapped[EmailJobStatus] = mapped_column(
+        enum_type(EmailJobStatus),
+        nullable=False,
+        default=EmailJobStatus.pending,
+        server_default=EmailJobStatus.pending.value,
+    )
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0, server_default="0")
+    # Natural idempotency key, e.g. "nudge:<prompt_id>:<person_id>". UNIQUE via the named
+    # index above, so "one nudge per question per person" is a database fact rather than a
+    # caller's good intention. Nullable: an ad-hoc job with no natural key is still insertable
+    # (SQLite treats NULLs as distinct in a unique index).
+    dedupe_key: Mapped[str | None] = mapped_column(String)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class SyncOp(Base):

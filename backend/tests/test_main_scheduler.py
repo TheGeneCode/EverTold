@@ -1,0 +1,109 @@
+"""`main.py::_lifespan` scheduler wiring.
+
+The phase-1 email handoff refactored `_lifespan` from "cadence owns its own
+`BackgroundScheduler`" to "cadence and email share one scheduler, started once after both
+jobs are registered" (cadence's own `.start()` call was removed). That refactor had zero
+direct coverage: every app-backed test disables both jobs via the autouse
+`_disable_cadence_scheduler`/`_disable_email_worker` fixtures, so a real dual-job boot was
+never exercised end-to-end. These tests patch `BackgroundScheduler` itself so the wiring can
+be asserted without a live background thread.
+"""
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import _app_client
+
+from evertold import main as main_module
+
+
+class _RecordingScheduler:
+    """Stands in for `apscheduler.schedulers.background.BackgroundScheduler`."""
+
+    instances: list["_RecordingScheduler"] = []
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        self.jobs: list[dict[str, Any]] = []
+        self.started = False
+        self.shutdown_calls: list[bool] = []
+        _RecordingScheduler.instances.append(self)
+
+    def add_job(self, func: object, trigger: str, **kwargs: Any) -> None:
+        self.jobs.append({"func": func, "trigger": trigger, **kwargs})
+
+    def start(self) -> None:
+        self.started = True
+
+    def shutdown(self, wait: bool = True) -> None:
+        self.shutdown_calls.append(wait)
+
+
+@pytest.fixture(autouse=True)
+def _patch_scheduler(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    _RecordingScheduler.instances = []
+    monkeypatch.setattr(main_module, "BackgroundScheduler", _RecordingScheduler)
+    yield
+    _RecordingScheduler.instances = []
+
+
+def test_dual_job_boot_shares_one_scheduler_instance(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "true")
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
+
+    with _app_client():
+        assert len(_RecordingScheduler.instances) == 1
+        scheduler = _RecordingScheduler.instances[0]
+        job_ids = {job["id"] for job in scheduler.jobs}
+        assert job_ids == {"cadence", "email"}
+        assert scheduler.started is True
+
+    assert scheduler.shutdown_calls == [False]
+
+
+def test_dual_job_boot_only_cadence_gets_an_immediate_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A fresh boot should surface a question immediately (cadence) but must NOT fire a
+    burst of queued mail before an operator can intervene (email) — see the plan's explicit
+    invariant, restated in `_lifespan`'s docstring."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "true")
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
+
+    with _app_client():
+        scheduler = _RecordingScheduler.instances[0]
+        jobs_by_id = {job["id"]: job for job in scheduler.jobs}
+        assert jobs_by_id["cadence"]["next_run_time"] is not None
+        assert "next_run_time" not in jobs_by_id["email"]
+
+
+def test_email_only_boot_still_builds_and_starts_a_scheduler(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Covers the `scheduler = scheduler or BackgroundScheduler(...)` fallback branch taken
+    when cadence is off and email is the only job registered."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "false")
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
+
+    with _app_client():
+        assert len(_RecordingScheduler.instances) == 1
+        scheduler = _RecordingScheduler.instances[0]
+        assert [job["id"] for job in scheduler.jobs] == ["email"]
+        assert scheduler.started is True
+
+
+def test_both_jobs_disabled_never_builds_a_scheduler(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "false")
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "false")
+
+    with _app_client():
+        assert _RecordingScheduler.instances == []

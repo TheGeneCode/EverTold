@@ -35,6 +35,13 @@ def _disable_cadence_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "false")
 
 
+@pytest.fixture(autouse=True)
+def _disable_email_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Same reason as the cadence scheduler: no real background thread inside a TestClient
+    lifespan. `run_email_tick` is called directly (test_mail_worker.py)."""
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "false")
+
+
 def run_migrations() -> None:
     """Upgrade the current EVERTOLD_DATA_DIR database to head, exactly as prod boot does.
 
