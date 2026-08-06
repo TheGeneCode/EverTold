@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from conftest import run_migrations
 from factories import (
     make_audience,
@@ -33,7 +34,7 @@ from evertold.importer.apply import apply_plan
 from evertold.importer.people import PersonAction, PersonCandidate, PersonDecision
 from evertold.importer.plan import build_plan
 from evertold.importer.reader import read_archive
-from evertold.models import GrantRole, Visibility
+from evertold.models import GrantRole, Journal, Person, Visibility
 
 
 def members_of(payload: bytes) -> dict[str, bytes]:
@@ -133,6 +134,52 @@ def test_roundtrip_content_is_byte_identical(
     assert set(first) == set(second)
     for name in first:
         assert first[name] == second[name], name
+
+
+def _build_referencing_journal(session: Session) -> tuple[str, str]:
+    """`_build_sample_journal`, plus the three things a plain roundtrip never exercises:
+    people with contact details, a prompt somebody authored, and a Viewer-suggested life fact.
+    Those are exactly the fields import re-resolves rather than copies."""
+    journaler_id, journal_id = _build_sample_journal(session)
+    journal = session.get(Journal, journal_id)
+    assert journal is not None
+    viewer = session.execute(sa.select(Person).where(Person.display_name == "viewer")).scalar_one()
+    session.get(Person, journaler_id).email = "journaler@example.test"  # type: ignore[union-attr]
+    viewer.email = "viewer@example.test"
+    make_prompt(session, journal, author_person_id=viewer.id, template_text="Who was there?")
+    make_life_fact(session, journal, name="Great-aunt Edith", suggested_by=viewer)
+    session.commit()
+    return journaler_id, journal_id
+
+
+def test_reimporting_an_applied_archive_asks_for_no_further_decisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Importing the same archive twice must be a no-op the second time.
+
+    The local person matched by name carries a different id from the archive's, so every row
+    referencing them — grant, audience membership, prompt author — landed under that local id;
+    and a created person's contact details are deliberately never carried over. None of that
+    is a divergence for a Steward to decide about, so the second plan must be all-identical.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler_id, journal_id = _build_referencing_journal(source)
+        payload = _export_bytes(source, journaler_id, journal_id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        # Shares the archive viewer's display name but not their id, so the import maps them
+        # by name and rewrites every reference to their local id.
+        make_person(target, name="viewer")
+        _import(target, payload)
+
+        plan = build_plan(target, read_archive(payload))
+
+    assert plan.totals() == {
+        "new": 0,
+        "updated": 0,
+        "identical": len(plan.records),
+        "conflict": 0,
+    }, plan.counts()
 
 
 def test_roundtrip_manifest_counts_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -46,14 +46,22 @@ export async function claimAsJournaler(
 ): Promise<JournalerSession> {
 	const context = await browser.newContext();
 	const page = await context.newPage();
+	await claimJournalerOn(page, claimUrl, name);
+
+	return { page, name, dispose: () => context.close() };
+}
+
+/**
+ * Redeem a claim link on a page that is already open — the claim itself, with no cookie jar of
+ * its own. `device-handover.spec.ts` needs exactly that; see `claimViewerOn` for why.
+ */
+export async function claimJournalerOn(page: Page, claimUrl: string, name: string): Promise<void> {
 	await page.goto(claimUrl);
 
 	// The claim landing page greets them by name, then hands off to the journaler shell.
 	await expect(page.getByTestId('join-greeting')).toHaveText(strings.join.journalerGreeting(name));
 	await page.getByTestId('join-action').click();
 	await expect(page.getByTestId('tab-home')).toBeVisible();
-
-	return { page, name, dispose: () => context.close() };
 }
 
 /**

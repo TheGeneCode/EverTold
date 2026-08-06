@@ -62,6 +62,23 @@ dev-web:
 dev-web-lan:
     cd frontend && npm run dev -- --host 0.0.0.0
 
+# One-command demo environment: wipe the local database, seed a whole family (Steward,
+# two Journalers, four Viewers, entries in every share/trash/draft state, a full prompt
+# pile), start both servers, and open the browser already signed in. Local testing only —
+# every password and claim link it prints is public by construction.
+# Args pass straight through: `just demo -Persona ruth -Bulk 200`
+demo *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1 {{args}}
+
+# Re-seed only: wipe and rebuild the demo data without touching running servers. Useful
+# when a test run has dirtied the data but the dev servers are still fine.
+demo-seed *args:
+    cd backend && uv run python -m evertold.demo_seed --json ../.demo/personas.json --base-url http://localhost:5173 {{args}}
+
+# Stop the servers `just demo` started.
+demo-stop:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1 -Stop
+
 # Frontend unit tests
 test-web:
     cd frontend && npm run test:unit -- --run

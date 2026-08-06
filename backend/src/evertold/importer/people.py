@@ -60,6 +60,13 @@ class PersonDecision:
     restore_grant: bool = False
 
 
+def folded_name(display_name: str) -> str:
+    """A display name reduced to what "the same person" means here: case and surrounding
+    whitespace carry no meaning, so `"  ruth "` and `"Ruth"` are one person. Anything
+    comparing two people's names must use this, or matching and classification disagree."""
+    return display_name.strip().casefold()
+
+
 def match_people(session: Session, archive: Archive) -> list[PersonCandidate]:
     """Candidate matches for every person in `archive`, against this instance's people.
 
@@ -70,7 +77,7 @@ def match_people(session: Session, archive: Archive) -> list[PersonCandidate]:
     local_by_id = {person.id: person for person in local_people}
     name_groups: dict[str, list[Person]] = {}
     for person in local_people:
-        name_groups.setdefault(person.display_name.strip().casefold(), []).append(person)
+        name_groups.setdefault(folded_name(person.display_name), []).append(person)
 
     journaler_archive_id = archive.journal.get("journaler_person_id")
     archive_grants_by_person = {grant["person_id"]: grant["role"] for grant in archive.grants}
@@ -91,7 +98,7 @@ def match_people(session: Session, archive: Archive) -> list[PersonCandidate]:
             match = PersonMatch.by_id
             local_id = archive_id
         else:
-            group = name_groups.get(display_name.strip().casefold(), [])
+            group = name_groups.get(folded_name(display_name), [])
             if len(group) == 1:
                 match = PersonMatch.by_name
                 local_id = group[0].id

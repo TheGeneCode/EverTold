@@ -38,8 +38,8 @@ from evertold.export.manifest import ALL_MEMBERS
 from evertold.export.scope import ExportScope, ScopeKind
 from evertold.export.service import build_archive
 from evertold.importer.apply import ImportResult, apply_plan
-from evertold.importer.people import PersonAction, PersonDecision, default_decisions
-from evertold.importer.plan import ImportPlan, build_plan
+from evertold.importer.people import PersonAction, PersonDecision, default_decisions, match_people
+from evertold.importer.plan import Disposition, ImportPlan, build_plan
 from evertold.importer.reader import read_archive
 from evertold.models import (
     Audience,
@@ -851,3 +851,242 @@ def test_apply_ignores_a_conflicting_persons_archive_details(
         reloaded = target.get(Person, journaler_id)
         assert reloaded is not None
         assert reloaded.display_name == "Local Name"
+
+
+def test_a_grant_is_not_double_inserted_when_decisions_diverge_from_the_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`apply_plan` takes `plan` and `decisions` as independent arguments and nothing enforces
+    they agree: build a plan with a by-name-mapped person *skipped* (so their grant classifies
+    `new` — there is no local row to compare against), then apply with decisions that map that
+    same person onto the local id whose grant already exists. The stale `new` must not drive an
+    INSERT into an occupied composite PK. Failing an import halfway is a worse answer than
+    doing nothing, so `_apply_grants` re-checks the mapped key.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        ruth = make_person(source, name="Ruth")
+        journal = make_journal(source, journaler)
+        make_grant(source, journal, ruth, role=GrantRole.viewer)
+        make_entry(source, journal)
+        ruth_archive_id = ruth.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        make_person(target, name="Ruth")  # by-name match: a different id from the archive's.
+
+        def _restore_ruth(candidates: list) -> list[PersonDecision]:
+            return [
+                PersonDecision(
+                    archive_person_id=d.archive_person_id,
+                    action=d.action,
+                    local_person_id=d.local_person_id,
+                    restore_grant=True,
+                )
+                if d.archive_person_id == ruth_archive_id
+                else d
+                for d in default_decisions(candidates)
+            ]
+
+        archive1 = read_archive(payload)
+        plan1 = build_plan(target, archive1)
+        apply_plan(target, archive1, plan1, _restore_ruth(plan1.people))
+
+        assert len(list(target.execute(sa.select(Grant)).scalars())) == 1
+
+        # A second plan, built with Ruth *skipped* this time: her grant classifies `new` even
+        # though a local grant for her already exists, because the plan never got to compare.
+        archive2 = read_archive(payload)
+        candidates2 = match_people(target, archive2)
+        skip_ruth_decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == ruth_archive_id
+            else d
+            for d in default_decisions(candidates2)
+        ]
+        plan2 = build_plan(target, archive2, skip_ruth_decisions)
+        ruth_grant_plan = next(
+            r
+            for r in plan2.records
+            if r.collection == "grants" and r.key == f"{journal.id}:{ruth_archive_id}"
+        )
+        assert ruth_grant_plan.disposition == Disposition.new
+
+        # ...but apply is called with decisions that map and restore her normally — mismatched
+        # against the plan that was actually built.
+        apply_plan(target, archive2, plan2, _restore_ruth(candidates2))
+        assert len(list(target.execute(sa.select(Grant)).scalars())) == 1
+
+
+def test_an_audience_membership_is_not_double_inserted_when_decisions_diverge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sibling of the grants case above, for `_apply_audience_members`'s own re-check."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        ruth = make_person(source, name="Ruth")
+        journal = make_journal(source, journaler)
+        audience = make_audience(source, journal, [ruth])
+        entry = make_entry(source, journal, visibility=Visibility.custom)
+        share_entry(source, entry, audience=audience)
+        ruth_archive_id = ruth.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        make_person(target, name="Ruth")
+
+        archive1 = read_archive(payload)
+        plan1 = build_plan(target, archive1)
+        apply_plan(target, archive1, plan1, default_decisions(plan1.people))
+
+        member_count = target.execute(
+            sa.select(sa.func.count()).select_from(AudienceMember)
+        ).scalar_one()
+        assert member_count == 1
+
+        archive2 = read_archive(payload)
+        candidates2 = match_people(target, archive2)
+        base_decisions = default_decisions(candidates2)
+        skip_ruth_decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == ruth_archive_id
+            else d
+            for d in base_decisions
+        ]
+        plan2 = build_plan(target, archive2, skip_ruth_decisions)
+        member_plan = next(r for r in plan2.records if r.collection == "audience_members")
+        assert member_plan.disposition == Disposition.new
+
+        apply_plan(target, archive2, plan2, base_decisions)  # maps Ruth normally again
+        assert (
+            target.execute(sa.select(sa.func.count()).select_from(AudienceMember)).scalar_one() == 1
+        )
+
+
+def test_skipped_person_classifies_new_but_apply_does_not_create_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_local_row` returns `None` for a skipped person on every person-keyed collection
+    (`importer/plan.py::_local_row`), including `people` itself — so a skipped person's own
+    record classifies `new`, "Not in this instance yet.", even though the Steward explicitly
+    chose not to bring them in. `_apply_people` only ever inserts `create` decisions
+    (`importer/apply.py::_apply_people`), so this optimistic-looking `new` classification must
+    never actually cause an insert for a `skip` decision.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        stranger = make_person(source, name="A Stranger")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, visibility=Visibility.custom)
+        share_entry(source, entry, person=stranger)
+        stranger_id = stranger.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        candidates = match_people(target, archive)
+        decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == stranger_id
+            else d
+            for d in default_decisions(candidates)
+        ]
+        plan = build_plan(target, archive, decisions)
+
+        stranger_plan = next(
+            r for r in plan.records if r.collection == "people" and r.key == stranger_id
+        )
+        assert stranger_plan.disposition == Disposition.new
+        assert stranger_plan.reason == "Not in this instance yet."
+
+        apply_plan(target, archive, plan, decisions)
+
+        person_count = target.execute(
+            sa.select(sa.func.count()).select_from(Person).where(Person.id == stranger_id)
+        ).scalar_one()
+        assert person_count == 0
+
+
+def test_reskipping_an_authors_reference_stays_identical(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_localise` nulls a skipped person's reference field before comparing
+    (`importer/plan.py::_localise`). Once an earlier import has already nulled the local row's
+    reference the same way (`apply._remap_person` does the same nulling), re-skipping that
+    author on a later reimport must still compare equal — a decision re-supplied identically
+    should not flip a stable `identical` into anything else.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        author = make_person(source, name="Aunt May")
+        journal = make_journal(source, journaler)
+        make_prompt(source, journal, author_person_id=author.id, template_text="Who was there?")
+        author_archive_id = author.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+
+        def _skip_author(candidates: list) -> list[PersonDecision]:
+            return [
+                PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+                if d.archive_person_id == author_archive_id
+                else d
+                for d in default_decisions(candidates)
+            ]
+
+        archive1 = read_archive(payload)
+        decisions1 = _skip_author(match_people(target, archive1))
+        plan1 = build_plan(target, archive1, decisions1)
+        apply_plan(target, archive1, plan1, decisions1)
+
+        prompt = target.execute(sa.select(Prompt)).scalar_one()
+        assert prompt.author_person_id is None
+
+        archive2 = read_archive(payload)
+        decisions2 = _skip_author(match_people(target, archive2))
+        plan2 = build_plan(target, archive2, decisions2)
+
+        prompt_plan = next(r for r in plan2.records if r.collection == "prompts")
+        assert prompt_plan.disposition == Disposition.identical
+
+
+def test_switching_an_author_from_mapped_to_skipped_flips_identical_to_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flip side of the test above: the first import maps/creates the author normally, so the
+    local prompt's author reference is a real local id. A *second* import of the exact same
+    archive bytes that this time decides to skip that author localises the archive's copy to
+    `None` (`_localise`) — which now genuinely differs from the local row's non-null reference,
+    even though nothing in the archive itself changed between the two imports. This documents
+    that `build_plan`'s disposition is sensitive to *this import's* people decisions, not just
+    to archive content — worth knowing, not asserted as a bug to fix.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        author = make_person(source, name="Aunt May")
+        journal = make_journal(source, journaler)
+        make_prompt(source, journal, author_person_id=author.id, template_text="Who was there?")
+        author_archive_id = author.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive1 = read_archive(payload)
+        plan1 = build_plan(target, archive1)  # author mapped/created normally, not skipped.
+        apply_plan(target, archive1, plan1, default_decisions(plan1.people))
+
+        prompt = target.execute(sa.select(Prompt)).scalar_one()
+        assert prompt.author_person_id is not None
+
+        archive2 = read_archive(payload)
+        candidates2 = match_people(target, archive2)
+        skip_author_decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == author_archive_id
+            else d
+            for d in default_decisions(candidates2)
+        ]
+        plan2 = build_plan(target, archive2, skip_author_decisions)
+
+        prompt_plan = next(r for r in plan2.records if r.collection == "prompts")
+        assert prompt_plan.disposition == Disposition.conflict
+        assert prompt_plan.reason == "Both versions changed independently."

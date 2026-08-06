@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
-import { forgetAuth, readAuth, rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { freshDb } from '$lib/sync/test-helpers';
+import { CURSOR_KEY, type EvertoldDb } from '$lib/sync/db';
+import { putEntry, readCursor, readResolvedConflicts } from '$lib/sync/mirror';
+import {
+	adoptIdentity,
+	forgetAuth,
+	readAuth,
+	rememberAuth,
+	type CachedAuth
+} from '$lib/sync/session';
+import { freshDb, makeEntry } from '$lib/sync/test-helpers';
+import { markSeen, readSeenRev } from '$lib/viewer/readState';
 
 const AUTH: CachedAuth = {
 	status: { setup_complete: true, signed_in: true },
@@ -49,5 +57,97 @@ describe('persisted session', () => {
 		await forgetAuth(db);
 
 		expect(await readAuth(db)).toBeNull();
+	});
+});
+
+/**
+ * The device changing hands.
+ *
+ * IndexedDB belongs to the browser profile and every row in it belongs to a person, so these
+ * assert the one rule that reconciles them: when the person changes, nothing the last one left
+ * behind may survive. Both halves matter and they fail in opposite directions — a cursor that
+ * survives withholds memories the new person is entitled to, and rows that survive show them
+ * memories they were never granted.
+ */
+describe('adoptIdentity', () => {
+	let db: EvertoldDb;
+
+	beforeEach(async () => {
+		db = freshDb();
+		await rememberAuth(db, AUTH);
+	});
+
+	afterEach(async () => {
+		await db.delete();
+	});
+
+	it('drops the previous person’s cursor, so the next pull starts from nothing', async () => {
+		await db.meta.put({ key: CURSOR_KEY, value: 51 });
+
+		expect(await adoptIdentity(db, 'person-2')).toBe(true);
+
+		expect(await readCursor(db)).toBe(0);
+	});
+
+	it('drops the previous person’s mirrored rows', async () => {
+		await putEntry(db, makeEntry({ id: 'hers', visibility: 'private' }));
+
+		await adoptIdentity(db, 'person-2');
+
+		expect(await db.entries.count()).toBe(0);
+	});
+
+	it('clears every meta key, not a list of the ones we thought of', async () => {
+		// Read state and conflict decisions both survive `wipeMirror` on purpose — they describe
+		// this device, and a re-pull must not re-announce three months of writing as new. Neither
+		// reasoning survives the device belonging to somebody else, and a key added later must be
+		// covered without anybody remembering to add it here.
+		await markSeen(db, 51);
+		await db.meta.put({ key: 'a_key_invented_after_this_was_written', value: 'stale' });
+
+		await adoptIdentity(db, 'person-2');
+
+		expect(await readSeenRev(db)).toBe(0);
+		expect(await readResolvedConflicts(db)).toEqual(new Set());
+		expect(await db.meta.get('a_key_invented_after_this_was_written')).toBeUndefined();
+	});
+
+	it('leaves the outbox alone — those writes the server has never seen', async () => {
+		await db.outbox.put({
+			op_id: 'op-1',
+			entity: 'entry',
+			entity_id: 'entry-1',
+			action: 'update',
+			payload: { body: 'Written on a train with no signal.' },
+			base_rev: null,
+			attempts: 0
+		});
+
+		await adoptIdentity(db, 'person-2');
+
+		expect(await db.outbox.count()).toBe(1);
+	});
+
+	it('keeps the mirror when the same person signs in again', async () => {
+		// Every ordinary boot takes this path. Wiping here would re-pull the whole journal on
+		// each launch, which on a phone is the difference between instant and a spinner.
+		await db.meta.put({ key: CURSOR_KEY, value: 51 });
+		await putEntry(db, makeEntry({ id: 'mine' }));
+
+		expect(await adoptIdentity(db, AUTH.person_id)).toBe(false);
+
+		expect(await readCursor(db)).toBe(51);
+		expect(await db.entries.count()).toBe(1);
+	});
+
+	it('keeps the mirror when no session was ever remembered', async () => {
+		// A first sign-in on a clean device, and the boot path that just wiped after a 401. There
+		// is nothing stale to inherit, and the entries present are the ones just pulled.
+		await forgetAuth(db);
+		await putEntry(db, makeEntry({ id: 'mine' }));
+
+		expect(await adoptIdentity(db, 'person-2')).toBe(false);
+
+		expect(await db.entries.count()).toBe(1);
 	});
 });

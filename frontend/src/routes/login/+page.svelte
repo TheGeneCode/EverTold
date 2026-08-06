@@ -3,6 +3,8 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import { login } from '$lib/api/auth';
+	import { db } from '$lib/sync/db';
+	import { adoptIdentity } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
 
 	let displayName = $state('');
@@ -15,7 +17,13 @@
 		working = true;
 		error = '';
 		try {
-			await login({ display_name: displayName, password });
+			const person = await login({ display_name: displayName, password });
+			// Signing out is a client-side `goto('/login')`, so the boot gate — the other place
+			// that adopts an identity — does not run again on the way here. Without this hand-over
+			// the sync engine, already started and still running, would take the next person's
+			// first pull with the last person's cursor. Awaited before navigating for the same
+			// reason: the screen we are about to open reads the mirror.
+			await adoptIdentity(db, person.id);
 			await goto(resolve('/admin'), { replaceState: true });
 		} catch (caught) {
 			if (caught instanceof ApiError) {

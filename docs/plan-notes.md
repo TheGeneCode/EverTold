@@ -3,6 +3,34 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From demo-seed phase 3 (one-command launcher — feature complete)
+
+- **A non-ASCII character (em dash, curly quote, etc.) inside a double-quoted string in any
+  `.ps1` file in this repo can break Windows PowerShell 5.1's syntax tokenizer.**
+  `[System.Management.Automation.PSParser]::Tokenize` (the only syntax check available for
+  PowerShell here — there is no linter) is fed via `Get-Content -Raw` with no `-Encoding`.
+  Files this repo's tools write land as UTF-8 without a BOM, so a no-BOM `.ps1` file gets
+  read back as the system codepage (cp1252); a UTF-8 em dash's three bytes decode under
+  cp1252 into a sequence that includes a smart closing quote (U+201D), which PowerShell's
+  tokenizer accepts as a string delimiter — flipping quote parity for the rest of the file
+  and flagging the real final quote as unterminated. Caught only because
+  `demo-seed-phase-03.md`'s own verification step ran the tokenizer; the bug is silent
+  otherwise (the script still *runs* fine interactively — only the syntax-check step, and
+  potentially a future CI lint, would catch it). **Any future PowerShell script in this repo
+  should stick to plain ASCII in string literals**, or the file must be saved with a UTF-8
+  BOM before anything tokenizes it.
+- **`scripts/demo.ps1` (`just demo` / `just demo-stop`) is the one-command dev/demo
+  environment**: wipes+seeds the local db, starts the API and Vite dev server each in their
+  own detached PowerShell window (so `--reload`/HMR logs stay visible), waits on
+  `/api/health` and the web root, opens the browser signed in as a chosen persona. PIDs live
+  in `.demo/pids.json`; teardown uses `taskkill /PID $id /T /F` (the `/T` — kill the process
+  tree — is required, or the uvicorn/node children under the host window survive and keep
+  ports 8000/5173 open). Any future change to the demo seeder's manifest shape
+  (`report.py::write_manifest`) that renames/removes a key `demo.ps1` reads (`base_url`,
+  `steward.{display_name,password,login_url}`, `personas[].{key,display_name,role,
+  claim_url}`, `counts`) must update the PowerShell too — there is no shared schema between
+  them, only `backend/tests/test_demo_seed.py`'s manifest-shape tests on the Python side.
+
 ## From export-import phase 8 (UI, print keepsake, e2e — feature complete)
 
 - **The phase-4 note above ("a Steward's archive contains no drafts and no trash") is now a

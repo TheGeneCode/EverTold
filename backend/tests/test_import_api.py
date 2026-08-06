@@ -229,3 +229,42 @@ def test_apply_restores_a_ticked_grant_over_http(client: TestClient, app_db: Ses
         select(Grant).where(Grant.journal_id == journal_id, Grant.person_id == viewer_id)
     ).scalar_one()
     assert grant.role == GrantRole.viewer
+
+
+def test_preview_still_renders_when_two_archive_people_share_one_local_name(
+    client: TestClient, app_db: Session
+) -> None:
+    """The preview resolves its own id map, and two archive people who both match the one local
+    person of that name must not sink it. `resolve_id_map` would refuse them as a merge, but a
+    preview has no decisions to refuse yet — and two family members sharing a first name is an
+    ordinary archive, not a malformed one. The Steward gets their diff and settles it on the
+    person screen.
+    """
+    steward_client(client)
+    journaler = make_person(app_db, name="journaler")
+    journal = make_journal(app_db, journaler)
+    make_entry(app_db, journal)
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(app_db, journaler.id, scope)
+    payload = path.read_bytes()
+    path.unlink()
+
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        members = {name: zf.read(name) for name in zf.namelist()}
+    people = json.loads(members["data/people.json"])
+    people.append({**people[0], "id": "archive-pat-1", "display_name": "Pat"})
+    people.append({**people[0], "id": "archive-pat-2", "display_name": "Pat"})
+    members["data/people.json"] = json.dumps(people).encode()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out:
+        for name, data in members.items():
+            out.writestr(name, data)
+    tampered = buf.getvalue()
+
+    make_person(app_db, name="Pat")  # exactly one local person the two archive "Pat"s both hit.
+
+    response = client.post(_PREVIEW, files=_upload(tampered))
+
+    assert response.status_code == 200
+    names = [person["display_name"] for person in response.json()["people"]]
+    assert names.count("Pat") == 2

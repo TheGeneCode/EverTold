@@ -4,6 +4,16 @@ Every collection is classified against this instance's own rows, re-serialised t
 same `*_record` function the exporter used — reusing the writer's serializer is what makes
 "identical" mean identical, rather than needing a second, driftable field list.
 
+**Everything is compared in this instance's coordinates, never the archive's.** An archive's
+person ids are its own: a Steward may map one onto a differently-id'd local person, or decline
+to import them at all, and `apply` writes every row through that mapping (`_remap_person`).
+Classifying an archive record as written would therefore report `apply`'s own re-resolution as
+a divergence, and re-importing an archive already imported would flag half of it as a conflict
+forever. So `build_plan` resolves the same `archive id -> local id` map `apply` will use — from
+the caller's decisions, or from the suggested matches when the caller has none yet — looks
+local rows up under the mapped id, and localises each record's instance-local references
+before comparing. What survives that is real content divergence.
+
 Per-collection disposition rules:
 
 - `entries`, `prompts`, `life_facts` (the three `SyncMixin` tables): equal (ignoring
@@ -13,8 +23,10 @@ Per-collection disposition rules:
 - `journal`: equal -> `identical`; different -> `conflict`. A journal's title/cadence
   diverging is a real decision a Steward should see, not something either side should win
   silently.
-- `people`: equal ignoring only `created_at` -> `identical` (two instances legitimately
-  disagree about when a row was first seen); any other field differing -> `conflict`, named.
+- `people`: matched to a local person -> `identical` unless their name differs. An import
+  creates a person with their display name and nothing else — contact details and
+  steward-ness are deliberately not carried over (see `apply._apply_people`) — so those
+  fields can never be a divergence a Steward has to decide about.
 - `grants`, `audiences`, `audience_members`, `entry_shares`: presence-only. These rows have
   no meaningful "newer" — a grant either exists locally or it doesn't — so once a local row
   exists the disposition is `identical`, never `conflict`.
@@ -42,7 +54,15 @@ from evertold.export.canonical import (
     prompt_record,
 )
 from evertold.export.manifest import DATA_MEMBERS
-from evertold.importer.people import ImportPlanError, PersonCandidate, match_people
+from evertold.importer.people import (
+    ImportPlanError,
+    PersonAction,
+    PersonCandidate,
+    PersonDecision,
+    folded_name,
+    match_people,
+    resolve_id_map,
+)
 from evertold.importer.reader import Archive, key_of
 from evertold.instance import get_instance_id
 from evertold.models import (
@@ -55,6 +75,7 @@ from evertold.models import (
     LifeFact,
     Person,
     Prompt,
+    ReservoirPrompt,
 )
 from evertold.models.base import Base
 
@@ -166,13 +187,65 @@ def _collection_name(member: str) -> str:
     return member.removeprefix("data/").removesuffix(".json")
 
 
-def _local_row(session: Session, member: str, record: dict[str, Any]) -> Base | None:
+#: Data member -> the fields holding a person reference that `apply` re-resolves to a local id
+#: (`apply._remap_person`). Localised before comparison so the re-resolution itself is never
+#: mistaken for a change to the record.
+_PERSON_REF_FIELDS: dict[str, tuple[str, ...]] = {
+    "data/journal.json": ("journaler_person_id",),
+    "data/life_facts.json": ("suggested_by_person_id",),
+    "data/prompts.json": ("author_person_id",),
+}
+
+#: Rows whose primary key embeds a person id, so the local lookup has to use the mapped one.
+_PERSON_KEYED_MEMBERS = frozenset(
+    {"data/people.json", "data/grants.json", "data/audience_members.json"}
+)
+
+
+def _local_row(
+    session: Session, member: str, record: dict[str, Any], id_map: dict[str, str]
+) -> Base | None:
+    """The local row this archive record would be written over, looked up under the *local*
+    person id — an archive id keyed straight into `session.get` finds nothing once a Steward
+    has mapped that person onto a differently-id'd local one."""
     model = _MEMBER_MODEL[member]
-    if member == "data/grants.json":
-        return session.get(model, (record["journal_id"], record["person_id"]))
-    if member == "data/audience_members.json":
-        return session.get(model, (record["audience_id"], record["person_id"]))
+    if member in _PERSON_KEYED_MEMBERS:
+        archive_person_id = record["id"] if member == _MEMBER_PEOPLE else record["person_id"]
+        local_person_id = id_map.get(archive_person_id)
+        if local_person_id is None:
+            # Nobody local to own the row: apply will create the person (and with them this
+            # row) or drop it, and either way there is nothing here to compare against.
+            return None
+        if member == _MEMBER_PEOPLE:
+            return session.get(model, local_person_id)
+        parent_id = record["journal_id"] if member == "data/grants.json" else record["audience_id"]
+        return session.get(model, (parent_id, local_person_id))
     return session.get(model, record["id"])
+
+
+def _localise(session: Session, member: str, record: Record, id_map: dict[str, str]) -> Record:
+    """`record` as `apply` would write it: every instance-local reference resolved the same
+    way, so the comparison that follows measures content rather than re-resolution."""
+    person_fields = _PERSON_REF_FIELDS.get(member, ())
+    if not person_fields and member != "data/prompts.json":
+        return record
+
+    localised = dict(record)
+    for field in person_fields:
+        archive_person_id = localised[field]
+        localised[field] = None if archive_person_id is None else id_map.get(archive_person_id)
+
+    if member == "data/prompts.json":
+        reservoir_prompt_id = localised["reservoir_prompt_id"]
+        if (
+            reservoir_prompt_id is not None
+            and session.get(ReservoirPrompt, reservoir_prompt_id) is None
+        ):
+            # Mirrors `apply._prompt_row`: the reservoir is global product content, not archive
+            # content, so a question this instance never seeded is dropped rather than imported.
+            localised["reservoir_prompt_id"] = None
+
+    return localised
 
 
 def _classify_syncable(
@@ -215,13 +288,17 @@ def _classify_journal(archive_rec: Record, local_rec: Record) -> tuple[Dispositi
 
 
 def _classify_person(archive_rec: Record, local_rec: Record) -> tuple[Disposition, str]:
-    archive_cmp = {k: v for k, v in archive_rec.items() if k != "created_at"}
-    local_cmp = {k: v for k, v in local_rec.items() if k != "created_at"}
-    if archive_cmp == local_cmp:
+    # Only the display name is compared. Importing a person copies their name and nothing
+    # else — `apply._apply_people` deliberately leaves email, phone and steward-ness off an
+    # unclaimed row, and never touches a person who already exists — so a difference in any
+    # of those is the design working, not a divergence for a Steward to resolve.
+    #
+    # Compared the way `match_people` matched them: it folds case and strips, so treating
+    # "ruth" and "Ruth" as different here would mark the person it just matched as a conflict
+    # on every single import, forever.
+    if folded_name(archive_rec["display_name"]) == folded_name(local_rec["display_name"]):
         return Disposition.identical, "Already here, unchanged."
-    differing = sorted(k for k in archive_cmp if archive_cmp[k] != local_cmp.get(k))
-    field = differing[0] if differing else "details"
-    return Disposition.conflict, f"This instance's {field} differs from the archive's."
+    return Disposition.conflict, "This instance records a different name for them."
 
 
 def _classify_join() -> tuple[Disposition, str]:
@@ -240,6 +317,34 @@ def _classify(
     if member == _MEMBER_PEOPLE:
         return _classify_person(archive_rec, local_rec)
     return _classify_join()
+
+
+def _suggested_id_map(candidates: list[PersonCandidate]) -> dict[str, str]:
+    """The `archive id -> local id` map a preview goes on, before the Steward has decided
+    anything.
+
+    Deliberately not `resolve_id_map(candidates, default_decisions(candidates))`: that raises
+    when two archive people would land on one local person, which happens for an entirely
+    ordinary archive — two family members sharing a first name both match the one local person
+    of that name. Refusing to render the diff is the wrong answer to a question the Steward's
+    own screen exists to settle, so a contested local person is claimed by nobody here. Both
+    read as `new` until a decision arrives, and `resolve_id_map` still refuses the merge at
+    apply time if one really is submitted.
+    """
+    claims: dict[str, list[str]] = {}
+    for candidate in candidates:
+        local_id = (
+            candidate.local_person_id
+            if candidate.suggested_action == PersonAction.map and candidate.local_person_id
+            else candidate.archive_person_id
+        )
+        claims.setdefault(local_id, []).append(candidate.archive_person_id)
+
+    return {
+        archive_ids[0]: local_id
+        for local_id, archive_ids in claims.items()
+        if len(archive_ids) == 1
+    }
 
 
 def _guard_journal_identity(
@@ -271,13 +376,26 @@ def _guard_journal_identity(
         )
 
 
-def build_plan(session: Session, archive: Archive) -> ImportPlan:
-    """Classify every record in `archive` against this instance's own rows. Writes nothing."""
+def build_plan(
+    session: Session, archive: Archive, decisions: list[PersonDecision] | None = None
+) -> ImportPlan:
+    """Classify every record in `archive` against this instance's own rows. Writes nothing.
+
+    `decisions` are the Steward's choices about the archive's people; the resulting
+    `archive id -> local id` map is what makes the classification reflect what `apply` would
+    actually write. A preview has no decisions yet and passes none, falling back to
+    `_suggested_id_map` — the matches the Steward's screen opens on.
+    """
     local_instance_id = get_instance_id()
     same_lineage = archive.instance_id == local_instance_id
 
     candidates = match_people(session, archive)
     _guard_journal_identity(session, archive, candidates)
+    id_map = (
+        resolve_id_map(candidates, decisions)[0]
+        if decisions is not None
+        else _suggested_id_map(candidates)
+    )
 
     records: list[RecordPlan] = []
     max_archive_rev = 0
@@ -290,15 +408,20 @@ def build_plan(session: Session, archive: Archive) -> ImportPlan:
         collection = _collection_name(member)
 
         for archive_rec in archive_records:
+            # The key stays in the archive's own coordinates: `apply` looks its dispositions
+            # up by `key_of` on the same unmodified record.
             key = key_of(member, archive_rec)
-            local_row = _local_row(session, member, archive_rec)
+            local_row = _local_row(session, member, archive_rec, id_map)
 
             if local_row is None:
                 disposition, reason = Disposition.new, "Not in this instance yet."
             else:
                 local_rec = _MEMBER_RECORD_FN[member](local_row)
                 disposition, reason = _classify(
-                    member, archive_rec, local_rec, same_lineage=same_lineage
+                    member,
+                    _localise(session, member, archive_rec, id_map),
+                    local_rec,
+                    same_lineage=same_lineage,
                 )
 
             records.append(

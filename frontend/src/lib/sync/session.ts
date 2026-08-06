@@ -1,5 +1,6 @@
 import type { AuthStatus } from '$lib/api/auth';
 import type { EvertoldDb } from '$lib/sync/db';
+import { wipeMirror } from '$lib/sync/mirror';
 
 const AUTH_KEY = 'auth';
 
@@ -48,4 +49,42 @@ export async function readAuth(db: EvertoldDb): Promise<CachedAuth | null> {
 
 export async function forgetAuth(db: EvertoldDb): Promise<void> {
 	await db.meta.delete(AUTH_KEY);
+}
+
+/**
+ * Hand this device over to a different person, throwing away everything the last one left.
+ *
+ * IndexedDB is scoped to the browser profile, but every row in it is scoped to whoever was
+ * signed in when it was written — and nothing reconciled the two, so a second person signing in
+ * on the same device inherited all of it, in the two worst ways at once:
+ *
+ * * **The pull cursor.** `pull` sends rows with `rev > cursor`, so the previous person's high
+ *   water mark silently withholds every row at or below it that the new person is allowed to
+ *   read. A cursor only ever moves forward, so those rows are never sent later either — the
+ *   memory is simply missing from the device, for good, while search (server-side) still finds
+ *   it and the mirror-only reading view says it is not here.
+ * * **The rows themselves.** Every read path is mirror-first, and an incremental pull only
+ *   tombstones what it revisits — so a Journaler's private drafts stay legible to whoever signs
+ *   in next on the family iPad.
+ *
+ * `meta` is cleared whole rather than key by key. Every key in it (the cursor, the remembered
+ * session, the read watermark, the conflict decisions) describes one person's relationship with
+ * this device, and trying to enumerate them is exactly what went wrong the first time.
+ *
+ * The outbox is deliberately left alone: it holds writes the server has never seen, which is
+ * the one thing this app may not discard. Those ops still belong to the person who queued them
+ * — see `plans/things-to-get-to`.
+ *
+ * Returns whether the device actually changed hands.
+ */
+export async function adoptIdentity(db: EvertoldDb, personId: string): Promise<boolean> {
+	const cached = await readAuth(db);
+	// No remembered session means nothing stale to inherit; the same person is every ordinary
+	// boot, and wiping there would re-pull the whole journal on every launch.
+	if (cached === null || cached.person_id === personId) return false;
+	await db.transaction('rw', db.entries, db.prompts, db.facts, db.journals, db.meta, async () => {
+		await wipeMirror(db);
+		await db.meta.clear();
+	});
+	return true;
 }

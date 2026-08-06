@@ -62,9 +62,6 @@ async def apply_import(
             status_code=400, detail="We couldn't read the choices you made."
         ) from None
 
-    # Re-planned from the same bytes, not trusted from whatever the preview call returned —
-    # "the diff you saw is the diff that ran" is enforced here, not just documented.
-    plan = build_plan(db, archive)
     person_decisions = [
         PersonDecision(
             archive_person_id=decision.archive_person_id,
@@ -74,6 +71,11 @@ async def apply_import(
         )
         for decision in decision_ins
     ]
+    # Re-planned from the same bytes, not trusted from whatever the preview call returned —
+    # "the diff you saw is the diff that ran" is enforced here, not just documented. The
+    # decisions go in so the plan is expressed in the same local person ids `apply` will
+    # write under; the preview had only the defaults to go on.
+    plan = build_plan(db, archive, person_decisions)
     result = apply_plan(db, archive, plan, person_decisions)
     logger.info(
         "Import applied for journal %s: %d person(s) created, %d conflict copy(s), "

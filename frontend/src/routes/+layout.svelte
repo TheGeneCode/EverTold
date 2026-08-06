@@ -13,7 +13,13 @@
 	import { db } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
 	import { putJournals, wipeMirror } from '$lib/sync/mirror';
-	import { forgetAuth, readAuth, rememberAuth, type CachedAuth } from '$lib/sync/session';
+	import {
+		adoptIdentity,
+		forgetAuth,
+		readAuth,
+		rememberAuth,
+		type CachedAuth
+	} from '$lib/sync/session';
 	import { strings } from '$lib/strings';
 
 	let { children } = $props();
@@ -35,6 +41,11 @@
 	async function identity(status: AuthStatus): Promise<CachedAuth | null> {
 		try {
 			const [person, journals] = await Promise.all([fetchMe(), listJournals()]);
+			// The server has just named who this device belongs to. If that is somebody other than
+			// the last person it belonged to, the mirror and its cursor are theirs and must go
+			// before anything reads either. Ordered ahead of `putJournals` deliberately: the
+			// handover clears the journal cache too, so refreshing it first would only wipe it.
+			await adoptIdentity(db, person.id);
 			const own = journals.find((journal) => journal.journaler_person_id === person.id);
 			const auth: CachedAuth = {
 				status,

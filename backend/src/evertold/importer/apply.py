@@ -204,11 +204,11 @@ def _apply_audience_members(
             dropped += 1
             logger.info("Import: dropped audience membership %s — person not imported", key)
             continue
-        # The plan classifies `new` against the *archive's* person id (the id-map does not
-        # exist yet at plan time), so a by-name-mapped person's row — already inserted under
-        # their *local* id on a previous apply — looks unclassified again here. Check the
-        # mapped key directly rather than trust the plan, or a reimport double-inserts and
-        # trips the composite-PK constraint.
+        # Belt and braces. `apply_plan` takes `plan` and `decisions` as separate arguments, so
+        # a caller can hand it a plan built from a *different* set of decisions than the ones
+        # being applied — and then a stale `new` would insert over an occupied composite PK.
+        # Failing an import halfway with an IntegrityError is a worse answer than doing
+        # nothing, so the mapped key is checked directly.
         if session.get(AudienceMember, (record["audience_id"], local_person_id)) is not None:
             continue
         rows.append({"audience_id": record["audience_id"], "person_id": local_person_id})
@@ -239,9 +239,8 @@ def _apply_grants(
         local_person_id = id_map.get(archive_person_id)
         if local_person_id is None:
             continue
-        # Same reasoning as the audience_members check above: the plan's `new` classification
-        # is keyed by the archive's own person id, so it can't see a grant already restored
-        # under a by-name-mapped person's *local* id on an earlier apply.
+        # Same reasoning as the audience-membership check above: a plan built from decisions
+        # other than these ones must not be able to turn an import into an IntegrityError.
         if session.get(Grant, (record["journal_id"], local_person_id)) is not None:
             continue
         rows.append(

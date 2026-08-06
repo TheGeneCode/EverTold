@@ -98,6 +98,20 @@ export async function claimAsViewer(
 ): Promise<ViewerSession> {
 	const context = await browser.newContext();
 	const page = await context.newPage();
+	await claimViewerOn(page, claimUrl);
+
+	return { page, name, dispose: () => context.close() };
+}
+
+/**
+ * Redeem a Viewer link on a page that is already open — the claim itself, with no cookie jar of
+ * its own.
+ *
+ * Split out for `device-handover.spec.ts`, which is about the case the fresh-context rule above
+ * exists to avoid: a second identity arriving in a jar that already holds one. That spec needs
+ * the claim without the isolation, and must not carry its own copy of these four steps.
+ */
+export async function claimViewerOn(page: Page, claimUrl: string): Promise<void> {
 	await page.goto(claimUrl);
 
 	await expect(page.getByTestId('join-greeting')).toBeVisible();
@@ -105,8 +119,6 @@ export async function claimAsViewer(
 	await page.getByTestId('join-email-skip').click();
 	await expect(page).toHaveURL(/\/feed$/);
 	await expect(page.getByTestId('tab-feed')).toBeVisible();
-
-	return { page, name, dispose: () => context.close() };
 }
 
 /** Publish an entry as the signed-in Journaler. Standing audience. */
@@ -231,6 +243,46 @@ export async function reloadUntil(
 		)
 		.toBe(true);
 	return find(page);
+}
+
+/**
+ * Every title in this device's `entries` store, read straight out of IndexedDB.
+ *
+ * The strongest assertion these specs can make. Everything asserted through the DOM could in
+ * principle be satisfied by a client that received a row and chose not to draw it; only "the row
+ * is not in this device's mirror" proves the server never sent it — or, for a device that has
+ * changed hands, that what the last person left behind is really gone.
+ */
+export function mirroredTitles(page: Page): Promise<string[]> {
+	return page.evaluate(
+		() =>
+			new Promise<string[]>((resolve, reject) => {
+				// Opened with no version so this never triggers an upgrade of the app's own schema;
+				// a store that does not exist yet simply yields nothing to find.
+				const request = indexedDB.open('evertold');
+				request.onerror = () => reject(new Error('could not open the mirror'));
+				request.onsuccess = () => {
+					const database = request.result;
+					if (!database.objectStoreNames.contains('entries')) {
+						database.close();
+						resolve([]);
+						return;
+					}
+					const rows = database.transaction('entries', 'readonly').objectStore('entries').getAll();
+					rows.onerror = () => {
+						database.close();
+						reject(new Error('could not read the mirror'));
+					};
+					rows.onsuccess = () => {
+						const titles = (rows.result as { title: string | null }[])
+							.map((row) => row.title)
+							.filter((title): title is string => title !== null);
+						database.close();
+						resolve(titles);
+					};
+				};
+			})
+	);
 }
 
 /**

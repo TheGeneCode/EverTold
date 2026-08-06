@@ -96,6 +96,59 @@ def plan_for(session: Session, payload: bytes) -> ImportPlan:
     return build_plan(session, read_archive(payload))
 
 
+def _person_record(
+    person_id: str,
+    name: str,
+    *,
+    is_steward: bool = False,
+    email: str | None = None,
+    phone: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": person_id,
+        "display_name": name,
+        "is_steward": is_steward,
+        "email": email,
+        "email_verified_at": "2024-01-01T00:00:00+00:00" if email else None,
+        "phone": phone,
+        "created_at": "2024-01-01T00:00:00+00:00",
+    }
+
+
+def _bare_archive(journal: Journal, people: list[dict[str, Any]]) -> Archive:
+    """A hand-built `Archive` sharing the target's own journal id, so `people` can be crafted
+    directly without an export round-trip — mirrors `test_import_people.py`'s `_archive()`."""
+    return Archive(
+        manifest={
+            "instance_id": "other-instance",
+            "journal": {
+                "id": journal.id,
+                "title": journal.title,
+                "journaler_display_name": "Journaler",
+            },
+        },
+        journal_md="",
+        journal={
+            "id": journal.id,
+            "journaler_person_id": journal.journaler_person_id,
+            "title": journal.title,
+            "default_audience_id": None,
+            "cadence": "off",
+            "cadence_n": None,
+            "timezone": "UTC",
+            "created_at": "2024-01-01T00:00:00+00:00",
+        },
+        people=people,
+        grants=[],
+        audiences=[],
+        audience_members=[],
+        life_facts=[],
+        entries=[],
+        prompts=[],
+        entry_shares=[],
+    )
+
+
 @contextmanager
 def _fresh_instance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
@@ -435,3 +488,95 @@ def test_plan_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         assert before == after
         assert not target.dirty
         assert not target.new
+
+
+def test_person_matched_by_a_case_folded_name_is_not_a_conflict(db_session: Session) -> None:
+    """Matching and classification have to agree on what "the same name" means. `match_people`
+    matches case-foldingly, so an archive person whose name differs from the matched local
+    person only in case was matched *because* they are the same person — classifying them a
+    conflict would flag them on every import of that archive, forever.
+    """
+    journaler = make_person(db_session, name="Journaler")
+    journal = make_journal(db_session, journaler)
+    local_ruth = make_person(db_session, name="Ruth")
+
+    archive = _bare_archive(
+        journal,
+        [
+            _person_record(journaler.id, journaler.display_name),
+            _person_record("archive-ruth-lowercase", "ruth"),
+        ],
+    )
+
+    plan = build_plan(db_session, archive)
+
+    ruth_candidate = next(c for c in plan.people if c.archive_person_id == "archive-ruth-lowercase")
+    assert ruth_candidate.match.value == "by_name"
+    assert ruth_candidate.local_person_id == local_ruth.id
+
+    person_plan = next(
+        r for r in plan.records if r.collection == "people" and r.key == "archive-ruth-lowercase"
+    )
+    assert person_plan.disposition == Disposition.identical
+
+
+def test_a_preview_still_renders_when_two_archive_people_share_one_local_name(
+    db_session: Session,
+) -> None:
+    """Two family members sharing a first name is ordinary, not malformed. Both match by name
+    onto the one local person of that name, which `resolve_id_map` would refuse as a merge —
+    but a preview has no decisions to refuse yet, and refusing to show the diff would hide the
+    very screen on which the Steward untangles them. Neither is mapped; both read as `new`.
+    """
+    journaler = make_person(db_session, name="Journaler")
+    journal = make_journal(db_session, journaler)
+    make_person(db_session, name="Pat")
+
+    archive = _bare_archive(
+        journal,
+        [
+            _person_record(journaler.id, journaler.display_name),
+            _person_record("archive-pat-1", "Pat"),
+            _person_record("archive-pat-2", "Pat"),
+        ],
+    )
+
+    plan = build_plan(db_session, archive)
+
+    contested = [
+        record
+        for record in plan.records
+        if record.collection == "people" and record.key.startswith("archive-pat-")
+    ]
+    assert [record.disposition for record in contested] == [Disposition.new, Disposition.new]
+
+
+def test_classify_person_ignores_contact_details_and_steward_flag(db_session: Session) -> None:
+    """`_classify_person` now compares only `display_name` (the fix's whole point — importing a
+    person copies their name and nothing else). An archive record differing in `email`,
+    `phone`, or claiming `is_steward: true` for an already-matched local person must still
+    classify `identical`, never the old "This instance's {field} differs" reason the fix
+    removed."""
+    journaler = make_person(db_session, name="Journaler")
+    journal = make_journal(db_session, journaler)
+    local = make_person(db_session, name="Aunt May")
+
+    archive = _bare_archive(
+        journal,
+        [
+            _person_record(journaler.id, journaler.display_name),
+            _person_record(
+                local.id,
+                "Aunt May",
+                is_steward=True,
+                email="aunt.may@example.test",
+                phone="555-0100",
+            ),
+        ],
+    )
+
+    plan = build_plan(db_session, archive)
+
+    person_plan = next(r for r in plan.records if r.collection == "people" and r.key == local.id)
+    assert person_plan.disposition == Disposition.identical
+    assert person_plan.reason == "Already here, unchanged."

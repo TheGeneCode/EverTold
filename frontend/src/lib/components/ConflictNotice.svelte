@@ -37,7 +37,7 @@
 	<div
 		role="status"
 		aria-live="polite"
-		class="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4"
+		class="no-print mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4"
 		data-testid="conflict-notice"
 	>
 		<p>

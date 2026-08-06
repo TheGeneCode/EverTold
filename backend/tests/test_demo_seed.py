@@ -13,10 +13,11 @@ from evertold.auth.passwords import verify_password
 from evertold.config import get_settings
 from evertold.demo_seed import people as people_module
 from evertold.demo_seed.__main__ import main
+from evertold.demo_seed.bulk import seed_bulk
 from evertold.demo_seed.facts import seed_facts
 from evertold.demo_seed.people import seed_people
 from evertold.demo_seed.personas import DEMO_PASSWORD, ViewerSpec
-from evertold.demo_seed.report import write_manifest
+from evertold.demo_seed.report import print_report, write_manifest
 from evertold.demo_seed.reset import (
     RefusedToResetError,
     demo_marker_path,
@@ -421,6 +422,157 @@ def test_manifest_shape(db_session: Session, tmp_path: Path) -> None:
         assert "person_id" in persona
         assert "claim_url" in persona
         assert persona["role"] in ("journaler", "viewer")
+
+
+def test_manifest_includes_counts_when_provided(db_session: Session, tmp_path: Path) -> None:
+    """`just demo` (scripts/demo.ps1) reads `data.counts` from the manifest, so a manifest
+    written with a counts dict must surface it verbatim under the top-level "counts" key."""
+    world = seed_people(db_session)
+    manifest_path = tmp_path / "personas.json"
+    counts = {
+        "entries": 3,
+        "trashed_entries": 1,
+        "conflict_copies": 0,
+        "prompts": 2,
+        "life_facts": 12,
+        "bulk_entries": 50,
+    }
+
+    write_manifest(world, manifest_path, counts=counts)
+
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert data["counts"] == counts
+
+
+def test_manifest_omits_counts_key_when_not_provided(db_session: Session, tmp_path: Path) -> None:
+    """`demo.ps1` gates its bulk-entries summary line on `if ($data.counts)`; that only works
+    if the key is truly absent (not `null`) when the caller passes no counts, so pin the
+    negative space `test_manifest_shape` leaves unchecked."""
+    world = seed_people(db_session)
+    manifest_path = tmp_path / "personas.json"
+
+    write_manifest(world, manifest_path)
+
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert "counts" not in data
+
+
+# === seed_bulk boundary tests ===
+
+
+def test_seed_bulk_zero_count_is_a_noop(db_session: Session) -> None:
+    """`count == 0` (the CLI default) must not create any entries or consume the RNG."""
+    world = seed_people(db_session)
+
+    written = seed_bulk(db_session, world, 0)
+
+    assert written == 0
+    assert db_session.query(Entry).count() == 0
+
+
+def test_seed_bulk_negative_count_is_a_noop(db_session: Session) -> None:
+    """The docstring promises `count <= 0` is a no-op; a hand-typed `--bulk -5` must not
+    raise (e.g. from `range(-5)` silently doing nothing further down) or write rows."""
+    world = seed_people(db_session)
+
+    written = seed_bulk(db_session, world, -5)
+
+    assert written == 0
+    assert db_session.query(Entry).count() == 0
+
+
+def test_seed_bulk_one_count_writes_exactly_one_entry(db_session: Session) -> None:
+    """Boundary just above the no-op threshold: `count == 1` writes exactly one entry."""
+    world = seed_people(db_session)
+
+    written = seed_bulk(db_session, world, 1)
+
+    assert written == 1
+    assert db_session.query(Entry).count() == 1
+
+
+def test_seed_bulk_is_deterministic_across_independent_worlds(
+    db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`seed_bulk` seeds its own `random.Random(BULK_SEED)` instance, so two independent runs
+    with the same count must produce byte-identical entry bodies (not just the same count)."""
+    world1 = seed_people(db_session)
+    seed_bulk(db_session, world1, 5)
+    bodies1 = sorted(e.body for e in db_session.query(Entry).all())
+
+    second_data_dir = tmp_path / "other"
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(second_data_dir))
+    get_settings.cache_clear()
+    db.reset_engine()
+
+    try:
+        upgrade_to_head()
+        with db.session_scope() as session2:
+            world2 = seed_people(session2)
+            seed_bulk(session2, world2, 5)
+            bodies2 = sorted(e.body for e in session2.query(Entry).all())
+
+        assert bodies1 == bodies2
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+# === print_report tests ===
+
+
+def test_print_report_shows_bulk_line_when_nonzero(
+    db_session: Session, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`counts["bulk_entries"] > 0` must print the extra bulk-entries line."""
+    world = seed_people(db_session)
+    counts = {
+        "entries": 3,
+        "trashed_entries": 0,
+        "conflict_copies": 0,
+        "prompts": 2,
+        "life_facts": 12,
+        "bulk_entries": 50,
+    }
+
+    print_report(world, counts)
+
+    out = capsys.readouterr().out
+    assert "+ 50 bulk entries" in out
+
+
+def test_print_report_omits_bulk_line_when_zero(
+    db_session: Session, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`counts["bulk_entries"] == 0` (the CLI default) must not print a "+ 0 bulk entries"
+    line — mirrors `demo.ps1`'s own `if ($data.counts.bulk_entries)` truthiness gate."""
+    world = seed_people(db_session)
+    counts = {
+        "entries": 3,
+        "trashed_entries": 0,
+        "conflict_copies": 0,
+        "prompts": 2,
+        "life_facts": 12,
+        "bulk_entries": 0,
+    }
+
+    print_report(world, counts)
+
+    out = capsys.readouterr().out
+    assert "bulk entries" not in out
+
+
+def test_print_report_omits_counts_line_when_none(
+    db_session: Session, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`counts=None` must skip the whole "Seeded ..." summary line without raising."""
+    world = seed_people(db_session)
+
+    print_report(world, None)
+
+    out = capsys.readouterr().out
+    assert "Seeded" not in out
+    assert "Demo environment ready." in out
 
 
 # === Determinism test ===

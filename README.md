@@ -82,20 +82,68 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just revision "message"` | Create a new migration revision |
 | `just rebuild-index` | Rebuild the full-text search index from `entry` (run after restoring from backup) |
 | `just smoke` | Build the image, start compose, assert `/api/health` reports WAL, tear down (needs Docker) |
+| `just demo` | One-command demo environment — seed, start both servers, open the browser signed in. See [Demo environment](#demo-environment). |
+| `just demo-seed` | Re-seed the demo data without touching running servers |
+| `just demo-stop` | Stop the servers `just demo` started |
 | `just check` | Pre-commit gate: lint + tests, both stacks (extended in later phases) |
 
 `just check` is the pre-commit gate — run it before every commit; it must be green with zero
 warnings.
 
+### Demo environment
+
+`just demo` collapses the whole test-setup loop into one command:
+
+1. Wipes and rebuilds the local database (backed up first, never deleted)
+2. Applies migrations and loads the prompt reservoir
+3. Seeds a full family — a Steward, two Journalers, four Viewers, entries in every
+   share/trash/draft state, and a full prompt pile
+4. Starts the API (`:8000`) and the Vite dev server (`:5173`), each in its own PowerShell
+   window so `--reload` output stays readable
+5. Opens the default browser already signed in as the chosen persona (Marjorie by default)
+
+```powershell
+just demo                          # seed + launch, sign in as Marjorie
+just demo -Persona ruth            # sign in as a different persona
+just demo -Persona steward         # sign in at the Steward login screen
+just demo -Bulk 200 -NoBrowser     # add 200 filler entries for paging/search testing, skip the browser
+just demo -Force                   # reset even if the existing db has no .demo-seed marker
+just demo-stop                     # stop both servers
+```
+
+The seeded cast:
+
+| Persona | Role | What makes them interesting to test |
+|---|---|---|
+| Marjorie Hale | Journaler | Daily cadence; three audiences (Everyone, Grandchildren, Just Ruth) |
+| Harold Hale | Journaler | Every-3-days cadence; single default audience |
+| Ruth Alvarez | Viewer | In Marjorie's default audience *and* the narrow "Just Ruth" one — sees standing plus private entries |
+| Alan Hale | Viewer | Reads both journals; in Marjorie's Grandchildren audience and Harold's Family audience |
+| Dana Kim | Viewer | Has a Grant on Marjorie's journal but is deliberately **not** in the default audience — the "a grant alone isn't enough" case |
+| Sam Okafor | Viewer | Harold's journal only |
+
+**Local testing only.** The Steward login is `"Demo Steward"` / `demo-password`, and every
+claim link `just demo` prints is public by construction — never point the seeder at a real
+instance. `--reset` (on by default) refuses to touch a database that lacks the `.demo-seed`
+marker unless `--force` is passed, and always renames the old file to
+`evertold.db.pre-demo-reset.bak` rather than deleting it.
+
+Each claim link is single-use — re-run `just demo` for fresh ones. One browser holds one
+session, so open a second persona in a private window rather than a second tab.
+
+For search/paging volume without restarting the servers: `just demo-seed -- --bulk 200`.
+
 ### Configuration
 
-All settings are read from the environment with the `EVERTOLD_` prefix.
+All settings are read from the environment with the `EVERTOLD_` prefix. `just demo`
+introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` for you; see
+[Demo environment](#demo-environment).
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `EVERTOLD_DATA_DIR` | optional | `data` | Directory holding `evertold.db` and its WAL files. Relative to the working directory; the container sets `/data`. |
 | `EVERTOLD_STATIC_DIR` | optional | unset | Directory of the built SPA (`frontend/build`) that the API serves in production. Unset, blank, or not a directory → the app serves the API only. |
-| `EVERTOLD_DEV_SEED` | optional | `0` | Dev only. Creates a Steward (doubling as their own Journaler) with a device session, a journal, and a starter set of life facts (self, hometown, spouse, two siblings — mirrors `shared/template-cases.json`'s "full" case) at boot, so the API and personalization/fan-out prompts are usable before claim/invite links or a fact-entry screen exist. **Never enable in production** — it mints a live credential whose value is public. |
+| `EVERTOLD_DEV_SEED` | optional | `0` | Dev only. Creates a Steward (doubling as their own Journaler) with a device session, a journal, and a starter set of life facts (self, hometown, spouse, two siblings — mirrors `shared/template-cases.json`'s "full" case) at boot, so the API and personalization/fan-out prompts are usable before claim/invite links or a fact-entry screen exist. **Never enable in production** — it mints a live credential whose value is public. This is a single-person boot-time fixture for exercising the API; `just demo` (see [Demo environment](#demo-environment)) is the multi-person environment for hands-on testing. |
 | `EVERTOLD_DEV_SESSION_TOKEN` | optional | `dev-steward-token` | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`. Changing it between boots seeds an *additional* Steward, journal, and fact set (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
 | `EVERTOLD_PURGE_ENABLED` | optional | `0` | Allows `purge_expired_trash` to hard-delete entries past the retention window. **Off in v1, and nothing schedules the job** — this is the single irreversible operation in the app. |
 | `EVERTOLD_PURGE_RETENTION_DAYS` | optional | `30` | How long trashed entries survive before that job would consider them expired. |

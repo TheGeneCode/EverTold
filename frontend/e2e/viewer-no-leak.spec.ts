@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { uniqueName } from './steward';
-import { aFamily, answerPileQuestion, askFollowUp, publishEntry, reloadUntil } from './viewer';
+import {
+	aFamily,
+	answerPileQuestion,
+	askFollowUp,
+	mirroredTitles,
+	publishEntry,
+	reloadUntil
+} from './viewer';
 import { strings } from '../src/lib/strings';
 
 /**
@@ -55,39 +62,6 @@ async function privateAnswerId(page: Page, title: string): Promise<string> {
 
 	// Non-null: the poll only settles on a row it actually found.
 	return found as unknown as string;
-}
-
-/** Every title in this device's `entries` store, read straight out of IndexedDB. */
-function mirroredTitles(page: Page): Promise<string[]> {
-	return page.evaluate(
-		() =>
-			new Promise<string[]>((resolve, reject) => {
-				// Opened with no version so this never triggers an upgrade of the app's own schema;
-				// a store that does not exist yet simply yields nothing to find.
-				const request = indexedDB.open('evertold');
-				request.onerror = () => reject(new Error('could not open the mirror'));
-				request.onsuccess = () => {
-					const database = request.result;
-					if (!database.objectStoreNames.contains('entries')) {
-						database.close();
-						resolve([]);
-						return;
-					}
-					const rows = database.transaction('entries', 'readonly').objectStore('entries').getAll();
-					rows.onerror = () => {
-						database.close();
-						reject(new Error('could not read the mirror'));
-					};
-					rows.onsuccess = () => {
-						const titles = (rows.result as { title: string | null }[])
-							.map((row) => row.title)
-							.filter((title): title is string => title !== null);
-						database.close();
-						resolve(titles);
-					};
-				};
-			})
-	);
 }
 
 test('an answer the asker cannot see is never mentioned', async ({ browser, page }) => {

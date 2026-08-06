@@ -1,4 +1,12 @@
-there is no way to delete a group
-there is no easy way for one account to have multiple roles
-there is no way for a reader to follow multiple journals
-export only exports what you can see, and over promises. Main worry is steward not getting everything
+- there is no way to delete a group
+- there is no easy way for one account to have multiple roles
+- there is no way for a reader to follow multiple journals
+- export only exports what you can see, and over promises. Main worry is steward not getting everything
+- it says "start writing" at the initial page even for viewers
+- the outbox is not person-scoped: when a device changes hands (adoptIdentity, sync/session.ts) the
+previous person's queued ops stay in it and get pushed under the new person's session, where the
+journaler-only guards reject them and the engine acks and drops them — a silently lost unsynced
+draft, which CLAUDE.md forbids. Fix is a person_id on OutboxOp (Dexie version 5 + an upgrade that
+stamps existing rows) so claim() only returns the current person's ops and the other person's wait
+for them to sign back in. adoptIdentity deliberately leaves the outbox alone until then.
+- when changing journals while on the journal page, it doesn't auto-update
