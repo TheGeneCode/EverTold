@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from evertold.config import get_settings
 from evertold.mail import queue
+from evertold.mail.render import render
 from evertold.mail.transport import OutgoingMessage, get_transport
 from evertold.models import EmailJob, Person
 from evertold.models.base import utcnow
@@ -20,22 +21,31 @@ logger = logging.getLogger(__name__)
 
 
 def build_message(session: Session, job: EmailJob) -> OutgoingMessage | None:
-    """Build the outgoing message for a job, or `None` if it is no longer sendable.
+    """Turn a queued job into a message — or into `None`, which means "don't send this".
 
-    Stub for this phase: reads `subject`/`text`/`html` straight out of `job.payload` and the
-    recipient's address off `Person`. Phase 2 replaces the body with
-    `mail.render.render(job.kind, job.payload)`, and phase 3 adds the preference check — this
-    seam is kept explicit so those phases have one place to edit.
+    `None` is a *correct outcome*, not a failure: the address may have been cleared, the person
+    may have gone, and from phase 3 the toggle may be off. The worker marks such a job sent and
+    moves on rather than dead-lettering it. This is the same rule that holds
+    `notifications/service.py` together — the row records that something happened; whether it
+    may still be delivered is re-decided here, now.
     """
     person = session.get(Person, job.person_id)
     if person is None or not person.email:
         return None
-    payload = job.payload
+    # phase 3: preference check goes here
+    rendered = render(job.kind, job.payload)
+    headers: dict[str, str] = {}
+    unsubscribe = job.payload.get("unsubscribe_url")
+    if unsubscribe:
+        # Advertised to the client's own "unsubscribe" affordance. The RFC 8058 one-click
+        # POST variant is deliberately not offered (strategy index, Deferred).
+        headers["List-Unsubscribe"] = f"<{unsubscribe}>"
     return OutgoingMessage(
         to=person.email,
-        subject=payload["subject"],
-        text=payload["text"],
-        html=payload["html"],
+        subject=rendered.subject,
+        text=rendered.text,
+        html=rendered.html,
+        headers=headers,
     )
 
 

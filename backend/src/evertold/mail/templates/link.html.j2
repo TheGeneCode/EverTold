@@ -1,0 +1,13 @@
+{% extends "base.html.j2" %}
+{% block preheader %}
+{% if purpose == 'claim' %}{{ copy.CLAIM_BODY }}{% else %}{{ copy.INVITE_BODY.format(journaler=journaler) }}{% endif %}
+{% endblock %}
+{% block body %}
+{% if purpose == 'claim' %}
+<p>{{ copy.CLAIM_BODY }}</p>
+{% else %}
+<p>{{ copy.INVITE_BODY.format(journaler=journaler) }}</p>
+{% endif %}
+{% endblock %}
+{% block closing %}<p>{{ copy.LINK_EXPIRY.format(steward=steward) }}</p>{% endblock %}
+{% block footer %}{% endblock %}

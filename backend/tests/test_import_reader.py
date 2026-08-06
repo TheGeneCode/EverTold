@@ -5,7 +5,6 @@ unnecessary, so these tests check the *rejection*, never a cleaned-up name."""
 import io
 import json
 import re
-import tempfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -338,8 +337,11 @@ _HOSTILE_CASES: dict[str, Callable[[bytes], bytes]] = {
 }
 
 
-def _snapshot_temp(tmp_path: Path) -> tuple[set[Path], set[Path]]:
-    return set(tmp_path.rglob("*")), set(Path(tempfile.gettempdir()).iterdir())
+def _snapshot_data_dir(tmp_path: Path) -> set[Path]:
+    """Only the app's own data dir, never the shared OS temp dir: reader.py never touches
+    disk at all (see its module docstring), and under parallel test workers the OS temp
+    dir is mutated concurrently by unrelated processes, making a snapshot of it flaky."""
+    return set(tmp_path.rglob("*"))
 
 
 # --- Happy path -------------------------------------------------------------------------
@@ -780,10 +782,9 @@ def test_nothing_is_written_on_any_rejection(
     good = good_archive(db_session)
     payload = _HOSTILE_CASES[case_name](good)
 
-    before_tmp, before_temp = _snapshot_temp(tmp_path)
+    before_tmp = _snapshot_data_dir(tmp_path)
     with pytest.raises(ArchiveError):
         read_archive(payload)
-    after_tmp, after_temp = _snapshot_temp(tmp_path)
+    after_tmp = _snapshot_data_dir(tmp_path)
 
     assert after_tmp - before_tmp == set()
-    assert after_temp - before_temp == set()

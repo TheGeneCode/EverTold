@@ -68,7 +68,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just dev-api` | Run the API with auto-reload on http://localhost:8000 (claim links point at :5173, where the SPA's `/join` route lives) |
 | `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8000) |
 | `just dev-api-lan <ip>` / `just dev-web-lan` | Same as above, but bound to `0.0.0.0` with claim links pointing at `<ip>` instead of `localhost`, so a QR code scanned from another device (testing the join flow on a phone) can actually resolve — `localhost` in a link only ever means "this device". Pass your machine's LAN IP. |
-| `just test-api` | Backend tests (`pytest -x -q`) |
+| `just test-api` | Backend tests (`pytest -x -q -n auto`, parallelized via pytest-xdist) |
 | `just test-web` | Frontend unit tests (Vitest) |
 | `just test-e2e` | Playwright e2e against the built app (desktop Chrome + iPhone 13) |
 | `just serve-prod` | Build the SPA and serve it from FastAPI on :8000 (production shape) |

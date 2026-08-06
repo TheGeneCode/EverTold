@@ -1,0 +1,10 @@
+{% extends "base.txt.j2" %}
+{% block body %}
+{% if purpose == 'claim' %}
+{{ copy.CLAIM_BODY }}
+{% else %}
+{{ copy.INVITE_BODY.format(journaler=journaler) }}
+{% endif %}
+{% endblock %}
+{% block closing %}{{ copy.LINK_EXPIRY.format(steward=steward) }}{% endblock %}
+{% block footer %}{% endblock %}

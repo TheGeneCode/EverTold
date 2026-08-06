@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body style="margin:0; padding:24px; background:#faf9f7; color:#1c1917; font-family: Georgia, 'Times New Roman', serif; font-size:18px; line-height:1.6;">
+<div style="max-width:34em; margin:0 auto;">
+<div style="display:none; max-height:0; overflow:hidden; opacity:0;">{% block preheader %}{% endblock %}</div>
+<div>{% block greeting %}{% endblock %}</div>
+<div>{% block body %}{% endblock %}</div>
+<div style="margin:32px 0;">
+{% block action %}
+<a href="{{ action_url }}" style="display:inline-block; padding:16px 28px; min-height:24px; background:#1c1917; color:#ffffff; text-decoration:none; border-radius:10px; font-size:19px;">{{ action_text }}</a>
+<p style="font-size:15px; color:#57534e; word-break:break-all;">{{ action_url }}</p>
+{% endblock %}
+</div>
+<div>{% block closing %}{% endblock %}</div>
+<div style="margin-top:32px; border-top:1px solid #e7e5e4; padding-top:16px;">
+{% block footer %}
+<p style="font-size:15px; color:#57534e;">{{ copy.FOOTER_WHY_HTML.format(name=display_name) }}</p>
+{% if steward_phone is defined and steward_phone %}
+<p style="font-size:15px; color:#57534e;">{{ copy.FOOTER_HELP_PHONE.format(steward=steward, phone=steward_phone) }}</p>
+{% else %}
+<p style="font-size:15px; color:#57534e;">{{ copy.FOOTER_HELP.format(steward=steward) }}</p>
+{% endif %}
+{% if unsubscribe_url is defined and unsubscribe_url %}
+<p style="font-size:15px;"><a href="{{ unsubscribe_url }}" style="color:#57534e;">{{ copy.FOOTER_UNSUB }}</a></p>
+{% endif %}
+{% endblock %}
+</div>
+</div>
+</body>
+</html>

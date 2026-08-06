@@ -29,7 +29,7 @@ dev-api-lan ip:
 
 # Backend tests
 test-api:
-    cd backend && uv run pytest -x -q
+    cd backend && uv run pytest -x -q -n auto
 
 # Backend lint + format check
 lint-api:

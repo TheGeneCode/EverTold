@@ -1,0 +1,6 @@
+{% extends "base.txt.j2" %}
+{% block body %}
+{{ copy.ANSWERED_BODY.format(journaler=journaler) }}
+
+{{ question }}
+{% endblock %}

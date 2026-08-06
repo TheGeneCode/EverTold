@@ -1,0 +1,8 @@
+{% extends "base.html.j2" %}
+{% block preheader %}{{ copy.NUDGE_BODY }}{% endblock %}
+{% block greeting %}<p>{{ copy.nudge_greeting(display_name) }}</p>{% endblock %}
+{% block body %}
+<p>{{ copy.NUDGE_BODY }}</p>
+<blockquote style="margin:24px 0; padding:0 0 0 16px; border-left:4px solid #d6d3d1; font-size:21px;">{{ question }}</blockquote>
+{% endblock %}
+{% block closing %}<p>{{ copy.NUDGE_CLOSING }}</p>{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html.j2" %}
+{% block preheader %}{{ copy.DIGEST_ACTION }}{% endblock %}
+{% block greeting %}<p>{{ copy.digest_greeting(display_name) }}</p>{% endblock %}
+{% block body %}
+{% if items|length == 1 %}
+<p>{{ copy.DIGEST_BODY_ONE.format(journaler=items[0].journaler) }}</p>
+{% else %}
+<p>{{ copy.DIGEST_BODY_MANY.format(count=items|length) }}</p>
+{% endif %}
+<ul style="padding-left:20px;">
+{% for item in items %}
+<li style="margin-bottom:12px;">
+<a href="{{ item.url }}" style="color:#1c1917;">{{ item.title or copy.DIGEST_ITEM_UNTITLED }}</a><br>
+<span style="font-size:15px; color:#57534e;">{{ item.journaler }} &middot; {{ item.written_on }}</span>
+</li>
+{% endfor %}
+</ul>
+{% endblock %}

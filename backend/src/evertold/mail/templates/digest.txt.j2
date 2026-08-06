@@ -1,0 +1,12 @@
+{% extends "base.txt.j2" %}
+{% block greeting %}{{ copy.digest_greeting(display_name) }}{% endblock %}
+{% block body %}
+{% if items|length == 1 %}
+{{ copy.DIGEST_BODY_ONE.format(journaler=items[0].journaler) }}
+{% else %}
+{{ copy.DIGEST_BODY_MANY.format(count=items|length) }}
+{% endif %}
+{% for item in items %}
+- {{ item.title or copy.DIGEST_ITEM_UNTITLED }} ({{ item.journaler }}, {{ item.written_on }}): {{ item.url }}
+{% endfor %}
+{% endblock %}

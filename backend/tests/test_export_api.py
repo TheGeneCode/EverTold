@@ -21,6 +21,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pytest
 from factories import (
     login_as,
     make_audience,
@@ -50,6 +51,21 @@ def entry_ids_in(payload: bytes) -> set[str]:
     """
     with zipfile.ZipFile(io.BytesIO(payload)) as zf:
         return {row["id"] for row in json.loads(zf.read("data/entries.json"))}
+
+
+def isolated_temp_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Redirect `tempfile.gettempdir()` into this test's own `tmp_path`.
+
+    `export/service.py` writes its archive via a bare `NamedTemporaryFile(delete=False,
+    suffix=".zip")` — no `dir=`, so in production it lands in the real OS temp dir, which is
+    correct: the file has to survive past the request to be streamed by a `BackgroundTask`.
+    But under parallel test workers that directory is never quiet — sibling workers running
+    other export tests leave their own `tmp*.zip` files there for the same brief window — so
+    a glob-based leak check against the real temp dir is racy. Patching `tempfile.tempdir`
+    gives this test an exclusive view of "the temp dir" without touching the app code.
+    """
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    return tmp_path
 
 
 def manifest_in(payload: bytes) -> dict[str, Any]:
@@ -341,17 +357,15 @@ def test_single_entry_export_of_an_unknown_id(client: TestClient, app_db: Sessio
     assert response.json()["detail"] == "We couldn't find that memory."
 
 
-def test_temp_file_is_cleaned_up(client: TestClient, app_db: Session) -> None:
-    """The `BackgroundTask` must actually run — otherwise every download leaks an archive.
-
-    Counted by `NamedTemporaryFile`'s own `tmp*.zip` shape rather than every zip in the temp
-    directory, so an unrelated file appearing mid-test cannot fail this.
-    """
+def test_temp_file_is_cleaned_up(
+    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The `BackgroundTask` must actually run — otherwise every download leaks an archive."""
     journaler = make_person(app_db, name="Ruth")
     journal = make_journal(app_db, journaler)
     make_entry(app_db, journal)
     login_as(client, app_db, journaler)
-    temp_dir = Path(tempfile.gettempdir())
+    temp_dir = isolated_temp_dir(monkeypatch, tmp_path)
     before = set(temp_dir.glob("tmp*.zip"))
 
     response = client.get(f"/api/journals/{journal.id}/export")
@@ -566,14 +580,16 @@ def test_content_disposition_long_name_is_truncated(client: TestClient, app_db: 
     assert slug == "a" * 40
 
 
-def test_no_temp_file_leaked_on_a_400(client: TestClient, app_db: Session) -> None:
+def test_no_temp_file_leaked_on_a_400(
+    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The guards in `export_journal` run before `build_export` is ever called, so a rejected
     request must never create (let alone leak) a temp archive."""
     journaler = make_person(app_db, name="Ruth")
     journal = make_journal(app_db, journaler)
     make_entry(app_db, journal)
     login_as(client, app_db, journaler)
-    temp_dir = Path(tempfile.gettempdir())
+    temp_dir = isolated_temp_dir(monkeypatch, tmp_path)
     before = set(temp_dir.glob("tmp*.zip"))
 
     response = client.get(
@@ -586,7 +602,7 @@ def test_no_temp_file_leaked_on_a_400(client: TestClient, app_db: Session) -> No
 
 
 def test_concurrent_exports_of_the_same_journal_each_succeed_and_clean_up(
-    client: TestClient, app_db: Session
+    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Two overlapping downloads of the same journal must not share, race on, or clobber
     each other's temp file — each `NamedTemporaryFile` call mints its own unique name, and
@@ -595,7 +611,7 @@ def test_concurrent_exports_of_the_same_journal_each_succeed_and_clean_up(
     journal = make_journal(app_db, journaler)
     entry = make_entry(app_db, journal)
     login_as(client, app_db, journaler)
-    temp_dir = Path(tempfile.gettempdir())
+    temp_dir = isolated_temp_dir(monkeypatch, tmp_path)
     before = set(temp_dir.glob("tmp*.zip"))
 
     def fetch() -> bytes:

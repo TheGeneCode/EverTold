@@ -1,3 +1,29 @@
+## Notes for future plans (from phase 2)
+
+- **`job.payload` is the full `render()` context, not a pre-rendered subject/text/html
+  blob.** `build_message` calls `render(job.kind, job.payload)` directly. Any phase that
+  enqueues a job must build a payload matching the per-kind contract in
+  `mail/render.py`'s `_ACTION_URLS`/`_ACTION_TEXTS`/`_SUBJECTS` registries: `nudge` needs
+  `display_name, weekday, question, prompt_id, steward` (+ optional `steward_phone`,
+  `unsubscribe_url`); `digest` needs `display_name, items, steward` (+ same optionals,
+  `items` is `list[{title, url, journaler, written_on}]`); `answered` needs `display_name,
+  journaler, question, entry_id, steward` (+ same optionals); `link` needs `purpose
+  ("claim"|"invite"), journaler, claim_url, steward` — **no** `display_name` or
+  `unsubscribe_url` (the link templates override the footer block to empty; a
+  transactional claim/invite mail has nothing to unsubscribe from).
+- **`unsubscribe_url` is read straight off `job.payload`, not derived by the worker or
+  `render()`.** Whatever enqueues a nudge/digest/answered job must pre-build it via
+  `mail.links.unsubscribe_url(raw_token, kind)` and put the finished URL string in the
+  payload under that key — the same pattern `claim_url` already uses for link mail. This
+  phase (3) is presumably where that raw token gets minted; there is no other seam that
+  produces it today.
+- **Optional context keys must use `{% if key is defined and key %}` in templates, never
+  a bare `{% if key %}`.** The Jinja `Environment` uses `StrictUndefined`, which raises on
+  `__bool__` too — a bare truthiness check on a key a caller genuinely omitted (not just
+  `None`) raises `UndefinedError` instead of falling through. Only the `is defined` test is
+  exempt. This bit the phase-2 implementation once during testing; keep it in mind for any
+  new optional key phase 3 adds to the footer or elsewhere.
+
 # Plan: Email & Notifications — Phase 3: Preferences & Unsubscribe
 
 ## Phase Context

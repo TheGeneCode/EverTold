@@ -1,0 +1,6 @@
+{% extends "base.html.j2" %}
+{% block preheader %}{{ copy.ANSWERED_BODY.format(journaler=journaler) }}{% endblock %}
+{% block body %}
+<p>{{ copy.ANSWERED_BODY.format(journaler=journaler) }}</p>
+<blockquote style="margin:24px 0; padding:0 0 0 16px; border-left:4px solid #d6d3d1; font-size:21px;">{{ question }}</blockquote>
+{% endblock %}

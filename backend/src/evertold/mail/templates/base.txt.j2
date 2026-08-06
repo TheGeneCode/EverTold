@@ -1,0 +1,18 @@
+{% block greeting %}{% endblock %}
+{% block body %}{% endblock %}
+
+{% block action %}{{ action_url }}{% endblock %}
+
+{% block closing %}{% endblock %}
+--
+{% block footer %}
+{{ copy.FOOTER_WHY_HTML.format(name=display_name) }}
+{% if steward_phone is defined and steward_phone %}
+{{ copy.FOOTER_HELP_PHONE.format(steward=steward, phone=steward_phone) }}
+{% else %}
+{{ copy.FOOTER_HELP.format(steward=steward) }}
+{% endif %}
+{% if unsubscribe_url is defined and unsubscribe_url %}
+{{ unsubscribe_url }}
+{% endif %}
+{% endblock %}
