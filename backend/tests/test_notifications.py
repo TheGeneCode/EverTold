@@ -12,6 +12,7 @@ re-widening, must leave exactly one row — asserted against the `notification` 
 
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 
 import sqlalchemy as sa
 from factories import (
@@ -32,6 +33,7 @@ from sqlalchemy.orm import Session
 from evertold import db as db_module
 from evertold.journals import service as journals_service
 from evertold.models import (
+    EmailJob,
     Entry,
     EntryStatus,
     Grant,
@@ -604,3 +606,150 @@ def test_concurrent_publish_can_double_record_the_same_answer(db_session: Sessio
     # land for one answer. If this assertion ever fails, the race has been fixed -- tighten
     # to `== 1` and drop this comment.
     assert len(rows) == 2
+
+
+# --- The email counterpart (phase 11) ----------------------------------------------------
+
+
+def _mailable_family(session: Session) -> Family:
+    """`_family`, with Ruth reachable by email so a producer has somewhere to send."""
+    fam = _family(session)
+    fam.ruth.email = "ruth@example.com"
+    session.commit()
+    return fam
+
+
+def _answered_jobs(session: Session) -> list[EmailJob]:
+    session.expire_all()
+    return list(
+        session.execute(select(EmailJob).where(EmailJob.kind == "answered")).scalars()
+    )
+
+
+def test_answered_is_enqueued_on_record_answer(mailbox: Path, db_session: Session) -> None:
+    """The email counterpart of the row `record_answer` writes: same recipient, same entry,
+    and ids only — the words are assembled at send time by `mail/context.py`."""
+    fam = _mailable_family(db_session)
+    prompt_id = _authored_prompt(db_session, fam, author=fam.ruth)
+    entry = _answer(db_session, fam, prompt_id)
+
+    jobs = _answered_jobs(db_session)
+
+    assert len(jobs) == 1
+    assert jobs[0].person_id == fam.ruth.id
+    assert jobs[0].dedupe_key == f"answered:{entry.id}:{fam.ruth.id}"
+    assert jobs[0].payload == {"entry_id": entry.id, "prompt_id": prompt_id}
+
+
+def test_answered_is_not_enqueued_for_the_journaler_own_prompt(
+    mailbox: Path, db_session: Session
+) -> None:
+    """Mirrors `record_answer`'s existing no-op: nobody is waiting on a question the
+    Journaler wrote for themselves, so there is no bell and no email."""
+    fam = _mailable_family(db_session)
+    fam.mary.email = "mary@example.com"
+    db_session.commit()
+    prompt_id = _authored_prompt(db_session, fam, author=fam.mary)
+
+    _answer(db_session, fam, prompt_id)
+
+    assert _answered_jobs(db_session) == []
+
+
+def test_answered_is_enqueued_once_per_entry_and_person(
+    mailbox: Path, db_session: Session
+) -> None:
+    """`record_answer` runs again on every visibility change; the second call is a no-op for
+    the row, and the `dedupe_key` makes it a no-op for the mail too."""
+    fam = _mailable_family(db_session)
+    prompt_id = _authored_prompt(db_session, fam, author=fam.ruth)
+    entry = _answer(db_session, fam, prompt_id)
+
+    notifications_service.record_answer(db_session, entry)
+
+    assert len(_answered_jobs(db_session)) == 1
+
+
+def test_answered_is_not_enqueued_when_the_asker_turned_answers_off(
+    mailbox: Path, db_session: Session
+) -> None:
+    """The in-app bell is not a notification preference — the row is still written, only the
+    email is skipped."""
+    fam = _mailable_family(db_session)
+    fam.ruth.notify_answers = False
+    db_session.commit()
+    prompt_id = _authored_prompt(db_session, fam, author=fam.ruth)
+
+    _answer(db_session, fam, prompt_id)
+
+    assert _answered_jobs(db_session) == []
+    assert len(_rows_for(db_session, fam.ruth.id)) == 1
+
+
+def test_record_answer_works_with_mail_disabled(db_session: Session) -> None:
+    """No `mailbox` fixture: with no transport the producer is a no-op, and the bell still
+    rings. Email is an optional extra, never a precondition for the in-app record."""
+    fam = _mailable_family(db_session)
+    prompt_id = _authored_prompt(db_session, fam, author=fam.ruth)
+
+    _answer(db_session, fam, prompt_id)
+
+    assert _answered_jobs(db_session) == []
+    assert len(_rows_for(db_session, fam.ruth.id)) == 1
+
+
+def test_concurrent_publish_race_still_collapses_to_one_email_job(
+    mailbox: Path, db_session: Session
+) -> None:
+    """The known `record_answer` double-insert race
+    (`test_concurrent_publish_can_double_record_the_same_answer` above) writes two
+    `Notification` rows for one answer. The phase-4 handoff flagged this as worth checking on
+    the email side: `enqueue_answered`'s `dedupe_key` is `answered:<entry_id>:<person_id>`,
+    identical for both racing calls, so even though the in-app row duplicates, the outbox must
+    still collapse to exactly one job."""
+    fam = _mailable_family(db_session)
+    prompt_id = _authored_prompt(db_session, fam, author=fam.ruth)
+    entry = make_entry(
+        db_session,
+        _journal(db_session, fam.journal_id),
+        status=EntryStatus.draft,
+        title="Our wedding",
+    )
+    entry.answered_prompt_id = prompt_id
+    db_session.commit()
+    mary_id, entry_id = fam.mary.id, entry.id
+
+    barrier = threading.Barrier(2)
+    outcomes: dict[str, object] = {}
+
+    def run(label: str) -> None:
+        try:
+            with db_module.session_scope() as session:
+                real_add = session.add
+
+                def barrier_add(instance: object, *, _add: object = real_add) -> None:
+                    if isinstance(instance, Notification):
+                        barrier.wait(timeout=5)
+                    _add(instance)
+
+                session.add = barrier_add  # type: ignore[method-assign]
+                outcomes[label] = journals_service.publish_entry(session, mary_id, entry_id)
+        except BaseException as error:  # noqa: BLE001 -- surfaced across a thread boundary
+            outcomes[label] = error
+
+    thread_a = threading.Thread(target=run, args=("a",))
+    thread_b = threading.Thread(target=run, args=("b",))
+    thread_a.start()
+    thread_b.start()
+    thread_a.join(timeout=10)
+    thread_b.join(timeout=10)
+
+    for label, outcome in outcomes.items():
+        assert not isinstance(outcome, BaseException), f"thread {label} raised: {outcome!r}"
+
+    db_session.expire_all()
+    # The known gap: both threads' "existing" check ran before either committed.
+    assert len(_rows_for(db_session, fam.ruth.id)) == 2
+    # But the outbox has its own, independent guard — the UNIQUE dedupe index — and that one
+    # holds even though the in-app one does not.
+    assert len(_answered_jobs(db_session)) == 1

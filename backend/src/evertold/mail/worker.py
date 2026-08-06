@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from evertold.config import get_settings
 from evertold.mail import queue
+from evertold.mail.context import build_context
 from evertold.mail.prefs import may_send
 from evertold.mail.render import render
 from evertold.mail.transport import OutgoingMessage, get_transport
@@ -25,22 +26,36 @@ def build_message(session: Session, job: EmailJob) -> OutgoingMessage | None:
     """Turn a queued job into a message — or into `None`, which means "don't send this".
 
     `None` is a *correct outcome*, not a failure: the address may have been cleared, the person
-    may have gone, and from phase 3 the toggle may be off. The worker marks such a job sent and
-    moves on rather than dead-lettering it. This is the same rule that holds
-    `notifications/service.py` together — the row records that something happened; whether it
-    may still be delivered is re-decided here, now.
+    may have gone, the toggle may be off, or the thing the job is about may no longer be
+    something this person may be told. The worker marks such a job sent and moves on rather
+    than dead-lettering it. This is the same rule that holds `notifications/service.py`
+    together — the row records that something happened; whether it may still be delivered is
+    re-decided here, now.
+
+    The words come from `mail/context.py`, which re-reads every row the job points at. The
+    payload carries ids, never prose, so an entry made private between enqueue and send is
+    suppressed by the same `visible_entry_filter` every other read path uses.
     """
     person = session.get(Person, job.person_id)
     if person is None or not person.email:
         return None
     if not may_send(person, job.kind):
+        # The *authoritative* toggle check. Producers call `may_send` too, but only to avoid
+        # writing rows that will be suppressed anyway — a toggle can flip between enqueue and
+        # send, so neither check makes the other redundant.
         logger.info(
             "Suppressing %s job %s: not permitted for person %s", job.kind, job.id, person.id
         )
         return None
-    rendered = render(job.kind, job.payload)
+    context = build_context(session, job, person)
+    if context is None:
+        # The thing this job was about is no longer something this person may be told. Not a
+        # failure — `run_email_tick` marks it sent and moves on.
+        logger.info("Suppressing %s job %s: no longer deliverable", job.kind, job.id)
+        return None
+    rendered = render(job.kind, context)
     headers: dict[str, str] = {}
-    unsubscribe = job.payload.get("unsubscribe_url")
+    unsubscribe = context.get("unsubscribe_url")
     if unsubscribe:
         # Advertised to the client's own "unsubscribe" affordance. The RFC 8058 one-click
         # POST variant is deliberately not offered (strategy index, Deferred).

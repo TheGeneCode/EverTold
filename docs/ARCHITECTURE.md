@@ -107,6 +107,11 @@ answer published privately is never announced, one whose grant is revoked stops 
 announced, and one that becomes readable later starts. Anything that reads these rows
 (phase 11's email delivery included) must compose the predicate the same way.
 
+**Email composition re-applies the predicate at send time.** A queued `email_job` carries ids,
+never prose: `mail/context.py` re-reads the referenced rows when the worker picks the job up
+and composes `visible_entry_filter` again, so an entry made private, trashed, or un-shared
+between enqueue and send is silently not mailed (the job is marked sent, not dead).
+
 ## Auth flows
 
 ```mermaid
@@ -299,8 +304,9 @@ pile ──offered──▶ answered → Entry (answered_prompt_id) → notify a
   A template that turns out not to be a fan-out falls through to an ordinary single compose,
   so the composer calls one endpoint whatever was typed.
 - **Cadence** (APScheduler, journal timezone): surfaces the next prompt as "Today's
-  question" and (phase 11) sends the optional nudge email. On-demand "give me a question"
-  always works.
+  question" and **enqueues** the optional nudge email (the email worker's own tick sends it,
+  and the job's `dedupe_key` is the prompt id, so one question is nudged at most once).
+  On-demand "give me a question" always works.
 - **Where each half runs.** Drawing from the reservoir is **server-only** — the rotation is a
   server decision and no client holds a reservoir — while the resulting `prompt` rows sync to
   the **Journaler** like entries do, so their pile, their composer, and answering a question

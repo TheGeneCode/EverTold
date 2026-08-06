@@ -1,0 +1,282 @@
+"""`mail/producers.py`: the three places a message enters the queue.
+
+The nudge and answered producers are exercised through their real call sites
+(`test_cadence_tick.py`, `test_notifications.py`) — what is tested here is what those call
+sites cannot reach: link delivery, which has no caller until phase 6's admin route, and the
+dedupe keys that make every producer safe to call twice.
+
+Every test takes the `mailbox` fixture: `enqueue()` is a no-op without a transport, so a
+producer test that forgot it would pass by asserting that nothing happened.
+"""
+
+import threading
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+from factories import make_entry, make_journal, make_person, make_prompt, make_steward
+from sqlalchemy.orm import Session, sessionmaker
+
+from evertold import db as db_module
+from evertold.auth.links import issue_link
+from evertold.mail.prefs import ensure_unsubscribe_token
+from evertold.mail.producers import enqueue_answered, enqueue_link_delivery, enqueue_nudge
+from evertold.mail.worker import run_email_tick
+from evertold.models import (
+    EmailJob,
+    EmailJobStatus,
+    Journal,
+    LinkPurpose,
+    Notification,
+    Person,
+    Prompt,
+    PromptState,
+    utcnow,
+)
+
+
+def _jobs(session: Session) -> list[EmailJob]:
+    session.expire_all()
+    return list(session.execute(sa.select(EmailJob).order_by(EmailJob.dedupe_key)).scalars())
+
+
+def _invitee(session: Session, *, name: str = "Ruth") -> Person:
+    person = make_person(session, name=name)
+    person.email = f"{name.lower()}@example.com"
+    session.commit()
+    return person
+
+
+def test_link_delivery_is_enqueued_with_the_url(mailbox: Path, db_session: Session) -> None:
+    steward = make_steward(db_session)
+    ruth = _invitee(db_session)
+    issued = issue_link(db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward)
+
+    job = enqueue_link_delivery(
+        db_session, person=ruth, issued=issued, journaler_display_name="Mary"
+    )
+
+    assert job is not None
+    assert job.kind == "link"
+    assert job.person_id == ruth.id
+    assert job.dedupe_key == f"link:{issued.token.id}"
+    assert job.payload["claim_url"] == issued.url
+    # The raw token rides in the fragment and exists nowhere else — this payload is the only
+    # place it is ever written down.
+    assert f"/join#{issued.raw_token}" in job.payload["claim_url"]
+    assert job.payload["purpose"] == "invite"
+    assert job.payload["journaler"] == "Mary"
+
+
+def test_link_delivery_is_enqueued_once_per_link(mailbox: Path, db_session: Session) -> None:
+    """A double-clicked "send the link" button must not send two emails."""
+    steward = make_steward(db_session)
+    ruth = _invitee(db_session)
+    issued = issue_link(db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward)
+
+    first = enqueue_link_delivery(
+        db_session, person=ruth, issued=issued, journaler_display_name="Mary"
+    )
+    second = enqueue_link_delivery(
+        db_session, person=ruth, issued=issued, journaler_display_name="Mary"
+    )
+
+    assert first is not None and second is not None
+    assert first.id == second.id
+    assert len(_jobs(db_session)) == 1
+
+
+def test_link_delivery_re_send_is_a_new_job(mailbox: Path, db_session: Session) -> None:
+    """Re-issuing mints a new `LinkToken` — which is exactly the "the link didn't arrive"
+    recovery path — so it must produce a second mail rather than dedupe into silence."""
+    steward = make_steward(db_session)
+    ruth = _invitee(db_session)
+    first_issue = issue_link(
+        db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward
+    )
+    enqueue_link_delivery(
+        db_session, person=ruth, issued=first_issue, journaler_display_name="Mary"
+    )
+
+    second_issue = issue_link(
+        db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward
+    )
+    enqueue_link_delivery(
+        db_session, person=ruth, issued=second_issue, journaler_display_name="Mary"
+    )
+
+    jobs = _jobs(db_session)
+    assert len(jobs) == 2
+    assert {job.dedupe_key for job in jobs} == {
+        f"link:{first_issue.token.id}",
+        f"link:{second_issue.token.id}",
+    }
+
+
+def test_link_delivery_ignores_every_toggle(mailbox: Path, db_session: Session) -> None:
+    """Link mail is transactional: it is how a person gets in at all, so no opt-out applies."""
+    steward = make_steward(db_session)
+    ruth = _invitee(db_session)
+    ruth.notify_nudges = False
+    ruth.notify_digest = False
+    ruth.notify_answers = False
+    db_session.commit()
+    issued = issue_link(db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward)
+
+    job = enqueue_link_delivery(
+        db_session, person=ruth, issued=issued, journaler_display_name="Mary"
+    )
+    assert job is not None
+
+    sent, failed = run_email_tick(db_session)
+
+    assert (sent, failed) == (1, 0)
+    assert len(list(mailbox.glob("*.json"))) == 1
+    db_session.refresh(job)
+    assert job.status == EmailJobStatus.sent
+
+
+def test_nudge_dedupe_key_is_the_prompt_alone(mailbox: Path, db_session: Session) -> None:
+    """A prompt belongs to exactly one journal and therefore to exactly one Journaler, so the
+    person id would be redundant in the key — and the UNIQUE index is what makes "one nudge
+    per question, ever" a database fact rather than a caller's good intention."""
+    journaler = make_person(db_session, name="Mary")
+    journaler.email = "mary@example.com"
+    db_session.commit()
+    journal = make_journal(db_session, journaler)
+    prompt = make_prompt(db_session, journal, state=PromptState.offered, offered_at=utcnow())
+
+    first = enqueue_nudge(db_session, journal=journal, prompt=prompt)
+    second = enqueue_nudge(db_session, journal=journal, prompt=prompt)
+
+    assert first is not None and second is not None
+    assert first.dedupe_key == f"nudge:{prompt.id}"
+    assert first.id == second.id
+    assert len(_jobs(db_session)) == 1
+
+
+def test_nudge_is_not_enqueued_without_a_journaler_address(
+    mailbox: Path, db_session: Session
+) -> None:
+    """The enqueue-time `may_send` check is an optimisation — it keeps the queue free of rows
+    that could only ever be suppressed. (`worker.build_message` still re-checks; see
+    `test_mail_worker.py::test_worker_suppresses_when_the_toggle_is_off`.)"""
+    journaler = make_person(db_session, name="Mary")
+    journal = make_journal(db_session, journaler)
+    prompt = make_prompt(db_session, journal, state=PromptState.offered, offered_at=utcnow())
+
+    assert enqueue_nudge(db_session, journal=journal, prompt=prompt) is None
+    assert _jobs(db_session) == []
+
+
+# --- Concurrency and malformed rows --------------------------------------------------------
+
+
+def test_concurrent_enqueue_nudge_collapses_to_one_job(
+    mailbox: Path, db_session: Session
+) -> None:
+    """Two threads racing to enqueue the same journal's nudge (e.g. a doubled-up scheduler
+    tick, or `run_cadence_tick` and an on-demand draw both landing on the same prompt) must
+    not each insert a row: `queue.enqueue` catches the UNIQUE-index `IntegrityError` and
+    re-selects, so both calls should return the *same* job with no exception surfaced."""
+    journaler = make_person(db_session, name="Mary")
+    journaler.email = "mary@example.com"
+    db_session.commit()
+    journal = make_journal(db_session, journaler)
+    prompt = make_prompt(db_session, journal, state=PromptState.offered, offered_at=utcnow())
+    journal_id, prompt_id = journal.id, prompt.id
+
+    session_factory = sessionmaker(bind=db_module.get_engine(), expire_on_commit=False)
+    start_barrier = threading.Barrier(2, timeout=5)
+    results: list[EmailJob | None] = []
+    errors: list[BaseException] = []
+
+    def _run() -> None:
+        session = session_factory()
+        try:
+            journal_row = session.get(Journal, journal_id)
+            prompt_row = session.get(Prompt, prompt_id)
+            start_barrier.wait()
+            results.append(enqueue_nudge(session, journal=journal_row, prompt=prompt_row))
+        except BaseException as exc:  # noqa: BLE001 -- surfaced across a thread boundary
+            errors.append(exc)
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=_run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert not errors
+    assert len(results) == 2
+    assert results[0] is not None and results[1] is not None
+    assert results[0].id == results[1].id
+    assert len(_jobs(db_session)) == 1
+
+
+def test_enqueue_answered_raises_on_a_notification_missing_prompt_id(
+    mailbox: Path, db_session: Session
+) -> None:
+    """`enqueue_answered` reads `notification.payload["prompt_id"]` unguarded. Every writer in
+    this codebase is `record_answer`, which always includes it — but if a future writer, or a
+    corrupted row, ever produces a `notification` row without it, this raises `KeyError`
+    rather than silently mis-enqueueing. Documents the current fragility (flag, not fix, per
+    this codebase's convention for this class of gap)."""
+    mary = make_person(db_session, name="Mary")
+    ruth = _invitee(db_session)
+    journal = make_journal(db_session, mary)
+    entry = make_entry(db_session, journal)
+    notification = Notification(
+        person_id=ruth.id, kind="answered", payload={"entry_id": entry.id}
+    )
+    db_session.add(notification)
+    db_session.commit()
+
+    with pytest.raises(KeyError):
+        enqueue_answered(db_session, entry=entry, notification=notification)
+
+
+def test_concurrent_ensure_unsubscribe_token_mints_exactly_one(
+    mailbox: Path, db_session: Session
+) -> None:
+    """Two builders in the same tick (e.g. a nudge and a digest job for the same person) can
+    both reach `ensure_unsubscribe_token` before either commits. The conditional
+    `UPDATE ... WHERE unsubscribe_token IS NULL` is documented to make only the first commit
+    win and the loser re-read — prove both callers end up agreeing on the same token rather
+    than one silently orphaning the other."""
+    person = make_person(db_session, name="Mary")
+    person.email = "mary@example.com"
+    db_session.commit()
+    person_id = person.id
+
+    session_factory = sessionmaker(bind=db_module.get_engine(), expire_on_commit=False)
+    start_barrier = threading.Barrier(2, timeout=5)
+    results: list[str] = []
+    errors: list[BaseException] = []
+
+    def _run() -> None:
+        session = session_factory()
+        try:
+            person_row = session.get(Person, person_id)
+            start_barrier.wait()
+            results.append(ensure_unsubscribe_token(session, person_row))
+        except BaseException as exc:  # noqa: BLE001 -- surfaced across a thread boundary
+            errors.append(exc)
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=_run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert not errors
+    assert len(results) == 2
+    assert results[0] == results[1]
+    db_session.expire_all()
+    winner = db_session.get(Person, person_id)
+    assert winner is not None
+    assert winner.unsubscribe_token == results[0]

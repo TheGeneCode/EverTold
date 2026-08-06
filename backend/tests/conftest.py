@@ -42,6 +42,24 @@ def _disable_email_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "false")
 
 
+@pytest.fixture
+def mailbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Turns on the dev file mailbox so the queue and the worker see a real transport.
+
+    Shared by every mail test module (queue, worker, producers, context, and the cadence and
+    notification hooks) — `enqueue()` is a no-op without a transport, so a producer test that
+    forgets this fixture would pass by asserting nothing happened.
+
+    Request it *before* `db_session` in a test's parameter list so EVERTOLD_DATA_DIR is
+    already set by the time this fixture's env vars need to combine with it.
+    """
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
+    monkeypatch.setenv("EVERTOLD_DEV_MAILBOX", "true")
+    get_settings.cache_clear()
+    yield tmp_path / "data" / "dev-mail"
+    get_settings.cache_clear()
+
+
 def run_migrations() -> None:
     """Upgrade the current EVERTOLD_DATA_DIR database to head, exactly as prod boot does.
 

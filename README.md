@@ -181,6 +181,12 @@ becomes a logged no-op instead of accumulating a backlog. A message that fails t
 retries with exponential backoff and, past `EVERTOLD_EMAIL_MAX_ATTEMPTS`, becomes a dead
 letter — visible (and revivable) from the Steward's admin screen (phase 6).
 
+Two messages are queued automatically today: a **nudge** when the cadence tick surfaces a
+fresh question (one per question, ever), and an **answered notice** to the family member whose
+question an entry answers. Both are opt-out per person, and both are queued as ids only — the
+words are assembled when the worker sends, re-reading the rows and re-applying the visibility
+rule, so an entry made private after it was queued is silently never mailed.
+
 ### Health check
 
 `GET /api/health` reports the app version, confirms SQLite connectivity plus WAL mode, and

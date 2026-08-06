@@ -15,20 +15,6 @@ from evertold.mail import queue
 from evertold.models import EmailJob, EmailJobStatus, utcnow
 
 
-@pytest.fixture
-def mailbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Turns on the dev file mailbox so `enqueue()`/`claim()` see a real transport.
-
-    Request it *before* `db_session` in a test's parameter list so EVERTOLD_DATA_DIR is
-    already set by the time this fixture's env vars need to combine with it.
-    """
-    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
-    monkeypatch.setenv("EVERTOLD_DEV_MAILBOX", "true")
-    get_settings.cache_clear()
-    yield tmp_path / "data" / "dev-mail"
-    get_settings.cache_clear()
-
-
 def _count_jobs(session: Session) -> int:
     return session.execute(sa.select(sa.func.count()).select_from(EmailJob)).scalar_one()
 

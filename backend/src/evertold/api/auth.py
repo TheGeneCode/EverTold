@@ -214,34 +214,17 @@ def help_contact(
     Signed-in but not Steward-only on purpose: the Journaler whose screens carry this
     footer has no admin scope, and a footer that 403s is worse than no footer.
     """
-    steward = (
-        db.execute(
-            select(Person)
-            .where(Person.is_steward.is_(True))
-            .order_by(Person.created_at.asc())
-            .limit(1)
-        )
-        .scalars()
-        .first()
-    )
-    if steward is None:
-        return HelpContactOut(steward_name=_steward_name(db), phone=None)
-    return HelpContactOut(steward_name=steward.display_name, phone=steward.phone)
+    steward_name, phone = people_service.help_contact(db)
+    return HelpContactOut(steward_name=steward_name, phone=phone)
 
 
 def _steward_name(db: Session) -> str:
     """Whose name the claim page tells people to ask for a new link.
 
-    The first Steward by `created_at`. A family with no Steward at all is unreachable in
-    practice, but the page still needs something kind to print.
+    The same Steward the help footer names — resolved by `people/service.py::help_contact`
+    so a screen, a claim page and an email never disagree about who to ask.
     """
-    name = db.execute(
-        select(Person.display_name)
-        .where(Person.is_steward.is_(True))
-        .order_by(Person.created_at.asc())
-        .limit(1)
-    ).scalar_one_or_none()
-    return name or "the person who set this up"
+    return people_service.help_contact(db)[0]
 
 
 def _journal_for_claim(db: Session, token: LinkToken, person: Person) -> Journal | None:

@@ -13,6 +13,7 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.mail.producers import enqueue_nudge
 from evertold.models import Cadence, Journal, Prompt, utcnow
 from evertold.prompts import service
 from evertold.prompts.cadence import offer_due
@@ -42,10 +43,14 @@ def run_cadence_tick(session: Session, *, now: datetime | None = None) -> int:
        this is the rule that makes a 15-minute tick safe to run repeatedly;
     3. otherwise, if the journal's local calendar says a fresh question is due, offer one.
 
+    A newly offered question also queues that journal's nudge email (phase 11). It is an
+    enqueue, never a send: the email worker's own tick delivers it.
+
     Each journal is independent and its service calls commit on their own: a failure on one is
     rolled back, logged, and the sweep carries on, so a single bad journal cannot starve the
     rest. Idempotent — a second tick the same local day finds the question it just offered at
-    step 2 and does nothing.
+    step 2 and does nothing, and the nudge stays idempotent too because its `dedupe_key` is per
+    prompt: a repeated tick never reaches the enqueue, and would be a no-op if it did.
 
     Step 2's check and step 3's offer happen under `service._journal_offer_lock`: a bare
     check-then-act would leave a gap where a concurrent tick, or a request thread handling an
@@ -77,6 +82,17 @@ def run_cadence_tick(session: Session, *, now: datetime | None = None) -> int:
                         logger.info(
                             "Cadence offered prompt %s for journal %s", offered.id, journal.id
                         )
+                        # Enqueue only — the send happens on the email worker's own tick. It
+                        # sits INSIDE this journal's try/except deliberately, so a queue
+                        # failure is caught, logged, and the sweep carries on for everyone
+                        # else, exactly as an offer failure is.
+                        #
+                        # `offer_next` has already committed by this point, so a failure here
+                        # loses the *nudge*, never the question: the elder still has something
+                        # to answer on their screen, and the missing email is the lesser loss.
+                        # Retrying is deliberately not attempted — the next tick finds the
+                        # question already offered and never reaches this line again.
+                        enqueue_nudge(session, journal=journal, prompt=offered)
         except Exception:
             # One journal's failure must not abort the sweep — roll its partial work back and
             # move on. Broad on purpose: whatever went wrong, the other journals still deserve

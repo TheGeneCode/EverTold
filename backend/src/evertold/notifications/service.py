@@ -6,8 +6,11 @@ happened; it is never itself permission to see it. A grant revoked after the row
 an audience narrowed, an answer moved to the trash — each makes the notification silently stop
 being served, with no cleanup pass to forget and no cache to invalidate.
 
-Email delivery (phase 11) will read these same rows; that is why they are stored rather than
-derived on the fly, and why `read_at` lives here.
+Email delivery reads these same rows; that is why they are stored rather than derived on the
+fly, and why `read_at` lives here. `record_answer` queues the matching email through
+`mail/producers.py`, and `mail/context.py` applies exactly the same `visible_entry_filter`
+re-check at send time that `list_for` applies at read time — so an answer that goes private
+between the publish and the tick is never mailed out.
 """
 
 import logging
@@ -17,6 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from evertold.journals.visibility import visible_entry_filter
+from evertold.mail.producers import enqueue_answered
 from evertold.models import Entry, Journal, Notification, Prompt, utcnow
 
 logger = logging.getLogger(__name__)
@@ -90,6 +94,10 @@ def record_answer(session: Session, entry: Entry) -> Notification | None:
         entry.id,
         prompt.id,
     )
+    # The email counterpart of the row just written. Enqueue only, and unconditional: the
+    # producer no-ops without a transport, dedupes per (entry, person), and the visibility
+    # re-check that makes this row safe to *read* is applied again before it is *sent*.
+    enqueue_answered(session, entry=entry, notification=notification)
     return notification
 
 

@@ -43,6 +43,36 @@ class LastStewardError(Exception):
     """Refusing to remove the only Steward — that would lock the family out permanently."""
 
 
+#: What the help footer says when a family has no Steward at all — unreachable in practice
+#: (bootstrap makes one), but every screen and every email still needs something kind to print.
+NO_STEWARD_NAME = "the person who set this up"
+
+
+def help_contact(session: Session) -> tuple[str, str | None]:
+    """The name and number the "Need help?" footer shows (UX-PRINCIPLES §14).
+
+    The **oldest** Steward by `created_at`, so the footer names the same person from one
+    screen to the next and from one email to the next — a footer that changes whenever a
+    second Steward is added reads as the app being unsure who to ask.
+
+    One helper for both surfaces: the API's `/auth/help-contact` and the claim page read it,
+    and `mail/context.py` puts it in every email footer.
+    """
+    steward = (
+        session.execute(
+            sa.select(Person)
+            .where(Person.is_steward.is_(True))
+            .order_by(Person.created_at.asc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+    if steward is None:
+        return (NO_STEWARD_NAME, None)
+    return (steward.display_name, steward.phone)
+
+
 def get_person(session: Session, person_id: str) -> Person:
     person = session.get(Person, person_id)
     if person is None:

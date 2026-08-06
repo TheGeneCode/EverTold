@@ -1,3 +1,31 @@
+## Notes for future plans (from phase 4)
+
+- **Context keys are `steward` and `steward_phone`, not `help_name`/`help_tel`.** The phase-2
+  templates read those names under `StrictUndefined`, so any new builder must supply them —
+  easiest via `mail/context.py::_footer_context`, which also mints `unsubscribe_url`.
+- **Never put `action_url` in a context dict.** `render.py::_ACTION_URLS` derives it per kind
+  and overwrites whatever is there. Supply the id it reads instead (`prompt_id`, `entry_id`,
+  `claim_url`; digest's is `feed_url()` and needs no key).
+- **`unsubscribe_url` is built at send time**, inside `_footer_context`, from
+  `ensure_unsubscribe_token` + `links.unsubscribe_url(token, job.kind)` — *not* at enqueue
+  time as phase 3's note suggested. Job payloads carry ids only (link mail excepted).
+- **`_digest_context` is the stub to fill**, and `test_mail_worker.py::
+  test_worker_defers_a_digest_to_phase_five` pins its current `NotImplementedError`. That test
+  must be replaced, not deleted, when the digest becomes real.
+- **A builder returning `None` is a suppression** (job settled `sent`); **raising is a
+  failure** (backoff, then dead-letter). Phase 4 deliberately let an invalid `journal.timezone`
+  raise, because a corrupt row belongs in the Steward's dead-letter queue. Never-send-empty for
+  the digest is a `None`, not a raise.
+- **`mail/producers.py` is the only module that calls `queue.enqueue`.** Keep the digest's
+  producer there, with its `dedupe_key`, so "one message per X, ever" stays a database fact.
+- **`people/service.py::help_contact(session)`** is now the single source for the footer's
+  Steward name + phone (oldest by `created_at`); `api/auth.py` was refactored onto it.
+- **The `mailbox` fixture lives in `backend/tests/conftest.py`** — do not redefine it. Without
+  it `enqueue()` is a no-op and a producer test passes by asserting nothing happened.
+- **`enqueue` inside a background sweep does not roll back the work that preceded it**
+  (`service.offer_next` has already committed). Phase 4's tick therefore loses the *nudge*, not
+  the question, when the queue fails; a digest sweep should decide the same tradeoff explicitly.
+
 # Plan: Email & Notifications — Phase 5: Weekly Digest
 
 ## Phase Context
