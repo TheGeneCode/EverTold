@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     email_max_attempts: int = Field(default=5, ge=1, le=20)
     email_backoff_base_minutes: int = Field(default=5, ge=1, le=1440)
     email_batch_size: int = Field(default=20, ge=1, le=500)
+    # Higher than the login/claim limits on purpose: a mail client that prefetches links in
+    # an inbox must not lock a real person out of turning their own email off.
+    unsubscribe_attempts_per_hour: int = Field(default=30, ge=1, le=1000)
 
     @property
     def dev_mailbox_dir(self) -> Path:

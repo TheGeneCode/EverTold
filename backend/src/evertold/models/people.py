@@ -13,6 +13,10 @@ from evertold.models.base import Base, UTCDateTime, enum_type, new_id, utcnow
 
 class Person(Base):
     __tablename__ = "person"
+    # Named explicitly to match the migration's `create_index` call exactly — the model↔
+    # migration drift check (`test_migrations.py::test_migration_matches_metadata`) compares
+    # index names, not just column sets (see `models/misc.py::EmailJob` for the same pattern).
+    __table_args__ = (sa.Index("ix_person_unsubscribe_token", "unsubscribe_token", unique=True),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     display_name: Mapped[str] = mapped_column(String, nullable=False)
@@ -26,6 +30,27 @@ class Person(Base):
     # Argon2 hash. Only a Steward has one: everyone else authenticates by claim link and
     # never has a password (ARCHITECTURE.md §Auth flows).
     password_hash: Mapped[str | None] = mapped_column(String)
+    # Per-kind email toggles. Default true, which is only meaningful once `email` is set —
+    # with no address nothing sends whatever these say. See the migration's docstring.
+    notify_nudges: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=sa.true()
+    )
+    notify_digest: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=sa.true()
+    )
+    notify_answers: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=sa.true()
+    )
+    # The long-lived, multi-use opt-out token, minted lazily by `mail.prefs` and then stable.
+    # Stored in PLAINTEXT, unlike every other token in this app — see the note below.
+    #
+    # Plaintext is deliberate. A hash cannot be turned back into a token, so hashed storage
+    # forces either one-shot links — broken the moment somebody clicks last week's digest —
+    # or a row per message sent. And unlike a claim, invite or device token, this one mints no
+    # session and grants no read: its entire power is to set one of the three booleans above
+    # to False, which is strictly less than its owner can already do and cannot be reversed
+    # through this route. It still rides in the URL fragment, so it never reaches a log.
+    unsubscribe_token: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 

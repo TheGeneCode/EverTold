@@ -424,6 +424,49 @@ def test_worker_omits_list_unsubscribe_when_url_is_empty_string(
     assert "List-Unsubscribe" not in written["headers"]
 
 
+def test_worker_suppresses_when_the_toggle_is_off(mailbox: Path, db_session: Session) -> None:
+    person = make_person(db_session)
+    person.email = "person@example.com"
+    person.notify_nudges = False
+    db_session.commit()
+    job = queue.enqueue(db_session, person_id=person.id, kind="nudge", payload=_PAYLOAD)
+    assert job is not None
+
+    sent, failed = run_email_tick(db_session)
+
+    assert (sent, failed) == (1, 0)
+    assert list(mailbox.glob("*.json")) == []
+    db_session.refresh(job)
+    assert job.status == EmailJobStatus.sent
+    assert job.attempts == 1
+
+
+def test_worker_still_sends_link_mail_with_every_toggle_off(
+    mailbox: Path, db_session: Session
+) -> None:
+    person = make_person(db_session)
+    person.email = "person@example.com"
+    person.notify_nudges = False
+    person.notify_digest = False
+    person.notify_answers = False
+    db_session.commit()
+    payload = {
+        "purpose": "claim",
+        "journaler": "Mary",
+        "claim_url": "https://evertold.example.com/join#tok-1",
+        "steward": "Sam",
+    }
+    job = queue.enqueue(db_session, person_id=person.id, kind="link", payload=payload)
+    assert job is not None
+
+    sent, failed = run_email_tick(db_session)
+
+    assert (sent, failed) == (1, 0)
+    assert len(list(mailbox.glob("*.json"))) == 1
+    db_session.refresh(job)
+    assert job.status == EmailJobStatus.sent
+
+
 def test_worker_is_a_no_op_with_mail_disabled(db_session: Session) -> None:
     """No `mailbox` fixture here: mail stays disabled (the suite-wide autouse default), so
     `enqueue()` itself would refuse to queue anything — the job is seeded directly."""

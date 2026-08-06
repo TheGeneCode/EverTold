@@ -8,14 +8,18 @@ from evertold.api.facts import router as facts_router
 from evertold.api.health import router as health_router
 from evertold.api.imports import router as imports_router
 from evertold.api.journals import router as journals_router
+from evertold.api.me import router as me_router
 from evertold.api.prompts import router as prompts_router
 from evertold.api.search import router as search_router
 from evertold.api.sync import router as sync_router
+from evertold.api.unsubscribe import router as unsubscribe_router
 from evertold.api.viewer import router as viewer_router
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(health_router)
 api_router.include_router(auth_router)
+api_router.include_router(me_router)
+api_router.include_router(unsubscribe_router)
 api_router.include_router(admin_router)
 api_router.include_router(imports_router)
 api_router.include_router(journals_router)

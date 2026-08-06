@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from evertold.config import get_settings
 from evertold.mail import queue
+from evertold.mail.prefs import may_send
 from evertold.mail.render import render
 from evertold.mail.transport import OutgoingMessage, get_transport
 from evertold.models import EmailJob, Person
@@ -32,7 +33,11 @@ def build_message(session: Session, job: EmailJob) -> OutgoingMessage | None:
     person = session.get(Person, job.person_id)
     if person is None or not person.email:
         return None
-    # phase 3: preference check goes here
+    if not may_send(person, job.kind):
+        logger.info(
+            "Suppressing %s job %s: not permitted for person %s", job.kind, job.id, person.id
+        )
+        return None
     rendered = render(job.kind, job.payload)
     headers: dict[str, str] = {}
     unsubscribe = job.payload.get("unsubscribe_url")

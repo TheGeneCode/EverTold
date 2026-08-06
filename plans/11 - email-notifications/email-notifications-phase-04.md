@@ -1,3 +1,18 @@
+## Notes for future plans (from phase 3)
+
+- **`ensure_unsubscribe_token` is race-safe** (`mail/prefs.py`) — it mints via a conditional
+  `UPDATE ... WHERE unsubscribe_token IS NULL`, not a read-then-write, so two concurrent callers
+  for the same person (a nudge job and an answered job landing in the same tick, say) are
+  guaranteed to agree on one persisted token. No extra locking needed at the call site.
+- **`may_send(person, kind)` only enforces a toggle for kinds registered in `TOGGLE_BY_KIND`**
+  (`nudge`/`digest`/`answered`). Any other kind — including a typo — is treated as always-sendable,
+  the same as `link`. If this phase (or a later one) adds a new per-person-toggleable email kind,
+  it must be added to `TOGGLE_BY_KIND` explicitly or its toggle will be silently ignored.
+- **Build `unsubscribe_url` at enqueue time, not send time**: call
+  `mail.prefs.ensure_unsubscribe_token` then `mail.links.unsubscribe_url(raw_token, kind)`, and put
+  the finished URL string in the job payload under `unsubscribe_url` — `build_message` reads it
+  straight off `job.payload`, it does not derive it.
+
 # Plan: Email & Notifications — Phase 4: Nudges & Answered Notices
 
 ## Phase Context

@@ -102,6 +102,24 @@ class MePatch(BaseModel):
         return cleaned or None
 
 
+class NotificationPrefsOut(BaseModel):
+    """What this person is set up to hear about. `email` is echoed so the settings screen can
+    say "we'll write to sam@example.com" without a second request."""
+
+    email: str | None
+    nudge: bool
+    digest: bool
+    answered: bool
+
+
+class NotificationPrefsPatch(BaseModel):
+    """Set-only, like `MePatch`: an omitted key leaves that toggle alone."""
+
+    nudge: bool | None = None
+    digest: bool | None = None
+    answered: bool | None = None
+
+
 class ClaimIn(BaseModel):
     token: str = Field(min_length=1, max_length=512)
 
