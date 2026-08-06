@@ -20,11 +20,20 @@ def _persona_rows() -> list[tuple[JournalerSpec | ViewerSpec, str]]:
     return [(spec, "journaler") for spec in JOURNALERS] + [(spec, "viewer") for spec in VIEWERS]
 
 
-def print_report(world: DemoWorld) -> None:
+def print_report(world: DemoWorld, counts: dict[str, int] | None = None) -> None:
     base_url = get_settings().public_base_url.rstrip("/")
     print()
     print("Demo environment ready.")
     print()
+    if counts is not None:
+        print(
+            f"  Seeded  {counts['entries']} entries "
+            f"({counts['trashed_entries']} in the trash, {counts['conflict_copies']} "
+            f"conflict copy), {counts['prompts']} questions, {counts['life_facts']} life facts"
+        )
+        if counts.get("bulk_entries", 0):
+            print(f"          + {counts['bulk_entries']} bulk entries")
+        print()
     print(f"  Steward login   {base_url}/login")
     print(f'                  "{STEWARD_NAME}" / {DEMO_PASSWORD}')
     print()
@@ -36,7 +45,7 @@ def print_report(world: DemoWorld) -> None:
     print("  Each claim link is single-use. Re-run the seeder for fresh links.")
 
 
-def write_manifest(world: DemoWorld, path: Path) -> None:
+def write_manifest(world: DemoWorld, path: Path, *, counts: dict[str, int] | None = None) -> None:
     base_url = get_settings().public_base_url.rstrip("/")
     personas = []
     for spec, role in _persona_rows():
@@ -64,5 +73,7 @@ def write_manifest(world: DemoWorld, path: Path) -> None:
         },
         "personas": personas,
     }
+    if counts is not None:
+        manifest["counts"] = counts
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")

@@ -1,5 +1,19 @@
 # Plan: Demo / Test Environment Seeder — Phase 3: One-Command Launcher
 
+## Notes for future plans (from Phase 2)
+
+- The manifest's `"counts"` key (when `--json` is used) is a flat `dict[str, int]` with exactly
+  these keys: `entries`, `trashed_entries`, `conflict_copies`, `prompts`, `life_facts`,
+  `bulk_entries`. `bulk_entries` is only meaningful when `--bulk N` was passed with `N > 0`; a
+  launcher echoing counts should treat it as optional/zero rather than assume it's always
+  present with a nonzero value.
+- `write_manifest`/`print_report` only add the counts block when explicitly passed a `counts`
+  dict — omitting the argument (as any caller other than `__main__.main()` currently does)
+  produces a manifest with no `"counts"` key at all, not a `null` one. Don't assume its
+  presence without checking.
+- `--bulk N` is now fully wired (Phase 1 accepted-and-ignored it). It always runs *last*, after
+  entries/prompts, so bulk filler never becomes a fan-out/follow-up target.
+
 ## Phase Context
 
 Phase 3 of 3. Phases 1 and 2 delivered `python -m evertold.demo_seed`, which wipes and rebuilds

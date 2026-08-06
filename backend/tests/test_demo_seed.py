@@ -27,6 +27,7 @@ from evertold.migrations import upgrade_to_head
 from evertold.models import (
     Audience,
     AudienceMember,
+    Entry,
     Grant,
     Journal,
     LifeFact,
@@ -599,10 +600,11 @@ def test_main_without_json_flag_writes_no_manifest_file(
         get_settings.cache_clear()
 
 
-def test_main_bulk_flag_is_accepted_and_has_no_effect(
+def test_main_bulk_flag_writes_filler_entries_without_changing_the_cast(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """--bulk is reserved for phase 2; passing it must not error or change the seeded cast."""
+    """--bulk N writes N filler entries on top of the fixture content, but the cast (people)
+    it seeds is unaffected."""
     data_dir = tmp_path / "data"
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
     monkeypatch.setattr(sys, "argv", ["prog", "--bulk", "50"])
@@ -615,6 +617,8 @@ def test_main_bulk_flag_is_accepted_and_has_no_effect(
         db.reset_engine()
         with db.session_scope() as session:
             assert session.query(Person).count() == 7
+            bulk_entries = session.query(Entry).filter(Entry.body.like("%(memory %")).count()
+            assert bulk_entries == 50
     finally:
         db.reset_engine()
         get_settings.cache_clear()

@@ -10,12 +10,18 @@ import os
 import sys
 from pathlib import Path
 
+from sqlalchemy.orm import Session
+
 from evertold import db
 from evertold.config import get_settings
+from evertold.demo_seed.bulk import seed_bulk
+from evertold.demo_seed.entries import seed_entries
 from evertold.demo_seed.facts import seed_facts
 from evertold.demo_seed.people import seed_people
+from evertold.demo_seed.prompts import seed_prompts
 from evertold.demo_seed.report import print_report, write_manifest
 from evertold.demo_seed.reset import RefusedToResetError, prepare_schema, reset_database
+from evertold.models import Entry, LifeFact, Prompt, PromptState
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +51,22 @@ def _parse_args() -> argparse.Namespace:
         type=int,
         default=0,
         metavar="N",
-        help="reserved; wired in phase 2 (accepted and ignored for now)",
+        help="extra filler entries on Marjorie's journal, for paging and search testing",
     )
     return parser.parse_args()
+
+
+def _collect_counts(session: Session) -> dict[str, int]:
+    """Snapshot fixture counts for the report and manifest, queried once after seeding."""
+    return {
+        "entries": session.query(Entry).count(),
+        "trashed_entries": session.query(Entry).filter(Entry.deleted_at.is_not(None)).count(),
+        "conflict_copies": session.query(Entry)
+        .filter(Entry.conflict_of_entry_id.is_not(None))
+        .count(),
+        "prompts": session.query(Prompt).filter(Prompt.state != PromptState.template).count(),
+        "life_facts": session.query(LifeFact).count(),
+    }
 
 
 def main() -> None:
@@ -75,10 +94,15 @@ def main() -> None:
     with db.session_scope() as session:
         world = seed_people(session)
         seed_facts(session, world)
+        seed_entries(session, world)
+        seed_prompts(session, world)
+        counts = _collect_counts(session)
+        # Runs last so filler entries never become a follow-up target.
+        counts["bulk_entries"] = seed_bulk(session, world, args.bulk)
 
-    print_report(world)
+    print_report(world, counts)
     if args.json:
-        write_manifest(world, Path(args.json))
+        write_manifest(world, Path(args.json), counts=counts)
 
 
 if __name__ == "__main__":
