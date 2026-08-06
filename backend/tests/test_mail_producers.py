@@ -10,6 +10,7 @@ producer test that forgot it would pass by asserting that nothing happened.
 """
 
 import threading
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from evertold import db as db_module
 from evertold.auth.links import issue_link
 from evertold.mail.prefs import ensure_unsubscribe_token
-from evertold.mail.producers import enqueue_answered, enqueue_link_delivery, enqueue_nudge
+from evertold.mail.producers import (
+    enqueue_answered,
+    enqueue_digest,
+    enqueue_link_delivery,
+    enqueue_nudge,
+)
 from evertold.mail.worker import run_email_tick
 from evertold.models import (
     EmailJob,
@@ -166,6 +172,86 @@ def test_nudge_is_not_enqueued_without_a_journaler_address(
     prompt = make_prompt(db_session, journal, state=PromptState.offered, offered_at=utcnow())
 
     assert enqueue_nudge(db_session, journal=journal, prompt=prompt) is None
+    assert _jobs(db_session) == []
+
+
+# --- enqueue_digest ---------------------------------------------------------------------------
+#
+# `jobs/digest.py::run_digest_tick` pre-filters candidates on `notify_digest` and `email
+# is not None` before ever calling this producer, so the sweep never actually exercises
+# `enqueue_digest`'s own `may_send` gate or its dedupe path in a state where either does
+# anything — both are only reachable by calling the producer directly, the way the other
+# three producers already are above and in `test_link_delivery_*`.
+
+
+def test_digest_dedupe_key_is_person_and_week(mailbox: Path, db_session: Session) -> None:
+    ruth = _invitee(db_session)
+    since, until = utcnow() - timedelta(days=7), utcnow()
+
+    job = enqueue_digest(db_session, person=ruth, since=since, until=until, week="2026-W32")
+
+    assert job is not None
+    assert job.kind == "digest"
+    assert job.person_id == ruth.id
+    assert job.dedupe_key == f"digest:{ruth.id}:2026-W32"
+    assert job.payload == {
+        "since": since.isoformat(),
+        "until": until.isoformat(),
+        "week": "2026-W32",
+    }
+
+
+def test_digest_is_enqueued_once_per_person_per_week(mailbox: Path, db_session: Session) -> None:
+    """Two sweeps landing in the same ISO week (e.g. the on-time tick and a late catch-up
+    tick) must collapse to one job, the same guarantee `test_nudge_dedupe_key_is_the_prompt_alone`
+    proves for nudges."""
+    ruth = _invitee(db_session)
+    since, until = utcnow() - timedelta(days=7), utcnow()
+
+    first = enqueue_digest(db_session, person=ruth, since=since, until=until, week="2026-W32")
+    second = enqueue_digest(db_session, person=ruth, since=since, until=until, week="2026-W32")
+
+    assert first is not None and second is not None
+    assert first.id == second.id
+    assert len(_jobs(db_session)) == 1
+
+
+def test_digest_is_a_new_job_for_a_different_week(mailbox: Path, db_session: Session) -> None:
+    ruth = _invitee(db_session)
+    since, until = utcnow() - timedelta(days=7), utcnow()
+
+    first = enqueue_digest(db_session, person=ruth, since=since, until=until, week="2026-W32")
+    second = enqueue_digest(db_session, person=ruth, since=since, until=until, week="2026-W33")
+
+    assert first is not None and second is not None
+    assert first.id != second.id
+    assert len(_jobs(db_session)) == 2
+
+
+def test_digest_is_not_enqueued_with_the_toggle_off(mailbox: Path, db_session: Session) -> None:
+    """`run_digest_tick`'s own candidate query already filters on `notify_digest`, so this is
+    the producer's own gate, exercised directly rather than through a sweep that would never
+    reach it in this state."""
+    ruth = _invitee(db_session)
+    ruth.notify_digest = False
+    db_session.commit()
+
+    job = enqueue_digest(
+        db_session, person=ruth, since=utcnow() - timedelta(days=7), until=utcnow(), week="2026-W32"
+    )
+
+    assert job is None
+    assert _jobs(db_session) == []
+
+
+def test_digest_is_not_enqueued_without_an_address(mailbox: Path, db_session: Session) -> None:
+    ruth = make_person(db_session, name="Ruth")  # no email set
+
+    job = enqueue_digest(
+        db_session, person=ruth, since=utcnow() - timedelta(days=7), until=utcnow(), week="2026-W32"
+    )
+
+    assert job is None
     assert _jobs(db_session) == []
 
 

@@ -1,3 +1,17 @@
+## Notes for future plans (from phase 5)
+
+- **`EmailJob.kind` now includes `"digest"`** alongside `nudge`/`answered`/`link`. This phase's
+  dead-letter/queue admin screen will list rows of every kind through `mail/queue.py::recent,
+  dead_letters` — if any kind-label mapping is added for display, remember `digest` too.
+- **`mail/producers.py` is still the only module that calls `queue.enqueue`** (now also
+  `enqueue_digest`, alongside `enqueue_nudge`/`enqueue_answered`/`enqueue_link_delivery`). This
+  phase's "send/re-send a link by email" route should add another producer call there, not a
+  direct `queue.enqueue`.
+- **A digest job's `dedupe_key` is `f"digest:{person_id}:{iso_year}-W{iso_week:02d}"`** (e.g.
+  `digest:abc123:2026-W31`) — distinct shape from `nudge:<prompt_id>` /
+  `answered:<entry_id>:<person_id>` / `link:<token_id>`, worth knowing if the admin screen ever
+  parses or displays `dedupe_key`.
+
 # Plan: Email & Notifications — Phase 6: Steward Admin Surface
 
 ## Phase Context

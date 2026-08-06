@@ -112,6 +112,13 @@ never prose: `mail/context.py` re-reads the referenced rows when the worker pick
 and composes `visible_entry_filter` again, so an entry made private, trashed, or un-shared
 between enqueue and send is silently not mailed (the job is marked sent, not dead).
 
+**The weekly digest (`mail/digest.py`) is assembled through the same predicate, twice.** Once
+by the sweep (`jobs/digest.py::run_digest_tick`) to decide whether there is anything to queue,
+and again by `mail/context.py` at send time — so an entry that goes private between Sunday's
+sweep and Sunday's send drops out of the mail rather than leaking. It is never sent empty, and
+fires at most once per person per ISO week (a UNIQUE `dedupe_key`, not a `last_digest_at`
+column) on one instance-wide clock, since `Person` has no timezone of its own.
+
 ## Auth flows
 
 ```mermaid

@@ -17,13 +17,17 @@ silently overwritten.
 
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.config import get_settings
 from evertold.journals.visibility import visible_entry_filter
 from evertold.mail import copy, links
+from evertold.mail.digest import assemble
 from evertold.mail.prefs import ensure_unsubscribe_token
 from evertold.mail.render import (
     KIND_ANSWERED,
@@ -168,13 +172,45 @@ def _link_context(session: Session, job: EmailJob, person: Person) -> dict[str, 
     return context
 
 
-def _digest_context(session: Session, job: EmailJob, person: Person) -> dict[str, Any] | None:
-    """Filled in by phase 5, which assembles the week's readable entries here.
+def _written_on(when: datetime, tz: ZoneInfo) -> str:
+    """`"5 August 2026"` in the instance timezone — a UTC date shown to a family in Auckland
+    is off by a day for half the day. `"%-d %B %Y"` is not portable on Windows, hence the
+    manual join."""
+    local = when.astimezone(tz)
+    return f"{local.day} {local:%B %Y}"
 
-    Nothing enqueues a digest yet, so this raises rather than inventing a payload-driven
-    shape phase 5 would have to unpick.
+
+def _digest_context(session: Session, job: EmailJob, person: Person) -> dict[str, Any] | None:
+    """Re-assemble the digest at send time.
+
+    Not a replay of what the sweep found: an entry made private between Sunday's sweep and
+    Sunday's send must not appear, and if *everything* in the window has gone, the mail is
+    suppressed rather than sent empty. The never-empty rule holds at both ends.
     """
-    raise NotImplementedError("digest context assembly lands in phase 5 (mail/digest.py)")
+    since = datetime.fromisoformat(job.payload["since"])
+    until = datetime.fromisoformat(job.payload["until"])
+    items = assemble(session, person.id, since=since, until=until)
+    if not items:
+        return None
+
+    tz = ZoneInfo(get_settings().instance_timezone)
+    context = _footer_context(session, job, person)
+    context.update(
+        {
+            "count": len(items),
+            "journaler": items[0].journaler_display_name,
+            "items": [
+                {
+                    "title": item.title,
+                    "url": links.entry_url(item.entry_id),
+                    "journaler": item.journaler_display_name,
+                    "written_on": _written_on(item.updated_at, tz),
+                }
+                for item in items
+            ],
+        }
+    )
+    return context
 
 
 #: One builder per kind. A kind that is not here is a bug, not a suppression — see

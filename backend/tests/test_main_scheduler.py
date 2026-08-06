@@ -59,7 +59,8 @@ def test_dual_job_boot_shares_one_scheduler_instance(
         assert len(_RecordingScheduler.instances) == 1
         scheduler = _RecordingScheduler.instances[0]
         job_ids = {job["id"] for job in scheduler.jobs}
-        assert job_ids == {"cadence", "email"}
+        # `digest_enabled` defaults true, so a mail-enabled boot also schedules the digest.
+        assert job_ids == {"cadence", "email", "digest"}
         assert scheduler.started is True
 
     assert scheduler.shutdown_calls == [False]
@@ -80,6 +81,9 @@ def test_dual_job_boot_only_cadence_gets_an_immediate_run(
         jobs_by_id = {job["id"]: job for job in scheduler.jobs}
         assert jobs_by_id["cadence"]["next_run_time"] is not None
         assert "next_run_time" not in jobs_by_id["email"]
+        # Same reasoning as email: a restart must not fire a digest sweep before an operator
+        # can intervene.
+        assert "next_run_time" not in jobs_by_id["digest"]
 
 
 def test_email_only_boot_still_builds_and_starts_a_scheduler(
@@ -94,7 +98,8 @@ def test_email_only_boot_still_builds_and_starts_a_scheduler(
     with _app_client():
         assert len(_RecordingScheduler.instances) == 1
         scheduler = _RecordingScheduler.instances[0]
-        assert [job["id"] for job in scheduler.jobs] == ["email"]
+        # `digest_enabled` defaults true and shares the same `mail_enabled` gate as email.
+        assert [job["id"] for job in scheduler.jobs] == ["email", "digest"]
         assert scheduler.started is True
 
 

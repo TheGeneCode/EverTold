@@ -10,13 +10,14 @@ time and decides then whether the mail may still go out.
 """
 
 import logging
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
 from evertold.auth.links import IssuedLink
 from evertold.mail import queue
 from evertold.mail.prefs import may_send
-from evertold.mail.render import KIND_ANSWERED, KIND_LINK, KIND_NUDGE
+from evertold.mail.render import KIND_ANSWERED, KIND_DIGEST, KIND_LINK, KIND_NUDGE
 from evertold.models import EmailJob, Entry, Journal, Notification, Person, Prompt
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,29 @@ def enqueue_answered(
         payload={"entry_id": entry.id, "prompt_id": notification.payload["prompt_id"]},
         # Mirrors the uniqueness `record_answer` already enforces on the in-app row.
         dedupe_key=f"answered:{entry.id}:{notification.person_id}",
+    )
+
+
+def enqueue_digest(
+    session: Session, *, person: Person, since: datetime, until: datetime, week: str
+) -> EmailJob | None:
+    """The weekly digest. One per person per ISO week, ever.
+
+    The `dedupe_key` is the week half alone — no `assemble()` call here, and none needed:
+    `jobs/digest.py` has already applied the never-empty rule before calling this, so this
+    producer's only job is the same one every other producer has, dedupe and gate.
+    """
+    if not may_send(person, KIND_DIGEST):
+        # Same optimisation-not-gate rule as `enqueue_nudge`; `jobs/digest.py`'s own
+        # candidate query already filters on `notify_digest`, so this mostly guards the
+        # missing-address case.
+        return None
+    return queue.enqueue(
+        session,
+        person_id=person.id,
+        kind=KIND_DIGEST,
+        payload={"since": since.isoformat(), "until": until.isoformat(), "week": week},
+        dedupe_key=f"digest:{person.id}:{week}",
     )
 
 

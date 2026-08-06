@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from evertold.config import get_settings
 from evertold.mail import queue, worker
-from evertold.mail.producers import enqueue_answered, enqueue_nudge
+from evertold.mail.producers import enqueue_answered, enqueue_digest, enqueue_nudge
 from evertold.mail.transport import TransportError
 from evertold.mail.worker import run_email_tick
 from evertold.models import EmailJob, EmailJobStatus, Entry, Person, Prompt, PromptState, utcnow
@@ -66,6 +66,26 @@ def _nudge(
     job = enqueue_nudge(session, journal=journal, prompt=prompt)
     assert job is not None
     return journaler, prompt, job
+
+
+def _digest(session: Session) -> tuple[Person, list[Entry], EmailJob]:
+    """Ruth holds a grant on Mary's journal; two published entries are ready for her digest."""
+    mary = make_person(session, name="Mary")
+    ruth = make_person(session, name="Ruth")
+    ruth.email = "ruth@example.com"
+    session.commit()
+    journal = make_journal(session, mary, title="Mary's journal")
+    make_audience(session, journal, [ruth], name="family", default=True)
+    make_grant(session, journal, ruth)
+    entries = [
+        make_entry(session, journal, title="First story"),
+        make_entry(session, journal, title="Second story"),
+    ]
+    since = utcnow() - timedelta(days=7)
+    until = utcnow() + timedelta(days=1)
+    job = enqueue_digest(session, person=ruth, since=since, until=until, week="2026-W32")
+    assert job is not None
+    return ruth, entries, job
 
 
 def _answered(session: Session) -> tuple[Person, Entry, EmailJob]:
@@ -366,23 +386,19 @@ def test_worker_dead_letters_an_unknown_kind_with_the_right_exception_type(
     assert job.error.startswith("UnknownEmailKindError:")
 
 
-def test_worker_defers_a_digest_to_phase_five(mailbox: Path, db_session: Session) -> None:
-    """`_digest_context` is phase 5's stub. Nothing enqueues a digest yet, so a digest job
-    can only arrive by hand — and it must fail loudly (visible in the admin queue) rather
-    than send a message assembled from an unvalidated payload."""
-    person = make_person(db_session)
-    person.email = "person@example.com"
-    db_session.commit()
-    job = queue.enqueue(db_session, person_id=person.id, kind="digest", payload={})
-    assert job is not None
+def test_digest_email_lists_each_entry_link(mailbox: Path, db_session: Session) -> None:
+    ruth, entries, job = _digest(db_session)
 
     sent, failed = run_email_tick(db_session)
 
-    assert (sent, failed) == (0, 1)
-    assert list(mailbox.glob("*.json")) == []
+    assert (sent, failed) == (1, 0)
+    written = _written(mailbox)
+    assert written["to"] == ruth.email
+    assert written["subject"] == "2 new stories from your family"
+    for entry in entries:
+        assert f"/read/{entry.id}" in written["html"]
     db_session.refresh(job)
-    assert job.error is not None
-    assert job.error.startswith("NotImplementedError:")
+    assert job.status == EmailJobStatus.sent
 
 
 def test_worker_sends_answered_end_to_end(mailbox: Path, db_session: Session) -> None:

@@ -17,6 +17,7 @@ from evertold.importer.apply import ImportApplyError
 from evertold.importer.people import ImportPlanError
 from evertold.importer.reader import ArchiveError
 from evertold.jobs.cadence import run_cadence_tick
+from evertold.jobs.digest import run_digest_tick
 from evertold.journals.service import (
     ConflictStateError,
     ForbiddenError,
@@ -92,6 +93,17 @@ def _email_job() -> None:
         logger.exception("Email job crashed; the scheduler thread survives for the next tick")
 
 
+def _digest_job() -> None:
+    """The digest scheduler's entry point, same shape as `_cadence_job`: its own session per
+    run, and no exception is ever allowed to escape and kill the background thread."""
+    try:
+        with db.session_scope() as session:
+            count = run_digest_tick(session)
+        logger.info("Digest job complete: %d digest(s) queued", count)
+    except Exception:
+        logger.exception("Digest job crashed; the scheduler thread survives for the next tick")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup work: seed the reservoir (always), the flag-gated dev fixture, then start the
@@ -146,6 +158,21 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             coalesce=True,
         )
         logger.info("Email job scheduled (every %d min)", settings.email_tick_minutes)
+
+    if settings.mail_enabled and settings.digest_enabled:
+        # No `next_run_time` — same reason as the email worker: a restart must not fire a
+        # sweep before an operator can intervene.
+        scheduler = scheduler or BackgroundScheduler(timezone="UTC")
+        scheduler.add_job(
+            _digest_job,
+            "interval",
+            minutes=settings.digest_tick_minutes,
+            id="digest",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        logger.info("Digest job scheduled (every %d min)", settings.digest_tick_minutes)
 
     if scheduler is not None:
         scheduler.start()

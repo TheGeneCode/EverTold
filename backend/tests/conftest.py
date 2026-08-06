@@ -52,6 +52,11 @@ def mailbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
     Request it *before* `db_session` in a test's parameter list so EVERTOLD_DATA_DIR is
     already set by the time this fixture's env vars need to combine with it.
+
+    Also covers the digest sweep: `EVERTOLD_MAIL_ENABLED=false` (the suite-wide default) gates
+    both the cadence/email scheduler *and* the digest one in `main.py::_lifespan`, so no
+    separate `_disable_digest_sweep` fixture exists — `run_digest_tick` is exercised directly
+    (test_digest_tick.py), the same way `run_cadence_tick` and `run_email_tick` are.
     """
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
     monkeypatch.setenv("EVERTOLD_DEV_MAILBOX", "true")

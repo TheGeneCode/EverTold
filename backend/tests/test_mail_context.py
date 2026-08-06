@@ -7,7 +7,7 @@ asserts `None` (and, for the end-to-end one, that the *job* is marked sent rathe
 suppression is a correct outcome, not a failure to retry).
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -469,11 +469,84 @@ def test_build_context_rejects_an_unknown_kind(db_session: Session) -> None:
         build_context(db_session, _job(person, "gibberish", {}), person)
 
 
-def test_digest_context_is_still_phase_five(db_session: Session) -> None:
-    person = make_person(db_session)
+def _digest_ready(db_session: Session) -> tuple[Person, Person, Journal, Entry]:
+    """Mary wrote something; Ruth holds a grant and sits in the default audience."""
+    mary = make_person(db_session, name="Mary")
+    ruth = make_person(db_session, name="Ruth")
+    ruth.email = "ruth@example.com"
+    db_session.commit()
+    journal = make_journal(db_session, mary, title="Mary's journal")
+    make_audience(db_session, journal, [ruth], name="family", default=True)
+    make_grant(db_session, journal, ruth)
+    entry = make_entry(db_session, journal, title="My first job")
+    return mary, ruth, journal, entry
 
-    with pytest.raises(NotImplementedError):
-        build_context(db_session, _job(person, "digest", {}), person)
+
+def _digest_job(person: Person, since: datetime, until: datetime) -> EmailJob:
+    payload = {"since": since.isoformat(), "until": until.isoformat(), "week": "2026-W32"}
+    return _job(person, "digest", payload)
+
+
+def test_digest_context_suppresses_when_everything_went_private(db_session: Session) -> None:
+    """Not a replay of the sweep: an entry made private between the sweep and the send must
+    drop out, and once nothing is left the mail is suppressed rather than sent empty."""
+    _, ruth, _, entry = _digest_ready(db_session)
+    job = _digest_job(ruth, utcnow() - timedelta(days=7), utcnow() + timedelta(days=1))
+
+    context = build_context(db_session, job, ruth)
+    assert context is not None
+    assert context["count"] == 1
+
+    entry.visibility = Visibility.private
+    db_session.commit()
+
+    assert build_context(db_session, job, ruth) is None
+
+
+def test_digest_context_reflects_a_new_entry_added_after_queueing(db_session: Session) -> None:
+    """Assembly is fresh at send time, not a replay of what the sweep found."""
+    mary, ruth, journal, _ = _digest_ready(db_session)
+    job = _digest_job(ruth, utcnow() - timedelta(days=7), utcnow() + timedelta(days=1))
+
+    context = build_context(db_session, job, ruth)
+    assert context is not None
+    assert context["count"] == 1
+
+    make_entry(db_session, journal, title="Published after the sweep queued this job")
+
+    context = build_context(db_session, job, ruth)
+    assert context is not None
+    assert context["count"] == 2
+
+
+def test_digest_context_lists_each_item_with_a_url_and_written_on_date(
+    db_session: Session,
+) -> None:
+    mary, ruth, _, entry = _digest_ready(db_session)
+    job = _digest_job(ruth, utcnow() - timedelta(days=7), utcnow() + timedelta(days=1))
+
+    context = build_context(db_session, job, ruth)
+
+    assert context is not None
+    assert context["journaler"] == "Mary"
+    assert len(context["items"]) == 1
+    item = context["items"][0]
+    assert item["title"] == entry.title
+    assert item["url"].endswith(f"/read/{entry.id}")
+    assert item["journaler"] == "Mary"
+    assert item["written_on"]
+
+
+def test_digest_context_carries_an_unsubscribe_url(db_session: Session) -> None:
+    _, ruth, _, _ = _digest_ready(db_session)
+    job = _digest_job(ruth, utcnow() - timedelta(days=7), utcnow() + timedelta(days=1))
+
+    context = build_context(db_session, job, ruth)
+
+    assert context is not None
+    db_session.refresh(ruth)
+    assert context["unsubscribe_url"].endswith(f"#{ruth.unsubscribe_token}")
+    assert "kind=digest" in context["unsubscribe_url"]
 
 
 # --- The seam, end to end ----------------------------------------------------------------

@@ -2,6 +2,7 @@ from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -80,6 +81,22 @@ class Settings(BaseSettings):
     # an inbox must not lock a real person out of turning their own email off.
     unsubscribe_attempts_per_hour: int = Field(default=30, ge=1, le=1000)
 
+    # --- Digest ----------------------------------------------------------------
+    # The weekly digest runs on one household clock: `Person` has no timezone, and a Viewer
+    # reading two journals in two zones would otherwise get two digests on two schedules.
+    instance_timezone: str = "UTC"
+    digest_enabled: bool = True
+    # Python's convention: Monday is 0, Sunday is 6.
+    digest_weekday: int = Field(default=6, ge=0, le=6)
+    digest_hour: int = Field(default=8, ge=0, le=23)
+    # A digest lists at most this many, newest first. A cap, not pagination: the point is a
+    # readable email, and "everything since Sunday" past 25 items is a wall, not a welcome.
+    digest_max_items: int = Field(default=25, ge=1, le=200)
+    # How often the digest sweep wakes. It gates itself on the instance clock and dedupes per
+    # ISO week, so a tighter interval only costs a cheap query and a looser one only delays
+    # a late catch-up.
+    digest_tick_minutes: int = Field(default=60, ge=1, le=1440)
+
     @property
     def dev_mailbox_dir(self) -> Path:
         return self.data_dir / "dev-mail"
@@ -111,6 +128,16 @@ class Settings(BaseSettings):
         """
         if value and info.data.get("smtp_use_tls", True):
             raise ValueError("Set EVERTOLD_SMTP_USE_TLS=0 when using EVERTOLD_SMTP_USE_SSL=1.")
+        return value
+
+    @field_validator("instance_timezone")
+    @classmethod
+    def _instance_timezone_must_be_known(cls, value: str) -> str:
+        """A typo'd zone must fail at boot, not at 8am on Sunday inside a background thread."""
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("EVERTOLD_INSTANCE_TIMEZONE is not a known timezone name.") from exc
         return value
 
     @property

@@ -164,3 +164,59 @@ def test_dev_mailbox_dir_follows_data_dir(monkeypatch: pytest.MonkeyPatch) -> No
     settings = get_settings()
 
     assert settings.dev_mailbox_dir == Path("/tmp/x/dev-mail")
+
+
+def test_instance_timezone_defaults_to_utc(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_INSTANCE_TIMEZONE", raising=False)
+
+    assert Settings().instance_timezone == "UTC"
+
+
+def test_bad_instance_timezone_is_refused_at_boot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A typo'd zone must fail at boot, not at 8am on Sunday inside a background thread."""
+    monkeypatch.setenv("EVERTOLD_INSTANCE_TIMEZONE", "Mars/Olympus")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var", "bad_value"),
+    [
+        ("digest_weekday", "EVERTOLD_DIGEST_WEEKDAY", "7"),
+        ("digest_hour", "EVERTOLD_DIGEST_HOUR", "24"),
+        ("digest_max_items", "EVERTOLD_DIGEST_MAX_ITEMS", "0"),
+        ("digest_tick_minutes", "EVERTOLD_DIGEST_TICK_MINUTES", "0"),
+    ],
+)
+def test_digest_settings_are_bounded(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, bad_value: str
+) -> None:
+    monkeypatch.setenv(env_var, bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var", "good_value"),
+    [
+        ("digest_weekday", "EVERTOLD_DIGEST_WEEKDAY", "0"),
+        ("digest_weekday", "EVERTOLD_DIGEST_WEEKDAY", "6"),
+        ("digest_hour", "EVERTOLD_DIGEST_HOUR", "0"),
+        ("digest_hour", "EVERTOLD_DIGEST_HOUR", "23"),
+        ("digest_max_items", "EVERTOLD_DIGEST_MAX_ITEMS", "1"),
+        ("digest_max_items", "EVERTOLD_DIGEST_MAX_ITEMS", "200"),
+        ("digest_tick_minutes", "EVERTOLD_DIGEST_TICK_MINUTES", "1"),
+        ("digest_tick_minutes", "EVERTOLD_DIGEST_TICK_MINUTES", "1440"),
+    ],
+)
+def test_digest_settings_accept_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, good_value: str
+) -> None:
+    """The floor and ceiling `config.py` declares (`ge`/`le`) for each digest field must both
+    still be accepted — `test_digest_settings_are_bounded` above only proves one step past
+    each edge is rejected, not that the edge itself is not an off-by-one."""
+    monkeypatch.setenv(env_var, good_value)
+
+    assert getattr(Settings(), field) == int(good_value)
