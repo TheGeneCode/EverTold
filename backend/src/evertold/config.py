@@ -41,6 +41,25 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     login_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     claim_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
+    # Whether an upstream proxy's client-IP header may be believed. OFF by default: trusting
+    # a forwarded header on a directly-reachable app lets any caller forge an address and
+    # walk straight past the login and claim rate limits. Turn on only when the ONLY route
+    # to this container is the Cloudflare Tunnel (docker-compose.prod.yml).
+    trusted_proxy: bool = False
+    # HSTS max-age in seconds; 0 omits the header entirely. One year with includeSubDomains
+    # is the browser-preload-list baseline. Only ever sent when cookie_secure is on, so
+    # plain-http local development can never poison a developer's browser for a year.
+    hsts_max_age_seconds: int = Field(default=31_536_000, ge=0, le=63_072_000)
+    # Send the CSP as Content-Security-Policy-Report-Only instead of enforcing it. A debugging
+    # escape hatch for the day a new page trips the policy — never the production value.
+    csp_report_only: bool = False
+    # Hard ceiling on a request body, in bytes. 1 MiB is ~15x the longest plausible entry;
+    # anything past it is a mistake or an attack, and rejecting it before the route runs is
+    # what keeps a single POST from pinning the NAS's memory limit.
+    max_request_bytes: int = Field(default=1_048_576, ge=1_024, le=1_073_741_824)
+    # Separate, much higher ceiling for the import archive upload, which is a whole family's
+    # export coming back in. Applies only to paths under /api/imports.
+    max_upload_bytes: int = Field(default=104_857_600, ge=1_024, le=4_294_967_296)
     # The cadence scheduler surfaces "Today's question" without the elder asking. Off in
     # the test suite so no real background thread spins during a TestClient lifespan; the
     # tick is exercised by calling run_cadence_tick directly.

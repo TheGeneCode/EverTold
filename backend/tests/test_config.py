@@ -220,3 +220,80 @@ def test_digest_settings_accept_the_supported_range(
     monkeypatch.setenv(env_var, good_value)
 
     assert getattr(Settings(), field) == int(good_value)
+
+
+# --- ops-backups-deploy phase 2: edge trust & security header settings -------------------
+# None of these had a bounds test before this phase's QA pass — the fields themselves
+# (config.py) already declare `ge`/`le`, but nothing pinned the edges or the off-by-one.
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var", "bad_value"),
+    [
+        ("hsts_max_age_seconds", "EVERTOLD_HSTS_MAX_AGE_SECONDS", "-1"),
+        ("hsts_max_age_seconds", "EVERTOLD_HSTS_MAX_AGE_SECONDS", "63072001"),
+        ("max_request_bytes", "EVERTOLD_MAX_REQUEST_BYTES", "1023"),
+        ("max_request_bytes", "EVERTOLD_MAX_REQUEST_BYTES", "1073741825"),
+        ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "1023"),
+        ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "4294967297"),
+    ],
+)
+def test_edge_security_settings_are_bounded(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, bad_value: str
+) -> None:
+    monkeypatch.setenv(env_var, bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var", "good_value"),
+    [
+        ("hsts_max_age_seconds", "EVERTOLD_HSTS_MAX_AGE_SECONDS", "0"),
+        ("hsts_max_age_seconds", "EVERTOLD_HSTS_MAX_AGE_SECONDS", "63072000"),
+        ("max_request_bytes", "EVERTOLD_MAX_REQUEST_BYTES", "1024"),
+        ("max_request_bytes", "EVERTOLD_MAX_REQUEST_BYTES", "1073741824"),
+        ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "1024"),
+        ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "4294967296"),
+    ],
+)
+def test_edge_security_settings_accept_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, good_value: str
+) -> None:
+    """Same complement as `test_digest_settings_accept_the_supported_range`: proves the
+    edge itself is accepted, not just that one step past it is rejected."""
+    monkeypatch.setenv(env_var, good_value)
+
+    assert getattr(Settings(), field) == int(good_value)
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var", "raw", "expected"),
+    [
+        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "true", True),
+        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "1", True),
+        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "false", False),
+        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "0", False),
+        ("csp_report_only", "EVERTOLD_CSP_REPORT_ONLY", "true", True),
+        ("csp_report_only", "EVERTOLD_CSP_REPORT_ONLY", "0", False),
+    ],
+)
+def test_edge_security_bool_settings_env_coercion(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, raw: str, expected: bool
+) -> None:
+    monkeypatch.setenv(env_var, raw)
+
+    assert getattr(Settings(), field) is expected
+
+
+def test_trusted_proxy_and_csp_report_only_default_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both must default to the safe-closed position: an operator who never touches these
+    env vars must not accidentally trust forged proxy headers or silently soften the CSP."""
+    monkeypatch.delenv("EVERTOLD_TRUSTED_PROXY", raising=False)
+    monkeypatch.delenv("EVERTOLD_CSP_REPORT_ONLY", raising=False)
+
+    settings = Settings()
+
+    assert settings.trusted_proxy is False
+    assert settings.csp_report_only is False

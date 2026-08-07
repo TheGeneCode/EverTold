@@ -70,11 +70,38 @@ class RateLimiter:
 limiter = RateLimiter()
 
 
-def client_bucket(request: Request, prefix: str) -> str:
-    """A per-client bucket key.
+#: Set by the Cloudflare edge on every request it forwards, and not forgeable by a caller
+#: when the tunnel is the only ingress: cloudflared originates the connection outbound, so
+#: nothing can reach this app without passing through the edge that rewrites this header.
+_CF_CLIENT_IP_HEADER = "cf-connecting-ip"
+_FORWARDED_FOR_HEADER = "x-forwarded-for"
 
-    `request.client` is None under some ASGI transports, so those requests share one
-    bucket rather than escaping the limit entirely.
+
+def client_ip(request: Request) -> str:
+    """The caller's address, believing proxy headers only when configured to.
+
+    Behind the Cloudflare Tunnel `request.client.host` is the cloudflared sidecar's
+    container address for *every* visitor, which would collapse every per-client rate limit
+    into one shared bucket. With `EVERTOLD_TRUSTED_PROXY` off (the default, and correct for
+    a directly-reachable app) the headers are ignored entirely, because a forged
+    `CF-Connecting-IP` would otherwise be a free rate-limit bypass.
     """
-    host = request.client.host if request.client is not None else _UNKNOWN_CLIENT
-    return f"{prefix}:{host or _UNKNOWN_CLIENT}"
+    from evertold.config import get_settings
+
+    direct = request.client.host if request.client is not None else ""
+    if not get_settings().trusted_proxy:
+        return direct or _UNKNOWN_CLIENT
+
+    forwarded = request.headers.get(_CF_CLIENT_IP_HEADER)
+    if forwarded is None:
+        # First hop, not the last: the leftmost entry is the original client; every hop
+        # after it was appended by a proxy closer to us.
+        chain = request.headers.get(_FORWARDED_FOR_HEADER, "")
+        forwarded = chain.split(",")[0]
+    forwarded = forwarded.strip()
+    return forwarded or direct or _UNKNOWN_CLIENT
+
+
+def client_bucket(request: Request, prefix: str) -> str:
+    """A per-client bucket key. See `client_ip` for how the address is resolved."""
+    return f"{prefix}:{client_ip(request)}"

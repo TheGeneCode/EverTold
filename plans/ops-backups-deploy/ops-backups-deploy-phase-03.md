@@ -1,5 +1,32 @@
 # Plan: Ops, backups & NAS deployment — Phase 3: Rate limits, log hygiene & dependency audit
 
+## Notes for future plans (from Phase 2)
+
+- New sync/search rate limits should bucket via `client_bucket(request, prefix)` in
+  `backend/src/evertold/auth/ratelimit.py` — it now resolves through `client_ip()`, which
+  is tunnel-aware (`EVERTOLD_TRUSTED_PROXY`). Do not read `request.client.host` directly for
+  any new rate-limited route, or it will collapse to one shared bucket behind the tunnel
+  again, exactly the phase-2 regression.
+- If this phase registers any new ASGI middleware (e.g. for log redaction), remember
+  Starlette's `add_middleware` inserts at the front of its list, so the **last**
+  `add_middleware` call ends up **outermost**. `main.py`'s existing order is
+  `BodyLimitMiddleware` (added first → innermost) then `SecurityHeadersMiddleware` (added
+  second → outermost) — deliberately swapped from a naive reading, because a
+  `BaseHTTPMiddleware` (which `SecurityHeadersMiddleware` is) sitting between
+  `BodyLimitMiddleware` and the router wraps the downstream app in a nested
+  `anyio.create_task_group()`, and an `HTTPException` raised from inside
+  `BodyLimitMiddleware`'s streaming guard gets flattened into an `ExceptionGroup` there —
+  which FastAPI's `except HTTPException: raise` passthrough in `fastapi/routing.py` does
+  **not** match, so it falls through to a generic 400 instead of the intended status code.
+  Any new raw-ASGI middleware that raises `HTTPException` from inside a wrapped `receive`
+  or `send` callback should stay adjacent to `ExceptionMiddleware` (i.e. added before any
+  `BaseHTTPMiddleware`-based middleware), not have one sandwiched in between.
+- The import archive upload lives at `/api/admin/import/{preview,apply}` (router prefix is
+  `/admin/import`, not `/imports` — the module filename is misleading). Any new path-prefix
+  logic (rate limits, logging exemptions, etc.) should match the real mounted prefix; grep
+  `backend/src/evertold/api/__init__.py` for the authoritative prefix list rather than
+  guessing from filenames.
+
 ## Phase Context
 
 Phase 3 of 7. Phase 2 fixed client-IP resolution behind the tunnel and added security

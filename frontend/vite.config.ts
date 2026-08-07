@@ -15,7 +15,33 @@ export default defineConfig({
 
 			// Single-page app: everything is rendered in the browser and FastAPI serves
 			// the built files, falling back to index.html for deep links (see phase 3).
-			adapter: adapter({ fallback: 'index.html' })
+			adapter: adapter({ fallback: 'index.html' }),
+
+			// SvelteKit owns script-src/style-src because only the build knows the hashes of
+			// its own inline bootstrap. `mode: 'hash'` is required for adapter-static — there
+			// is no server to mint a nonce. The backend header carries frame-ancestors and
+			// HSTS, which a <meta> policy cannot express; the two must stay disjoint, because
+			// browsers enforce multiple policies as an intersection.
+			// See backend/src/evertold/middleware/security_headers.py.
+			csp: {
+				mode: 'hash',
+				directives: {
+					'default-src': ['self'],
+					'script-src': ['self'],
+					// Svelte's runtime sets inline `style` attributes for transitions and the XL
+					// type toggle, which no hash can cover. Accepted deviation from a strict
+					// policy: style injection is a far weaker vector than script injection, and
+					// script-src stays strict.
+					'style-src': ['self', 'unsafe-inline'],
+					// data: for the inlined PWA icons; blob: for the QR PNG the admin screen
+					// renders from an API response.
+					'img-src': ['self', 'data:', 'blob:'],
+					'font-src': ['self'],
+					'connect-src': ['self'],
+					'worker-src': ['self'],
+					'manifest-src': ['self']
+				}
+			}
 		})
 	],
 	server: {
