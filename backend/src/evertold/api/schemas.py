@@ -147,6 +147,11 @@ class AdminPersonOut(BaseModel):
     journal_id: str | None
     device_count: int
     latest_link_state: Literal["active", "used", "expired"] | None
+    # Per-kind email toggles, mirroring `mail.prefs.all_preferences` — only meaningful once
+    # `email` is set, but shown regardless so the Steward's contact block can pre-check them.
+    nudge: bool
+    digest: bool
+    answered: bool
 
 
 class IssuedLinkOut(BaseModel):
@@ -178,6 +183,59 @@ class LinkOut(BaseModel):
 
 class LinkReissueIn(BaseModel):
     purpose: LinkPurpose = LinkPurpose.claim
+
+
+class LinkSendIn(BaseModel):
+    purpose: Literal["claim", "invite"]
+
+
+class LinkSendOut(BaseModel):
+    # Deliberately does NOT echo the URL. The person page already has a route that returns a
+    # raw link for the copy/QR flow; this one exists so the Steward never has to handle it,
+    # and returning it anyway would put a live credential in a response nobody asked to see.
+    queued: bool
+    to: str
+    link_state: Literal["active", "used", "expired"]
+
+
+class EmailJobOut(BaseModel):
+    id: str
+    person_id: str
+    person_display_name: str
+    # The address is shown so a Steward can spot a typo, which is the single most common
+    # cause of a dead letter. This screen is Steward-only by router-level dependency.
+    to: str | None
+    kind: str
+    status: str
+    attempts: int
+    due_at: datetime
+    sent_at: datetime | None
+    error: str | None
+
+
+class EmailStatusOut(BaseModel):
+    # False when neither SMTP nor the dev mailbox is configured. The screen leads with this:
+    # "Email isn't set up on this server" explains an empty list far better than an empty list.
+    configured: bool
+    dev_mailbox: bool
+    pending: int
+    dead: int
+    sent_last_7_days: int
+
+
+class AdminContactPatch(BaseModel):
+    """The Steward's version of `MePatch` + `NotificationPrefsPatch`, set-only.
+
+    An elder never opens a settings screen to type their own address (UX-PRINCIPLES §15 and
+    the whole claim-link design), so this is the only path by which a Journaler gets one.
+    """
+
+    email: str | None = None
+    nudge: bool | None = None
+    digest: bool | None = None
+    answered: bool | None = None
+
+    _check_email = field_validator("email")(normalize_optional_email)
 
 
 class NewJournalerIn(BaseModel):

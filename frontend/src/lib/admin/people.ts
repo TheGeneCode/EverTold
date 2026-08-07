@@ -9,17 +9,19 @@ import { strings } from '$lib/strings';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' });
 
-function formatDate(value: string): string {
+export function formatDate(value: string): string {
 	return dateFormat.format(new Date(value));
 }
 
-/** Whether two instants fall on the same calendar day in the viewer's timezone. */
-function sameDay(a: Date, b: Date): boolean {
-	return (
-		a.getFullYear() === b.getFullYear() &&
-		a.getMonth() === b.getMonth() &&
-		a.getDate() === b.getDate()
-	);
+/** Whole calendar days between `value` and `now`, in the viewer's timezone: 0 for today, 1 for
+ * yesterday, negative for a date not yet reached. Shared by device rows (`lastSeenLabel`) and
+ * `admin/emailHealth.ts`'s job status labels, so the two screens never grow two ways of
+ * bucketing "how long ago" from the same underlying date math. */
+export function daysSince(value: string, now: Date = new Date()): number {
+	const then = new Date(value);
+	const startOfThen = new Date(then.getFullYear(), then.getMonth(), then.getDate());
+	const startOfNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+	return Math.round((startOfNow.getTime() - startOfThen.getTime()) / 86_400_000);
 }
 
 export function roleLabel(person: AdminPerson): string {
@@ -58,14 +60,11 @@ export function linkStatusLabel(link: AdminLink | null, now: Date = new Date()):
 }
 
 export function lastSeenLabel(device: AdminDevice, now: Date = new Date()): string {
-	const seen = new Date(device.last_seen_at);
-	if (sameDay(seen, now)) return strings.admin.lastSeenToday;
-
-	const yesterday = new Date(now);
 	// A calendar-day comparison, not a 24-hour one: 23:30 yesterday seen at 00:30 today is
 	// "yesterday" to a human, however few hours ago it was.
-	yesterday.setDate(yesterday.getDate() - 1);
-	if (sameDay(seen, yesterday)) return strings.admin.lastSeenYesterday;
+	const days = daysSince(device.last_seen_at, now);
+	if (days === 0) return strings.admin.lastSeenToday;
+	if (days === 1) return strings.admin.lastSeenYesterday;
 
 	return strings.admin.lastSeenOn(formatDate(device.last_seen_at));
 }

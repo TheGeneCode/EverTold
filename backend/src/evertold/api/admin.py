@@ -10,6 +10,7 @@ the opposite of the entry rules, where invisibility must look like nonexistence.
 
 import io
 import logging
+from datetime import timedelta
 from typing import Annotated
 
 import segno
@@ -17,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from evertold.api.schemas import (
+    AdminContactPatch,
     AdminPersonOut,
     AudienceCreate,
     AudienceOut,
@@ -24,6 +26,8 @@ from evertold.api.schemas import (
     CadenceUpdate,
     DefaultAudienceUpdate,
     DeviceOut,
+    EmailJobOut,
+    EmailStatusOut,
     FanoutComposeIn,
     FanoutComposeOut,
     IssuedLinkOut,
@@ -33,6 +37,8 @@ from evertold.api.schemas import (
     LifeFactPatch,
     LinkOut,
     LinkReissueIn,
+    LinkSendIn,
+    LinkSendOut,
     NewJournalerIn,
     NewPersonOut,
     NewViewerIn,
@@ -46,10 +52,16 @@ from evertold.api.schemas import (
 from evertold.auth.deps import StewardDep, get_current_steward
 from evertold.auth.links import IssuedLink, issue_link, link_state, links_for
 from evertold.auth.sessions import revoke_session
+from evertold.config import get_settings
 from evertold.db import get_session
 from evertold.facts import service as facts_service
 from evertold.journals import service as journals_service
-from evertold.models import Grant, Journal, LinkPurpose, LinkToken, Person
+from evertold.mail import queue as mail_queue
+from evertold.mail.prefs import TOGGLE_BY_KIND, all_preferences
+from evertold.mail.producers import enqueue_link_delivery
+from evertold.mail.transport import get_transport
+from evertold.models import EmailJob, EmailJobStatus, Grant, Journal, LinkPurpose, LinkToken, Person
+from evertold.models.base import utcnow
 from evertold.people import service
 from evertold.prompts import service as prompts_service
 
@@ -123,6 +135,44 @@ def _admin_person_out(db: Session, person: Person) -> AdminPersonOut:
         journal_id=own_journal.id if own_journal is not None else granted_journal_id,
         device_count=len(service.list_devices(db, person.id)),
         latest_link_state=link_state(links[0]) if links else None,
+        **all_preferences(person),
+    )
+
+
+def _journaler_display_name_for_link(db: Session, person: Person, purpose: LinkPurpose) -> str:
+    """Whose name the link's mail names as the journal owner.
+
+    For a claim it is the person themself — they are about to become the journaler. For an
+    invite it is the journaler of the journal in the person's first `Grant`, falling back to
+    the person's own name when there is no grant yet: an invite composed before the viewer's
+    grants are finished is a legitimate mid-setup state, not an error worth blocking on.
+    """
+    if purpose is LinkPurpose.claim:
+        return person.display_name
+    grant = db.query(Grant).filter(Grant.person_id == person.id).first()
+    if grant is None:
+        return person.display_name
+    journal = db.get(Journal, grant.journal_id)
+    # A dangling grant should be unreachable under the no-hard-delete invariant, but a mid-mail
+    # 500 is a worse failure than falling back to the same "no grant yet" behaviour above.
+    if journal is None:
+        return person.display_name
+    return journal.journaler_display_name
+
+
+def _email_job_out(db: Session, job: EmailJob) -> EmailJobOut:
+    person = db.get(Person, job.person_id)
+    return EmailJobOut(
+        id=job.id,
+        person_id=job.person_id,
+        person_display_name=person.display_name if person is not None else "Someone",
+        to=person.email if person is not None else None,
+        kind=job.kind,
+        status=job.status.value,
+        attempts=job.attempts,
+        due_at=job.due_at,
+        sent_at=job.sent_at,
+        error=job.error,
     )
 
 
@@ -201,6 +251,47 @@ def reissue_link(
     return _issued_link_out(issued)
 
 
+@router.post("/people/{person_id}/links/send", status_code=status.HTTP_202_ACCEPTED)
+def send_link_by_email(
+    person_id: str, payload: LinkSendIn, current: StewardDep, db: DbDep
+) -> LinkSendOut:
+    """Mint a fresh link and queue it to this person's address.
+
+    Always issues a **new** link rather than re-sending an existing one: the raw token exists
+    only in `issue_link`'s return value and is never stored, so there is nothing to re-send.
+    That is also the safer behaviour — `issue_link` invalidates the person's prior unused links
+    of the same purpose, so an address typed wrong yesterday cannot still be holding a live
+    link today.
+
+    202, not 201: the mail is queued, not sent. The Steward sees its state on /admin/email.
+    """
+    person = service.get_person(db, person_id)
+    if not person.email:
+        raise HTTPException(
+            status_code=409,
+            detail=f"We don't have an email address for {person.display_name} yet.",
+        )
+    if get_transport() is None:
+        # Checked before minting: `issue_link` invalidates the person's prior unused link of
+        # this purpose, and `enqueue` is already a no-op with no transport — a 202 here would
+        # be a lie, and burning their existing link for nothing would make it worse.
+        raise HTTPException(status_code=503, detail="Email isn't set up on this server yet.")
+
+    purpose = LinkPurpose(payload.purpose)
+    journaler_display_name = _journaler_display_name_for_link(db, person, purpose)
+    issued = issue_link(db, person=person, purpose=purpose, created_by=current.person)
+    job = enqueue_link_delivery(
+        db, person=person, issued=issued, journaler_display_name=journaler_display_name
+    )
+    logger.info(
+        "Steward %s queued a %s link email to person %s",
+        current.person.id,
+        purpose.value,
+        person_id,
+    )
+    return LinkSendOut(queued=job is not None, to=person.email, link_state=link_state(issued.token))
+
+
 @router.post("/links/qr")
 def link_qr(payload: QrIn) -> Response:
     """Render a claim URL as an SVG QR code.
@@ -227,6 +318,79 @@ def link_qr(payload: QrIn) -> Response:
         media_type="image/svg+xml",
         headers={"Cache-Control": "no-store"},
     )
+
+
+# --- email ------------------------------------------------------------------------------
+
+
+@router.get("/email/jobs")
+def list_email_jobs(
+    db: DbDep, status_filter: str | None = None, limit: int = 100
+) -> list[EmailJobOut]:
+    """Recent outbound mail, newest first. `status_filter=dead` is the dead-letter view."""
+    if status_filter == "dead":
+        jobs = mail_queue.dead_letters(db, limit=limit)
+    else:
+        jobs = mail_queue.recent(db, limit=limit)
+    return [_email_job_out(db, job) for job in jobs]
+
+
+@router.post("/email/jobs/{job_id}/retry")
+def retry_email_job(job_id: str, current: StewardDep, db: DbDep) -> EmailJobOut:
+    """Put a dead letter back in the queue with a clean slate. 404 if it is not dead —
+    reviving a pending job would only reset its backoff."""
+    job = mail_queue.revive(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="That job isn't a dead letter.")
+    logger.info("Steward %s revived dead email job %s", current.person.id, job_id)
+    return _email_job_out(db, job)
+
+
+@router.get("/email/status")
+def email_status(db: DbDep) -> EmailStatusOut:
+    """Is email configured at all, and how is the queue doing?"""
+    settings = get_settings()
+    since = utcnow() - timedelta(days=7)
+    pending = db.query(EmailJob).filter(EmailJob.status == EmailJobStatus.pending).count()
+    dead = db.query(EmailJob).filter(EmailJob.status == EmailJobStatus.dead).count()
+    sent_last_7_days = (
+        db.query(EmailJob)
+        .filter(EmailJob.status == EmailJobStatus.sent, EmailJob.sent_at >= since)
+        .count()
+    )
+    return EmailStatusOut(
+        configured=get_transport(settings) is not None,
+        dev_mailbox=settings.dev_mailbox,
+        pending=pending,
+        dead=dead,
+        sent_last_7_days=sent_last_7_days,
+    )
+
+
+@router.patch("/people/{person_id}/contact")
+def patch_person_contact(
+    person_id: str, payload: AdminContactPatch, current: StewardDep, db: DbDep
+) -> AdminPersonOut:
+    """The Steward's version of `PATCH /api/auth/me`, set-only, same semantics.
+
+    An elder never opens a settings screen to type their own address (UX-PRINCIPLES §15 and
+    the whole claim-link design), so this is the only path by which a Journaler gets one.
+    """
+    person = service.get_person(db, person_id)
+    changed = False
+    if "email" in payload.model_fields_set:
+        person.email = payload.email
+        changed = True
+    for kind, column in TOGGLE_BY_KIND.items():
+        if kind in payload.model_fields_set:
+            setattr(person, column, getattr(payload, kind))
+            changed = True
+    if changed:
+        db.commit()
+        logger.info(
+            "Steward %s updated contact details for person %s", current.person.id, person_id
+        )
+    return _admin_person_out(db, person)
 
 
 # --- devices --------------------------------------------------------------------------

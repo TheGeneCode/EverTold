@@ -3,6 +3,9 @@
 	// localStorage, sessionStorage, the address bar, or a console.log — the server hands it
 	// back exactly once, and anywhere it is persisted is somewhere it can leak. If you are
 	// here to "make the link survive a refresh": that is the thing re-issuing exists for.
+	// The send-by-email path below is the one exception that needs no such care: the server
+	// mints and mails the link itself, and this page deliberately never receives the raw URL
+	// for that flow — see `sendLinkByEmail`'s own docstring.
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
@@ -18,6 +21,7 @@
 		type AdminPerson,
 		type IssuedLink
 	} from '$lib/api/admin';
+	import { patchPersonContact, sendLinkByEmail } from '$lib/api/adminEmail';
 	import { takeIssued } from '$lib/admin/issued.svelte';
 	import { deviceStatusLabel, linkStatusLabel, roleLabel } from '$lib/admin/people';
 	import { strings } from '$lib/strings';
@@ -32,6 +36,8 @@
 	let copied = $state(false);
 	let working = $state(false);
 	let revoking = $state('');
+	let sendingEmail = $state(false);
+	let emailedTo = $state('');
 	let error = $state('');
 	let loaded = false;
 
@@ -105,6 +111,40 @@
 			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
 		} finally {
 			revoking = '';
+		}
+	}
+
+	async function emailLink() {
+		if (!person?.email) return;
+		sendingEmail = true;
+		error = '';
+		emailedTo = '';
+		try {
+			const result = await sendLinkByEmail(personId, person.role === 'viewer' ? 'invite' : 'claim');
+			emailedTo = result.to;
+			await refresh();
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			sendingEmail = false;
+		}
+	}
+
+	async function saveContactEmail(value: string) {
+		error = '';
+		try {
+			person = await patchPersonContact(personId, { email: value.trim() === '' ? null : value });
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		}
+	}
+
+	async function toggleNotify(kind: 'nudge' | 'digest' | 'answered', value: boolean) {
+		error = '';
+		try {
+			person = await patchPersonContact(personId, { [kind]: value });
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
 		}
 	}
 </script>
@@ -194,6 +234,65 @@
 			>
 				{links.length > 0 ? strings.admin.reissue : strings.admin.issue}
 			</button>
+			<button
+				class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+				onclick={emailLink}
+				disabled={sendingEmail || !person?.email}
+				data-testid="link-send-email"
+			>
+				{sendingEmail ? strings.admin.sendingEmail : strings.admin.linkSendEmail}
+			</button>
+			{#if !person?.email}
+				<p>{strings.admin.linkNoAddress(person?.display_name ?? '')}</p>
+			{/if}
+			{#if emailedTo}
+				<p data-testid="link-emailed">{strings.admin.linkEmailed(emailedTo)}</p>
+			{/if}
+		{/if}
+	</section>
+
+	<section class="flex flex-col gap-4">
+		<h2 class="text-xl font-semibold">{strings.admin.contactHeading}</h2>
+
+		{#if person}
+			<label class="flex flex-col gap-1">
+				<span>{strings.admin.contactEmailLabel}</span>
+				<input
+					class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
+					type="email"
+					value={person.email ?? ''}
+					onchange={(event) => saveContactEmail((event.target as HTMLInputElement).value)}
+					data-testid="person-email"
+				/>
+			</label>
+			<label class="flex min-h-touch items-center gap-2">
+				<input
+					type="checkbox"
+					checked={person.nudge}
+					onchange={(event) => toggleNotify('nudge', (event.target as HTMLInputElement).checked)}
+					data-testid="person-notify-nudge"
+				/>
+				<span>{strings.admin.notifyNudges}</span>
+			</label>
+			<label class="flex min-h-touch items-center gap-2">
+				<input
+					type="checkbox"
+					checked={person.digest}
+					onchange={(event) => toggleNotify('digest', (event.target as HTMLInputElement).checked)}
+					data-testid="person-notify-digest"
+				/>
+				<span>{strings.admin.notifyDigest}</span>
+			</label>
+			<label class="flex min-h-touch items-center gap-2">
+				<input
+					type="checkbox"
+					checked={person.answered}
+					onchange={(event) => toggleNotify('answered', (event.target as HTMLInputElement).checked)}
+					data-testid="person-notify-answered"
+				/>
+				<span>{strings.admin.notifyAnswers}</span>
+			</label>
+			<p class="text-neutral-700">{strings.admin.notifyExplain}</p>
 		{/if}
 	</section>
 

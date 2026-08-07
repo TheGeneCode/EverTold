@@ -11,6 +11,9 @@ export interface AdminPerson {
 	journal_id: string | null;
 	device_count: number;
 	latest_link_state: 'active' | 'used' | 'expired' | null;
+	nudge: boolean;
+	digest: boolean;
+	answered: boolean;
 }
 
 /** Mirrors `LinkOut`. Deliberately carries NO token and NO url. */

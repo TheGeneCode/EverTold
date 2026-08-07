@@ -34,6 +34,13 @@
 		>
 			{strings.admin.navInstall}
 		</a>
+		<a
+			class="flex min-h-touch items-center underline"
+			href={resolve('/admin/email')}
+			data-testid="nav-email"
+		>
+			{strings.admin.navEmail}
+		</a>
 		<button
 			class="ml-auto min-h-touch rounded-xl border border-neutral-400 px-4"
 			onclick={signOut}

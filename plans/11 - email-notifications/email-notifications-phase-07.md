@@ -1,3 +1,19 @@
+## Notes for future plans (from phase 6)
+
+- **The Steward's own address/toggle write path is `PATCH /api/admin/people/{id}/contact`**
+  (`backend/src/evertold/api/admin.py::patch_person_contact`, schema `AdminContactPatch`) —
+  set-only via `model_fields_set`, mirroring `PATCH /api/auth/me` and `PATCH /api/me/notifications`
+  exactly. This phase's elder-facing settings sheet should keep using the existing self-service
+  routes (`saveMyEmail` / `GET,PATCH /api/me/notifications`) — do not add a third write path for
+  the same three toggle columns.
+- **`frontend/src/lib/admin/people.ts` now exports `daysSince(value, now?)` and `formatDate(value)`**
+  as the shared relative-day building blocks (`lastSeenLabel` and `emailHealth.ts::jobStatusLabel`
+  both use them). If this phase needs "how long ago" phrasing anywhere elder-facing, reuse these
+  rather than a third day-bucketing implementation.
+- **`AdminPersonOut`/`AdminPerson` now always carries `nudge`/`digest`/`answered`** alongside
+  `email` — any new fixture or mock building a full person object needs all three, not just the
+  address field.
+
 # Plan: Email & Notifications — Phase 7: Elder-Facing UI & End-to-End
 
 ## Phase Context

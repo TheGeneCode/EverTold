@@ -20,6 +20,9 @@ function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 		journal_id: 'j1',
 		device_count: 0,
 		latest_link_state: null,
+		nudge: true,
+		digest: true,
+		answered: true,
 		...overrides
 	};
 }
