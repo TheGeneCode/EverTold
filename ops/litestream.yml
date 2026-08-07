@@ -1,0 +1,15 @@
+# Continuous replication of the live SQLite database to a second NAS volume. This is the
+# fast-recovery layer: worst-case loss is seconds, not a day. It is NOT the off-site layer —
+# a dead NAS takes both volumes with it, which is what the nightly restic job is for.
+#
+# Pinned to litestream 0.5.0, whose config takes a singular `replica:` block. 0.3.x uses a
+# `replicas:` LIST; if you bump the image, re-check `litestream replicate -h` first — a
+# schema mismatch is accepted silently and replicates nothing.
+dbs:
+  - path: /data/evertold.db
+    replica:
+      type: file
+      path: /backup/litestream/evertold
+      # Keep a full day of point-in-time recovery. Longer history is restic's job.
+      retention: 24h
+      retention-check-interval: 1h

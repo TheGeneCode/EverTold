@@ -1,0 +1,5 @@
+# m h dom mon dow  command
+# Nightly full snapshot, off-peak. TZ comes from the container's TZ env var.
+15 3 * * * /opt/backup/restic-backup.sh >> /proc/1/fd/1 2>&1
+# Litestream health poll — frequent, because a stopped replicator is silent by construction.
+*/15 * * * * /opt/backup/litestream-status.sh >> /proc/1/fd/1 2>&1

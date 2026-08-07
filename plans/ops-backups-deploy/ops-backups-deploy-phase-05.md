@@ -1,5 +1,30 @@
 # Plan: Ops, backups & NAS deployment — Phase 5: Backup status API & Steward admin screen
 
+## Notes for future plans (from Phase 4)
+
+- `data/backup-status/restic.json` and `data/backup-status/litestream.json`'s exact field
+  contracts (types, which fields are nullable, and why `litestream.json`'s `finished_at` is
+  the replica's newest-file **mtime**, not "now") are documented field-by-field in
+  `docs/ops/BACKUPS.md` §7 — read that instead of re-deriving the schema from the shell
+  scripts.
+- `EVERTOLD_BACKUP_LITESTREAM_STALE_MINUTES` does **not exist yet**. Phase 4's
+  `ops/backup/litestream-status.sh` comment refers to it ("the Steward's screen treats a
+  generation timestamp older than `EVERTOLD_BACKUP_LITESTREAM_STALE_MINUTES` as a warning")
+  as a forward reference to this phase — it must be defined here (in `config.py` and
+  `.env.example`, comment on the line above the key per house style), not assumed to
+  already be wired up.
+- The two backup sidecars run on **Alpine/BusyBox**, not GNU coreutils. Phase 4's own
+  `-newermt` (GNU-only `find` flag, silently unsupported by BusyBox — would report every
+  healthy replica as stale) had to be caught in manual verification, since `bash -n` only
+  catches syntax errors, not missing flags. If this phase adds or touches any shell script
+  that runs inside `ops/Dockerfile.backup`'s image, verify flags against the actual BusyBox
+  `find`/`date`/`stat` (`docker run --rm evertold-backup <cmd> --help` or its usage output),
+  not against GNU-coreutils habits or documentation.
+- `docker compose config`'s required-var interpolation errors surface in **file-declaration
+  order** within the merged compose file (confirmed empirically, not alphabetical) — so a
+  test that pins "the first guard message" must set every other required var and leave only
+  the one under test unset, not rely on ordering assumptions.
+
 ## Phase Context
 
 Phase 5 of 7. Phase 4 shipped the two backup engines and the JSON status files they write to

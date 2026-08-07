@@ -57,9 +57,18 @@ def empty_env_file(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def token_env_file(tmp_path: Path) -> Path:
-    """An env file with a well-formed, non-empty token — the nominal production case."""
+    """An env file with every var the prod compose pair requires set — the nominal
+    production case. Phase 4 added three more required guards (`LITESTREAM_REPLICA_PATH`,
+    `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`) alongside the phase-1 token; this fixture
+    must carry all of them or every test built on "the nominal case parses clean" breaks."""
     f = tmp_path / "token.env"
-    f.write_text("CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n", encoding="utf-8")
+    f.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
+        "LITESTREAM_REPLICA_PATH=/tmp/qa-litestream-replica\n"
+        "RESTIC_REPOSITORY=/tmp/qa-restic-repo\n"
+        "RESTIC_PASSWORD_FILE=/tmp/qa-restic-password\n",
+        encoding="utf-8",
+    )
     return f
 
 
@@ -113,12 +122,51 @@ def test_prod_compose_with_token_set_publishes_no_port(token_env_file: Path) -> 
     assert doc["services"]["cloudflared"]["environment"]["TUNNEL_TOKEN"] == ("qa-test-token-value")
 
 
-def test_prod_compose_token_unset_fails_with_guard_message(empty_env_file: Path) -> None:
+# The other three required-var guards phase 4 added (LITESTREAM_REPLICA_PATH,
+# RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE) so a token-only test can isolate the
+# CLOUDFLARE_TUNNEL_TOKEN guard specifically. `docker compose config` reports missing-var
+# errors in **file-declaration order** (cloudflared, then litestream, then backup — matching
+# their order in `docker-compose.prod.yml`), not alphabetical order — confirmed empirically:
+# with everything unset, CLOUDFLARE_TUNNEL_TOKEN's guard fires first even though "backup"
+# sorts before "cloudflared" alphabetically. Leaving these unset would make
+# LITESTREAM_REPLICA_PATH's guard fire second (after the token) and mask the guard these
+# tests exist to check.
+_OTHER_REQUIRED_VARS = (
+    "LITESTREAM_REPLICA_PATH=/tmp/qa-litestream-replica\n"
+    "RESTIC_REPOSITORY=/tmp/qa-restic-repo\n"
+    "RESTIC_PASSWORD_FILE=/tmp/qa-restic-password\n"
+)
+
+# The three phase-4 required vars, keyed so each can be isolated (set every OTHER required
+# var, leave exactly one missing) to prove each guard fires its own message rather than
+# merely "some guard fired" — the bundled `_OTHER_REQUIRED_VARS` string above cannot tell
+# these apart from each other.
+_NEW_REQUIRED_VARS = {
+    "LITESTREAM_REPLICA_PATH": "/tmp/qa-litestream-replica",
+    "RESTIC_REPOSITORY": "/tmp/qa-restic-repo",
+    "RESTIC_PASSWORD_FILE": "/tmp/qa-restic-password",
+}
+
+
+def _env_file_with_all_required_except(tmp_path: Path, name: str, *, missing: str) -> Path:
+    """Env file with `CLOUDFLARE_TUNNEL_TOKEN` and every `_NEW_REQUIRED_VARS` key set
+    EXCEPT `missing`, isolating exactly one guard."""
+    lines = ["CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"]
+    lines += [f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items() if key != missing]
+    f = tmp_path / name
+    f.write_text("".join(lines), encoding="utf-8")
+    return f
+
+
+def test_prod_compose_token_unset_fails_with_guard_message(tmp_path: Path) -> None:
     """`${CLOUDFLARE_TUNNEL_TOKEN:?...}` must fail at parse time, not let cloudflared
     crash-loop at runtime against an empty token."""
+    env_file = tmp_path / "no-token.env"
+    env_file.write_text(_OTHER_REQUIRED_VARS, encoding="utf-8")
+
     result = _run_compose(
         ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
-        empty_env_file,
+        env_file,
     )
 
     assert result.returncode != 0
@@ -129,7 +177,7 @@ def test_prod_compose_token_empty_string_fails_same_as_unset(tmp_path: Path) -> 
     """Boundary: the key present but with an empty value (e.g. a fresh `cp .env.example
     .env` nobody has filled in yet) must be treated the same as fully unset."""
     env_file = tmp_path / "blank.env"
-    env_file.write_text("CLOUDFLARE_TUNNEL_TOKEN=\n", encoding="utf-8")
+    env_file.write_text("CLOUDFLARE_TUNNEL_TOKEN=\n" + _OTHER_REQUIRED_VARS, encoding="utf-8")
 
     result = _run_compose(
         ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
@@ -145,7 +193,9 @@ def test_prod_compose_token_whitespace_only_fails_same_as_unset(tmp_path: Path) 
     token but grabbing a leading/trailing space instead) must also trip the guard rather
     than silently starting cloudflared with a blank credential."""
     env_file = tmp_path / "whitespace.env"
-    env_file.write_text("CLOUDFLARE_TUNNEL_TOKEN=   \n", encoding="utf-8")
+    env_file.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=   \n" + _OTHER_REQUIRED_VARS, encoding="utf-8"
+    )
 
     result = _run_compose(
         ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
@@ -163,7 +213,13 @@ def test_prod_compose_token_with_surrounding_whitespace_is_trimmed_and_accepted(
     leading/trailing whitespace around it must still be accepted, with the whitespace
     stripped rather than baked into the credential compose hands to cloudflared."""
     env_file = tmp_path / "padded.env"
-    env_file.write_text("CLOUDFLARE_TUNNEL_TOKEN=  abc123  \n", encoding="utf-8")
+    env_file.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=  abc123  \n"
+        "LITESTREAM_REPLICA_PATH=/tmp/qa-litestream-replica\n"
+        "RESTIC_REPOSITORY=/tmp/qa-restic-repo\n"
+        "RESTIC_PASSWORD_FILE=/tmp/qa-restic-password\n",
+        encoding="utf-8",
+    )
 
     result = _run_compose(
         ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
@@ -259,3 +315,345 @@ def test_env_example_has_no_inline_comment_on_new_token_line() -> None:
     for line in content.splitlines():
         if line.startswith("CLOUDFLARE_TUNNEL_TOKEN="):
             assert "#" not in line, f"inline comment on a dotenv key line: {line!r}"
+
+
+# --- Phase 4: backup engines (litestream + restic) ---------------------------------------
+
+
+@pytest.mark.parametrize("missing_key", sorted(_NEW_REQUIRED_VARS))
+def test_prod_compose_each_backup_var_unset_fails_with_its_own_guard_message(
+    missing_key: str, tmp_path: Path
+) -> None:
+    """Isolates each of the three phase-4 required-var guards (`LITESTREAM_REPLICA_PATH`,
+    `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`) individually. Every other test in this file
+    that touches these vars sets all three together (`_OTHER_REQUIRED_VARS`) purely to keep
+    the CLOUDFLARE_TUNNEL_TOKEN guard isolated — none of them prove that *these* three guards
+    fire correctly on their own, or that each produces its own distinct message rather than
+    e.g. all three silently sharing one guard's error text via a copy-paste in the compose
+    file."""
+    env_file = _env_file_with_all_required_except(
+        tmp_path, f"missing-{missing_key.lower()}.env", missing=missing_key
+    )
+
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
+        env_file,
+    )
+
+    assert result.returncode != 0
+    assert f"set {missing_key} in .env" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("missing_key", sorted(_NEW_REQUIRED_VARS))
+def test_prod_compose_each_backup_var_empty_string_fails_same_as_unset(
+    missing_key: str, tmp_path: Path
+) -> None:
+    """Boundary companion to the unset case: a key present but with an empty value (e.g. a
+    fresh `cp .env.example .env` nobody has filled in yet) must trip the same `:?` guard as
+    fully-unset, for each of the three new vars individually."""
+    lines = ["CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n", f"{missing_key}=\n"]
+    lines += [f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items() if key != missing_key]
+    env_file = tmp_path / f"empty-{missing_key.lower()}.env"
+    env_file.write_text("".join(lines), encoding="utf-8")
+
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
+        env_file,
+    )
+
+    assert result.returncode != 0
+    assert f"set {missing_key} in .env" in result.stderr, result.stderr
+
+
+def test_restic_repository_label_defaults_to_desktop_when_unset(token_env_file: Path) -> None:
+    """`${RESTIC_REPOSITORY_LABEL:-desktop}` is the only optional (non-`:?`) var phase 4
+    added. `token_env_file` never sets it, so the nominal-case fixture doubles as the
+    unset-boundary case."""
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+        token_env_file,
+    )
+
+    assert result.returncode == 0, result.stderr
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(result.stdout)
+    assert doc["services"]["backup"]["environment"]["RESTIC_REPOSITORY_LABEL"] == "desktop"
+
+
+def test_restic_repository_label_empty_string_falls_back_to_default(tmp_path: Path) -> None:
+    """Boundary on the `:-` (not `:?`) default operator: an empty value must also trigger
+    the default, the same way `:-` behaves for every other optional var in this file — a
+    present-but-blank label must not ship as a literal blank string on the Steward's
+    screen."""
+    env_file = tmp_path / "blank-label.env"
+    env_file.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
+        "RESTIC_REPOSITORY_LABEL=\n"
+        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        encoding="utf-8",
+    )
+
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+        env_file,
+    )
+
+    assert result.returncode == 0, result.stderr
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(result.stdout)
+    assert doc["services"]["backup"]["environment"]["RESTIC_REPOSITORY_LABEL"] == "desktop"
+
+
+def test_restic_repository_label_override_is_used_verbatim(tmp_path: Path) -> None:
+    """Companion to the default-fallback tests: a real label must pass through unchanged,
+    including embedded spaces (the `.env.example` example value is `desktop PC
+    (rest-server)`, which has both)."""
+    env_file = tmp_path / "custom-label.env"
+    env_file.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
+        "RESTIC_REPOSITORY_LABEL=desktop PC (rest-server)\n"
+        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        encoding="utf-8",
+    )
+
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+        env_file,
+    )
+
+    assert result.returncode == 0, result.stderr
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(result.stdout)
+    assert (
+        doc["services"]["backup"]["environment"]["RESTIC_REPOSITORY_LABEL"]
+        == "desktop PC (rest-server)"
+    )
+
+
+def test_backup_container_timezone_defaults_to_utc_and_honors_override(
+    tmp_path: Path,
+) -> None:
+    """`TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}` controls what the crontab's `03:15` means.
+    Both boundaries in one test: unset falls back to UTC, set is passed through — a wrong
+    default here silently shifts the nightly backup window by however many hours the NAS's
+    local time differs from UTC."""
+    unset_file = tmp_path / "no-tz.env"
+    unset_file.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
+        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        encoding="utf-8",
+    )
+    set_file = tmp_path / "with-tz.env"
+    set_file.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
+        "EVERTOLD_INSTANCE_TIMEZONE=America/Chicago\n"
+        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        encoding="utf-8",
+    )
+    yaml = pytest.importorskip("yaml")
+
+    unset_result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"], unset_file
+    )
+    assert unset_result.returncode == 0, unset_result.stderr
+    assert yaml.safe_load(unset_result.stdout)["services"]["backup"]["environment"]["TZ"] == "UTC"
+
+    set_result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"], set_file
+    )
+    assert set_result.returncode == 0, set_result.stderr
+    assert (
+        yaml.safe_load(set_result.stdout)["services"]["backup"]["environment"]["TZ"]
+        == "America/Chicago"
+    )
+
+
+def test_litestream_and_backup_publish_no_ports(token_env_file: Path) -> None:
+    """Extends the phase-1 tunnel-only invariant to the two phase-4 sidecars: neither
+    replicates nor backs up over a published port, so nothing about them should ever be
+    reachable except through the app container they read from."""
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+        token_env_file,
+    )
+
+    assert result.returncode == 0, result.stderr
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(result.stdout)
+    assert "ports" not in doc["services"]["litestream"]
+    assert "ports" not in doc["services"]["backup"]
+
+
+def test_litestream_and_backup_read_only_mounts_match_documented_intent(
+    token_env_file: Path,
+) -> None:
+    """Structural regression for the ownership boundary the compose file's own comments
+    document: `litestream`'s `/data` mount is read-write (it holds a read lock and needs the
+    file open writable), while `backup`'s `/backup/litestream` and restic-password mounts are
+    both read-only (that container only ever reports on / snapshots them). A flipped
+    `:ro` here is exactly the kind of one-character regression a code review can miss but a
+    structural test catches."""
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+        token_env_file,
+    )
+    assert result.returncode == 0, result.stderr
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(result.stdout)
+
+    def _mount(service: str, target: str) -> dict:
+        for vol in doc["services"][service]["volumes"]:
+            if vol["target"] == target:
+                return vol
+        raise AssertionError(f"{service} has no mount targeting {target}")
+
+    assert not _mount("litestream", "/data").get("read_only", False), (
+        "litestream's /data mount must stay read-write"
+    )
+    assert _mount("backup", "/backup/litestream").get("read_only") is True
+    assert _mount("backup", "/run/secrets/restic-password").get("read_only") is True
+
+
+def test_litestream_and_backup_wait_for_app_healthy_not_just_started(
+    token_env_file: Path,
+) -> None:
+    """Both sidecars read files the app's entrypoint creates during migration
+    (`/data/evertold.db`). `depends_on: condition: service_started` would let them race the
+    migration; only `service_healthy` is safe."""
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+        token_env_file,
+    )
+    assert result.returncode == 0, result.stderr
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(result.stdout)
+    for service in ("litestream", "backup"):
+        assert doc["services"][service]["depends_on"]["app"]["condition"] == "service_healthy"
+
+
+def test_backup_scripts_are_syntactically_valid() -> None:
+    """Same rationale as `test_nas_update_script_and_smoke_script_are_syntactically_valid`:
+    these run unattended in a cron job nobody watches — a syntax error is only discovered
+    when the 3am backup silently never happened."""
+    for script in ("ops/backup/restic-backup.sh", "ops/backup/litestream-status.sh"):
+        result = subprocess.run(
+            ["bash", "-n", script],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 0, f"{script}: {result.stderr}"
+
+
+def test_litestream_status_does_not_use_gnu_only_find_flags() -> None:
+    """Regression for the real bug the phase-4 handoff found and fixed: GNU find's
+    `-newermt` is not supported by Alpine/BusyBox find. Under `set -eu` inside a command
+    substitution it fails *silently* (empty output, no error surfaced) rather than raising,
+    which would make the script report `ok:false` for every replica, healthy or not — a
+    failure mode with no stack trace and no log line, only a wrong status forever. `bash -n`
+    cannot catch this (the flag is syntactically valid); this is a literal text guard against
+    the exact regression class, not a general GNU-vs-BusyBox audit."""
+    content = (REPO_ROOT / "ops" / "backup" / "litestream-status.sh").read_text(encoding="utf-8")
+    # Strip comment lines first: the script's own header deliberately mentions "-newermt" by
+    # name to explain why it isn't used, which would false-positive a naive substring check.
+    code_lines = [
+        line for line in content.splitlines() if not line.strip().startswith("#")
+    ]
+    code = "\n".join(code_lines)
+    assert "-newermt" not in code, "GNU-only find flag reintroduced into an executable line"
+    assert "-mmin" in code, "expected the BusyBox-compatible replacement to still be present"
+
+
+def test_litestream_yml_uses_singular_replica_block_not_list() -> None:
+    """Pinned to litestream 0.5.0's schema. The file's own header comment warns that 0.3.x
+    used a `replicas:` LIST and that a schema mismatch is accepted *silently*, replicating
+    nothing — this promotes that comment into a structural assertion instead of relying on
+    the next editor reading it."""
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load((REPO_ROOT / "ops" / "litestream.yml").read_text(encoding="utf-8"))
+
+    assert len(doc["dbs"]) == 1
+    db = doc["dbs"][0]
+    assert db["path"] == "/data/evertold.db"
+    assert isinstance(db["replica"], dict), "replica must be a singular block, not a list"
+    assert "replicas" not in db, "the old 0.3.x plural key must not reappear"
+    assert db["replica"]["type"] == "file"
+
+
+def test_litestream_replica_path_is_consistent_across_config_and_scripts() -> None:
+    """The replica subdirectory name (`evertold`) must agree between `litestream.yml` (what
+    litestream writes), `litestream-status.sh` (what it polls), and `restic-backup.sh` (what
+    it snapshots) — a typo'd path in any one file breaks replication, status reporting, or
+    the off-site backup's validity, respectively, with no error at startup since each file
+    only ever reads/writes its own copy of the path string."""
+    litestream_yml = (REPO_ROOT / "ops" / "litestream.yml").read_text(encoding="utf-8")
+    status_sh = (REPO_ROOT / "ops" / "backup" / "litestream-status.sh").read_text(encoding="utf-8")
+    backup_sh = (REPO_ROOT / "ops" / "backup" / "restic-backup.sh").read_text(encoding="utf-8")
+    compose = (REPO_ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+
+    assert "/backup/litestream/evertold" in litestream_yml
+    assert "/backup/litestream/evertold" in status_sh
+    assert "/backup/litestream" in backup_sh
+    assert compose.count("/backup/litestream") >= 2, (
+        "expected the mount target to appear in both the litestream and backup service blocks"
+    )
+
+
+def test_crontab_entries_reference_existing_backup_scripts() -> None:
+    """`ops/backup/crontab` is mounted verbatim into `/etc/crontabs/root`; a typo'd script
+    name here fails silently at 3am (busybox crond just logs "not found" and moves on, it
+    does not crash the container), so this is worth catching statically."""
+    content = (REPO_ROOT / "ops" / "backup" / "crontab").read_text(encoding="utf-8")
+    entries = [
+        line for line in content.splitlines() if line.strip() and not line.strip().startswith("#")
+    ]
+    assert entries, "crontab defines no scheduled jobs"
+
+    for line in entries:
+        fields = line.split()
+        assert len(fields) >= 6, f"cron line missing schedule/command fields: {line!r}"
+        script_path = fields[5]
+        script_name = Path(script_path).name
+        assert (REPO_ROOT / "ops" / "backup" / script_name).is_file(), (
+            f"crontab references {script_path!r} but ops/backup/{script_name} does not exist"
+        )
+
+
+def test_dockerfile_backup_chmod_covers_every_shipped_script() -> None:
+    """`RUN chmod +x /opt/backup/*.sh` relies on the glob matching every script actually
+    present. Not a fixed enumeration on the Dockerfile side, so the risk is a script that
+    doesn't end in `.sh` (or lives in a subdirectory the `COPY` doesn't reach) silently
+    shipping non-executable — this pins that every backup script both exists under the
+    copied directory and matches the glob the chmod uses."""
+    dockerfile = (REPO_ROOT / "ops" / "Dockerfile.backup").read_text(encoding="utf-8")
+    assert "COPY ops/backup/ /opt/backup/" in dockerfile
+    assert "chmod +x /opt/backup/*.sh" in dockerfile
+
+    scripts = sorted((REPO_ROOT / "ops" / "backup").glob("*"))
+    assert scripts, "ops/backup/ is empty"
+    for path in scripts:
+        if path.is_file() and path.name != "crontab":
+            assert path.suffix == ".sh", (
+                f"{path.name} is copied into the image but chmod +x /opt/backup/*.sh "
+                "won't match it — it will ship non-executable"
+            )
+
+
+def test_env_example_backup_keys_have_no_inline_comments_and_appear_once() -> None:
+    """Same two house rules as the existing CLOUDFLARE_TUNNEL_TOKEN tests
+    (`CLAUDE.md`: no inline `#` comments on dotenv keys; comment goes on the line above),
+    extended to the four phase-4 keys."""
+    content = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    lines = content.splitlines()
+
+    for key in (
+        "LITESTREAM_REPLICA_PATH",
+        "RESTIC_REPOSITORY",
+        "RESTIC_REPOSITORY_LABEL",
+        "RESTIC_PASSWORD_FILE",
+    ):
+        occurrences = [line for line in lines if line.startswith(f"{key}=")]
+        assert len(occurrences) == 1, f"{key} should be defined exactly once, found {occurrences}"
+        assert "#" not in occurrences[0], f"inline comment on a dotenv key line: {occurrences[0]!r}"

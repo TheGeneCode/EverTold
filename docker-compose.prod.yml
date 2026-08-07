@@ -52,3 +52,64 @@ services:
         limits:
           memory: 128m
           cpus: "0.25"
+
+  litestream:
+    image: litestream/litestream:0.5.0
+    command: replicate -config /etc/litestream.yml
+    volumes:
+      - ./ops/litestream.yml:/etc/litestream.yml:ro
+      # Read-write: litestream holds a read lock on the database and needs to open it
+      # writable to do so. It never modifies application data.
+      - ./data:/data
+      # The second NAS volume. Change the host side to a genuinely different physical
+      # volume or share — a bind mount into the same disk buys nothing but a typo.
+      - ${LITESTREAM_REPLICA_PATH:?set LITESTREAM_REPLICA_PATH in .env}:/backup/litestream
+    depends_on:
+      app:
+        # Wait for health, not start: the app creates and migrates the database file, and
+        # litestream against a not-yet-existing path retries noisily and needlessly.
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: "0.25"
+
+  backup:
+    build:
+      context: .
+      dockerfile: ops/Dockerfile.backup
+    environment:
+      - TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}
+      - RESTIC_REPOSITORY=${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}
+      - RESTIC_REPOSITORY_LABEL=${RESTIC_REPOSITORY_LABEL:-desktop}
+    volumes:
+      - ./ops/backup/crontab:/etc/crontabs/root:ro
+      - ./data:/data
+      # Read-only: this container reports on the replica and snapshots it, never writes it.
+      - ${LITESTREAM_REPLICA_PATH}:/backup/litestream:ro
+      # The repository password as a file, not an env var: an env var is visible to anyone
+      # who can run `docker inspect`, and it is the only thing standing between a stolen
+      # desktop and the family's memories.
+      - ${RESTIC_PASSWORD_FILE:?set RESTIC_PASSWORD_FILE in .env}:/run/secrets/restic-password:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          # restic's deduplicator is the memory-hungriest thing in the stack.
+          memory: 512m
+          cpus: "0.5"

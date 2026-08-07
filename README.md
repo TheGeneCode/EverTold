@@ -964,10 +964,9 @@ error and serves the API only rather than exposing its working directory.
 One container serves everything. The multi-stage [`Dockerfile`](Dockerfile) builds the SPA on
 Node, then copies it into a `uv`-managed Python image that serves both the API and those
 static files; [`docker-compose.yml`](docker-compose.yml) mounts `./data` for the SQLite
-database and publishes `8081 → 8000`. On boot the entrypoint applies Alembic migrations, then
-starts uvicorn.
+database. On boot the entrypoint applies Alembic migrations, then starts uvicorn.
 
-On the NAS (or any Docker host):
+For quick local testing (dev-shaped, publishes port `8081`, no tunnel):
 
 ```sh
 cp .env.example .env      # then edit if the defaults don't suit
@@ -977,9 +976,26 @@ curl http://localhost:8081/api/health
 
 `bash scripts/compose-smoke.sh` (or `just smoke`) does that end to end — build, start, poll
 until healthy, assert `"journal_mode":"wal"`, tear down — and is the acceptance check for a
-deploy. The Cloudflare Tunnel sidecar is written but commented out in `docker-compose.yml`;
-phase 12 enables it, sets `TUNNEL_TOKEN`, and drops the published port. The same compose file
-is intended to move to a VPS unchanged.
+deploy.
+
+**Production** (the family NAS, or a VPS unchanged) is a separate, tunnel-only compose
+profile: `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d` (or
+`just prod-up`) adds `cloudflared` (the sole ingress — no port is published), `litestream`
+(continuous SQLite replication to a second volume), and `backup` (nightly encrypted restic
+snapshots off the NAS). Full first-time setup lives in
+[`docs/ops/DEPLOY.md`](docs/ops/DEPLOY.md); the two backup sidecars — what they protect
+against, the one-time desktop `rest-server` setup, retention policy, and the status-JSON
+contract phase 5's Steward screen reads — are in
+[`docs/ops/BACKUPS.md`](docs/ops/BACKUPS.md).
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `CLOUDFLARE_TUNNEL_TOKEN` | required (prod) | — | Cloudflare Tunnel connector token. The sole ingress in production; compose refuses to start without it. |
+| `EVERTOLD_TRUSTED_PROXY` | optional | `0` | Set `1` only in the tunnel-only shape, where `CF-Connecting-IP` can't be forged by a caller. Never set where a port is published directly. |
+| `LITESTREAM_REPLICA_PATH` | required (prod) | — | Host path of the **second** NAS volume Litestream continuously replicates to. Must be a genuinely different physical volume/share than `./data`. |
+| `RESTIC_REPOSITORY` | required (prod) | — | restic repository URL for the nightly off-site snapshot, e.g. `rest:http://desktop.lan:8000/evertold`. See `docs/ops/BACKUPS.md` for the one-time desktop setup and the Backblaze B2 swap. |
+| `RESTIC_REPOSITORY_LABEL` | optional | `desktop` | Free-text label shown on the Steward's backup screen. |
+| `RESTIC_PASSWORD_FILE` | required (prod) | — | Host path to a file containing only the restic repository password — a file, not an env var, so it never appears in `docker inspect`. **Not recoverable if lost**; back it up off the NAS. |
 
 ## How the build works
 

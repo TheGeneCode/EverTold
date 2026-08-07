@@ -1,0 +1,212 @@
+# Backing up Evertold
+
+There are no backups without this document having been followed once. `data/evertold.db`
+on the NAS is the only copy of every memory the family has written until the one-time
+desktop setup in section 3 is done and `RESTIC_REPOSITORY` points at a real repository.
+
+This phase *produces* backups. It does not prove they restore — that's
+[phase 7's restore drill](../../plans/ops-backups-deploy/ops-backups-deploy-phase-07.md).
+Until that drill has run green at least once, treat these as unverified artifacts.
+
+## 1. The three layers and what each survives
+
+| Layer | Survives | Does NOT survive |
+|---|---|---|
+| Live `data/` on NAS volume 1 | Nothing — it's the only copy | Anything |
+| Litestream replica on NAS volume 2 | A bad migration, a corrupted database file, an accidental delete of volume 1's copy | A dead NAS, fire, or theft (both volumes are the same physical box) |
+| restic on the desktop PC | A dead NAS | A house fire or theft (desktop and NAS are in the same building) |
+
+Litestream is the *fast-recovery* layer: worst case, seconds of loss, and a restore is a
+file copy. restic is the *off-site* layer: it survives losing the NAS entirely, at the cost
+of restoring from whatever the last nightly snapshot caught (worst case, just under 24h of
+loss).
+
+## 2. The accepted risk, stated plainly
+
+The desktop PC and the NAS are in the same building. A house fire, flood, or burglary takes
+out both the live data and the "off-site" restic repository at once. This is a deliberate,
+accepted risk for a family-scale, zero-cost setup — not an oversight.
+
+Three mitigations ship with it:
+
+1. **The Steward's screen** (phase 5) shows a loud warning when the desktop hasn't
+   contacted the repository recently — a sleeping or unplugged desktop is caught within a
+   day, not discovered during an actual disaster.
+2. **A quarterly cold-copy step** (below, and in the restore-drill checklist): every few
+   months, copy the restic repository to an external drive and store it somewhere else —
+   a relative's house, a safe-deposit box, anywhere not the NAS's building.
+3. **The B2 swap** (section 6) removes the same-building risk entirely, for about the cost
+   of a coffee a year, whenever it's worth doing.
+
+## 3. One-time desktop setup
+
+Do this once, on the Windows desktop PC that will host the restic repository.
+
+1. **Download `rest-server`.** It's a single Go binary — grab the latest Windows release
+   from the [restic/rest-server releases page](https://github.com/restic/rest-server/releases)
+   and place it somewhere durable, e.g. `C:\rest-server\rest-server.exe`.
+2. **Create the data directory**: `C:\restic-repos`.
+3. **Run it once by hand** to confirm it starts:
+   ```
+   C:\rest-server\rest-server.exe --path C:\restic-repos --listen :8000 --no-auth
+   ```
+   `--no-auth` is deliberate: the repository is append-only-enforced by restic itself
+   (`restic init` with the server started in append-only mode is the actual access
+   control), and the desktop is never reachable outside the LAN. Stop it with Ctrl+C once
+   you've confirmed it listens.
+4. **Register it with Task Scheduler** so it survives reboots and doesn't need anyone
+   logged in:
+   - Task Scheduler → **Create Task** (not "Create Basic Task" — you need the extra
+     options).
+   - General tab: name it `restic rest-server`; select **Run whether user is logged on or
+     not**; check **Run with highest privileges**.
+   - Triggers tab: **New** → **At startup**.
+   - Actions tab: **New** → Program: `C:\rest-server\rest-server.exe`; Arguments:
+     `--path C:\restic-repos --listen :8000 --no-auth`.
+   - Save, then right-click the task → **Run** to start it without rebooting.
+5. **Open the Windows Firewall for TCP 8000 on the Private profile only.** Windows Defender
+   Firewall → Advanced Settings → Inbound Rules → New Rule → Port → TCP 8000 → Allow the
+   connection → check **Private** only (leave **Domain** and **Public** unchecked) → name
+   it `restic rest-server`.
+6. **Generate the repository password.** Anything long and random — a password manager's
+   generator is fine. Save it to a file on the NAS at the path
+   `RESTIC_PASSWORD_FILE` points at (see `.env.example`), and **also** write it down or
+   store it somewhere off the NAS: a password manager, a printed copy in a drawer,
+   anywhere that isn't only "on the NAS" or only "on the desktop."
+
+   **This password is not recoverable.** restic repositories are encrypted client-side;
+   there is no reset, no support ticket, no admin override. Lose the password and every
+   snapshot — the entire backup history — becomes permanently unreadable. Treat it with
+   the same care as the family's actual memories, because losing it is equivalent to never
+   having backed them up.
+7. Set `RESTIC_REPOSITORY=rest:http://desktop.lan:8000/evertold` in the NAS's `.env`
+   (swap `desktop.lan` for the desktop's actual LAN hostname or static IP).
+
+The `backup` sidecar's first run will call `restic init` automatically the first time it
+finds no existing repository at that path — no manual `restic init` step is needed.
+
+## 4. Retention policy
+
+The nightly job (`ops/backup/restic-backup.sh`) runs `restic forget` with:
+
+```
+--keep-daily 7 --keep-weekly 5 --keep-monthly 12 --keep-yearly 3
+```
+
+- **Daily**: the most recent 7 nightly snapshots are kept in full.
+- **Weekly**: one snapshot per week for the last 5 weeks (once a day-snapshot ages out of
+  the daily window, the week's remaining representative survives here).
+- **Monthly**: one per month for the last 12 months.
+- **Yearly**: one per year for the last 3 years.
+
+Worked example, one year in: roughly 7 dailies (this week) + 5 weeklies (this month and
+change) + 11 monthlies (older than 5 weeks, within the year) + 1 yearly (the year mark) —
+about 24 snapshots kept, not 365. `--prune` reclaims the disk space of everything `forget`
+marked unreachable, so the repository's size tracks the kept set, not the nightly count.
+
+## 5. Cost table
+
+| Target | Setup | Recurring | Notes |
+|---|---|---|---|
+| Litestream → NAS volume 2 | $0 | $0 | Uses existing disk |
+| restic → desktop PC | $0 | $0 (power) | Chosen. Same building as the NAS. |
+| restic → Backblaze B2 | $0 | ~$0.006/GB/mo (≈$0.01–0.10/mo at family scale); egress free up to 3× stored | The swap, if the same-building risk ever bites |
+| Quarterly external drive | ~$60 one-off | $0 | The third leg; manual, in the restore-drill checklist |
+
+## 6. The B2 swap
+
+If the same-building risk ever needs closing, switching the off-site target to Backblaze B2
+is a two-line `.env` change — no script changes, because the repository location is the
+only thing that differs to restic:
+
+```
+RESTIC_REPOSITORY=b2:evertold-backups:/
+RESTIC_REPOSITORY_LABEL=Backblaze B2
+```
+
+Plus the two B2 application key environment variables restic expects
+(`B2_ACCOUNT_ID` / `B2_ACCOUNT_KEY`), added the same way as any other secret in `.env`.
+The first run against the new repository calls `restic init` automatically, same as the
+desktop setup — but note this starts a **new, empty** repository; it does not migrate
+existing snapshots from the desktop repo. Keep the desktop repository around (or cold-copy
+it) until you've confirmed the B2 repository has enough history to trust.
+
+## 7. Reading the status files
+
+Both engines write a status JSON under `data/backup-status/`, which lives inside the app's
+data volume so it travels with the thing it describes. Phase 5's API reads these with an
+ordinary file read; phase 7's restore drill parses them too.
+
+`data/backup-status/restic.json` (written by `ops/backup/restic-backup.sh`, every run):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `target` | string | Always `"restic"` |
+| `ok` | boolean | `true` if the run completed cleanly, `false` on any failure |
+| `started_at` / `finished_at` | string (ISO 8601 UTC) | Run window |
+| `duration_seconds` | number | Wall-clock run time |
+| `repository` | string | `RESTIC_REPOSITORY_LABEL`, for a human-readable "where does this go" |
+| `snapshot_id` | string or `null` | The restic short snapshot ID on success; `null` on failure |
+| `error` | string or `null` | The failure reason on failure; `null` on success |
+
+`data/backup-status/litestream.json` (written by `ops/backup/litestream-status.sh`, every
+15 minutes):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `target` | string | Always `"litestream"` |
+| `ok` | boolean | `false` if no replica file has been written in the last hour |
+| `started_at` | string (ISO 8601 UTC) | When the poller ran, not the replica's age |
+| `finished_at` | string or `null` | The newest replica file's **mtime** — deliberately not "now," so a stopped replicator shows as stale rather than falsely fresh |
+| `duration_seconds` | number | Always `0` — the poller itself is near-instant |
+| `repository` | string | The replica path, `/backup/litestream/evertold` |
+| `replica_bytes` | number | Total size of the replica directory |
+| `error` | string or `null` | Set when `ok` is `false` |
+
+## 8. What is NOT backed up and why
+
+- **`data/logs`** — churn, and phase 3 already rotates these locally; not worth the
+  deduplicator's time.
+- **`data/dev-mail`** — dev-only artifact, never present in production.
+- **`data/backup-status`** — backing up the record of the backup is circular.
+- **`data/pre-migration`** — recreated fresh by every migration run, and the restic
+  snapshot already contains the post-migration database; an old pre-migration copy adds
+  nothing a restore would need.
+
+## Verifying the engines
+
+These run on the Docker host (the NAS or a machine with Docker), not in pytest — pytest
+coverage for *parsing* these status files lands in phase 5, and the true end-to-end proof
+is phase 7's restore drill. Run through this checklist after standing the stack up or after
+any change to `ops/`:
+
+- [ ] `just compose-check` — prod invocation exits 0; all four services (`app`,
+      `cloudflared`, `litestream`, `backup`) resolve.
+- [ ] `just compose-check` with `RESTIC_REPOSITORY` unset in `.env` — fails with
+      `set RESTIC_REPOSITORY in .env`, not a crash-looping container.
+- [ ] `docker compose -f docker-compose.yml -f docker-compose.prod.yml build backup` — image
+      builds; `docker run --rm <img> restic version` prints a version.
+- [ ] Litestream config accepted: run the pinned image against `ops/litestream.yml` with a
+      `-exec true` (or that version's dry-run equivalent) and confirm there's no schema
+      error — this is the "silently replicates nothing" guard.
+- [ ] `restic-backup.sh` writes status on success — run it in the container against a
+      throwaway local repo (`RESTIC_REPOSITORY=/tmp/repo`) with seeded `/data`; exits 0,
+      `data/backup-status/restic.json` exists, parses as JSON, `ok` is `true`,
+      `snapshot_id` is non-null.
+- [ ] `restic-backup.sh` writes status on failure — same, but with `RESTIC_REPOSITORY`
+      pointed at an unreachable host; exits non-zero, status file is still written with
+      `ok: false` and a non-null `error`. The failure path must never leave a stale green
+      file behind.
+- [ ] `restic-backup.sh` produces valid JSON even from a quote-bearing error message —
+      force an error containing `"`; `jq . data/backup-status/restic.json` still succeeds.
+- [ ] `litestream-status.sh` reports a stopped replica correctly — point it at a replica
+      directory whose newest file is 3 hours old; `ok` is `false`, `finished_at` is the
+      **old** mtime, not the current time.
+- [ ] `litestream-status.sh` with no replica directory at all — empty mount; `ok` is
+      `false`, `finished_at` is `null`, and the script still exits 0 (it's reporting a
+      problem, not itself failing).
+
+See `Verification` in
+[phase 4's plan](../../plans/ops-backups-deploy/ops-backups-deploy-phase-04.md) for the
+exact commands, including bringing the full stack up and forcing an out-of-schedule restic
+run.
