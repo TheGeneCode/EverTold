@@ -48,7 +48,7 @@ reuse, gotchas discovered) so each planning session starts oriented.
 | 9 | `phase-09-search.md` | 8 | FTS5 + visibility filtering, snippets, name search, offline search of own mirror |
 | 10 | `phase-10-export-import.md` | 2 | canonical zip export (journal/selection/entry), import/restore, print-friendly entry |
 | 11 | `phase-11-email-notifications.md` | 8 | optional per-person email, invite mails, cadence nudges, weekly digest, answered notices |
-| 12 | `phase-12-ops-backups-deploy.md` | 1 | production compose + cloudflared, Litestream/restic backups, restore drill, security pass, runbooks |
+| 12 | `phase-12-ops-backups-deploy.md` | 1 | production compose + cloudflared, Litestream/restic backups, restore drill, security pass, runbooks. **Backup acceptance milestone** |
 | 13 | `phase-13-elder-ux-audit.md` | 8+ | device-matrix + accessibility + copy audit against UX-PRINCIPLES, onboarding drill, polish |
 
 Phases 5 and 6 both build directly on 4 and could swap order if desired (6 before 5 gets the

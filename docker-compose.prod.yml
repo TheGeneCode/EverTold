@@ -89,6 +89,8 @@ services:
       - TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}
       - RESTIC_REPOSITORY=${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}
       - RESTIC_REPOSITORY_LABEL=${RESTIC_REPOSITORY_LABEL:-desktop}
+      # No `:?` — an unset URL means the uptime signal is off, not a boot failure.
+      - UPTIME_PING_URL=${UPTIME_PING_URL:-}
     volumes:
       - ./ops/backup/crontab:/etc/crontabs/root:ro
       - ./data:/data

@@ -402,17 +402,18 @@ with `just rebuild-index`; the phase-12 restore drill runs it as a matter of cou
 
 ## Deployment & ops
 
-- `docker-compose.yml`: `app` (uvicorn, serves SPA + API, runs scheduler), `cloudflared`
-  (tunnel token env), backup sidecar (phase 12: Litestream continuous replication to a
-  second NAS volume + nightly restic to cloud/off-site). `data/` volume holds SQLite +
-  future media.
+- `docker-compose.yml` + `docker-compose.prod.yml`: `app` (uvicorn, serves SPA + API, runs
+  scheduler), `cloudflared` (tunnel-only ingress), `litestream` (continuous replication to a
+  second NAS volume), `backup` sidecar (nightly restic snapshot to an off-site repository +
+  the uptime dead-man's-switch ping). `data/` volume holds SQLite + future media.
 - Domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
   family-facing paths (double-login would break elder UX); consider Access for `/admin`
   only.
-- Health endpoint + uptime ping; restore drill script proves backups actually restore
-  (phase 12 acceptance).
+- Health endpoint + uptime ping (`ops/backup/uptime-ping.sh`, an external monitor pages if it
+  goes quiet); `scripts/restore-drill.sh` proves backups actually restore, run quarterly and
+  after every litestream image bump — see `docs/ops/RESTORE-DRILL.md` for the drill log.
 - **VPS migration runbook** (same compose + restored volume + tunnel re-point) documented,
-  not improvised, for the go-public day.
+  not improvised, for the go-public day — `docs/ops/VPS-MIGRATION.md`.
 
 ## Milestones
 

@@ -114,6 +114,16 @@ test-e2e: build-web
 smoke:
     bash scripts/compose-smoke.sh
 
+# Restore drill: prove the backups actually restore. Quarterly; see docs/ops/RESTORE-DRILL.md.
+# Runs in an isolated compose project against a scratch directory — it cannot touch ./data.
+drill target="restic":
+    bash scripts/restore-drill.sh --from {{target}}
+
+# The Docker-host half of the gate: compose profiles, the compose smoke test, and a restore
+# drill. Not part of `check`, which must stay runnable on a machine without Docker.
+check-ops: compose-check smoke
+    bash scripts/restore-drill.sh --from restic
+
 # Bring up the production stack (app + cloudflared, tunnel-only). The explicit -f pair
 # suppresses docker-compose.override.yml, which is what keeps port 8081 off the LAN.
 prod-up:

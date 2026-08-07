@@ -3,3 +3,6 @@
 15 3 * * * /opt/backup/restic-backup.sh >> /proc/1/fd/1 2>&1
 # Litestream health poll — frequent, because a stopped replicator is silent by construction.
 */15 * * * * /opt/backup/litestream-status.sh >> /proc/1/fd/1 2>&1
+# Uptime dead-man's switch. Every 5 minutes; set the monitor's grace period to ~15 so a
+# single missed ping during a container restart does not page anyone.
+*/5 * * * * /opt/backup/uptime-ping.sh >> /proc/1/fd/1 2>&1

@@ -4,9 +4,9 @@ There are no backups without this document having been followed once. `data/ever
 on the NAS is the only copy of every memory the family has written until the one-time
 desktop setup in section 3 is done and `RESTIC_REPOSITORY` points at a real repository.
 
-This phase *produces* backups. It does not prove they restore — that's
-[phase 7's restore drill](../../plans/ops-backups-deploy/ops-backups-deploy-phase-07.md).
-Until that drill has run green at least once, treat these as unverified artifacts.
+This document *produces* backups. It does not prove they restore — that's
+[the restore drill](RESTORE-DRILL.md). Until that drill has run green at least once, treat
+these as unverified artifacts.
 
 ## 1. The three layers and what each survives
 
@@ -135,7 +135,7 @@ it) until you've confirmed the B2 repository has enough history to trust.
 
 Both engines write a status JSON under `data/backup-status/`, which lives inside the app's
 data volume so it travels with the thing it describes. Phase 5's API reads these with an
-ordinary file read; phase 7's restore drill parses them too.
+ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them too.
 
 `data/backup-status/restic.json` (written by `ops/backup/restic-backup.sh`, every run):
 
@@ -176,9 +176,9 @@ ordinary file read; phase 7's restore drill parses them too.
 ## Verifying the engines
 
 These run on the Docker host (the NAS or a machine with Docker), not in pytest — pytest
-coverage for *parsing* these status files lands in phase 5, and the true end-to-end proof
-is phase 7's restore drill. Run through this checklist after standing the stack up or after
-any change to `ops/`:
+covers *parsing* these status files (`backend/tests/test_backup_status.py`), and the true
+end-to-end proof is [the restore drill](RESTORE-DRILL.md). Run through this checklist after
+standing the stack up or after any change to `ops/`:
 
 - [ ] `just compose-check` — prod invocation exits 0; all four services (`app`,
       `cloudflared`, `litestream`, `backup`) resolve.

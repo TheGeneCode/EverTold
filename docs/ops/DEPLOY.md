@@ -113,7 +113,14 @@ publishes port 8081. Fix it with:
 just prod-down && just prod-up
 ```
 
-## 9. Troubleshooting
+## 9. Set up backups
+
+Before any real family data lives here: follow [BACKUPS.md](BACKUPS.md) for the one-time
+desktop `rest-server` setup, then run [the restore drill](RESTORE-DRILL.md) at least once.
+Until that drill has passed, the backups this stack is already taking are unverified
+artifacts, not a safety net.
+
+## 10. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|

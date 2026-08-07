@@ -9,8 +9,9 @@ from scratch. Follow these steps in order.
 2. **Stop the NAS app first.** Run `just prod-down` on the NAS before copying anything.
    Copying a live WAL-mode SQLite file while it's being written is not a backup — the copy
    can land mid-transaction and come up corrupt. This is why the app stops before step 3.
-   (From phase 7 onward, `scripts/restore-drill.sh --from restic` against the VPS is the
-   supported alternative that needs no downtime — use that instead if it's available.)
+   ([The restore drill](RESTORE-DRILL.md)'s `scripts/restore-drill.sh --from restic` against
+   the VPS is the supported alternative that needs no downtime — use that instead if it's
+   available.)
 
 3. **Copy the data.** From the NAS:
 
@@ -46,6 +47,6 @@ from scratch. Follow these steps in order.
      internet instead, so `RESTIC_REPOSITORY` must change or the off-site backup leg
      silently stops running.
 
-7. **Decommission the NAS only after a green `scripts/restore-drill.sh` on the VPS.** Don't
-   tear down the NAS as part of this migration — keep it as a fallback until a restore drill
-   proves the VPS's backups actually restore.
+7. **Decommission the NAS only after a green [restore drill](RESTORE-DRILL.md) on the VPS.**
+   Don't tear down the NAS as part of this migration — keep it as a fallback until
+   `just drill restic` proves the VPS's own backups actually restore.
