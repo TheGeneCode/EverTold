@@ -1,5 +1,22 @@
 # Plan: Ops, backups & NAS deployment — Phase 7: Restore drill, uptime ping & the real run
 
+## Notes for future plans (from Phase 6)
+
+- `entrypoint.sh` now runs `python -m evertold.ops.migrate` instead of bare `alembic upgrade
+  head`. Every container boot — including the restored instance this drill spins up — goes
+  through the gate: exit 0 (migrated or fresh install), exit 2 (no verified pre-migration
+  backup could be made — e.g. an unwritable `data/pre-migration`), exit 3 (the live database
+  itself failed `integrity_check`/`foreign_key_check`, refuses even though a copy was made).
+  If the drill restores a backup and the rebuilt container refuses to boot, check the exit
+  code before assuming the restore itself is broken — it may be a legitimately damaged
+  backup, which is exactly what the gate exists to catch.
+- Pre-migration copies live at `data/pre-migration/<utc-timestamp>-<revision>.db` (lexically
+  sortable) and are already excluded from restic (`ops/backup/restic-backup.sh`). The
+  manifest/restore-drill oracle should not expect them inside a restored restic snapshot.
+- `docs/ops/UPDATE.md` (this phase) already references `docs/ops/RESTORE-DRILL.md` and
+  `scripts/restore-drill.sh` in its troubleshooting and pinned-image sections. This phase is
+  expected to create both — keep the doc's existing references working rather than renaming.
+
 ## Notes for future plans (from Phase 5)
 
 - `evertold.ops.backup_status.status_dir()` resolves `data_dir / "backup-status"` relative to

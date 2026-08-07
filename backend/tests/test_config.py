@@ -460,3 +460,41 @@ def test_backup_staleness_threshold_defaults(monkeypatch: pytest.MonkeyPatch) ->
 
     assert settings.backup_litestream_stale_minutes == 60
     assert settings.backup_restic_stale_hours == 36
+
+
+# --- ops-backups-deploy phase 6: pre-migration backup retention bound ---------------------
+# Same gap as the staleness thresholds above: `ops/migrate.py`'s prune() count comes from a
+# `ge`/`le`-bounded field with no test pinning the edge or the off-by-one.
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    ["0", "101"],
+)
+def test_pre_migration_keep_is_bounded(monkeypatch: pytest.MonkeyPatch, bad_value: str) -> None:
+    monkeypatch.setenv("EVERTOLD_PRE_MIGRATION_KEEP", bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    "good_value",
+    ["1", "100"],
+)
+def test_pre_migration_keep_accepts_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, good_value: str
+) -> None:
+    monkeypatch.setenv("EVERTOLD_PRE_MIGRATION_KEEP", good_value)
+
+    assert Settings().pre_migration_keep == int(good_value)
+
+
+def test_pre_migration_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_PRE_MIGRATION_KEEP", raising=False)
+    monkeypatch.delenv("EVERTOLD_PRE_MIGRATION_DIRNAME", raising=False)
+
+    settings = Settings()
+
+    assert settings.pre_migration_keep == 10
+    assert settings.pre_migration_dirname == "pre-migration"

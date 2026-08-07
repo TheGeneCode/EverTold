@@ -132,6 +132,13 @@ class Settings(BaseSettings):
     # (a desktop left asleep) before warning, and no more — two missed nights is a real
     # problem and must not read as normal.
     backup_restic_stale_hours: int = Field(default=36, ge=1, le=720)
+    # Where pre-migration copies land. Inside the data volume so a `docker compose down -v`
+    # cannot take them, and excluded from restic (ops/backup/restic-backup.sh) because the
+    # nightly snapshot already contains the migrated database.
+    pre_migration_dirname: str = "pre-migration"
+    # How many pre-migration copies to keep. Each is a full copy of the database, so this is
+    # a disk-space bound, not a retention policy — restic owns real history.
+    pre_migration_keep: int = Field(default=10, ge=1, le=100)
 
     # --- Logging ---------------------------------------------------------------
     # A typo'd level must fail at boot, not silently disable logging — see the validator
