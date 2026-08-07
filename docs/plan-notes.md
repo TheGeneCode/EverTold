@@ -3,6 +3,79 @@
 Decisions and constraints established while implementing earlier phases. Terse by design:
 one bullet per rule, with the reason. Later plans must respect these.
 
+## From email-notifications phase 7 (elder-facing UI, boot-gate change, e2e — feature complete)
+
+- **`decideBootRoute`'s `PUBLIC_PATHS` allowlist deliberately excludes `/setup`.** The plan
+  draft that introduced it listed `/setup` alongside `/join`/`/unsubscribe`/`/needs-link`/
+  `/login`, but that would let a signed-out stranger re-render the setup wizard on a
+  post-bootstrap instance — exactly what `auth.spec.ts`'s "the setup screen is gone once the
+  instance is set up" pins against ("never a second chance to claim the instance"). `/setup`
+  is already fully owned by the earlier `!status.setup_complete` branch; by the time code
+  reaches the allowlist check, setup is always already complete, so including it there is
+  always wrong. **Any future edit to `PUBLIC_PATHS` should not add `/setup` back.**
+- **Every signed-out arrival outside that allowlist now redirects to `/needs-link`, not
+  `/login`.** `/login` stays reachable only directly or via `/needs-link`'s own "Are you the
+  helper? Sign in" link — there is no client-side way to tell a Steward who forgot to sign in
+  apart from an elder whose session died, so the design accepts one extra tap for the rare
+  Steward case in exchange for never showing an elder a password screen (UX-PRINCIPLES §15).
+  This is exactly the change `accounts-claim-links phase 5`'s note (above, "the revoke spec…
+  the status code is an implementation detail that phase 11 may well change") predicted;
+  `revoke.spec.ts` and `health.spec.ts` were updated accordingly. **A signed-out fresh `/`
+  visit is indistinguishable from a dead-session deep link and gets the same `/needs-link`
+  landing — do not special-case `/` back to `/login` without also solving that
+  distinguishability problem.**
+- **`SettingsSheet` is now mounted in the Viewer shell too** (`(viewer)/+layout.svelte`), not
+  just the Journaler's. Its About-you/Trash/Export sections are gated behind `hasOwnJournal`
+  (resolved from `readAuth(db).journal_id !== null`, same flag that already hides the nudge
+  toggle) because those three link to `(journaler)`-only routes (`/about`, `/journal?view=
+  trash`, `/export`) that would strand a pure Viewer. **Any new section added to
+  `SettingsSheet` must decide explicitly whether it belongs inside or outside that gate** —
+  the default (outside/always-shown) is only correct for things every signed-in person can
+  use regardless of whether they write a journal.
+- **The digest sweep's window boundary (`EVERTOLD_DIGEST_WEEKDAY`/`_HOUR`) cannot be a fixed
+  early hour in any test or dev harness that also publishes new content the same run.**
+  `run_digest_tick`'s window ends at that fixed weekday+hour; a fixed early hour (e.g.
+  midnight) is reliably already past — so the sweep does not skip with "not yet" — but that
+  also means the window's *end* precedes anything published later the same day, so it is
+  silently excluded with no error. `playwright.config.ts` now computes
+  `EVERTOLD_DIGEST_WEEKDAY` from the real UTC weekday at config-load time (paired with hour
+  23). `POST /api/dev/run-jobs` also gained an optional `{"now": "<iso8601>"}` body override
+  for the same underlying reason, dev-flag-gated like `/dev/mailbox`. **Any future harness
+  that drives `run_digest_tick` synchronously needs one of these two fixes, not just "an
+  hour that has already passed."**
+- **The Viewer's own reading-view testid is `viewer-entry-read`, not `entry-read`** — the
+  latter is the Journaler's `(journaler)/entries/[id]` reading view, a different route
+  entirely (`(viewer)/read/[id]/+page.svelte`). Easy to confuse; cost real debugging time in
+  this phase's own e2e spec.
+- **`/read/[id]` is mirror-only (`getEntry` reads Dexie, a snapshot taken on mount, not
+  reactive to a later pull)** — a cross-context spec that publishes an entry in one browser
+  context and then reads it in another must use `viewer.ts::reloadUntil`, never a single
+  `page.goto`, for the same reason every other mirror-backed screen in this app needs it.
+- **A real, observed race between "the publish op's HTTP response returned" and "a separate
+  connection's very next read sees `status='published'`"** showed up specifically under
+  WebKit (`mobile-iphone` project) load in this phase's e2e spec — confirmed reproducible
+  with `--repeat-each=3`, not a one-off. The fix was retrying the *producing* action (the
+  digest sweep itself) inside the polling loop that waits for its result, not just re-polling
+  the result — see `email-digest.spec.ts::waitForDigest`. **Any future spec that publishes
+  something and then immediately expects a server-side side effect derived from it (a digest,
+  a notification, a search index update) should poll by re-triggering the side effect's
+  producer, not just by re-checking its output.**
+- **Two pinned-not-fixed races surfaced by QA, left as documented boundary tests rather than
+  fixed** (matching this file's own convention elsewhere): `/unsubscribe`'s "keep sending
+  these" resubscribe button has no double-submit guard (contrast the page-mount POST, which
+  the `started` flag does guard) — two rapid clicks fire two independent PATCHes, harmless
+  but wasteful since the operation is idempotent. `SettingsSheet.toggleNotify` has no
+  request-ordering guard — a stale, late-rejecting PATCH from an earlier click can overwrite
+  `notifyError` after a newer click already succeeded, showing a false error for a
+  superseded, already-successful action. **If either is ever worth fixing, the shape is the
+  same as `createAutosave`'s "coalesce, don't cancel" pattern** (journaler-writing-experience
+  phase 3, above) — not a fresh design.
+- **`POST /api/dev/run-jobs`'s `now` override crashes on a naive (no-timezone) ISO datetime**
+  instead of a clean 422 — `run_digest_tick` raises a bare `ValueError` for exactly this case
+  and `dev.py` does not catch it, nor is it in `main.py`'s `_ERROR_MAP`. Dev-flag-gated
+  (`EVERTOLD_DEV_MAILBOX_API=1`, never on in production) so left unfixed and pinned by a
+  test; revisit only if this endpoint's surface ever grows beyond the e2e suite.
+
 ## From demo-seed phase 3 (one-command launcher — feature complete)
 
 - **A non-ASCII character (em dash, curly quote, etc.) inside a double-quoted string in any

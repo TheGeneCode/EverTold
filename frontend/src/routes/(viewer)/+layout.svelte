@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
+	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorJournal } from '$lib/sync/db';
@@ -27,6 +29,7 @@
 	let help = $state<HelpContact | null>(null);
 	let journals = $state<MirrorJournal[]>([]);
 	let selectedId = $state<string | null>(null);
+	let settingsOpen = $state(false);
 	/**
 	 * Whether this reader also writes a journal of their own. A Journaler who follows the Family
 	 * tab into this shell would otherwise be stranded: the Viewer tab bar has no route back to
@@ -64,6 +67,13 @@
 			const { journals: fresh } = await refreshJournals();
 			adopt(fresh, auth.person_id);
 		})();
+	});
+
+	// The sheet's own trash-adjacent links (About, export) navigate, and `showModal()` makes
+	// everything behind a dialog inert — left open, it would render the next screen and then
+	// refuse every tap on it. Same reasoning as `(journaler)/+layout.svelte`.
+	afterNavigate(() => {
+		settingsOpen = false;
 	});
 
 	function choose(journalId: string): void {
@@ -113,6 +123,14 @@
 			</a>
 		{/if}
 		<NotificationBell />
+		<button
+			type="button"
+			class="min-h-touch rounded-xl border border-neutral-400 px-4"
+			onclick={() => (settingsOpen = true)}
+			data-testid="settings-open"
+		>
+			{strings.journaler.settings}
+		</button>
 	</div>
 </header>
 
@@ -240,3 +258,5 @@
 		</a>
 	</nav>
 </div>
+
+<SettingsSheet open={settingsOpen} onclose={() => (settingsOpen = false)} />

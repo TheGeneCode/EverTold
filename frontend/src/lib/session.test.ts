@@ -55,10 +55,10 @@ describe('decideBootRoute — signed out', () => {
 		});
 	});
 
-	it('sends a set-up instance to login', () => {
+	it('sends a set-up instance to /needs-link, not /login (phase 7: only a Steward types a password)', () => {
 		expect(decideBootRoute(status(true, false), '/')).toEqual({
 			kind: 'redirect',
-			to: '/login'
+			to: '/needs-link'
 		});
 	});
 
@@ -70,10 +70,10 @@ describe('decideBootRoute — signed out', () => {
 		expect(decideBootRoute(status(false, false), '/setup')).toEqual({ kind: 'stay' });
 	});
 
-	it('redirects away from a stale /setup once a Steward exists', () => {
+	it('redirects away from a stale /setup once a Steward exists — /setup is deliberately not a public path (see auth.spec.ts)', () => {
 		expect(decideBootRoute(status(true, false), '/setup')).toEqual({
 			kind: 'redirect',
-			to: '/login'
+			to: '/needs-link'
 		});
 	});
 });
@@ -117,10 +117,10 @@ describe('decideBootRoute — pathname edge shapes', () => {
 		});
 	});
 
-	it('sends an empty-string pathname on a set-up instance to login', () => {
+	it('sends an empty-string pathname on a set-up instance to /needs-link', () => {
 		expect(decideBootRoute(status(true, false), '')).toEqual({
 			kind: 'redirect',
-			to: '/login'
+			to: '/needs-link'
 		});
 	});
 
@@ -131,11 +131,8 @@ describe('decideBootRoute — pathname edge shapes', () => {
 		});
 	});
 
-	it('redirects /login/ (trailing slash) to /login for the same reason', () => {
-		expect(decideBootRoute(status(true, false), '/login/')).toEqual({
-			kind: 'redirect',
-			to: '/login'
-		});
+	it('/login/ (trailing slash) stays: PUBLIC_PATHS matches on a startsWith, unlike the pre-setup exact-match check above', () => {
+		expect(decideBootRoute(status(true, false), '/login/')).toEqual({ kind: 'stay' });
 	});
 });
 
@@ -146,6 +143,78 @@ describe('decideBootRoute — signed_in=true overrides an incomplete setup on ev
 			expect(decideBootRoute(status(false, true), pathname)).toEqual({ kind: 'stay' });
 		}
 	);
+});
+
+describe('decideBootRoute — phase 7: a signed-out deep link has somewhere kind to land', () => {
+	it('sends a signed-out deep link to /needs-link', () => {
+		expect(decideBootRoute(status(true, false), '/write?prompt=x')).toEqual({
+			kind: 'redirect',
+			to: '/needs-link'
+		});
+	});
+
+	it('signed-out /needs-link stays', () => {
+		expect(decideBootRoute(status(true, false), '/needs-link')).toEqual({ kind: 'stay' });
+	});
+
+	it('signed-out /unsubscribe stays, with no session at all', () => {
+		expect(decideBootRoute(status(true, false), '/unsubscribe')).toEqual({ kind: 'stay' });
+	});
+
+	it('unfinished setup still wins over /needs-link', () => {
+		expect(decideBootRoute(status(false, false), '/write?prompt=x')).toEqual({
+			kind: 'redirect',
+			to: '/setup'
+		});
+	});
+});
+
+describe('decideBootRoute — PUBLIC_PATHS boundary shapes (phase 7)', () => {
+	it('does not match on case: /Unsubscribe falls through to /needs-link', () => {
+		expect(decideBootRoute(status(true, false), '/Unsubscribe')).toEqual({
+			kind: 'redirect',
+			to: '/needs-link'
+		});
+	});
+
+	it('does not match on case: /NEEDS-LINK falls through to /needs-link', () => {
+		expect(decideBootRoute(status(true, false), '/NEEDS-LINK')).toEqual({
+			kind: 'redirect',
+			to: '/needs-link'
+		});
+	});
+
+	it('does not match on case: /Login falls through to /needs-link', () => {
+		expect(decideBootRoute(status(true, false), '/Login')).toEqual({
+			kind: 'redirect',
+			to: '/needs-link'
+		});
+	});
+
+	it('does NOT treat /unsubscribeSomething as a match — unlike /join, PUBLIC_PATHS requires an exact segment boundary', () => {
+		expect(decideBootRoute(status(true, false), '/unsubscribeSomething')).toEqual({
+			kind: 'redirect',
+			to: '/needs-link'
+		});
+	});
+
+	it('does NOT treat /needs-linked as a match, same guarded-boundary reasoning', () => {
+		expect(decideBootRoute(status(true, false), '/needs-linked')).toEqual({
+			kind: 'redirect',
+			to: '/needs-link'
+		});
+	});
+
+	it('does treat /unsubscribe/extra as a match — the startsWith check requires the boundary slash, not zero slashes', () => {
+		expect(decideBootRoute(status(true, false), '/unsubscribe/extra')).toEqual({ kind: 'stay' });
+	});
+
+	it('does not match a bare prefix with no leading slash', () => {
+		expect(decideBootRoute(status(true, false), 'unsubscribe')).toEqual({
+			kind: 'redirect',
+			to: '/needs-link'
+		});
+	});
 });
 
 describe('decideLandingRoute', () => {

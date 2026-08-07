@@ -81,6 +81,20 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
   is the role + journal pair an invite link carries, applied at the moment the link is
   claimed rather than when it is issued.
 
+## Notifications
+
+- **Nudge** — the email sent when the cadence tick surfaces a fresh question for a Journaler
+  to answer. One per question, ever. Opt-out per person.
+- **Digest** — the weekly email summarizing new stories a Viewer may read, sent once per
+  person per ISO week (never empty — if nothing new is visible to them that week, nothing
+  sends). Opt-out per person.
+- **Answered notice** — the email telling a Viewer that a question they asked now has a
+  readable answer. Only sent if the answering entry is still visible to them at send time.
+
+Note: Elder-facing copy — on screen and in every email — says "question", never "prompt"
+(cross-reference **Ask** and **Prompt** in [## Prompts](#prompts) for the on-screen rule;
+this confirms it holds for email too).
+
 ## Sync & offline
 
 - **Mirror** — the local (IndexedDB) copy of everything a device's user may see; for a

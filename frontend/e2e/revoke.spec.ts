@@ -26,11 +26,13 @@ test('revoking a device locks that device out immediately', async ({ page, brows
 	await expect(page.getByTestId('device-revoked').first()).toBeVisible();
 
 	// The point of the test: a revoked cookie must produce the signed-out experience, not a
-	// blank screen and not a crash. What a locked-out person actually sees is the sign-in
-	// page, so that is what we assert — never a 401 body.
+	// blank screen and not a crash — and, since this device belongs to an elder, never a
+	// password prompt either (UX-PRINCIPLES §15). What a locked-out elder actually sees is
+	// `/needs-link`, explaining warmly and naming who to ask, never a 401 body.
 	await elderPage.goto('/');
-	await expect(elderPage).toHaveURL(/\/login$/);
-	await expect(elderPage.getByTestId('login-submit')).toBeVisible();
+	await expect(elderPage).toHaveURL(/\/needs-link$/);
+	await expect(elderPage.getByTestId('needs-link')).toBeVisible();
+	await expect(elderPage.getByTestId('login-submit')).not.toBeVisible();
 
 	await elder.close();
 });

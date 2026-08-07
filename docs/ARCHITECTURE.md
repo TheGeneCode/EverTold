@@ -142,6 +142,11 @@ sequenceDiagram
 - **Viewer invites:** claim link + `grant_payload` (role, journal, audiences). On first
   open: "You're in — you're viewing Mary's journal." Optional email capture afterwards,
   never required.
+- **Boot-gate redirection for email links:** signed-out arrivals on any path outside a small
+  public-paths allowlist (`/join`, `/unsubscribe`, `/needs-link`, `/login`, `/setup`) redirect
+  to `/needs-link` rather than `/login` — a password screen is the wrong thing to show an elder
+  who opened an email link on a device whose session expired. `/login` stays reachable for the
+  Steward. Implemented in `frontend/src/lib/session.ts::decideBootRoute`.
 - **Public-phase upgrades (not v1):** verified email, passkeys, rate-limited signup, ToS.
 
 ## Sync protocol (custom outbox — see RESEARCH §3 for why not a sync engine)
@@ -415,5 +420,8 @@ with `just rebuild-index`; the phase-12 restore drill runs it as a matter of cou
   (offline-tolerant), family reads and asks follow-ups. Proven end to end across real browser
   contexts by `frontend/e2e/viewer-family-loop.spec.ts`, with the two negative cases
   (an answer the asker may not see, and revoked access) in `frontend/e2e/viewer-no-leak.spec.ts`.
-- Phases 9–13 make it complete (search, export, email, ops, elder-UX audit) before wider
+- **Phase 11: email & notifications — delivered.** Nudge, digest, and answered-notice emails
+  land in inboxes and on `/unsubscribe` landing pages; elders claim email links without a password
+  and land on `/needs-link` on session loss. Proven end to end by `frontend/e2e/email-digest.spec.ts`.
+- Phases 9–13 make it complete (search, export, import, ops, elder-UX audit) before wider
   family rollout.

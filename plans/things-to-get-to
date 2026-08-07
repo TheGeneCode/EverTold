@@ -10,3 +10,5 @@ draft, which CLAUDE.md forbids. Fix is a person_id on OutboxOp (Dexie version 5 
 stamps existing rows) so claim() only returns the current person's ops and the other person's wait
 for them to sign back in. adoptIdentity deliberately leaves the outbox alone until then.
 - when changing journals while on the journal page, it doesn't auto-update
+- There is no notification for Journallers that they have new questions
+- there should be a way to keep a journal entry private from the start, not have to publish and then decide

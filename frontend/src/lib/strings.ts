@@ -33,7 +33,9 @@ export const strings = {
 		search: 'Search — Evertold',
 		export: 'Download my journal — Evertold',
 		adminExport: 'Export a journal — Evertold',
-		adminImport: 'Import an archive — Evertold'
+		adminImport: 'Import an archive — Evertold',
+		needsLink: 'This device needs a new link — Evertold',
+		unsubscribe: 'Email preferences — Evertold'
 	},
 	health: {
 		loading: 'Checking the connection…',
@@ -224,6 +226,23 @@ export const strings = {
 		unusableBody: (steward: string) =>
 			`Links work once, and they expire after two weeks. Ask ${steward} to send you a new one — it only takes a moment.`,
 		missingToken: 'This link looks incomplete. Ask for a new one.'
+	},
+	// Where a signed-out arrival lands when their session is gone (UX-PRINCIPLES §15/§14):
+	// never a password screen, always a warm explanation and a way out.
+	needsLink: {
+		title: 'This device needs a new link',
+		body: 'Links keep you signed in on one device, and this one has run out. It only takes a moment to get another.',
+		action: (steward: string) => `Ask ${steward} for a new link`,
+		stewardSignIn: 'Are you the helper? Sign in'
+	},
+	unsubscribe: {
+		working: 'One moment…',
+		done: "Done. You won't get any more of these.",
+		failed:
+			'We could not do that — the link may be from an old email. You can also change this in Settings.',
+		resubscribe: 'Actually, keep sending these',
+		resubscribed: "You're back on the list.",
+		signedOutHint: 'You can turn these back on in Settings any time.'
 	},
 	journaler: {
 		tabHome: 'Home',
@@ -552,7 +571,13 @@ export const strings = {
 			'Fetches a fresh copy of everything from the server. Nothing you have written is lost — anything not yet shared is sent first.',
 		refresh: 'Refresh now',
 		refreshWorking: 'Refreshing…',
-		refreshDone: 'All up to date.'
+		refreshDone: 'All up to date.',
+		notifyHeading: 'Keeping in touch',
+		notifyNudges: "Tell me when there's a new question",
+		notifyDigest: 'Send me a weekly note about new stories',
+		notifyAnswers: 'Tell me when someone answers my question',
+		notifyNeedsEmail: "Add an email above and we'll be able to send these.",
+		notifySaved: 'Saved'
 	},
 	editor: {
 		titleLabel: 'Give it a title (optional)',

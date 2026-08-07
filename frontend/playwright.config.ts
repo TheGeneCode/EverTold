@@ -13,6 +13,17 @@ const origin = 'http://127.0.0.1:8173';
 const staticDir = path.join(here, 'build');
 const dataDir = path.join(here, 'test-results', 'e2e-data');
 
+// `run_digest_tick`'s window ends at `EVERTOLD_DIGEST_WEEKDAY`/`_HOUR` (instance timezone,
+// which defaults to UTC — see `config.py`), today or the most recent match. That upper bound
+// has to sit between "whenever email-digest.spec.ts publishes an entry" and "whenever it then
+// calls the sweep" — both of which are today, at whatever real time the suite happens to run —
+// so a fixed early hour (e.g. midnight) would put the window's end *before* an entry published
+// later that same day and silently exclude it. Computed here instead of hardcoded: today's
+// weekday plus the latest hour (23) covers virtually all of today, in the same UTC terms
+// `window_for` uses (`Date.UTC` day: Sun=0…Sat=6 → Python's Mon=0…Sun=6).
+const utcNow = new Date();
+const digestWeekday = (utcNow.getUTCDay() + 6) % 7;
+
 export default defineConfig({
 	testDir: 'e2e',
 	fullyParallel: true,
@@ -63,7 +74,23 @@ export default defineConfig({
 			// claims a fresh link. Once the suite grew past ten claims per run the eleventh got
 			// a 429 — which the claim page renders as its ordinary "this link has already been
 			// used" copy, so the failure looked like a broken claim flow rather than a limit.
-			EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR: '500'
+			EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR: '500',
+			// email-digest.spec.ts's setup, all five together: mail is on, writing to the dev
+			// file mailbox rather than a real relay, and that mailbox is readable over
+			// `GET /api/dev/mailbox` (also gates `POST /api/dev/run-jobs`, which the spec calls
+			// to drive the digest sweep and email worker deterministically — never
+			// `waitForTimeout` on the real schedulers). Cadence and digest stay off so no
+			// background tick can queue or send anything the spec did not ask for.
+			EVERTOLD_MAIL_ENABLED: '1',
+			EVERTOLD_DEV_MAILBOX: '1',
+			EVERTOLD_DEV_MAILBOX_API: '1',
+			EVERTOLD_CADENCE_ENABLED: '0',
+			EVERTOLD_DIGEST_ENABLED: '0',
+			// See `digestWeekday` above: today, 23:00, so the window's upper bound is both
+			// already past (the sweep never returns early with "not yet") and late enough to
+			// still cover an entry the spec publishes earlier the same day.
+			EVERTOLD_DIGEST_WEEKDAY: String(digestWeekday),
+			EVERTOLD_DIGEST_HOUR: '23'
 		}
 	}
 });

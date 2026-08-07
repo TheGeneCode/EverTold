@@ -8,16 +8,20 @@ test.describe.configure({ mode: 'serial' });
 
 test('the setup screen is gone once the instance is set up', async ({ browser }) => {
 	// The other half of the bootstrap story: it happens exactly once. A signed-out visitor
-	// arriving after setup must be offered sign-in, never a second chance to claim the
-	// instance. (Bootstrap itself runs in e2e/global-setup.ts; the backend's 409-forever
-	// rule is pinned in backend/tests.)
+	// arriving after setup must never get a second chance to claim the instance — `/setup`
+	// is deliberately absent from `session.ts`'s public-paths allowlist so the boot gate keeps
+	// redirecting away from it even once it is no longer the *first* redirect's destination.
+	// (Bootstrap itself runs in e2e/global-setup.ts; the backend's 409-forever rule is pinned
+	// in backend/tests.) Phase 7 changed *where* that redirect lands — `/needs-link`, with
+	// sign-in one tap away — but the setup wizard itself must still never render.
 	const stranger = await browser.newContext();
 	const page = await stranger.newPage();
 
 	await page.goto('/setup');
 
-	await expect(page).toHaveURL(/\/login$/);
-	await expect(page.getByTestId('login-submit')).toBeVisible();
+	await expect(page).toHaveURL(/\/needs-link$/);
+	await expect(page.getByTestId('needs-link')).toBeVisible();
+	await expect(page.getByTestId('login-submit')).not.toBeVisible();
 
 	await stranger.close();
 });

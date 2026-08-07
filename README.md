@@ -166,7 +166,7 @@ introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` fo
 | `EVERTOLD_SMTP_TIMEOUT_SECONDS` | optional | `15` | Socket timeout for the SMTP connection. |
 | `EVERTOLD_MAIL_FROM` / `EVERTOLD_MAIL_FROM_NAME` | optional | `evertold@localhost` / `Evertold` | The envelope address and display name family members see and may reply to. |
 | `EVERTOLD_DEV_MAILBOX` | optional | `0` | Dev only. Write each outgoing message to `data/dev-mail/*.json` instead of contacting a relay. |
-| `EVERTOLD_DEV_MAILBOX_API` | optional | `0` | Dev only. Mounts `GET /api/dev/mailbox` so the e2e suite can read that directory. **Never enable in production** — it serves every emailed link in plaintext. |
+| `EVERTOLD_DEV_MAILBOX_API` | optional | `0` | Dev only. Mounts `GET /api/dev/mailbox` so the e2e suite can read that directory, and gates `POST /api/dev/run-jobs` which runs one digest sweep + one email-worker tick synchronously for deterministic delivery testing. **Never enable in production** — the mailbox route serves every emailed link in plaintext. |
 | `EVERTOLD_EMAIL_TICK_MINUTES` | optional | `5` | How often the outbox worker wakes (1–1440). Unlike the cadence job it does **not** run at boot, so a restart cannot flush a backlog before an operator can intervene. |
 | `EVERTOLD_EMAIL_MAX_ATTEMPTS` | optional | `5` | Attempts include the first try. Past this a job becomes a dead letter, visible to the Steward in admin, and is never retried automatically. |
 | `EVERTOLD_EMAIL_BACKOFF_BASE_MINUTES` | optional | `5` | Exponential backoff base: attempt N waits `base * 2^(N-1)` minutes, capped at 24 hours. |
@@ -185,7 +185,11 @@ Two messages are queued automatically today: a **nudge** when the cadence tick s
 fresh question (one per question, ever), and an **answered notice** to the family member whose
 question an entry answers. Both are opt-out per person, and both are queued as ids only — the
 words are assembled when the worker sends, re-reading the rows and re-applying the visibility
-rule, so an entry made private after it was queued is silently never mailed.
+rule, so an entry made private after it was queued is silently never mailed. Phase 7 adds the
+elder-facing side: a Viewer sets their email and toggles nudge/digest/answered-notice in Settings
+(same `SettingsSheet` both shells share), a signed-out arrival opening an email deep link with a
+dead session lands on `/needs-link` rather than a password screen, and every unsubscribe link
+works at `/unsubscribe` with no login at all.
 
 ### Health check
 
@@ -930,6 +934,12 @@ and re-announcing three months of family writing as new would be worse than usel
 the Journal tab follows it; a Viewer who reads one gets no control at all, because a picker with
 one option is still something to think about. The choice is remembered on the device so the tab
 does not rename itself between visits.
+
+**Settings in the Viewer shell.** Viewers now reach the same `SettingsSheet` component as
+Journalers: a gear icon in the header opens the sheet where a Viewer sets their email address
+and toggles nudge/digest/answered-notice delivery — the only place a Viewer touches their own
+preferences. The same component means Viewers inherit the Larger-text toggle and the design,
+so it is one familiar place whatever they write or read.
 
 ### Production shape
 

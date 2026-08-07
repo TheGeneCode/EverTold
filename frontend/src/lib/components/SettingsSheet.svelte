@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { logout } from '$lib/api/auth';
+	import { logout, saveMyEmail } from '$lib/api/auth';
+	import { ApiError } from '$lib/api/client';
+	import { fetchMyPrefs, saveMyPrefs } from '$lib/api/prefs';
 	import { applyTextSize, readTextSize, writeTextSize, type TextSize } from '$lib/journaler/prefs';
 	import { db } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
 	import { wipeMirror } from '$lib/sync/mirror';
+	import { readAuth } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
 
 	let { open, onclose }: { open: boolean; onclose: () => void } = $props();
@@ -14,6 +17,61 @@
 	let size = $state<TextSize>('normal');
 	let refreshing = $state(false);
 	let refreshed = $state(false);
+
+	let email = $state('');
+	let notifyNudge = $state(false);
+	let notifyDigest = $state(false);
+	let notifyAnswered = $state(false);
+	/** Whether this person writes a journal of their own — a pure Viewer is never nudged, and
+	 * a toggle that does nothing is worse than no toggle. */
+	let hasOwnJournal = $state(false);
+	let notifyError = $state('');
+
+	function errorMessage(caught: unknown): string {
+		if (caught instanceof ApiError)
+			return caught.status === 0 ? strings.errors.offline : caught.detail;
+		return strings.errors.generic;
+	}
+
+	/** Fired only while the dialog is open — a signed-out render must not fire an
+	 * authenticated request. */
+	async function loadPrefs() {
+		notifyError = '';
+		// A local IndexedDB read, not a request — resolved separately from `fetchMyPrefs`
+		// below so a slow network does not also delay whether the journal-only sections
+		// (About you, Trash, Export) show up, the same pattern the Journaler shell's own
+		// Family tab uses for `hasGrants`.
+		void readAuth(db).then((auth) => {
+			hasOwnJournal = (auth?.journal_id ?? null) !== null;
+		});
+		try {
+			const prefs = await fetchMyPrefs();
+			email = prefs.email ?? '';
+			notifyNudge = prefs.nudge;
+			notifyDigest = prefs.digest;
+			notifyAnswered = prefs.answered;
+		} catch (caught) {
+			notifyError = errorMessage(caught);
+		}
+	}
+
+	async function saveEmail() {
+		notifyError = '';
+		try {
+			await saveMyEmail(email.trim() === '' ? null : email.trim());
+		} catch (caught) {
+			notifyError = errorMessage(caught);
+		}
+	}
+
+	async function toggleNotify(kind: 'nudge' | 'digest' | 'answered', value: boolean) {
+		notifyError = '';
+		try {
+			await saveMyPrefs({ [kind]: value });
+		} catch (caught) {
+			notifyError = errorMessage(caught);
+		}
+	}
 
 	// Drive the native modal from the `open` prop. `showModal()` traps focus and restores it to
 	// the trigger when the dialog closes — that satisfies the focus contract for free — and
@@ -24,6 +82,7 @@
 		if (open && !el.open) {
 			size = readTextSize();
 			el.showModal();
+			void loadPrefs();
 		} else if (!open && el.open) {
 			el.close();
 		}
@@ -119,31 +178,100 @@
 			</div>
 		</section>
 
-		<!-- Not a fifth bottom tab: the tab bar is the elder's whole map of the app
-			 (UX-PRINCIPLES §2), and this is somewhere they visit once, not somewhere they live. -->
 		<section class="mt-6">
-			<h3 class="text-lg font-semibold">{strings.facts.title}</h3>
-			<p class="mt-1 text-neutral-600">{strings.facts.intro}</p>
-			<a
-				class="mt-2 inline-flex min-h-touch items-center underline"
-				href={resolve('/about')}
-				data-testid="settings-about-link"
-			>
-				{strings.journaler.aboutYou}
-			</a>
+			<h3 class="text-lg font-semibold">{strings.settings.notifyHeading}</h3>
+			<label class="mt-3 flex flex-col gap-1">
+				<span>{strings.join.emailLabel}</span>
+				<input
+					class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
+					type="email"
+					autocomplete="email"
+					bind:value={email}
+					onchange={saveEmail}
+					data-testid="settings-email"
+				/>
+			</label>
+			{#if email.trim() === ''}
+				<p class="mt-2 text-neutral-600">{strings.settings.notifyNeedsEmail}</p>
+			{/if}
+			<div class="mt-3 flex flex-col gap-1">
+				{#if hasOwnJournal}
+					<label class="flex min-h-touch items-center gap-3">
+						<input
+							type="checkbox"
+							checked={notifyNudge}
+							disabled={email.trim() === ''}
+							onchange={(event) => {
+								notifyNudge = event.currentTarget.checked;
+								void toggleNotify('nudge', notifyNudge);
+							}}
+							data-testid="settings-notify-nudge"
+						/>
+						<span>{strings.settings.notifyNudges}</span>
+					</label>
+				{/if}
+				<label class="flex min-h-touch items-center gap-3">
+					<input
+						type="checkbox"
+						checked={notifyDigest}
+						disabled={email.trim() === ''}
+						onchange={(event) => {
+							notifyDigest = event.currentTarget.checked;
+							void toggleNotify('digest', notifyDigest);
+						}}
+						data-testid="settings-notify-digest"
+					/>
+					<span>{strings.settings.notifyDigest}</span>
+				</label>
+				<label class="flex min-h-touch items-center gap-3">
+					<input
+						type="checkbox"
+						checked={notifyAnswered}
+						disabled={email.trim() === ''}
+						onchange={(event) => {
+							notifyAnswered = event.currentTarget.checked;
+							void toggleNotify('answered', notifyAnswered);
+						}}
+						data-testid="settings-notify-answered"
+					/>
+					<span>{strings.settings.notifyAnswers}</span>
+				</label>
+			</div>
+			{#if notifyError}
+				<p class="mt-2 text-neutral-700" data-testid="settings-notify-error">{notifyError}</p>
+			{/if}
 		</section>
 
-		<section class="mt-6">
-			<h3 class="text-lg font-semibold">{strings.settings.trashHeading}</h3>
-			<p class="mt-1 text-neutral-600">{strings.settings.trashExplain}</p>
-			<a
-				class="mt-2 inline-flex min-h-touch items-center underline"
-				href="{resolve('/journal')}?view=trash"
-				data-testid="settings-trash-link"
-			>
-				{strings.settings.trashOpen}
-			</a>
-		</section>
+		<!-- Not a fifth bottom tab: the tab bar is the elder's whole map of the app
+			 (UX-PRINCIPLES §2), and this is somewhere they visit once, not somewhere they live.
+			 Both this and Trash below are gated on `hasOwnJournal`: their targets (`/about`,
+			 `/journal`) live under the `(journaler)` route group, and a pure Viewer following
+			 either link would be a dead end (UX-PRINCIPLES §7) rather than a shortcut. -->
+		{#if hasOwnJournal}
+			<section class="mt-6">
+				<h3 class="text-lg font-semibold">{strings.facts.title}</h3>
+				<p class="mt-1 text-neutral-600">{strings.facts.intro}</p>
+				<a
+					class="mt-2 inline-flex min-h-touch items-center underline"
+					href={resolve('/about')}
+					data-testid="settings-about-link"
+				>
+					{strings.journaler.aboutYou}
+				</a>
+			</section>
+
+			<section class="mt-6">
+				<h3 class="text-lg font-semibold">{strings.settings.trashHeading}</h3>
+				<p class="mt-1 text-neutral-600">{strings.settings.trashExplain}</p>
+				<a
+					class="mt-2 inline-flex min-h-touch items-center underline"
+					href="{resolve('/journal')}?view=trash"
+					data-testid="settings-trash-link"
+				>
+					{strings.settings.trashOpen}
+				</a>
+			</section>
+		{/if}
 
 		<section class="mt-6">
 			<h3 class="text-lg font-semibold">{strings.settings.refreshHeading}</h3>
@@ -164,15 +292,17 @@
 			{/if}
 		</section>
 
-		<section class="mt-6">
-			<a
-				class="mt-2 inline-flex min-h-touch items-center underline"
-				href={resolve('/export')}
-				data-testid="settings-export-link"
-			>
-				{strings.exportArchive.settingsLink}
-			</a>
-		</section>
+		{#if hasOwnJournal}
+			<section class="mt-6">
+				<a
+					class="mt-2 inline-flex min-h-touch items-center underline"
+					href={resolve('/export')}
+					data-testid="settings-export-link"
+				>
+					{strings.exportArchive.settingsLink}
+				</a>
+			</section>
+		{/if}
 
 		<button
 			type="button"

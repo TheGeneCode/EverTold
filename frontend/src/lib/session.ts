@@ -1,7 +1,19 @@
 import type { AuthStatus, Person } from '$lib/api/auth';
 import type { Journal } from '$lib/api/journals';
 
-export type BootRoute = { kind: 'stay' } | { kind: 'redirect'; to: '/setup' | '/login' };
+export type BootRoute =
+	{ kind: 'stay' } | { kind: 'redirect'; to: '/setup' | '/login' | '/needs-link' };
+
+/**
+ * Paths that must render for a signed-out visitor once the instance is set up.
+ *
+ * `/setup` is deliberately absent: it is handled by the branch above this one, which redirects
+ * *to* `/setup` only while `!status.setup_complete` and never lets a completed instance render
+ * it again — "never a second chance to claim the instance" (see `auth.spec.ts`). Adding it here
+ * would undo that guarantee for exactly the visitor it exists to stop: a stranger who found the
+ * URL after a family already claimed the instance.
+ */
+const PUBLIC_PATHS = ['/join', '/unsubscribe', '/needs-link', '/login'] as const;
 
 export type LandingRoute = '/admin' | '/home' | '/feed' | '/';
 
@@ -20,9 +32,14 @@ export function decideBootRoute(status: AuthStatus, pathname: string): BootRoute
 		return pathname === '/setup' ? { kind: 'stay' } : { kind: 'redirect', to: '/setup' };
 	}
 
-	// Set up but signed out: the login screen is the only place to be, including when the
-	// browser is sitting on a now-stale /setup.
-	return pathname === '/login' ? { kind: 'stay' } : { kind: 'redirect', to: '/login' };
+	// Set up but signed out. A Steward belongs on /login; anybody else got here by opening a
+	// link in an email on a device whose session is gone, and a password screen is the one
+	// thing an elder must never be shown (UX-PRINCIPLES §15). /needs-link explains and names
+	// who to ask instead (§14: always a way out).
+	if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
+		return { kind: 'stay' };
+	}
+	return { kind: 'redirect', to: '/needs-link' };
 }
 
 /** The only three things about a person that decide where they land. */

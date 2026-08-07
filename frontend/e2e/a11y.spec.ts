@@ -265,3 +265,19 @@ test('the phone layout keeps its touch targets and its non-zooming type', async 
 		await journaler.dispose();
 	}
 });
+
+/**
+ * Both screens a signed-out deep link can land on, phase 7's addition to the public-paths
+ * list. Neither needs a real session or a real token: `/needs-link` renders from nothing but
+ * the help-contact fetch, and an unknown unsubscribe token still reaches the same "done" markup
+ * a real one would (`unsubscribe.py` never distinguishes the two — see its own docstring).
+ */
+test('the signed-out deep-link screens pass axe', async ({ page }) => {
+	await page.goto('/needs-link');
+	await expect(page.getByTestId('needs-link')).toBeVisible();
+	expect(await scan(page), 'needs-link').toEqual([]);
+
+	await page.goto('/unsubscribe?kind=all#not-a-real-token');
+	await expect(page.getByTestId('unsubscribe-done')).toBeVisible();
+	expect(await scan(page), 'unsubscribe (done)').toEqual([]);
+});

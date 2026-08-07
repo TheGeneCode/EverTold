@@ -1,12 +1,20 @@
 import json
 import logging
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from evertold.config import get_settings
+from evertold.db import get_session
+from evertold.jobs.digest import run_digest_tick
+from evertold.mail.worker import run_email_tick
 
 logger = logging.getLogger(__name__)
+
+DbDep = Annotated[Session, Depends(get_session)]
 
 router = APIRouter(prefix="/dev", tags=["dev"])
 
@@ -34,3 +42,26 @@ def list_mailbox(limit: int = 50) -> list[dict[str, Any]]:
         entry["file"] = path.name
         entries.append(entry)
     return entries
+
+
+class RunJobsIn(BaseModel):
+    #: Overrides the digest tick's clock. The e2e suite needs it: `run_digest_tick`'s window
+    #: ends at a fixed weekday+hour, and a spec publishing an entry and sweeping for it minutes
+    #: later — both "today" at whatever real time the suite happens to run — cannot otherwise
+    #: land inside that window without either skipping the tick ("not yet") or missing the
+    #: entry (window closed before it was published). Passing a `now` late enough in the day
+    #: sidesteps both. Real production traffic never sends this field.
+    now: datetime | None = None
+
+
+@router.post("/run-jobs")
+def run_jobs(db: DbDep, payload: RunJobsIn | None = None) -> dict[str, int]:
+    """Run the digest sweep and the email worker once, synchronously.
+
+    Exists so the e2e suite is driven by assertions rather than by sleeps. Behind the same
+    flag as the mailbox route, and equally unfit for production.
+    """
+    now = payload.now if payload is not None else None
+    queued = run_digest_tick(db, now=now)
+    sent, failed = run_email_tick(db, now=now)
+    return {"digest_queued": queued, "sent": sent, "failed": failed}

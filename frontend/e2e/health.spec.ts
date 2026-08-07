@@ -28,15 +28,18 @@ test('a signed-in steward is taken to their own screen, not the root page', asyn
 	await expect(page).toHaveURL(/\/admin$/);
 });
 
-test('a signed-out visitor is sent to sign in rather than seeing the app', async ({ browser }) => {
+test('a signed-out visitor is sent away rather than seeing the app', async ({ browser }) => {
 	const stranger = await browser.newContext();
 	const page = await stranger.newPage();
 
 	await page.goto('/');
 
 	// Either destination is correct depending on whether another spec has bootstrapped yet;
-	// what matters is that the app itself is not served to someone signed out.
-	await expect(page).toHaveURL(/\/(setup|login)$/);
+	// what matters is that the app itself is not served to someone signed out. Phase 7 changed
+	// the set-up case from `/login` to `/needs-link` — a bare, unauthenticated `/` cannot be
+	// told apart from an elder's dead-session deep link, so it gets the same kind landing
+	// (with a `/login` link for the rare visitor who actually is the Steward).
+	await expect(page).toHaveURL(/\/(setup|needs-link)$/);
 
 	await stranger.close();
 });
