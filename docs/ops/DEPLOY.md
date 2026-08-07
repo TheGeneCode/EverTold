@@ -1,0 +1,137 @@
+# Deploying Evertold
+
+This is a from-scratch, first-time deploy guide, written for someone who has never done
+this before and will not remember any of it in six months. Follow it top to bottom.
+
+## 1. What you're building
+
+Evertold runs as a single `app` container plus a `cloudflared` sidecar on the family NAS.
+Production is **tunnel-only**: the app never publishes a port to the LAN or the internet.
+The only path in is the Cloudflare Tunnel.
+
+```
+browser → Cloudflare edge → tunnel → cloudflared container → app:8000
+```
+
+`cloudflared` holds an outbound connection to Cloudflare's edge — there is nothing to port-
+forward on your router, and no inbound firewall rule to open.
+
+## 2. Prerequisites
+
+- A domain you control (any registrar).
+- A free Cloudflare account.
+- Docker and the Compose plugin installed on the NAS.
+- This repo cloned on the NAS at `/volume1/docker/evertold/repo`.
+
+## 3. Put the domain on Cloudflare DNS
+
+1. In the Cloudflare dashboard, **Add a site**, enter your domain, and pick the **Free**
+   plan.
+2. Cloudflare gives you two nameservers. Copy them.
+3. At your domain's registrar, replace the existing nameservers with those two.
+4. Wait for Cloudflare to show the site as **Active** — this can take minutes, or up to
+   24 hours depending on the registrar's DNS propagation.
+
+Cost note: Cloudflare's Free plan and the tunnel itself are $0. The only recurring cost is
+the domain registration, typically ~$10/year.
+
+## 4. Create the tunnel
+
+1. In the Cloudflare **Zero Trust** dashboard, go to **Networks → Tunnels → Create a
+   tunnel**.
+2. Choose connector type **Cloudflared**.
+3. Name it `evertold-nas`.
+4. Cloudflare shows you a connector token. **Copy it.**
+5. On the NAS, paste it into `CLOUDFLARE_TUNNEL_TOKEN` in `.env`.
+
+**This token is the entire ingress.** Anyone with it can stand up a connector that answers
+for your hostname. Never commit it — `.env` is already gitignored — and never paste it
+anywhere but the NAS's `.env` file.
+
+## 5. Route the hostname
+
+Still in the tunnel you just created, open the **Public Hostname** tab and add a route:
+
+- **Subdomain + domain**: whatever hostname you want the family to use (e.g.
+  `family.example.com`).
+- **Service type**: `HTTP`.
+- **URL**: `app:8000`.
+
+**Why `app:8000` and not `localhost:8000`**: `cloudflared` and `app` share the Docker
+Compose network, so `app` is the service's DNS name on that network. `localhost` inside the
+`cloudflared` container refers to `cloudflared` itself, which has nothing listening on
+port 8000 — this is the single most common way a fresh tunnel setup breaks.
+
+## 6. Set the rest of `.env`
+
+On the NAS, in `.env`, set:
+
+```
+EVERTOLD_PUBLIC_BASE_URL=https://<your-hostname>
+EVERTOLD_COOKIE_SECURE=1
+```
+
+`EVERTOLD_PUBLIC_BASE_URL` must match the hostname you routed in step 5, scheme included —
+claim links, QR codes, and every emailed link are built from this value. Also fill in the
+SMTP block in `.env.example` if you want outbound email (weekly digests, invites); see the
+comments there for each key.
+
+## 7. First boot
+
+From the repo root on the NAS:
+
+```bash
+just prod-up
+```
+
+Then check both containers are healthy:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+```
+
+Both `app` and `cloudflared` should show as healthy/running. Then confirm the public path
+works:
+
+```bash
+curl -fsS https://<your-hostname>/api/health
+```
+
+## 8. Verify tunnel-only
+
+From another device on the same LAN (not the NAS itself):
+
+```bash
+curl http://<nas-lan-ip>:8081/api/health
+```
+
+This **must fail** (connection refused). If it succeeds, something ran a bare
+`docker compose up` on the NAS, which auto-merges `docker-compose.override.yml` and
+publishes port 8081. Fix it with:
+
+```bash
+just prod-down && just prod-up
+```
+
+## 9. Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| Hostname returns 502 | `app` container unhealthy, or the Public Hostname service URL is wrong (should be `app:8000`) |
+| Tunnel shows "Down" in the Zero Trust dashboard | `CLOUDFLARE_TUNNEL_TOKEN` is missing, wrong, or was rotated |
+| DNS resolves but the connection times out | Hostname exists in DNS but isn't routed to this tunnel — recheck step 5 |
+| Claim links / QR codes point at `localhost` | `EVERTOLD_PUBLIC_BASE_URL` is unset or still the `.env.example` default |
+| `docker compose up` at step 7 fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN` error | Expected — `docker-compose.prod.yml` refuses to start without the token rather than crash-looping `cloudflared` |
+
+## 10. Deliberately not doing: Cloudflare Access on family paths
+
+Cloudflare Access (an extra login screen at the edge, before the app) was considered and
+rejected for the family-facing routes. A Journaler or Viewer is often an elder on a device
+they rarely touch; a second login on top of Evertold's own session breaks the "no session
+expiry, no unexpected auth prompts" invariant in `docs/UX-PRINCIPLES.md` §15. Requiring
+Access here would mean an elder locked out of their own memories by an unfamiliar login
+page they can't complete alone.
+
+Access on `/admin` only remains an option worth revisiting: the Steward is tech-comfortable
+by definition and already types a password to reach that screen, so a second gate there
+doesn't create the same failure mode.

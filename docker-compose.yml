@@ -1,8 +1,14 @@
+# Base stack: shared by dev and production.
+#
+# There is deliberately NO `ports:` here. Compose merges `ports` lists additively, so a
+# published port in this file could never be removed by an override — and production is
+# tunnel-only. The dev port lives in docker-compose.override.yml (auto-merged when you run
+# a bare `docker compose`), and production is brought up with an explicit
+#   -f docker-compose.yml -f docker-compose.prod.yml
+# which suppresses the override entirely.
 services:
   app:
     build: .
-    ports:
-      - "8081:8000"
     volumes:
       # Must stay in sync with EVERTOLD_DATA_DIR: anything the app writes outside
       # this mount lives in the container's ephemeral layer and is lost on recreate.
@@ -15,14 +21,4 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-
-  # Phase 12: Cloudflare Tunnel sidecar — uncomment and set TUNNEL_TOKEN in .env.
-  # No open ports needed; remove the app "ports" mapping when going tunnel-only.
-  # cloudflared:
-  #   image: cloudflare/cloudflared:latest
-  #   command: tunnel --no-autoupdate run
-  #   environment:
-  #     - TUNNEL_TOKEN=${TUNNEL_TOKEN}
-  #   depends_on:
-  #     - app
-  #   restart: unless-stopped
+      start_period: 30s

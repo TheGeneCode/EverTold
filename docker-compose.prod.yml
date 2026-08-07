@@ -1,0 +1,54 @@
+# Production profile for the family NAS (and, unchanged, for a VPS — see
+# docs/ops/VPS-MIGRATION.md). Bring it up with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# or `just prod-up`.
+#
+# Tunnel-only by construction: naming files with -f suppresses docker-compose.override.yml,
+# so no port is published to the LAN and the only ingress is the Cloudflare Tunnel. That is
+# what lets EVERTOLD_COOKIE_SECURE stay 1 — there is no plain-http path an elder can land on.
+services:
+  app:
+    # Docker's default json-file driver grows without bound; on a NAS that is how a disk
+    # fills up months later. The app's own rotating file log (phase 3) is separate and
+    # lives on the data volume.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    deploy:
+      resources:
+        limits:
+          # Sized for a 4 GB NAS shared with other services. uvicorn + APScheduler +
+          # SQLite at family scale sits well under 300 MB; the headroom is for an export
+          # or import archive being built in memory.
+          memory: 1g
+          cpus: "1.5"
+        reservations:
+          memory: 256m
+
+  cloudflared:
+    image: cloudflare/cloudflared:2025.11.1
+    # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never
+    # swap the ingress out from under a working tunnel. Bump deliberately, see
+    # docs/ops/UPDATE.md.
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      app:
+        # Wait for the app's healthcheck, not just its start: cloudflared marks the tunnel
+        # healthy the moment it connects, so starting it against an app still running
+        # migrations advertises a hostname that 502s.
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: "0.25"

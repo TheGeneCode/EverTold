@@ -8,6 +8,10 @@ cleanup() { docker compose down --remove-orphans; }
 trap cleanup EXIT
 
 cp -n .env.example .env 2>/dev/null || true
+
+# Deliberately the bare (dev) invocation — auto-merges docker-compose.override.yml so the
+# published port below is reachable. Production is tunnel-only and is verified instead by
+# scripts/restore-drill.sh and the runbooks in docs/ops/.
 docker compose build
 docker compose up -d
 

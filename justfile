@@ -114,5 +114,29 @@ test-e2e: build-web
 smoke:
     bash scripts/compose-smoke.sh
 
+# Bring up the production stack (app + cloudflared, tunnel-only). The explicit -f pair
+# suppresses docker-compose.override.yml, which is what keeps port 8081 off the LAN.
+prod-up:
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+# Rebuild and restart the production stack. This is what scripts/nas-update.sh runs.
+prod-rebuild:
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+
+# Tail the production stack's logs.
+prod-logs:
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f --tail 100
+
+# Stop the production stack. Does not touch ./data.
+prod-down:
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml down
+
+# Validate that both compose profiles parse and resolve (catches a bad override or a
+# missing required env var before it reaches the NAS). Not part of `check` — the Windows
+# dev box has Docker but `check` must stay runnable without it.
+compose-check:
+    docker compose config -q
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+
 # Pre-commit gate (extended in later phases)
 check: lint-api test-api lint-web test-web test-e2e
