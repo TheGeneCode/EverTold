@@ -23,6 +23,8 @@ from evertold.api.schemas import (
     AudienceCreate,
     AudienceOut,
     AudiencePatch,
+    BackupStatusOut,
+    BackupTargetOut,
     CadenceUpdate,
     DefaultAudienceUpdate,
     DeviceOut,
@@ -62,6 +64,7 @@ from evertold.mail.producers import enqueue_link_delivery
 from evertold.mail.transport import get_transport
 from evertold.models import EmailJob, EmailJobStatus, Grant, Journal, LinkPurpose, LinkToken, Person
 from evertold.models.base import utcnow
+from evertold.ops import backup_status as backup_status_service
 from evertold.people import service
 from evertold.prompts import service as prompts_service
 
@@ -364,6 +367,32 @@ def email_status(db: DbDep) -> EmailStatusOut:
         pending=pending,
         dead=dead,
         sent_last_7_days=sent_last_7_days,
+    )
+
+
+@router.get("/backups/status")
+def backup_status() -> BackupStatusOut:
+    """How the two backup layers are doing, per the sidecars' status files.
+
+    No database access at all — this reads files on the data volume, which is exactly what
+    makes it still answerable when the database is the thing that is broken.
+    """
+    statuses = backup_status_service.read_all()
+    return BackupStatusOut(
+        targets=[
+            BackupTargetOut(
+                target=s.target,
+                staleness=str(s.staleness),
+                ok=s.ok,
+                finished_at=s.finished_at,
+                age_seconds=s.age_seconds,
+                threshold_seconds=s.threshold_seconds,
+                repository=s.repository,
+                error=s.error,
+            )
+            for s in statuses
+        ],
+        overall=str(backup_status_service.overall(statuses)),
     )
 
 

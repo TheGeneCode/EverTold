@@ -41,6 +41,13 @@
 		>
 			{strings.admin.navEmail}
 		</a>
+		<a
+			class="flex min-h-touch items-center underline"
+			href={resolve('/admin/backups')}
+			data-testid="nav-backups"
+		>
+			{strings.admin.navBackups}
+		</a>
 		<button
 			class="ml-auto min-h-touch rounded-xl border border-neutral-400 px-4"
 			onclick={signOut}

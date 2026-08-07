@@ -410,3 +410,53 @@ def test_per_minute_rate_limit_defaults(monkeypatch: pytest.MonkeyPatch) -> None
 
     assert settings.sync_attempts_per_minute == 120
     assert settings.search_attempts_per_minute == 60
+
+
+# --- ops-backups-deploy phase 5: backup staleness threshold bounds -----------------------
+# Like the digest/rate-limit fields above, `backup_status.py`'s two thresholds declare
+# `ge`/`le` in config.py but had no test pinning the edge or the off-by-one.
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var", "bad_value"),
+    [
+        ("backup_litestream_stale_minutes", "EVERTOLD_BACKUP_LITESTREAM_STALE_MINUTES", "4"),
+        ("backup_litestream_stale_minutes", "EVERTOLD_BACKUP_LITESTREAM_STALE_MINUTES", "10081"),
+        ("backup_restic_stale_hours", "EVERTOLD_BACKUP_RESTIC_STALE_HOURS", "0"),
+        ("backup_restic_stale_hours", "EVERTOLD_BACKUP_RESTIC_STALE_HOURS", "721"),
+    ],
+)
+def test_backup_staleness_thresholds_are_bounded(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, bad_value: str
+) -> None:
+    monkeypatch.setenv(env_var, bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var", "good_value"),
+    [
+        ("backup_litestream_stale_minutes", "EVERTOLD_BACKUP_LITESTREAM_STALE_MINUTES", "5"),
+        ("backup_litestream_stale_minutes", "EVERTOLD_BACKUP_LITESTREAM_STALE_MINUTES", "10080"),
+        ("backup_restic_stale_hours", "EVERTOLD_BACKUP_RESTIC_STALE_HOURS", "1"),
+        ("backup_restic_stale_hours", "EVERTOLD_BACKUP_RESTIC_STALE_HOURS", "720"),
+    ],
+)
+def test_backup_staleness_thresholds_accept_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, good_value: str
+) -> None:
+    monkeypatch.setenv(env_var, good_value)
+
+    assert getattr(Settings(), field) == int(good_value)
+
+
+def test_backup_staleness_threshold_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_BACKUP_LITESTREAM_STALE_MINUTES", raising=False)
+    monkeypatch.delenv("EVERTOLD_BACKUP_RESTIC_STALE_HOURS", raising=False)
+
+    settings = Settings()
+
+    assert settings.backup_litestream_stale_minutes == 60
+    assert settings.backup_restic_stale_hours == 36

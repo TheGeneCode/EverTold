@@ -1,5 +1,20 @@
 # Plan: Ops, backups & NAS deployment — Phase 7: Restore drill, uptime ping & the real run
 
+## Notes for future plans (from Phase 5)
+
+- `evertold.ops.backup_status.status_dir()` resolves `data_dir / "backup-status"` relative to
+  the process's `EVERTOLD_DATA_DIR` (default `Path("data")`, i.e. relative to CWD). `just demo`
+  runs the API with CWD `backend/`, so bare-metal manual testing needs status files at
+  `backend/data/backup-status/{litestream,restic}.json`, **not** repo-root `data/backup-status/`
+  — the latter is silently ignored (reads as `missing`, no error). Confirmed by hand while
+  smoke-testing phase 5's screen; worth remembering before any manual restore-drill run that
+  seeds status files outside a container.
+- The Steward's screen's severity ordering (`missing` > `stale` > `late` > `fresh`) is
+  duplicated in two places with no shared source of truth: `backend/src/evertold/ops/
+  backup_status.py`'s `_SEVERITY` and `frontend/src/lib/admin/backupHealth.ts`'s `SEVERITY`.
+  If this phase's manifest/verify work ever introduces a third notion of "how bad is this",
+  keep it consistent with those two rather than inventing a fourth ordering.
+
 ## Phase Context
 
 Phase 7 of 7. Phase 4 produces backups, phase 5 reports on them, phase 6 gates migrations —

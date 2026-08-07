@@ -223,6 +223,25 @@ class EmailStatusOut(BaseModel):
     sent_last_7_days: int
 
 
+class BackupTargetOut(BaseModel):
+    target: str
+    # "fresh" | "late" | "stale" | "missing". The screen leads with the worst of these.
+    staleness: str
+    ok: bool
+    finished_at: datetime | None
+    age_seconds: int | None
+    threshold_seconds: int
+    repository: str | None
+    error: str | None
+
+
+class BackupStatusOut(BaseModel):
+    # Always both targets, even when a status file is absent: a missing target is the most
+    # important thing on this screen, and omitting it would render a reassuring blank.
+    targets: list[BackupTargetOut]
+    overall: str
+
+
 class AdminContactPatch(BaseModel):
     """The Steward's version of `MePatch` + `NotificationPrefsPatch`, set-only.
 

@@ -124,6 +124,15 @@ class Settings(BaseSettings):
     # a late catch-up.
     digest_tick_minutes: int = Field(default=60, ge=1, le=1440)
 
+    # --- Backups ---------------------------------------------------------------
+    # How old the Litestream replica may get before the Steward's screen calls it late.
+    # The poller runs every 15 minutes, so 60 tolerates three missed polls without noise.
+    backup_litestream_stale_minutes: int = Field(default=60, ge=5, le=10_080)
+    # The nightly restic snapshot runs at 03:15. 36 hours tolerates exactly one missed night
+    # (a desktop left asleep) before warning, and no more — two missed nights is a real
+    # problem and must not read as normal.
+    backup_restic_stale_hours: int = Field(default=36, ge=1, le=720)
+
     # --- Logging ---------------------------------------------------------------
     # A typo'd level must fail at boot, not silently disable logging — see the validator
     # below, matching the instance_timezone validator's posture.
