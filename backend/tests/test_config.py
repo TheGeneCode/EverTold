@@ -180,6 +180,26 @@ def test_bad_instance_timezone_is_refused_at_boot(monkeypatch: pytest.MonkeyPatc
         Settings()
 
 
+def test_log_level_defaults_to_info(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_LOG_LEVEL", raising=False)
+
+    assert Settings().log_level == "INFO"
+
+
+def test_invalid_log_level_is_refused_at_boot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A typo'd level must fail at boot, not silently disable logging."""
+    monkeypatch.setenv("EVERTOLD_LOG_LEVEL", "verbose")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_log_level_is_case_insensitive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVERTOLD_LOG_LEVEL", "debug")
+
+    assert Settings().log_level == "DEBUG"
+
+
 @pytest.mark.parametrize(
     ("field", "env_var", "bad_value"),
     [
@@ -297,3 +317,96 @@ def test_trusted_proxy_and_csp_report_only_default_off(monkeypatch: pytest.Monke
 
     assert settings.trusted_proxy is False
     assert settings.csp_report_only is False
+
+
+# --- ops-backups-deploy phase 3: log_level and per-minute rate-limit bounds --------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [" INFO ", "", "WARN"],
+    ids=["whitespace-padded", "empty-string", "valid-looking-but-wrong-name"],
+)
+def test_log_level_rejects_near_miss_strings(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    """Equivalence-partition near-misses: none of these are silently accepted, coerced, or
+    left to fall through to a default — each must fail loudly at boot, same as `verbose`."""
+    monkeypatch.setenv("EVERTOLD_LOG_LEVEL", raw)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_log_level_mixed_case_is_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVERTOLD_LOG_LEVEL", "WaRnInG")
+
+    assert Settings().log_level == "WARNING"
+
+
+@pytest.mark.parametrize("bad_value", [None, 123], ids=["none", "non-string-type"])
+def test_log_level_rejects_non_string_types(bad_value: object) -> None:
+    """Env vars are always strings, so these can only be reached via direct construction —
+    still worth pinning, since `field_validator` calls `.upper()` unconditionally and would
+    raise `AttributeError` instead of `ValidationError` if pydantic's own type check ever
+    stopped running first."""
+    with pytest.raises(ValidationError):
+        Settings(log_level=bad_value)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var"),
+    [
+        ("sync_attempts_per_minute", "EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE"),
+        ("search_attempts_per_minute", "EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE"),
+    ],
+)
+@pytest.mark.parametrize("bad_value", ["9", "10001"], ids=["one-below-floor", "one-above-ceiling"])
+def test_per_minute_rate_limits_are_bounded(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, bad_value: str
+) -> None:
+    monkeypatch.setenv(env_var, bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var"),
+    [
+        ("sync_attempts_per_minute", "EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE"),
+        ("search_attempts_per_minute", "EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE"),
+    ],
+)
+@pytest.mark.parametrize("good_value", ["10", "120", "10000"], ids=["floor", "nominal", "ceiling"])
+def test_per_minute_rate_limits_accept_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, good_value: str
+) -> None:
+    monkeypatch.setenv(env_var, good_value)
+
+    assert getattr(Settings(), field) == int(good_value)
+
+
+@pytest.mark.parametrize(
+    ("field", "env_var"),
+    [
+        ("sync_attempts_per_minute", "EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE"),
+        ("search_attempts_per_minute", "EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE"),
+    ],
+)
+@pytest.mark.parametrize("bad_value", ["abc", "10.5"], ids=["non-numeric", "float-string"])
+def test_per_minute_rate_limits_reject_non_integer_strings(
+    monkeypatch: pytest.MonkeyPatch, field: str, env_var: str, bad_value: str
+) -> None:
+    monkeypatch.setenv(env_var, bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_per_minute_rate_limit_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE", raising=False)
+    monkeypatch.delenv("EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE", raising=False)
+
+    settings = Settings()
+
+    assert settings.sync_attempts_per_minute == 120
+    assert settings.search_attempts_per_minute == 60

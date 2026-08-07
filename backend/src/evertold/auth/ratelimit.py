@@ -105,3 +105,17 @@ def client_ip(request: Request) -> str:
 def client_bucket(request: Request, prefix: str) -> str:
     """A per-client bucket key. See `client_ip` for how the address is resolved."""
     return f"{prefix}:{client_ip(request)}"
+
+
+def session_bucket(request: Request, prefix: str, *, session_id: str | None) -> str:
+    """A per-device-session bucket, falling back to the client address.
+
+    Used for authenticated, high-frequency routes (sync, search): a family sharing one home
+    address would otherwise share one bucket and throttle itself, while a device that has
+    genuinely gone haywire would be indistinguishable from its siblings. The address
+    fallback exists so an unauthenticated caller can never escape the limit merely by
+    omitting a session.
+    """
+    if session_id:
+        return f"{prefix}:session:{session_id}"
+    return f"{prefix}:addr:{client_ip(request)}"

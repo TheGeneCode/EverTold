@@ -72,6 +72,61 @@ streams in — a chunked request declares no `Content-Length` at all, so only th
 check catches it. A caller over the limit gets `413` with plain-language copy; a malformed
 `Content-Length` gets `400`.
 
+## Rate limits
+
+| Route group | Limit | Window | Bucket key | Setting |
+|---|---|---|---|---|
+| Login | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address | `login_attempts_per_hour` |
+| Bootstrap/claim | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address | `claim_attempts_per_hour` |
+| Unsubscribe | `EVERTOLD_UNSUBSCRIBE_ATTEMPTS_PER_HOUR` (default 30) | 1 hour | Client address | `unsubscribe_attempts_per_hour` |
+| Sync (`/api/sync/pull`, `/api/sync/push`) | `EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE` (default 120) | 1 minute | Device session, falling back to client address | `sync_attempts_per_minute` |
+| Search (`/api/search`) | `EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE` (default 60) | 1 minute | Device session, falling back to client address | `search_attempts_per_minute` |
+
+Sync and search bucket by device-session id rather than address: both routes are already
+authenticated, so a stable per-caller identity exists, and bucketing by address would let one
+household behind a single NAT throttle itself. The address fallback only ever applies to an
+unauthenticated caller and exists so omitting a session can never be used to bypass the limit.
+All limits are generous — the point is a ceiling on abuse, not a quota a normal device could
+hit through ordinary use.
+
+## Logging
+
+`backend/src/evertold/logging_config.py` installs one `dictConfig` for the whole process,
+first thing in `create_app()`, via `EVERTOLD_LOG_LEVEL` (default `INFO`; an unrecognised value
+fails at boot rather than silently disabling logging).
+
+- **What is redacted.** A `RedactingFilter` runs on every handler and rewrites any
+  `token=`/`secret=`/`password=`/`authorization=`-shaped substring (whichever quoting style
+  produced it) to `[redacted]`, in any log message from any logger.
+- **Access-log query strings are dropped wholesale.** Rather than pattern-matching secrets out
+  of `uvicorn.access` records, the filter strips the entire query string from the logged
+  request line (`/join?token=abc123` becomes `/join?[redacted]`). This was a deliberate choice
+  over redacting just the token: the only query strings this app ever uses are the claim/
+  invite/unsubscribe token links and search terms, and neither belongs in a log file — a
+  redaction regex that misses a parameter name added next year fails silently, whereas
+  dropping the whole query cannot.
+- **Two log sinks.** The Docker json-file driver (`docker-compose.prod.yml`,
+  `logging.options.max-size`) is what `docker compose logs` shows and rotates independently of
+  the app; `data/logs/evertold.log` is a `RotatingFileHandler` (10 MiB × 5 backups) that
+  survives a container recreate since it lives on the data volume.
+- Entry bodies are never logged by any code path — nothing in the app has a reason to log a
+  family's memories, and the redaction filter exists only to catch tokens, not content.
+
+## Accepted advisories
+
+| Advisory | Package | Why it's accepted | Reviewed |
+|---|---|---|---|
+| `GHSA-pxg6-pf52-xh8x` | `cookie` (transitive via `@sveltejs/kit` → `@sveltejs/adapter-static`) | Low severity; `@sveltejs/kit` is a `devDependency` (`frontend/package.json`) — build-time only, since `adapter-static` ships a static SPA with no SvelteKit server at runtime, so the affected `cookie` parsing/serialization code never executes in the deployed app. The only fix path is `npm audit fix --force`, which downgrades `@sveltejs/kit` to `0.0.30` (pre-1.0) — not a real fix. Re-check on the next routine `@sveltejs/kit` bump. | 2026-08-07 |
+
+## What is deliberately not done
+
+- No WAF or fail2ban-style IP banning — the in-process rate limiter is the only defense against
+  abusive traffic volume.
+- No Cloudflare Access (SSO/identity gate) on family-facing paths — the claim/invite/login flow
+  is the app's own auth boundary.
+- No per-entry encryption at rest — the disk (and the restic backup repository) are the trust
+  boundary, matching a self-hosted single-family NAS deployment.
+
 ## Debugging a CSP violation
 
 1. Set `EVERTOLD_CSP_REPORT_ONLY=1` and redeploy. The backend header becomes

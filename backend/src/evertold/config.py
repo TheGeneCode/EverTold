@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     login_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     claim_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
+    # Sync is called on every reconnect by every device, so this is a ceiling on abuse, not a
+    # quota: a normal phone coming back online makes a handful of calls, and an elder's
+    # offline draft flushing after a week makes a few more. Per device session, not per
+    # address — a whole household behind one NAT must never throttle itself.
+    sync_attempts_per_minute: int = Field(default=120, ge=10, le=10_000)
+    # Search runs an FTS5 query per call. Generous enough that type-ahead would survive it,
+    # tight enough that a scripted crawl of the index does not.
+    search_attempts_per_minute: int = Field(default=60, ge=10, le=10_000)
     # Whether an upstream proxy's client-IP header may be believed. OFF by default: trusting
     # a forwarded header on a directly-reachable app lets any caller forge an address and
     # walk straight past the login and claim rate limits. Turn on only when the ONLY route
@@ -116,6 +124,11 @@ class Settings(BaseSettings):
     # a late catch-up.
     digest_tick_minutes: int = Field(default=60, ge=1, le=1440)
 
+    # --- Logging ---------------------------------------------------------------
+    # A typo'd level must fail at boot, not silently disable logging — see the validator
+    # below, matching the instance_timezone validator's posture.
+    log_level: str = "INFO"
+
     @property
     def dev_mailbox_dir(self) -> Path:
         return self.data_dir / "dev-mail"
@@ -158,6 +171,15 @@ class Settings(BaseSettings):
         except ZoneInfoNotFoundError as exc:
             raise ValueError("EVERTOLD_INSTANCE_TIMEZONE is not a known timezone name.") from exc
         return value
+
+    @field_validator("log_level")
+    @classmethod
+    def _log_level_must_be_known(cls, value: str) -> str:
+        """A typo'd level must fail at boot, not silently disable logging."""
+        valid = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        if value.upper() not in valid:
+            raise ValueError(f"EVERTOLD_LOG_LEVEL must be one of {sorted(valid)}.")
+        return value.upper()
 
     @property
     def database_url(self) -> str:

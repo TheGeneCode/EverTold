@@ -138,5 +138,18 @@ compose-check:
     docker compose config -q
     docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
 
+# Dependency vulnerability audit, both stacks. Advisory-database-backed, so it needs network
+# access and its result can change without any code changing — which is the point.
+#
+# pip-audit has no way to audit an environment that contains a local editable install: even
+# with --skip-editable, --strict still treats the skip itself as fatal (pypa/pip-audit#763),
+# and evertold-backend is always installed editable under uv. So this audits a requirements
+# list exported from uv.lock instead of the live environment, with the `-e .` self-reference
+# stripped — real dependencies only, --strict still means what it says.
+audit:
+    cd backend && uv export --format requirements.txt --no-hashes 2>/dev/null | grep -v '^-e \.$' > /tmp/evertold-pip-audit-reqs.txt
+    cd backend && uv run pip-audit --strict -r /tmp/evertold-pip-audit-reqs.txt --progress-spinner off; status=$?; rm -f /tmp/evertold-pip-audit-reqs.txt; exit $status
+    cd frontend && npm audit --audit-level=high
+
 # Pre-commit gate (extended in later phases)
-check: lint-api test-api lint-web test-web test-e2e
+check: lint-api test-api lint-web test-web test-e2e audit

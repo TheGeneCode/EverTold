@@ -24,6 +24,7 @@ from evertold.journals.service import (
     InvalidShareTargetError,
     NotFoundError,
 )
+from evertold.logging_config import configure_logging
 from evertold.mail.worker import run_email_tick
 from evertold.middleware.body_limit import BodyLimitMiddleware
 from evertold.middleware.security_headers import SecurityHeadersMiddleware
@@ -220,6 +221,10 @@ def _spa_response(static_dir: Path, requested: str) -> FileResponse:
 
 
 def create_app() -> FastAPI:
+    settings = get_settings()
+    # First thing in the process: everything below this line logs, and a handler installed
+    # afterwards would miss the startup records that matter most when a boot goes wrong.
+    configure_logging(settings.data_dir, level=settings.log_level)
     app = FastAPI(title="Evertold", version=__version__, lifespan=_lifespan)
     # `add_middleware` inserts at the front of Starlette's list, so the LAST call here ends
     # up OUTERMOST. BodyLimitMiddleware must be added first (innermost) for two reasons: (1)
@@ -237,7 +242,6 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     _register_error_handlers(app)
 
-    settings = get_settings()
     if settings.dev_mailbox_api:
         # Dev-only and off by default: this route exposes every emailed link in plaintext.
         # Mounted here (per app instance) rather than at api/__init__.py import time, since

@@ -1,8 +1,10 @@
 """Sync endpoints. Thin wiring: parse, call the sync service, serialize."""
 
+import logging
+from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from evertold.api.schemas import (
@@ -17,18 +19,37 @@ from evertold.api.schemas import (
     TombstoneOut,
 )
 from evertold.auth.deps import CurrentPersonDep
+from evertold.auth.ratelimit import RateLimit, limiter, session_bucket
+from evertold.config import get_settings
 from evertold.db import get_session
 from evertold.sync import service as sync_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sync")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
+_TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a moment and try again."
+
+
+def _enforce_sync_rate_limit(request: Request, current: CurrentPersonDep) -> None:
+    limit = RateLimit(
+        max_attempts=get_settings().sync_attempts_per_minute, window=timedelta(minutes=1)
+    )
+    bucket = session_bucket(request, "sync", session_id=current.session.id)
+    if not limiter.check(bucket, limit):
+        logger.warning("Rate-limited a sync call")
+        raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
+
 
 # POST, not GET: the cursor is request state rather than an addressable resource, and a GET
 # would be eligible for caching by the phase-4 service worker's API rule.
 @router.post("/pull")
-def pull(payload: SyncPullIn, current: CurrentPersonDep, db: SessionDep) -> SyncPullOut:
+def pull(
+    payload: SyncPullIn, request: Request, current: CurrentPersonDep, db: SessionDep
+) -> SyncPullOut:
+    _enforce_sync_rate_limit(request, current)
     page = sync_service.pull(db, current.person.id, cursor=payload.cursor, limit=payload.limit)
     return SyncPullOut(
         entries=[EntryOut.model_validate(entry) for entry in page.entries],
@@ -43,7 +64,10 @@ def pull(payload: SyncPullIn, current: CurrentPersonDep, db: SessionDep) -> Sync
 
 
 @router.post("/push")
-def push(payload: SyncPushIn, current: CurrentPersonDep, db: SessionDep) -> SyncPushOut:
+def push(
+    payload: SyncPushIn, request: Request, current: CurrentPersonDep, db: SessionDep
+) -> SyncPushOut:
+    _enforce_sync_rate_limit(request, current)
     outcomes = sync_service.push(db, current.person.id, current.session.id, payload.ops)
     return SyncPushOut(
         results=[

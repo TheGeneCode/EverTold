@@ -158,6 +158,27 @@ describe('sync engine', () => {
 		expect((await db.outbox.toArray())[0].claimed_at).toBeNull();
 	});
 
+	it('a 429 keeps the op queued and retries, without reporting offline', async () => {
+		const opId = await queueUpdate();
+		push.mockRejectedValueOnce(new ApiError(429, 'Too many attempts.'));
+		push.mockResolvedValue({ results: [result(opId, { entry: makeEntry() })] });
+
+		await engine.syncNow();
+
+		// A real HTTP failure is not an offline condition (UX-PRINCIPLES §13) — the outbox
+		// must still hold the draft and retry it, exactly as the elder's unsynced-draft
+		// invariant requires.
+		expect(await pendingCount(db)).toBe(1);
+		expect(engine.state()).toBe('idle');
+		expect((await db.outbox.toArray())[0].attempts).toBe(1);
+		expect((await db.outbox.toArray())[0].claimed_at).toBeNull();
+
+		clock = 5_000;
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(0);
+	});
+
 	it('retry after failure succeeds and clears state', async () => {
 		const opId = await queueUpdate();
 		push.mockRejectedValueOnce(new ApiError(0, 'offline'));

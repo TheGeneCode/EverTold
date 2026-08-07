@@ -8,15 +8,21 @@ Viewer searching what they were shown run the identical query, differing only in
 different guard is how a guard eventually gets copied from the wrong neighbour.
 """
 
+import logging
+from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from evertold.api.schemas import SearchOut
 from evertold.auth.deps import CurrentPersonDep
+from evertold.auth.ratelimit import RateLimit, limiter, session_bucket
+from evertold.config import get_settings
 from evertold.db import get_session
 from evertold.search import service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -26,9 +32,12 @@ DbDep = Annotated[Session, Depends(get_session)]
 #: oversized body is rejected at the boundary, before it becomes 12 LIKE patterns.
 MAX_QUERY_LEN = 200
 
+_TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a moment and try again."
+
 
 @router.get("/search")
 def search(
+    request: Request,
     current: CurrentPersonDep,
     db: DbDep,
     q: Annotated[str, Query(max_length=MAX_QUERY_LEN)] = "",
@@ -42,4 +51,11 @@ def search(
     An empty or punctuation-only `q` returns empty groups, not every entry. There is no
     "browse everything" mode hiding behind the search box.
     """
+    limit = RateLimit(
+        max_attempts=get_settings().search_attempts_per_minute, window=timedelta(minutes=1)
+    )
+    bucket = session_bucket(request, "search", session_id=current.session.id)
+    if not limiter.check(bucket, limit):
+        logger.warning("Rate-limited a search call")
+        raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
     return SearchOut.from_results(service.search(db, current.person.id, q))

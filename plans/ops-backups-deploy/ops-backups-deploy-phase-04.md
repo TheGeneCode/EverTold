@@ -1,5 +1,27 @@
 # Plan: Ops, backups & NAS deployment — Phase 4: Backup engines (Litestream + restic)
 
+## Notes for future plans (from Phase 3)
+
+- `backend/src/evertold/logging_config.py`'s `RedactingFilter` is wired into every Python
+  logger via `configure_logging()` in `main.py::create_app()`. If this phase adds a Python
+  module that logs anything about the restic/Litestream setup (a repository password, a B2
+  key, a `rest-server` credential), it goes through the same filter for free — but the
+  filter only recognizes `token`/`secret`/`password`/`authorization` as key names (see
+  `_QUOTED_TOKEN_PATTERN`/`_BARE_TOKEN_PATTERN`/`_BEARER_TOKEN_PATTERN`), so a differently-
+  named credential (`repo_key`, `b2_account_id`, etc.) would **not** be redacted — log it
+  under one of the recognized names, or extend the pattern's alternation, don't assume the
+  filter catches everything credential-shaped.
+- Any new authenticated, high-frequency route added elsewhere should bucket rate limits by
+  `session_bucket(request, prefix, session_id=current.session.id)`
+  (`backend/src/evertold/auth/ratelimit.py`), not by address — the household-behind-one-NAT
+  problem `client_bucket` has is why `/api/sync/*` and `/api/search` moved off it in phase 3.
+  Not directly relevant to backup sidecars (they aren't HTTP routes), but relevant if this
+  phase adds a status-polling endpoint the SPA calls frequently.
+- New environment variables belong in `.env.example` **with the comment on the line above the
+  key, never inline** (dotenv parsers treat `# ...` after `=` as part of the value) — see the
+  phase-3 additions (`EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE`, `EVERTOLD_LOG_LEVEL`, etc.) for the
+  established style, and add a matching row to `README.md`'s Configuration table.
+
 ## Phase Context
 
 Phase 4 of 7. Phase 1 established the production compose profile the sidecars attach to.

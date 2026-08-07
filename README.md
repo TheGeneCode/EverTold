@@ -155,6 +155,9 @@ introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` fo
 | `EVERTOLD_LINK_TOKEN_TTL_DAYS` | optional | `14` | How long an unused claim or invite link stays valid. |
 | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` | optional | `10` | Fixed-window limit on login and bootstrap attempts per client address. Counters are in-process and reset on restart. |
 | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for redeeming claim links. |
+| `EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE` | optional | `120` | Fixed-window limit on `/api/sync/pull` and `/api/sync/push`, bucketed per device session (falling back to client address when unauthenticated) rather than per address — a whole household behind one NAT must never throttle itself. |
+| `EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE` | optional | `60` | The same per-session limit for `/api/search`. |
+| `EVERTOLD_LOG_LEVEL` | optional | `INFO` | One of `DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`. An unrecognised value is refused at boot. Every log line is redacted for tokens/secrets/passwords and access-log query strings are dropped wholesale — see `docs/ops/SECURITY.md`. |
 | `EVERTOLD_CADENCE_ENABLED` | optional | `1` | Runs the APScheduler job that surfaces "Today's question" on each journal's own schedule. Set to `0` to disable the background thread entirely; on-demand "give me a question" keeps working either way. The test suite forces it off. |
 | `EVERTOLD_CADENCE_TICK_MINUTES` | optional | `15` | How often that job wakes up (1–1440). It is a sweep, not an alarm clock: each wake checks every journal against its own cadence and timezone, so this only bounds how late a question can be. |
 | `EVERTOLD_MAIL_ENABLED` | optional | `1` | Master switch for all outbound email. `0` means nothing is ever enqueued or sent; every screen and flow still works. The test suite forces it off. |
