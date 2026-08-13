@@ -59,7 +59,11 @@ export default defineConfig({
 				test: {
 					name: 'server',
 					environment: 'node',
-					include: ['src/**/*.{test,spec}.{js,ts}'],
+					// `e2e/*.test.ts` (not `.spec.ts`, which is Playwright's own suffix in that
+					// directory) is for pure-function unit tests of e2e helpers themselves — e.g.
+					// screens.ts's SCREENS/ELDER_SCREENS data invariants. Top-level only: e2e/ has
+					// no subdirectories, so nothing else can collide with the pattern.
+					include: ['src/**/*.{test,spec}.{js,ts}', 'e2e/*.test.ts'],
 					exclude: [
 						'src/**/*.svelte.{test,spec}.{js,ts}',
 						'src/lib/sync/**',

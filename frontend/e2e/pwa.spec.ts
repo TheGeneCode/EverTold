@@ -1,5 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, scan, test } from './fixtures';
 import { signInAsSteward } from './steward';
 import { strings } from '../src/lib/strings';
 
@@ -83,13 +82,5 @@ test('the install guide passes the axe sweep', async ({ page }) => {
 	await page.getByTestId('nav-install').click();
 	await expect(page.getByTestId('install-guide')).toBeVisible();
 
-	const results = await new AxeBuilder({ page })
-		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-		.analyze();
-
-	expect(
-		results.violations
-			.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
-			.map((violation) => violation.id)
-	).toEqual([]);
+	expect(await scan(page), 'install guide').toEqual([]);
 });

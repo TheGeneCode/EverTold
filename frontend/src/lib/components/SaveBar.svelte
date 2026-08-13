@@ -92,6 +92,7 @@
 			onclick={save}
 			disabled={saving}
 			data-testid="entry-save"
+			data-primary
 		>
 			{saving ? strings.publish.saving : strings.publish.save}
 		</button>

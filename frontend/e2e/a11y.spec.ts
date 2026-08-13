@@ -1,31 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
 import { signInAsNewJournaler, writeBody } from './journaler';
+import { expect, scan, test } from './fixtures';
 import { createJournaler, signInAsSteward, uniqueName } from './steward';
 import { aFamily, answerPileQuestion, reloadUntil } from './viewer';
 import { strings } from '../src/lib/strings';
-
-/**
- * UX-PRINCIPLES §21: the core screens pass axe, and a regression fails the suite.
- *
- * Filtered to serious and critical impact deliberately. Asserting zero violations at every
- * impact level makes the gate noisy enough that people start switching it off; serious and
- * critical is the band where an elder genuinely cannot use the screen.
- */
-async function scan(page: Page): Promise<string[]> {
-	const results = await new AxeBuilder({ page })
-		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-		.analyze();
-
-	return results.violations
-		.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
-		.map(
-			(violation) =>
-				`${violation.id} (${violation.impact}): ${violation.nodes
-					.map((node) => node.target.join(' '))
-					.join(', ')}`
-		);
-}
 
 // One Journaler for every screen state: creating ten would spend ten claim links and ten
 // sign-ins from the shared rate-limit bucket to prove the same thing.
@@ -228,42 +205,6 @@ test('the steward facts panel passes axe', async ({ page }) => {
 	await page.getByTestId('admin-fact-remove').click();
 	await expect(page.getByTestId('admin-fact-remove-confirm')).toBeVisible();
 	expect(await scan(page), 'admin facts (remove confirm)').toEqual([]);
-});
-
-/**
- * The two mechanical rules axe cannot check, asserted where they actually bite: a real phone
- * viewport. Both are elder-first invariants rather than WCAG rules, which is why they live
- * here rather than in the sweep above.
- */
-test('the phone layout keeps its touch targets and its non-zooming type', async ({
-	browser,
-	page
-}) => {
-	test.skip(test.info().project.name !== 'mobile-iphone', 'iPhone viewport only');
-
-	const journaler = await signInAsNewJournaler(browser, page, 'Touch');
-	try {
-		const app = journaler.page;
-
-		// UX-PRINCIPLES §4: every bottom tab is a full-size target.
-		const tabs = app.locator('[data-testid^="tab-"]');
-		await expect(tabs).toHaveCount(4);
-		for (const tab of await tabs.all()) {
-			const box = await tab.boundingBox();
-			expect(box, 'every tab must be laid out').not.toBeNull();
-			expect(box!.height).toBeGreaterThanOrEqual(48);
-		}
-
-		// Below 16px iOS Safari zooms the viewport when the field takes focus, and the writer
-		// loses their place mid-sentence.
-		await app.getByTestId('tab-write').click();
-		const fontSize = await app
-			.getByTestId('entry-body')
-			.evaluate((element) => getComputedStyle(element).fontSize);
-		expect(Number.parseFloat(fontSize)).toBeGreaterThanOrEqual(16);
-	} finally {
-		await journaler.dispose();
-	}
 });
 
 /**

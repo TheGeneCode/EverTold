@@ -135,7 +135,7 @@
 
 <svelte:head><title>{strings.titles.adminImport}</title></svelte:head>
 
-<main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
+<main class="mx-auto flex max-w-3xl flex-col gap-8 p-6" data-testid="admin-import">
 	<h1 class="text-2xl font-semibold">{strings.importArchive.title}</h1>
 	<p class="text-neutral-700">{strings.importArchive.intro}</p>
 

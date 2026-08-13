@@ -110,6 +110,12 @@ serve-prod: build-web
 test-e2e: build-web
     cd frontend && npx playwright test
 
+# The device matrix: ux-rules + a11y across iPad, Android, a small laptop, and a 200%
+# font-scale pass on both phones. Separate from `test-e2e` because these projects run the
+# audit specs only — see the testMatch note in playwright.config.ts.
+test-matrix: build-web
+    cd frontend && npx playwright test --project=iphone-200pct --project=android-pixel --project=android-pixel-200pct --project=ipad --project=laptop-small
+
 # Compose smoke test (requires Docker; runs on the NAS, not the Windows dev box)
 smoke:
     bash scripts/compose-smoke.sh
@@ -162,4 +168,4 @@ audit:
     cd frontend && npm audit --audit-level=high
 
 # Pre-commit gate (extended in later phases)
-check: lint-api test-api lint-web test-web test-e2e audit
+check: lint-api test-api lint-web test-web test-e2e test-matrix audit

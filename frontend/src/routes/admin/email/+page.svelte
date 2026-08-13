@@ -55,7 +55,7 @@
 
 <svelte:head><title>{strings.titles.email}</title></svelte:head>
 
-<main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
+<main class="mx-auto flex max-w-3xl flex-col gap-8 p-6" data-testid="admin-email">
 	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
 		{strings.admin.back}
 	</a>

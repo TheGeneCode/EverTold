@@ -47,10 +47,12 @@
 		</div>
 	</section>
 
-	<!-- One primary action (UX-PRINCIPLES §7): nothing else on the screen competes with it. -->
+	<!-- Secondary, deliberately (UX-PRINCIPLES §7): today's question above is the one primary
+		 action on this screen. Same testid and destination as before — only the styling changed,
+		 so a Journaler who wants to start a blank entry still can. -->
 	<a
 		href={resolve('/write')}
-		class="mt-6 flex min-h-touch-lg w-full items-center justify-center rounded-xl bg-neutral-800 text-lg text-white"
+		class="mt-6 flex min-h-touch items-center justify-center underline"
 		data-testid="home-write"
 	>
 		{strings.home.write}

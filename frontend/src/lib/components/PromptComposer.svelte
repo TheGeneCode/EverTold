@@ -224,6 +224,7 @@
 		class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 		disabled={!canSubmit}
 		data-testid={`${testId}-submit`}
+		data-primary
 	>
 		{busy ? strings.prompts.composeWorking : buttonLabel}
 	</button>

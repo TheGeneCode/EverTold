@@ -24,7 +24,13 @@ const dataDir = path.join(here, 'test-results', 'e2e-data');
 const utcNow = new Date();
 const digestWeekday = (utcNow.getUTCDay() + 6) % 7;
 
-export default defineConfig({
+// The device-matrix projects run the audit specs only. Running the full ~25-spec suite on
+// six profiles puts `just check` into tens of minutes, and a gate that slow gets switched
+// off — which costs more accessibility than the extra coverage buys. The functional suite
+// stays on desktop-chromium + mobile-iphone, which is where behaviour actually differs.
+const auditOnly = /(ux-rules|a11y)\.spec\.ts/;
+
+export default defineConfig<{ fontScale: number }>({
 	testDir: 'e2e',
 	fullyParallel: true,
 	reporter: 'list',
@@ -36,7 +42,29 @@ export default defineConfig({
 	},
 	projects: [
 		{ name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
-		{ name: 'mobile-iphone', use: { ...devices['iPhone 13'] } }
+		{ name: 'mobile-iphone', use: { ...devices['iPhone 13'] } },
+		// UX-PRINCIPLES §1: "respect OS/system font scaling — never lock font size." 200% is the
+		// top of the Android and iOS accessibility sliders, and the scale at which a fixed-height
+		// control clips its own label.
+		{
+			name: 'iphone-200pct',
+			testMatch: auditOnly,
+			use: { ...devices['iPhone 13'], fontScale: 2 }
+		},
+		{ name: 'android-pixel', testMatch: auditOnly, use: { ...devices['Pixel 7'] } },
+		{
+			name: 'android-pixel-200pct',
+			testMatch: auditOnly,
+			use: { ...devices['Pixel 7'], fontScale: 2 }
+		},
+		{ name: 'ipad', testMatch: auditOnly, use: { ...devices['iPad (gen 7)'] } },
+		// A small laptop, not a desktop: 1366×768 is still the commonest non-phone screen, and it
+		// is where a viewport-height layout first runs out of room.
+		{
+			name: 'laptop-small',
+			testMatch: auditOnly,
+			use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } }
+		}
 	],
 	// e2e runs against uvicorn serving the built SPA — the exact production shape the
 	// container uses — not the Vite dev server.

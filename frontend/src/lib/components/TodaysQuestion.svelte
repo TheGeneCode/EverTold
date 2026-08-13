@@ -138,6 +138,7 @@
 		class="mt-6 flex min-h-touch-lg w-full items-center justify-center rounded-xl bg-neutral-800 text-lg text-white"
 		onclick={answer}
 		data-testid="todays-question-answer"
+		data-primary
 	>
 		{strings.prompts.answerIt}
 	</button>
