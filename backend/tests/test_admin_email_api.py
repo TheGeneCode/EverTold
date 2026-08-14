@@ -194,9 +194,7 @@ def test_send_link_falls_back_when_there_is_no_grant(
 # --- email health ------------------------------------------------------------------------
 
 
-def test_email_jobs_lists_newest_first(
-    mailbox: Path, client: TestClient, app_db: Session
-) -> None:
+def test_email_jobs_lists_newest_first(mailbox: Path, client: TestClient, app_db: Session) -> None:
     steward_client(client)
     person = make_person(app_db, name="Grandma")
     jobs = [_make_pending_job(app_db, person) for _ in range(3)]

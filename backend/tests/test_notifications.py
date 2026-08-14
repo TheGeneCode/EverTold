@@ -621,9 +621,7 @@ def _mailable_family(session: Session) -> Family:
 
 def _answered_jobs(session: Session) -> list[EmailJob]:
     session.expire_all()
-    return list(
-        session.execute(select(EmailJob).where(EmailJob.kind == "answered")).scalars()
-    )
+    return list(session.execute(select(EmailJob).where(EmailJob.kind == "answered")).scalars())
 
 
 def test_answered_is_enqueued_on_record_answer(mailbox: Path, db_session: Session) -> None:
@@ -656,9 +654,7 @@ def test_answered_is_not_enqueued_for_the_journaler_own_prompt(
     assert _answered_jobs(db_session) == []
 
 
-def test_answered_is_enqueued_once_per_entry_and_person(
-    mailbox: Path, db_session: Session
-) -> None:
+def test_answered_is_enqueued_once_per_entry_and_person(mailbox: Path, db_session: Session) -> None:
     """`record_answer` runs again on every visibility change; the second call is a no-op for
     the row, and the `dedupe_key` makes it a no-op for the mail too."""
     fam = _mailable_family(db_session)

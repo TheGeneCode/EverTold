@@ -37,9 +37,7 @@ def _daily_journal(session: Session, *, name: str = "Rosa", email: str | None = 
 
 def _nudges(session: Session) -> list[EmailJob]:
     session.expire_all()
-    return list(
-        session.execute(sa.select(EmailJob).where(EmailJob.kind == "nudge")).scalars()
-    )
+    return list(session.execute(sa.select(EmailJob).where(EmailJob.kind == "nudge")).scalars())
 
 
 def test_tick_keeps_unanswered(db_session: Session) -> None:
@@ -67,9 +65,7 @@ def test_tick_offers_when_due_and_empty(db_session: Session) -> None:
     assert still is not None and still.id == offered.id
 
 
-def test_nudge_is_enqueued_when_a_question_is_offered(
-    mailbox: Path, db_session: Session
-) -> None:
+def test_nudge_is_enqueued_when_a_question_is_offered(mailbox: Path, db_session: Session) -> None:
     journal = _daily_journal(db_session, email="rosa@example.com")
     make_reservoir_prompt(db_session)
 
@@ -84,9 +80,7 @@ def test_nudge_is_enqueued_when_a_question_is_offered(
     assert jobs[0].payload == {"prompt_id": offered.id, "journal_id": journal.id}
 
 
-def test_nudge_is_not_enqueued_twice_for_one_question(
-    mailbox: Path, db_session: Session
-) -> None:
+def test_nudge_is_not_enqueued_twice_for_one_question(mailbox: Path, db_session: Session) -> None:
     """The tick is idempotent and so is the nudge: a second sweep finds the same offered
     question at step 2 and never reaches the enqueue — and the per-prompt `dedupe_key` would
     make it a no-op if it did."""

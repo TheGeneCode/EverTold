@@ -65,9 +65,7 @@ def test_run_jobs_route_sends_a_queued_message(
             person = make_person(session, name="Mary")
             person.email = "mary@example.com"
             session.commit()
-            job = queue.enqueue(
-                session, person_id=person.id, kind="link", payload=_LINK_PAYLOAD
-            )
+            job = queue.enqueue(session, person_id=person.id, kind="link", payload=_LINK_PAYLOAD)
             assert job is not None
 
         response = test_client.post("/api/dev/run-jobs")

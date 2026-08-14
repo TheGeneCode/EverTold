@@ -552,9 +552,7 @@ def test_digest_context_carries_an_unsubscribe_url(db_session: Session) -> None:
 # --- The seam, end to end ----------------------------------------------------------------
 
 
-def test_worker_suppression_marks_the_job_sent_not_dead(
-    mailbox: Path, db_session: Session
-) -> None:
+def test_worker_suppression_marks_the_job_sent_not_dead(mailbox: Path, db_session: Session) -> None:
     """An entry made private between enqueue and send: nothing is written, and the job is
     settled as sent. Dead-lettering it would put a message a family deliberately hid into the
     admin retry queue. (Its counterpart — the entry stays shared and the mail goes out — is

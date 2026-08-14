@@ -31,13 +31,15 @@ dev-api-lan ip:
 test-api:
     cd backend && uv run pytest -x -q -n auto
 
-# Backend lint + format check
+# Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
+# autogenerate, so they drift like any other source file — and one had already slipped
+# through while the scope was `src tests` alone.
 lint-api:
-    cd backend && uv run ruff check src tests && uv run ruff format --check src tests
+    cd backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
 
 # Auto-fix lint + reformat backend
 fix-api:
-    cd backend && uv run ruff check --fix src tests && uv run ruff format src tests
+    cd backend && uv run ruff check --fix src tests alembic && uv run ruff format src tests alembic
 
 # Apply migrations to the local DB
 migrate:
@@ -107,8 +109,14 @@ serve-prod: build-web
     cd backend && EVERTOLD_STATIC_DIR=../frontend/build uv run uvicorn evertold.main:app --port 8000
 
 # Playwright e2e against the built app (desktop + iPhone projects)
+#
+# The two projects are named explicitly. Bare `npx playwright test` runs *every* project,
+# so this was silently pulling in the five device-matrix profiles as well — running them
+# once here and again in `test-matrix`, and stacking all seven into one `fullyParallel`
+# run against the single uvicorn+SQLite server. That contention, not any product fault,
+# is what failed 134 of 319 tests; the same suite is green when the two halves run apart.
 test-e2e: build-web
-    cd frontend && npx playwright test
+    cd frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone
 
 # The device matrix: ux-rules + a11y across iPad, Android, a small laptop, and a 200%
 # font-scale pass on both phones. Separate from `test-e2e` because these projects run the

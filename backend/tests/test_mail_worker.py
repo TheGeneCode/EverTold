@@ -259,9 +259,7 @@ def test_worker_honours_the_batch_size(
     db_session.commit()
     journal = make_journal(db_session, journaler)
     for _ in range(5):
-        prompt = make_prompt(
-            db_session, journal, state=PromptState.offered, offered_at=_OFFERED_AT
-        )
+        prompt = make_prompt(db_session, journal, state=PromptState.offered, offered_at=_OFFERED_AT)
         assert enqueue_nudge(db_session, journal=journal, prompt=prompt) is not None
 
     run_email_tick(db_session)

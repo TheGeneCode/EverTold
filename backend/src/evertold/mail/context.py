@@ -65,7 +65,7 @@ def _footer_context(
 
 
 def _nudge_context(session: Session, job: EmailJob, person: Person) -> dict[str, Any] | None:
-    """"Mary, your Tuesday question is ready" — only while the question is still on offer.
+    """ "Mary, your Tuesday question is ready" — only while the question is still on offer.
 
     Nudging about a question that is no longer in front of them (already answered, skipped,
     snoozed or retired) is worse than silence, so any state but `offered` suppresses.
@@ -107,7 +107,7 @@ def _nudge_context(session: Session, job: EmailJob, person: Person) -> dict[str,
 
 
 def _answered_context(session: Session, job: EmailJob, person: Person) -> dict[str, Any] | None:
-    """"Mary answered your question" — only if the asker may still read the answer.
+    """ "Mary answered your question" — only if the asker may still read the answer.
 
     The whole suppression rule is the `visible_entry_filter` leg below: a revoked grant, a
     narrowed audience, a trashed entry and one returned to draft are all handled without this

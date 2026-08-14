@@ -67,9 +67,7 @@ def run_digest_tick(session: Session, *, now: datetime | None = None) -> int:
             if not items:
                 # The never-empty rule.
                 continue
-            job = enqueue_digest(
-                session, person=person, since=since_utc, until=until_utc, week=key
-            )
+            job = enqueue_digest(session, person=person, since=since_utc, until=until_utc, week=key)
             if job is not None:
                 queued += 1
         except Exception:

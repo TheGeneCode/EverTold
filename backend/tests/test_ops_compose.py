@@ -193,9 +193,7 @@ def test_prod_compose_token_whitespace_only_fails_same_as_unset(tmp_path: Path) 
     token but grabbing a leading/trailing space instead) must also trip the guard rather
     than silently starting cloudflared with a blank credential."""
     env_file = tmp_path / "whitespace.env"
-    env_file.write_text(
-        "CLOUDFLARE_TUNNEL_TOKEN=   \n" + _OTHER_REQUIRED_VARS, encoding="utf-8"
-    )
+    env_file.write_text("CLOUDFLARE_TUNNEL_TOKEN=   \n" + _OTHER_REQUIRED_VARS, encoding="utf-8")
 
     result = _run_compose(
         ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
@@ -558,9 +556,7 @@ def test_litestream_status_does_not_use_gnu_only_find_flags() -> None:
     content = (REPO_ROOT / "ops" / "backup" / "litestream-status.sh").read_text(encoding="utf-8")
     # Strip comment lines first: the script's own header deliberately mentions "-newermt" by
     # name to explain why it isn't used, which would false-positive a naive substring check.
-    code_lines = [
-        line for line in content.splitlines() if not line.strip().startswith("#")
-    ]
+    code_lines = [line for line in content.splitlines() if not line.strip().startswith("#")]
     code = "\n".join(code_lines)
     assert "-newermt" not in code, "GNU-only find flag reintroduced into an executable line"
     assert "-mmin" in code, "expected the BusyBox-compatible replacement to still be present"

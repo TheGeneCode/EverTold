@@ -30,9 +30,42 @@ const digestWeekday = (utcNow.getUTCDay() + 6) % 7;
 // stays on desktop-chromium + mobile-iphone, which is where behaviour actually differs.
 const auditOnly = /(ux-rules|a11y)\.spec\.ts/;
 
+// Playwright's default testMatch is `**/*.@(spec|test).?(c|m)[jt]s?(x)` — it claims `.test.ts`
+// as well as `.spec.ts`. But `e2e/*.test.ts` is deliberately Vitest's (see vite.config.ts's
+// `server` project: pure-function unit tests of the e2e helpers themselves, e.g. screens.ts's
+// data invariants). Left on the default, Playwright loads `screens.test.ts`, hits its
+// `import { describe } from 'vitest'`, and dies at collection time with `Cannot read properties
+// of undefined (reading 'config')` — which aborts the whole run before a single spec executes.
+// Pinning the suffix is what keeps the two runners' claims on this directory disjoint.
+const playwrightOnly = /\.spec\.ts$/;
+
 export default defineConfig<{ fontScale: number }>({
 	testDir: 'e2e',
+	testMatch: playwrightOnly,
 	fullyParallel: true,
+	// Playwright's default is `cpus / 2` — 8 on a 16-core box, all of them driving one uvicorn
+	// process that serves the API *and* every SPA asset out of a single SQLite file. That is the
+	// bottleneck, not the browsers: at 8 workers the suite failed 19 of 193 here, at 4 it failed
+	// 2, and at 2 it is green. The cap costs far less than it looks — 8 and 4 workers both took
+	// 4.8m, i.e. the extra parallelism was pure thrash, and 2 workers finishes in 7.5m.
+	//
+	// It is worth being precise about why the failures were so lopsided. Contention alone would
+	// merely slow a test down; what turns a slow request into a failed spec is the sync engine's
+	// backoff (src/lib/sync/engine.ts). One push timing out under load doubles the retry delay
+	// (1s → 60s), so `save-status` stays on "Saved on this device — will share when online" long
+	// past any timeout this suite could reasonably set. Raising timeouts cannot fix that; only
+	// not overloading the server can.
+	workers: 2,
+	// Playwright's default is 5s, which is only ~3.8s of headroom over the editor's own 1.2s
+	// autosave debounce (`createAutosave`, DEFAULT_DELAY_MS) before the round-trip to the
+	// server even starts. One uvicorn process serves both the API and every SPA asset from a
+	// single SQLite file, so under `fullyParallel` that margin is the first thing to go: the
+	// failures land on `save-status` ("Saving…" never reaching "Shared ✓") and on `admin-people`
+	// (the people list still "Loading…"), always inside a shared helper, so a whole spec dies at
+	// setup for a reason that has nothing to do with what it asserts. Raising the ceiling costs
+	// nothing when the suite is green — a satisfied assertion returns the moment it is true —
+	// and only a genuine failure now takes longer to report.
+	expect: { timeout: 15_000 },
 	reporter: 'list',
 	// Bootstraps the Steward once, before any spec, so the parallel specs never race for the
 	// one bootstrap this instance will ever accept. See e2e/global-setup.ts.

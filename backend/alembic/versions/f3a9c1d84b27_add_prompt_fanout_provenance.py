@@ -39,9 +39,7 @@ _STATES_WITHOUT_TEMPLATE = "'pile', 'offered', 'answered', 'skipped', 'snoozed'"
 
 def upgrade() -> None:
     op.add_column("prompt", sa.Column("source_fact_id", sa.String(length=36), nullable=True))
-    op.create_index(
-        op.f("ix_prompt_source_fact_id"), "prompt", ["source_fact_id"], unique=False
-    )
+    op.create_index(op.f("ix_prompt_source_fact_id"), "prompt", ["source_fact_id"], unique=False)
     # NOT NULL needs a default for the rows already in the table; `{}` is an empty provenance.
     op.add_column(
         "prompt",

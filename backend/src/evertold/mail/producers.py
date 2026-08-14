@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 def enqueue_nudge(session: Session, *, journal: Journal, prompt: Prompt) -> EmailJob | None:
-    """"Mary, your Tuesday question is ready." One per offered question, ever.
+    """ "Mary, your Tuesday question is ready." One per offered question, ever.
 
     The `dedupe_key` is the prompt id alone: a prompt belongs to exactly one journal and
     therefore to exactly one Journaler, so a person id would be redundant. The UNIQUE index on
@@ -50,7 +50,7 @@ def enqueue_nudge(session: Session, *, journal: Journal, prompt: Prompt) -> Emai
 def enqueue_answered(
     session: Session, *, entry: Entry, notification: Notification
 ) -> EmailJob | None:
-    """"Mary answered your question." Sent to the asker, if they may still read it.
+    """ "Mary answered your question." Sent to the asker, if they may still read it.
 
     Deliberately does **not** check whether the entry is visible to the asker — the same
     reasoning as `notifications/service.py::record_answer`, whose row this mirrors. Visibility

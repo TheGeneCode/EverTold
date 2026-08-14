@@ -97,9 +97,7 @@ def test_link_delivery_re_send_is_a_new_job(mailbox: Path, db_session: Session) 
     recovery path — so it must produce a second mail rather than dedupe into silence."""
     steward = make_steward(db_session)
     ruth = _invitee(db_session)
-    first_issue = issue_link(
-        db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward
-    )
+    first_issue = issue_link(db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward)
     enqueue_link_delivery(
         db_session, person=ruth, issued=first_issue, journaler_display_name="Mary"
     )
@@ -258,9 +256,7 @@ def test_digest_is_not_enqueued_without_an_address(mailbox: Path, db_session: Se
 # --- Concurrency and malformed rows --------------------------------------------------------
 
 
-def test_concurrent_enqueue_nudge_collapses_to_one_job(
-    mailbox: Path, db_session: Session
-) -> None:
+def test_concurrent_enqueue_nudge_collapses_to_one_job(mailbox: Path, db_session: Session) -> None:
     """Two threads racing to enqueue the same journal's nudge (e.g. a doubled-up scheduler
     tick, or `run_cadence_tick` and an on-demand draw both landing on the same prompt) must
     not each insert a row: `queue.enqueue` catches the UNIQUE-index `IntegrityError` and
@@ -314,9 +310,7 @@ def test_enqueue_answered_raises_on_a_notification_missing_prompt_id(
     ruth = _invitee(db_session)
     journal = make_journal(db_session, mary)
     entry = make_entry(db_session, journal)
-    notification = Notification(
-        person_id=ruth.id, kind="answered", payload={"entry_id": entry.id}
-    )
+    notification = Notification(person_id=ruth.id, kind="answered", payload={"entry_id": entry.id})
     db_session.add(notification)
     db_session.commit()
 
