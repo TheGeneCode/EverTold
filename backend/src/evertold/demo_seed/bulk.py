@@ -63,7 +63,14 @@ _OBJECTS: tuple[str, ...] = (
 
 
 def seed_bulk(session: Session, world: DemoWorld, count: int) -> int:
-    """Write `count` filler entries on Marjorie's journal and return how many were written.
+    """Write `count` filler entries on Marjorie's journal and return how many were written."""
+    marjorie_id = world.person_ids["marjorie"]
+    journal_id = world.journal_ids["marjorie"]
+    return seed_bulk_for_journal(session, marjorie_id, journal_id, count)
+
+
+def seed_bulk_for_journal(session: Session, person_id: str, journal_id: str, count: int) -> int:
+    """Write `count` filler entries on the given journal and return how many were written.
 
     A no-op returning 0 when `count <= 0`. Goes through the service layer rather than direct
     ORM inserts so `entry_fts` gets populated — that is the entire point of bulk data, which
@@ -75,9 +82,6 @@ def seed_bulk(session: Session, world: DemoWorld, count: int) -> int:
     # A fresh instance, not `random.seed()` on the module global, so two runs produce
     # byte-identical output without leaking RNG state into any other caller.
     rng = random.Random(BULK_SEED)
-
-    marjorie_id = world.person_ids["marjorie"]
-    journal_id = world.journal_ids["marjorie"]
 
     for i in range(count):
         title = f"{rng.choice(_SUBJECTS).capitalize()} at {rng.choice(_PLACES)}"
@@ -104,14 +108,14 @@ def seed_bulk(session: Session, world: DemoWorld, count: int) -> int:
 
         entry = create_entry(
             session,
-            marjorie_id,
+            person_id,
             journal_id,
             title=title,
             body=body,
             occurred_precision=OccurredPrecision.year,
             occurred_start=occurred_start,
         )
-        publish_entry(session, marjorie_id, entry.id)
+        publish_entry(session, person_id, entry.id)
 
     logger.info("Seeded %d bulk entries", count)
     return count

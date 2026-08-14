@@ -251,6 +251,14 @@ def create_app() -> FastAPI:
         logger.warning("EVERTOLD_DEV_MAILBOX_API is on — /api/dev/mailbox is exposed")
         app.include_router(dev_router, prefix="/api")
 
+    if settings.dev_seed_api:
+        # Dev-only and off by default, gated separately from dev_mailbox_api: this route
+        # writes arbitrary entries to any journal_id with no auth check.
+        from evertold.api.dev import seed_router
+
+        logger.warning("EVERTOLD_DEV_SEED_API is on — /api/dev/bulk-entries is exposed")
+        app.include_router(seed_router, prefix="/api")
+
     static_dir = settings.static_dir
     if static_dir is not None and not static_dir.is_dir():
         # Misconfigured EVERTOLD_STATIC_DIR (missing, or pointing at a file) would

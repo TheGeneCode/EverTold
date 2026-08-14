@@ -3,20 +3,28 @@ import logging
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from evertold.config import get_settings
 from evertold.db import get_session
+from evertold.demo_seed.bulk import seed_bulk_for_journal
 from evertold.jobs.digest import run_digest_tick
 from evertold.mail.worker import run_email_tick
+from evertold.models import Journal
 
 logger = logging.getLogger(__name__)
 
 DbDep = Annotated[Session, Depends(get_session)]
 
 router = APIRouter(prefix="/dev", tags=["dev"])
+
+# Separate router, separate flag (EVERTOLD_DEV_SEED_API): writes arbitrary entries to any
+# journal_id with no auth check, which is a different — and wider — blast radius than the
+# mailbox route's read-only credential dump. Enabling one dev surface must never silently
+# enable the other, so this is mounted independently in main.py::create_app.
+seed_router = APIRouter(prefix="/dev", tags=["dev"])
 
 
 @router.get("/mailbox")
@@ -65,3 +73,28 @@ def run_jobs(db: DbDep, payload: RunJobsIn | None = None) -> dict[str, int]:
     queued = run_digest_tick(db, now=now)
     sent, failed = run_email_tick(db, now=now)
     return {"digest_queued": queued, "sent": sent, "failed": failed}
+
+
+class BulkEntriesIn(BaseModel):
+    journal_id: str
+    # Clamped at 1000: this exists to provoke a "large journal" state for the e2e suite, not
+    # to be a general-purpose data loader. A larger request is a 422, not a silently truncated
+    # write.
+    count: int = Field(ge=1, le=1000)
+
+
+@seed_router.post("/bulk-entries")
+def create_bulk_entries(db: DbDep, payload: BulkEntriesIn) -> dict[str, int]:
+    """Write deterministic filler entries onto an existing journal for large-list testing.
+
+    Mounted ONLY when EVERTOLD_DEV_SEED_API=1 (see main.py::create_app). Reuses the same
+    deterministic generator as `just demo-seed -Bulk`, targeted at an arbitrary journal_id
+    instead of Marjorie's, so the e2e suite can provoke a 500-entry journal for any Journaler
+    it just created without 500 sequential HTTP writes.
+    """
+    journal = db.get(Journal, payload.journal_id)
+    if journal is None:
+        raise HTTPException(status_code=404, detail="No journal with that id.")
+
+    created = seed_bulk_for_journal(db, journal.journaler_person_id, journal.id, payload.count)
+    return {"created": created}

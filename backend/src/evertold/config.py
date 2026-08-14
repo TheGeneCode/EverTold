@@ -98,6 +98,11 @@ class Settings(BaseSettings):
     # Dev only: mount GET /api/dev/mailbox so Playwright can read that directory.
     # NEVER enable in production — it exposes every link the app has ever emailed.
     dev_mailbox_api: bool = False
+    # Dev only: mount POST /api/dev/bulk-entries so Playwright can provoke a large-journal
+    # state without 500 sequential HTTP writes. Its own flag, separate from dev_mailbox_api,
+    # so enabling one dev surface never silently enables the other. NEVER enable in
+    # production — it writes arbitrary entries to any journal_id with no auth check.
+    dev_seed_api: bool = False
     email_tick_minutes: int = Field(default=5, ge=1, le=1440)
     # Attempts include the first try. 5 attempts at a 5-minute base is ~2.5 hours of
     # retrying before a job dead-letters into the admin screen.

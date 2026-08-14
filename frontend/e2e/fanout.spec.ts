@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { claimAsJournaler, warmShell, writeBody } from './journaler';
-import { createJournaler, signInAsSteward, uniqueName } from './steward';
+import { createJournaler, journalIdFromPersonPage, signInAsSteward, uniqueName } from './steward';
 import type { LifeFact } from '../src/lib/api/facts';
 import { strings } from '../src/lib/strings';
 
@@ -21,13 +21,6 @@ const SIBLINGS: readonly [string, number][] = [
 	['Peggy', 1947],
 	['Tom', 1950]
 ];
-
-/** The journal id, taken from the link the person page shows to its facts panel. */
-async function journalIdFromPersonPage(page: Page): Promise<string> {
-	const href = await page.getByTestId('person-facts-link').getAttribute('href');
-	expect(href, 'the person page must link to their facts panel').not.toBeNull();
-	return href!.split('/')[3] ?? '';
-}
 
 /** Add one row through the Steward's panel and wait until it is listed. */
 async function addFact(page: Page, group: string, name: string, year?: number): Promise<void> {

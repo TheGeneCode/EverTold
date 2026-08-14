@@ -152,6 +152,11 @@ export default defineConfig<{ fontScale: number }>({
 			EVERTOLD_MAIL_ENABLED: '1',
 			EVERTOLD_DEV_MAILBOX: '1',
 			EVERTOLD_DEV_MAILBOX_API: '1',
+			// e2e server only: mounts POST /api/dev/bulk-entries so edge-states.spec.ts can
+			// provoke a 500-entry journal without 500 sequential writes. The production proof
+			// this route cannot exist outside e2e is test_dev_seed_api.py's 404-with-flag-off
+			// test, not this file.
+			EVERTOLD_DEV_SEED_API: '1',
 			EVERTOLD_CADENCE_ENABLED: '0',
 			EVERTOLD_DIGEST_ENABLED: '0',
 			// See `digestWeekday` above: today, 23:00, so the window's upper bound is both

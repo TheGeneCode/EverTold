@@ -1,7 +1,8 @@
 """The self-service phone edit and the `GET /auth/help-contact` footer endpoint.
 
-The footer must render for a Journaler, who has no admin scope — so the read is
-signed-in, not Steward-only.
+The footer must render for a Journaler, who has no admin scope, and for a visitor with no
+session at all (`/needs-link` — see `test_help_contact_readable_with_no_session`) — so the
+read is public, not signed-in and not Steward-only.
 """
 
 from factories import login_as, make_person, make_steward
@@ -85,10 +86,17 @@ def test_help_contact_readable_by_a_journaler(client: TestClient, app_db: Sessio
     assert response.json() == {"steward_name": "Sam", "phone": "555-0134"}
 
 
-def test_help_contact_requires_a_session(client: TestClient) -> None:
+def test_help_contact_readable_with_no_session(client: TestClient, app_db: Session) -> None:
+    """`/needs-link` is the one screen that most needs this and is by definition the one
+    screen where the visitor has no session to send — see `api/auth.py::help_contact`."""
+    steward = make_steward(app_db, name="Sam")
+    steward.phone = "555-0134"
+    app_db.commit()
+
     response = client.get("/api/auth/help-contact")
 
-    assert response.status_code == 401
+    assert response.status_code == 200, response.text
+    assert response.json() == {"steward_name": "Sam", "phone": "555-0134"}
 
 
 def test_help_contact_phone_null_when_unset(client: TestClient, app_db: Session) -> None:
@@ -99,6 +107,20 @@ def test_help_contact_phone_null_when_unset(client: TestClient, app_db: Session)
 
     assert response.status_code == 200, response.text
     assert response.json() == {"steward_name": "Sam", "phone": None}
+
+
+def test_help_contact_before_any_steward_is_bootstrapped(
+    client: TestClient, app_db: Session
+) -> None:
+    """The read used to be gated behind auth, so a pre-bootstrap instance would 401 before
+    ever reaching the empty-Steward branch of `people_service.help_contact`. Dropping the
+    `current` dependency makes that branch newly reachable by an anonymous caller. It must
+    still 200 with the documented placeholder name and a null phone, not 404 or 500 — see
+    `people/service.py::help_contact`'s `NO_STEWARD_NAME` fallback."""
+    response = client.get("/api/auth/help-contact")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"steward_name": "the person who set this up", "phone": None}
 
 
 def test_help_contact_uses_the_first_steward_by_created_at(

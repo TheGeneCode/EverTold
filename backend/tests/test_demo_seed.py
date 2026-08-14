@@ -2,9 +2,11 @@
 
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
+from factories import make_journal, make_person
 from sqlalchemy.orm import Session
 
 from evertold import db
@@ -13,7 +15,7 @@ from evertold.auth.passwords import verify_password
 from evertold.config import get_settings
 from evertold.demo_seed import people as people_module
 from evertold.demo_seed.__main__ import main
-from evertold.demo_seed.bulk import seed_bulk
+from evertold.demo_seed.bulk import seed_bulk, seed_bulk_for_journal
 from evertold.demo_seed.facts import seed_facts
 from evertold.demo_seed.people import seed_people
 from evertold.demo_seed.personas import DEMO_PASSWORD, ViewerSpec
@@ -24,6 +26,7 @@ from evertold.demo_seed.reset import (
     prepare_schema,
     reset_database,
 )
+from evertold.journals.service import NotFoundError
 from evertold.migrations import upgrade_to_head
 from evertold.models import (
     Audience,
@@ -513,6 +516,96 @@ def test_seed_bulk_is_deterministic_across_independent_worlds(
             bodies2 = sorted(e.body for e in session2.query(Entry).all())
 
         assert bodies1 == bodies2
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+def test_seed_bulk_for_journal_attributes_entries_to_an_arbitrary_non_marjorie_journal(
+    db_session: Session,
+) -> None:
+    """`seed_bulk_for_journal` (the function the dev-seed HTTP route calls directly) had
+    only ever been exercised via `seed_bulk`'s fixed Marjorie ids, or indirectly through the
+    route with a correctly-wired `journal.journaler_person_id`. Call it directly with an
+    arbitrary journaler/journal pair so a future regression that mismatches person_id and
+    journal_id is caught here rather than only downstream."""
+    journaler = make_person(db_session, name="Nora")
+    journal = make_journal(db_session, journaler, title="Nora's Journal")
+
+    written = seed_bulk_for_journal(db_session, journaler.id, journal.id, 3)
+
+    assert written == 3
+    entries = db_session.query(Entry).filter_by(journal_id=journal.id).all()
+    assert len(entries) == 3
+    assert all(e.journal_id == journal.id for e in entries)
+
+
+def test_seed_bulk_for_journal_rejects_a_person_who_is_not_the_journals_journaler(
+    db_session: Session,
+) -> None:
+    """The entry-write path (`create_entry`) enforces `journal.journaler_person_id ==
+    person_id` via `_require_journaler` before `seed_bulk_for_journal` ever gets to write a
+    row. This pins that guard from the seed layer's side: a future regression in the
+    dev-seed route that swapped in the wrong person_id (e.g. a Viewer's id, or a person from
+    a different journal entirely) would raise loudly here, not silently misattribute
+    entries — there is no author column on `Entry` to misattribute onto in the first
+    place, so this guard at write time is the only thing standing between a bad person_id
+    and a confusing 404/403 versus a silent wrong-write."""
+    journaler = make_person(db_session, name="Nora")
+    journal = make_journal(db_session, journaler, title="Nora's Journal")
+    stranger = make_person(db_session, name="Wanda")
+
+    with pytest.raises(NotFoundError):
+        seed_bulk_for_journal(db_session, stranger.id, journal.id, 3)
+
+    assert db_session.query(Entry).filter_by(journal_id=journal.id).count() == 0
+
+
+def test_seed_bulk_for_journal_concurrent_calls_on_the_same_journal_do_not_collide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two concurrent `POST /dev/bulk-entries` calls could target the same journal_id (a
+    slow client double-submit, or two e2e workers racing to seed the same fixture). Each
+    call seeds a *fresh* `random.Random(BULK_SEED)` instance rather than sharing module RNG
+    state, so there is no RNG hazard; `Entry` also carries no unique/dedup constraint on
+    title or body. Confirm both calls succeed and every entry lands, rather than just
+    asserting the no-shared-RNG-state claim from the docstring."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    db.reset_engine()
+
+    try:
+        upgrade_to_head()
+        with db.session_scope() as session:
+            journaler = make_person(session, name="Nora")
+            journal = make_journal(session, journaler, title="Nora's Journal")
+            journaler_id = journaler.id
+            journal_id = journal.id
+
+        barrier = threading.Barrier(2)
+        errors: list[BaseException] = []
+        written: list[int] = []
+
+        def worker() -> None:
+            try:
+                barrier.wait(timeout=5)
+                with db.session_scope() as session:
+                    written.append(seed_bulk_for_journal(session, journaler_id, journal_id, 5))
+            except BaseException as exc:  # noqa: BLE001 - captured to fail the test loudly
+                errors.append(exc)
+
+        t1 = threading.Thread(target=worker)
+        t2 = threading.Thread(target=worker)
+        t1.start()
+        t2.start()
+        t1.join(timeout=10)
+        t2.join(timeout=10)
+
+        assert not errors, errors
+        assert written == [5, 5]
+        with db.session_scope() as session:
+            total = session.query(Entry).filter_by(journal_id=journal_id).count()
+        assert total == 10
     finally:
         db.reset_engine()
         get_settings.cache_clear()

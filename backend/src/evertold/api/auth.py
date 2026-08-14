@@ -205,14 +205,17 @@ def patch_me(
 
 
 @router.get("/help-contact")
-def help_contact(
-    current: CurrentPersonDep,
-    db: Annotated[Session, Depends(get_session)],
-) -> HelpContactOut:
+def help_contact(db: Annotated[Session, Depends(get_session)]) -> HelpContactOut:
     """The name and number the elder-facing help footer shows.
 
-    Signed-in but not Steward-only on purpose: the Journaler whose screens carry this
-    footer has no admin scope, and a footer that 403s is worse than no footer.
+    Public, deliberately: `/needs-link` (`decideBootRoute`'s landing for a session that is
+    gone — expired, or a Steward's revoke) is the one screen that most needs this and is by
+    definition the one screen where the visitor has no valid session to send. Requiring one
+    made the footer 401 silently right where a kind explanation matters most — found by
+    `edge-states.spec.ts`'s revoked-device test. Not a new leak either way: `/auth/claim`
+    already hands the same steward_name to any stranger holding any token, valid or not
+    (`_steward_name` below), and this reads no `current` — the answer is the same for
+    everyone regardless of who is asking.
     """
     steward_name, phone = people_service.help_contact(db)
     return HelpContactOut(steward_name=steward_name, phone=phone)

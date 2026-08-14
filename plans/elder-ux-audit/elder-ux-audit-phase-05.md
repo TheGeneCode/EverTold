@@ -1,5 +1,25 @@
 # Plan: Elder-UX audit & polish — Phase 5: Onboarding friction drill
 
+## Notes for future plans (from phase 4)
+
+- `frontend/e2e/steward.ts` now exports `journalIdFromPersonPage(page)` (moved out of
+  `fanout.spec.ts`, which imports it too) — use it instead of re-deriving a journal id from
+  the person page's `person-facts-link` href.
+- `GET /api/auth/help-contact` no longer requires a session (`api/auth.py::help_contact`
+  dropped `CurrentPersonDep` — it never scoped the answer to the caller). It is now callable
+  signed-out, including pre-bootstrap. If a future spec asserted 401 on this route with no
+  session, that assumption is stale.
+- A new dev-only seeding path exists if a plan needs bulk data in e2e: `EVERTOLD_DEV_SEED_API`
+  gates `POST /api/dev/bulk-entries` (`{journal_id, count}` → `{created}`, count clamped to
+  1000), separate from `EVERTOLD_DEV_MAILBOX_API`. Already `1` in `playwright.config.ts`'s
+  webServer env.
+- **WebKit/`mobile-iphone` cannot reliably pull-and-apply large batches into the Dexie
+  mirror.** `edge-states.spec.ts`'s 500-entry test reproduced a hang (not a timeout — no
+  progress at all past ~600 rows pulled, even at a 90s bound) that Chromium never hits. That
+  test is Chromium-only as a result. If phase 6's mirror-hydration performance work exercises
+  anything beyond a small/nominal entry count on WebKit, expect the same wall — scope such
+  assertions to Chromium, or to a real-device manual check, rather than raising the timeout.
+
 ## Phase Context
 
 Phase 5 of 6. Phase 1 built the harness (`e2e/screens.ts`, `e2e/fixtures.ts`, the device

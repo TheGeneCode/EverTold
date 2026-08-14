@@ -62,6 +62,19 @@ export function uniqueName(prefix: string): string {
 }
 
 /**
+ * The journal id, taken from the link the person page shows to its facts panel.
+ *
+ * Works right after `createJournaler` (or `signInAsNewJournaler`, which leaves the Steward's
+ * page on the same person page): there is no endpoint that hands a journal id back on its
+ * own, by design, so the person page's own link is the one place it is exposed.
+ */
+export async function journalIdFromPersonPage(page: Page): Promise<string> {
+	const href = await page.getByTestId('person-facts-link').getAttribute('href');
+	expect(href, 'the person page must link to their facts panel').not.toBeNull();
+	return href!.split('/')[3] ?? '';
+}
+
+/**
  * Create a Viewer for an existing Journaler's journal and return the claim URL, the same
  * shape as `createJournaler`.
  *
