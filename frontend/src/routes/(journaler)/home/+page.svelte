@@ -36,9 +36,14 @@
 <svelte:head><title>{strings.titles.home}</title></svelte:head>
 
 {#if journalId}
-	{#if person}
-		<h1 class="mt-4 text-2xl font-semibold">{strings.home.greeting(person.display_name)}</h1>
-	{/if}
+	<!-- Always rendered, name or no name. `fetchMe` is the one thing on this screen that needs
+		 the network, and the effect above deliberately swallows its failure — but the heading
+		 used to be inside an `{#if person}`, so what an offline (or merely slow) Home actually
+		 showed was no heading at all rather than the nameless hello that reasoning promises.
+		 a11y.spec.ts's "one main, one h1" sweep caught it on the phone projects. -->
+	<h1 class="mt-4 text-2xl font-semibold">
+		{person ? strings.home.greeting(person.display_name) : strings.home.greetingNoName}
+	</h1>
 
 	<section class="mt-6 rounded-xl border border-neutral-300 p-4" data-testid="question-slot">
 		<h2 class="text-lg font-semibold">{strings.home.questionHeading}</h2>

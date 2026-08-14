@@ -97,6 +97,9 @@ export const strings = {
 		linkHeading: 'Their link',
 		linkExplain:
 			'Send this to them however you normally talk — text, WhatsApp, email — or let them scan the code. It works once.',
+		// The label on the readonly field itself, distinct from `linkHeading` above it: the
+		// heading names the section, this names the box a screen reader lands in.
+		linkFieldLabel: 'The link to send them',
 		linkOnlyShownNow:
 			"Copy it now. For safety we don't keep the link — if you lose it, make a new one.",
 		copy: 'Copy link',
@@ -268,6 +271,9 @@ export const strings = {
 		stewardSignIn: 'Are you the helper? Sign in'
 	},
 	unsubscribe: {
+		// Names the screen, not the outcome: it is the same heading while the token is still
+		// being checked, once it has worked, and if it turns out to be an old link.
+		title: 'Email preferences',
 		working: 'One moment…',
 		done: "Done. You won't get any more of these.",
 		failed:
@@ -275,6 +281,16 @@ export const strings = {
 		resubscribe: 'Actually, keep sending these',
 		resubscribed: "You're back on the list.",
 		signedOutHint: 'You can turn these back on in Settings any time.'
+	},
+	// The app shell's own copy — the part of the page nobody sees and a screen-reader user hears
+	// on every screen. It lives here for the same reason the visible copy does: it is
+	// user-facing, and it was the last hardcoded English string left in the two layouts.
+	nav: {
+		// Names the bottom tab bar in NVDA's and TalkBack's landmark lists (UX-PRINCIPLES §20).
+		// Both layouts use the same word deliberately: a Journaler who also reads somebody's
+		// journal moves between the two shells, and a landmark that renames itself between them
+		// would be a different place every time (§10).
+		mainLabel: 'Main'
 	},
 	journaler: {
 		tabHome: 'Home',
@@ -381,7 +397,11 @@ export const strings = {
 	home: {
 		questionHeading: "Today's question",
 		write: 'Write something',
-		greeting: (name: string) => `Hello, ${name}`
+		greeting: (name: string) => `Hello, ${name}`,
+		// The nameless hello the greeting's own reasoning promises: shown while `fetchMe` is in
+		// flight and kept if it never answers, so Home always has its one heading (§20) and an
+		// offline boot is greeted rather than started mid-page.
+		greetingNoName: 'Hello'
 	},
 	prompts: {
 		answeringHeading: "You're answering:",

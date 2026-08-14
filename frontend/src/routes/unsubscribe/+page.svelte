@@ -67,6 +67,13 @@
 <svelte:head><title>{strings.titles.unsubscribe}</title></svelte:head>
 
 <main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
+	<!-- Outside the phase blocks so the screen has its one heading from the first paint,
+		 whatever the token turns out to be (UX-PRINCIPLES §20; asserted by a11y.spec.ts's
+		 "one main, one h1" sweep). Deliberately impersonal for the same reason the confirmation
+		 below is: an email gets forwarded, and a stranger opening this link must not learn
+		 whose it was. -->
+	<h1 class="text-2xl font-semibold">{strings.unsubscribe.title}</h1>
+
 	{#if phase === 'working'}
 		<p data-testid="unsubscribe-working">{strings.unsubscribe.working}</p>
 	{:else if phase === 'done'}

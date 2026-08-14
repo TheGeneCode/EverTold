@@ -7,6 +7,7 @@
 	import ConflictNotice from '$lib/components/ConflictNotice.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
+	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
 	import { strings } from '$lib/strings';
 	import { db } from '$lib/sync/db';
 	import { readAuth } from '$lib/sync/session';
@@ -49,7 +50,13 @@
 	}
 </script>
 
-<header class="no-print mx-auto flex w-full max-w-2xl items-center justify-end gap-3 px-4 py-2">
+<!-- `flex-wrap`: at a large OS font scale Search and Settings together are wider than a phone,
+	 and a nowrap header pushes them off the right-hand edge — which widens the layout viewport,
+	 which drags the fixed tab bar out with it (§6). Wrapping costs a row and keeps every
+	 control on screen. -->
+<header
+	class="no-print mx-auto flex w-full max-w-2xl flex-wrap items-center justify-end gap-3 px-4 py-2"
+>
 	<!-- Search lives here rather than in the tab bar. The bar already carries four tabs and a
 		 conditional fifth (Family); a sixth would put five-and-a-bit tabs on a 375px screen and
 		 would reflow the moment a grant appears, which §8 budgets against and §10 forbids. The
@@ -71,16 +78,19 @@
 	</button>
 </header>
 
-<main class="mx-auto w-full max-w-2xl px-4 pb-40">
+<main class="mx-auto w-full max-w-2xl px-4 pb-[calc(var(--bottom-bar,10rem)+1rem)]">
 	<ConflictNotice />
 	{@render children()}
 </main>
 
 <!-- The help footer and the tab bar share one fixed region pinned to the bottom of the
-	 viewport; `pb-40` on <main> reserves room so content never hides behind it. The bottom
-	 inset keeps both clear of the iPhone home indicator (app.html sets viewport-fit=cover). -->
+	 viewport; `--bottom-bar` (published by `reserveBottomBarSpace`, which measures this element)
+	 is what <main> reserves so content never hides behind it — a constant could not, now that
+	 the bar wraps onto a second row at large font scales. The bottom inset keeps both clear of
+	 the iPhone home indicator (app.html sets viewport-fit=cover). -->
 <div
 	class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
+	use:reserveBottomBarSpace
 >
 	{#if help}
 		<div
@@ -99,10 +109,22 @@
 		</div>
 	{/if}
 
-	<nav aria-label="Main" class="mx-auto flex max-w-2xl">
+	<!-- A grid, not a wrapping flex row, is the other half of the finding-2 fix: at a large OS
+		 font scale four tabs no longer fit across a phone, and a fixed-position row that
+		 overflows sideways puts a tab somewhere nothing can scroll to. `auto-fit`/`minmax` packs
+		 as many tabs per row as actually fit — 4 across at 100% scale, 2 across at 200% — rather
+		 than a plain `flex-wrap`'s one-per-row collapse, which was ITSELF a regression: it grew
+		 the bar to well over half the screen, leaving so little room above it that a normal-sized
+		 card could no longer be scrolled clear of it either. `minmax`'s `5.5rem` floor scales
+		 with the root font, so the column count adapts at any scale rather than being pinned to
+		 one breakpoint. -->
+	<nav
+		aria-label={strings.nav.mainLabel}
+		class="mx-auto grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"
+	>
 		<a
 			href={resolve('/home')}
-			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/home') ? 'page' : undefined}
 			data-testid="tab-home"
 		>
@@ -120,11 +142,11 @@
 				<path d="M3 10.5 12 3l9 7.5" />
 				<path d="M5 9.5V21h14V9.5" />
 			</svg>
-			<span>{strings.journaler.tabHome}</span>
+			<span class="break-words">{strings.journaler.tabHome}</span>
 		</a>
 		<a
 			href={resolve('/write')}
-			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/write') ? 'page' : undefined}
 			data-testid="tab-write"
 		>
@@ -142,11 +164,11 @@
 				<path d="M12 20h9" />
 				<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
 			</svg>
-			<span>{strings.journaler.tabWrite}</span>
+			<span class="break-words">{strings.journaler.tabWrite}</span>
 		</a>
 		<a
 			href={resolve('/questions')}
-			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/questions') ? 'page' : undefined}
 			data-testid="tab-questions"
 		>
@@ -165,11 +187,11 @@
 				<path d="M12 17.5h.01" />
 				<circle cx="12" cy="12" r="9.5" />
 			</svg>
-			<span>{strings.journaler.tabQuestions}</span>
+			<span class="break-words">{strings.journaler.tabQuestions}</span>
 		</a>
 		<a
 			href={resolve('/journal')}
-			class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+			class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 			aria-current={isActive('/journal') ? 'page' : undefined}
 			data-testid="tab-journal"
 		>
@@ -187,13 +209,13 @@
 				<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
 				<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
 			</svg>
-			<span>{strings.journaler.tabJournal}</span>
+			<span class="break-words">{strings.journaler.tabJournal}</span>
 		</a>
 
 		{#if hasGrants}
 			<a
 				href={resolve('/feed')}
-				class="flex min-h-touch-lg flex-1 flex-col items-center justify-center gap-1 text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/feed') ? 'page' : undefined}
 				data-testid="tab-family"
 			>
@@ -213,7 +235,7 @@
 					<path d="M16 5.2a3.5 3.5 0 0 1 0 5.6" />
 					<path d="M18 14.8c1.9.9 3 2.7 3 5.2" />
 				</svg>
-				<span>{strings.journaler.tabFamily}</span>
+				<span class="break-words">{strings.journaler.tabFamily}</span>
 			</a>
 		{/if}
 	</nav>

@@ -33,6 +33,21 @@ if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
 	Element.prototype.scrollIntoView = function scrollIntoView(): void {};
 }
 
+// jsdom has no layout engine, so it ships no `ResizeObserver` at all — and both app shells'
+// `<div use:reserveBottomBarSpace>` constructs one on mount to measure the fixed bottom bar.
+// Without this the effect throws out of band and the failure surfaces as an unhandled error
+// rather than as an assertion. Real measurement is a real-browser question Playwright already
+// owns (`e2e/ux-rules.spec.ts`'s tab-bar-fit tests); this stub only has to exist and never fire,
+// since jsdom never actually resizes anything for it to observe.
+if (typeof ResizeObserver === 'undefined') {
+	class NoopResizeObserver implements ResizeObserver {
+		observe(): void {}
+		unobserve(): void {}
+		disconnect(): void {}
+	}
+	globalThis.ResizeObserver = NoopResizeObserver;
+}
+
 // Components mounted by one test would otherwise still be in the document for the next one, and
 // `getByTestId` would throw on the duplicate rather than on the real defect.
 afterEach(() => {

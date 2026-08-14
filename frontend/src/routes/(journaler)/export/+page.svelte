@@ -46,7 +46,11 @@
 
 <svelte:head><title>{strings.titles.export}</title></svelte:head>
 
-<main class="mx-auto flex max-w-2xl flex-col gap-6 p-6">
+<!-- A <section>, not a <main>: the journaler layout already wraps every screen in the one
+	 `main` landmark, and a second one nested inside it leaves a screen-reader user with two
+	 "main content" destinations and no way to tell which is the page (UX-PRINCIPLES §20;
+	 caught by a11y.spec.ts's "one main, one h1" sweep). -->
+<section class="mx-auto flex max-w-2xl flex-col gap-6 p-6">
 	<h1 class="text-2xl font-semibold">{strings.exportArchive.action}</h1>
 	<p class="text-neutral-700">{strings.exportArchive.explain}</p>
 
@@ -105,4 +109,4 @@
 			</label>
 		</div>
 	</details>
-</main>
+</section>

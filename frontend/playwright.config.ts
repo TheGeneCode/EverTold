@@ -103,6 +103,13 @@ export default defineConfig<{ fontScale: number }>({
 			// a 429 — which the claim page renders as its ordinary "this link has already been
 			// used" copy, so the failure looked like a broken claim flow rather than a limit.
 			EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR: '500',
+			// The third bucket with the same story (`unsubscribe_attempts_per_hour`, 30/hour by
+			// default). `/unsubscribe` POSTs on mount, and it is an elder-facing screen — so every
+			// audit walk in `ux-rules.spec.ts` and `a11y.spec.ts` visits it once per screen sweep,
+			// on each of the seven projects, from the one shared 127.0.0.1 bucket. Past 30 the
+			// endpoint returns 429, which the page renders as its ordinary "that link may be from
+			// an old email" copy — so the failure looked like a broken screen rather than a limit.
+			EVERTOLD_UNSUBSCRIBE_ATTEMPTS_PER_HOUR: '500',
 			// email-digest.spec.ts's setup, all five together: mail is on, writing to the dev
 			// file mailbox rather than a real relay, and that mailbox is readable over
 			// `GET /api/dev/mailbox` (also gates `POST /api/dev/run-jobs`, which the spec calls

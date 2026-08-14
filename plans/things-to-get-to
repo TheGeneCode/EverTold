@@ -13,3 +13,4 @@ for them to sign back in. adoptIdentity deliberately leaves the outbox alone unt
 - There is no notification for Journallers that they have new questions
 - there should be a way to keep a journal entry private from the start, not have to publish and then decide
 - it shouldn't prompt for a password if they don't have passwords, should make it clear that only Stewards have passwords if that's what's happening
+- no favicon, it's using default Svelt

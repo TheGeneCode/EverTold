@@ -1,4 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
+import { newScaledContext } from './fixtures';
 import { createJournaler, signInAsSteward, uniqueName } from './steward';
 import { strings } from '../src/lib/strings';
 
@@ -44,7 +45,9 @@ export async function claimAsJournaler(
 	claimUrl: string,
 	name: string
 ): Promise<JournalerSession> {
-	const context = await browser.newContext();
+	// `newScaledContext`, never `browser.newContext()`: this page is the one the audit specs
+	// measure, and it is where the project's font scale has to land. See `fixtures.ts`.
+	const context = await newScaledContext(browser);
 	const page = await context.newPage();
 	await claimJournalerOn(page, claimUrl, name);
 

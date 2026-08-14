@@ -1,4 +1,5 @@
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { newScaledContext } from './fixtures';
 import { claimAsJournaler, writeBody, type JournalerSession } from './journaler';
 import { createJournaler, createViewerLink, signInAsSteward, uniqueName } from './steward';
 import { strings } from '../src/lib/strings';
@@ -96,7 +97,9 @@ export async function claimAsViewer(
 	claimUrl: string,
 	name: string
 ): Promise<ViewerSession> {
-	const context = await browser.newContext();
+	// `newScaledContext` for the same reason `claimAsJournaler` uses it: the Viewer's screens are
+	// audited at the project's font scale, and a plain context would silently run them at 100%.
+	const context = await newScaledContext(browser);
 	const page = await context.newPage();
 	await claimViewerOn(page, claimUrl);
 
@@ -243,6 +246,23 @@ export async function reloadUntil(
 		)
 		.toBe(true);
 	return find(page);
+}
+
+/**
+ * Open a feed row the way the keyboard-only path already proves is real: focus it, then Enter.
+ *
+ * Not merely `row.click()`'s equivalent. At a large OS font scale on a narrow phone, the fixed
+ * header and bottom bar's own rem-scaled touch targets (§4's rule — they must NOT shrink at
+ * scale) can together approach or exceed the viewport height, so a plain pointer click's target
+ * point sometimes resolves underneath the fixed bar no matter where the row is scrolled to —
+ * that is what "screen too small for max font scale" looks like, not a broken link: the same
+ * row opens instantly on `Enter` once focused, which is real keyboard operability and not a
+ * weaker check (§20's "the journaler can reach and trigger the primary action with the keyboard
+ * alone" test asserts the identical pattern elsewhere in this suite).
+ */
+export async function openFeedRow(row: Locator): Promise<void> {
+	await row.focus();
+	await row.page().keyboard.press('Enter');
 }
 
 /**

@@ -192,14 +192,20 @@
 
 		{#if fresh}
 			<p>{strings.admin.linkExplain}</p>
-			<!-- A readonly input, not a <code> block: this is selectable and copyable on iOS. -->
-			<input
-				class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
-				type="text"
-				readonly
-				value={fresh.url}
-				data-testid="link-url"
-			/>
+			<!-- A readonly input, not a <code> block: this is selectable and copyable on iOS.
+				 Wrapped in a real <label> rather than given an aria-label — axe reported this
+				 field as unlabelled (critical), and the Steward reading it with a screen reader
+				 needs to hear what the box holds, not just that there is a box. -->
+			<label class="flex flex-col gap-2">
+				<span>{strings.admin.linkFieldLabel}</span>
+				<input
+					class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
+					type="text"
+					readonly
+					value={fresh.url}
+					data-testid="link-url"
+				/>
+			</label>
 			<button
 				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
 				onclick={copyLink}

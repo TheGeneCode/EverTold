@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { aConflictedJournaler } from './conflict';
 import { signInAsNewJournaler, warmShell, writeOffline } from './journaler';
 import { uniqueName } from './steward';
 import { aFamily, publishEntry, reloadUntil, type Family } from './viewer';
@@ -124,44 +125,14 @@ test('a stale base_rev produces a notice, and keep-both keeps both stories', asy
 	page,
 	playwright
 }) => {
-	const journaler = await signInAsNewJournaler(browser, page, 'Race');
+	// Steps 1–4 of this scenario — write online, edit offline, advance the server's rev behind
+	// the app's back, reconnect — are `aConflictedJournaler`, shared with the a11y sweep that
+	// scans the resolution screen. It leaves the notice up on `/journal`.
+	const conflicted = await aConflictedJournaler(browser, page, playwright, 'Race');
 	try {
-		const app = journaler.page;
-		await warmShell(app);
-
-		// 1. Write online, so the server has stamped a rev the app knows about.
-		await app.goto('/write');
-		await app.getByTestId('entry-body').fill('the original');
-		await expect(app.getByTestId('save-status')).toHaveText(strings.editor.savedShared);
-
-		await app.goto('/journal');
-		await app.getByRole('link', { name: strings.journal.open }).first().click();
-		await expect(app.getByTestId('entry-read')).toBeVisible();
-		const entryId = new URL(app.url()).pathname.split('/').pop() as string;
-
-		// 2. Offline, edit it. The op sits in the outbox carrying the pre-edit base_rev.
-		await app.context().setOffline(true);
-		await app.goto(`/entries/${entryId}/edit`);
-		await app.getByTestId('entry-body').fill('version A');
-		await expect(app.getByTestId('save-status')).toHaveText(strings.editor.savedLocally);
-
-		// 3. Advance the server's rev behind the app's back. A separate API context, not the
-		// browser's — the browser context is offline, and this stands in for the second device
-		// a single-use claim link makes impossible to have.
-		const api = await playwright.request.newContext({
-			baseURL: 'http://127.0.0.1:8173',
-			storageState: await app.context().storageState()
-		});
-		const patched = await api.patch(`/api/entries/${entryId}`, { data: { body: 'version B' } });
-		expect(patched.ok(), await patched.text()).toBe(true);
-		await api.dispose();
-
-		// 4. Reconnect. The queued push carries a base_rev the server has moved past.
-		await app.context().setOffline(false);
-		await app.goto('/journal');
+		const app = conflicted.journaler.page;
 
 		// 5. The notice, then the resolution screen with BOTH bodies in full.
-		await expect(app.getByTestId('conflict-notice')).toBeVisible();
 		await app.getByTestId('conflict-notice-action').click();
 		await expect(app.getByTestId('conflict-version-kept')).toContainText('version B');
 		await expect(app.getByTestId('conflict-version-other')).toContainText('version A');
@@ -177,7 +148,7 @@ test('a stale base_rev produces a notice, and keep-both keeps both stories', asy
 		).toHaveCount(1);
 		await expect(app.getByTestId('conflict-notice')).toHaveCount(0);
 	} finally {
-		await journaler.dispose();
+		await conflicted.dispose();
 	}
 });
 

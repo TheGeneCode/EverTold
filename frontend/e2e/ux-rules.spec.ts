@@ -1,9 +1,9 @@
-import type { Browser, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { buildElderPages, walkElderScreens } from './elder-pages';
 import { signInAsNewJournaler } from './journaler';
 import { uniqueName } from './steward';
-import { ELDER_SCREENS, type Screen } from './screens';
-import { aFamily, publishEntry, reloadUntil } from './viewer';
+import { aFamily, openFeedRow, publishEntry, reloadUntil } from './viewer';
 
 /**
  * The mechanical half of the UX-PRINCIPLES audit (docs/UX-AUDIT.md), run on every project —
@@ -116,6 +116,88 @@ async function assertTabBar(
 	await expect(page.locator('[aria-label*="menu" i], [data-testid*="hamburger" i]')).toHaveCount(0);
 }
 
+/**
+ * UX-PRINCIPLES §8, in the form phase 1's real-hardware pass found broken.
+ *
+ * On a Pixel 9 at maximum Display size *and* maximum Font size, the fourth tab (My Journal) sat
+ * off the right-hand edge of a fixed-position row — and because a fixed element adds nothing to
+ * the document's scroll height, there was nothing to scroll to reach it (docs/UX-AUDIT.md,
+ * finding 2, blocker). "No horizontal scrolling" passed the whole time: the overflow was the
+ * bar's, and `documentElement.scrollWidth` never knew about it.
+ *
+ * So this measures the bar itself rather than the document, on the 200%-font projects as well
+ * as the ordinary ones, and asserts three things a tab needs in order to be a tab: it is inside
+ * the viewport, nothing is on top of it, and `<main>` reserves at least the room the bar takes
+ * so the content it scrolls over is never hidden underneath it.
+ */
+async function assertTabBarIsReachable(page: Page, homePath: string): Promise<void> {
+	await page.goto(homePath);
+	await expect(page.locator('nav[aria-label="Main"]')).toBeVisible();
+	await assertTabsFitHere(page, homePath);
+
+	// And again at the width the finding was actually reported at. Android's Display-size slider
+	// is a second, independent multiplier on top of the font slider: at its maximum a Pixel
+	// reports roughly a 320px-wide viewport, which is narrower than any device profile in
+	// `playwright.config.ts`. Both sliders at maximum is the combination that hid the tab, and
+	// 320px is also the narrowest phone still in use, so it is worth holding every project to.
+	const original = page.viewportSize();
+	if (original) {
+		await page.setViewportSize({ width: 320, height: original.height });
+		try {
+			await assertTabsFitHere(page, `${homePath} at 320px`);
+		} finally {
+			await page.setViewportSize(original);
+		}
+	}
+}
+
+async function assertTabsFitHere(page: Page, scope: string): Promise<void> {
+	const measure = () =>
+		page.evaluate(() => {
+			const problems: string[] = [];
+			const viewportWidth = document.documentElement.clientWidth;
+			const viewportHeight = document.documentElement.clientHeight;
+			const tabs = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="tab-"]'));
+
+			for (const tab of tabs) {
+				const id = tab.getAttribute('data-testid') ?? 'tab';
+				const box = tab.getBoundingClientRect();
+				// The ±1 absorbs sub-pixel rounding, here and below.
+				if (box.left < -1 || box.right > viewportWidth + 1) {
+					const span = `${Math.round(box.left)}–${Math.round(box.right)}px`;
+					problems.push(`${id}: sits at ${span} across a ${viewportWidth}px viewport`);
+				}
+				if (box.top < -1 || box.bottom > viewportHeight + 1) {
+					const span = `${Math.round(box.top)}–${Math.round(box.bottom)}px`;
+					problems.push(`${id}: sits at ${span} down a ${viewportHeight}px viewport`);
+				}
+				// On screen but covered is the same thing as missing, to the person tapping it.
+				const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+				if (!hit || !tab.contains(hit)) problems.push(`${id}: something else is on top of it`);
+			}
+
+			const main = document.querySelector('main');
+			// The bar is the fixed container the tabs live in; `--bottom-bar` is measured from it.
+			const bar = tabs[0]?.closest('div');
+			if (main && bar) {
+				const reserved = Number.parseFloat(getComputedStyle(main).paddingBottom);
+				const barHeight = bar.getBoundingClientRect().height;
+				if (reserved + 1 < barHeight) {
+					problems.push(
+						`<main> reserves ${Math.round(reserved)}px for a ${Math.round(barHeight)}px bar`
+					);
+				}
+			}
+			return problems;
+		});
+
+	// Polled, because the space `<main>` reserves is republished by a ResizeObserver: after a
+	// viewport change the bar's new height is a frame away, and a synchronous read would fail on
+	// a layout nobody was ever shown. Anything that is still wrong a second later is real.
+	await expect.poll(measure, { timeout: 2_000 }).toEqual([]);
+	expect(await measure(), `${scope} — every tab must stay reachable`).toEqual([]);
+}
+
 /** UX-PRINCIPLES §5: nothing whose only cue is a tooltip or a mouseover-only handler. */
 async function assertNoHoverOnly(page: Page): Promise<void> {
 	const result = await page.evaluate(() => {
@@ -146,48 +228,6 @@ async function assertNoHoverOnly(page: Page): Promise<void> {
 async function assertAtMostOnePrimaryAction(page: Page, scope: string): Promise<void> {
 	const count = await page.locator('[data-primary]').count();
 	expect(count, `${scope} — [data-primary] count`).toBeLessThanOrEqual(1);
-}
-
-interface ElderPages {
-	readonly public: Page;
-	readonly journaler: Page;
-	readonly viewer: Page;
-	dispose(): Promise<void>;
-}
-
-/**
- * One of each persona `ELDER_SCREENS` needs: a signed-out page for the public rows, and a
- * Journaler + Viewer pair (via `aFamily`) for the rest. Every screen this builds `SCREENS` names
- * as elder-facing settles on an *empty* state (`journal-empty`, `feed-empty`, `asks-empty`), so a
- * fresh family with nothing published is exactly what the walk needs — no entries to seed.
- */
-async function buildElderPages(browser: Browser, page: Page, prefix: string): Promise<ElderPages> {
-	const family = await aFamily(browser, page, prefix);
-	const publicContext = await browser.newContext();
-	const publicPage = await publicContext.newPage();
-	return {
-		public: publicPage,
-		journaler: family.journaler.page,
-		viewer: family.viewer.page,
-		dispose: async () => {
-			await family.dispose();
-			await publicContext.close();
-		}
-	};
-}
-
-/** Navigate every non-dynamic elder-facing screen and run `assertion` once it has settled. */
-async function walkElderScreens(
-	pages: ElderPages,
-	assertion: (page: Page, screen: Screen) => Promise<void>
-): Promise<void> {
-	for (const screen of ELDER_SCREENS) {
-		if (screen.dynamic) continue;
-		const target = pages[screen.persona as 'public' | 'journaler' | 'viewer'];
-		await target.goto(screen.path);
-		await expect(target.getByTestId(screen.ready), screen.id).toBeVisible();
-		await assertion(target, screen);
-	}
 }
 
 test('every elder-facing screen keeps ≥48px touch targets', async ({ browser, page }) => {
@@ -222,7 +262,11 @@ test('body type is at least 18px and lines are at least 1.5', async ({ browser, 
 		const feedRow = await reloadUntil(reader, '/feed', (target) =>
 			target.getByTestId('feed-item').filter({ hasText: title })
 		);
-		await feedRow.click();
+		// `openFeedRow`, not `.click()`: at a large OS font scale on a narrow phone the fixed
+		// header and tab bar's own rem-scaled touch targets can together approach the viewport
+		// height, and a pointer click's target point can resolve underneath the fixed bar
+		// however the row is scrolled. See the helper's own comment in `viewer.ts`.
+		await openFeedRow(feedRow);
 		await expect(reader.getByTestId('viewer-entry-read')).toBeVisible();
 		await assertBodyType(reader);
 
@@ -246,6 +290,19 @@ test('the bottom tab bar is present, labelled in words, and never a hamburger', 
 	try {
 		await assertTabBar(family.journaler.page, '/home', [4, 5]);
 		await assertTabBar(family.viewer.page, '/feed', [3, 4]);
+	} finally {
+		await family.dispose();
+	}
+});
+
+test('every tab stays on screen and clear of the content at any font scale', async ({
+	browser,
+	page
+}) => {
+	const family = await aFamily(browser, page, 'TabFit');
+	try {
+		await assertTabBarIsReachable(family.journaler.page, '/home');
+		await assertTabBarIsReachable(family.viewer.page, '/feed');
 	} finally {
 		await family.dispose();
 	}
@@ -309,6 +366,11 @@ test('the journaler home offers one primary action', async ({ browser, page }) =
 });
 
 test('no elder-facing screen shows more than one primary action', async ({ browser, page }) => {
+	// `buildElderPages` builds a full family (Journaler + Viewer + a signed-out context) before
+	// the walk even starts. Fits the default 30s budget on desktop; on a loaded worker pool it
+	// does not always, and a timeout here would read as a real §7 regression.
+	test.slow();
+
 	const pages = await buildElderPages(browser, page, 'PrimarySweep');
 	try {
 		await walkElderScreens(pages, (target, screen) =>
@@ -329,17 +391,25 @@ test('the viewer reading view has one primary action once the follow-up composer
 	browser,
 	page
 }) => {
-	const family = await aFamily(browser, page, 'PrimaryFollowup');
+	// A full publish → reload-poll → claim round trip. Fits the default 30s budget on desktop and
+	// does not on the 200%-font projects, where every reflow this test waits through costs more.
+	test.slow();
+
+	// A short prefix, like most of this file's other `aFamily` callers — `PrimaryFollowup` used
+	// to be the odd one out, and it fed straight into the feed card's headline
+	// (`strings.viewer.feedHeadline`, "{name} wrote: {title}"), making an already-tall card
+	// taller still for no reason this test needs.
+	const family = await aFamily(browser, page, 'PFol');
 	try {
 		const app = family.journaler.page;
-		const title = `A walk before supper — ${uniqueName('primaryfu')}`;
+		const title = `A walk before supper — ${uniqueName('fu')}`;
 		await publishEntry(app, title, 'Nothing eventful, and that was the whole point of it.');
 
 		const reader = family.viewer.page;
 		const feedRow = await reloadUntil(reader, '/feed', (target) =>
 			target.getByTestId('feed-item').filter({ hasText: title })
 		);
-		await feedRow.click();
+		await openFeedRow(feedRow);
 		await expect(reader.getByTestId('viewer-entry-read')).toBeVisible();
 
 		// Before the composer opens: nothing on this screen carries data-primary at all yet.
@@ -357,6 +427,12 @@ test('nothing is reachable by hover alone', async ({ browser, page }) => {
 	// The general form of §5 (no affordance that only appears on `:hover`) is not mechanically
 	// checkable cross-browser — it is scripted as a manual check in this plan's Manual validation
 	// section instead. This test asserts the narrower, checkable rule described above.
+	//
+	// `test.slow()` for the same reason the primary-action sweep above needs it: `buildElderPages`
+	// builds a full family before the walk starts, and that cost plus the walk itself can outrun
+	// the default 30s budget on a loaded worker pool.
+	test.slow();
+
 	const pages = await buildElderPages(browser, page, 'Hover');
 	try {
 		await walkElderScreens(pages, (target) => assertNoHoverOnly(target));

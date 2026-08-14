@@ -132,10 +132,18 @@
 		{prompt.rendered_text}
 	</p>
 
-	<!-- One primary action (UX-PRINCIPLES §7): everything below is visually subordinate. -->
+	<!-- One primary action (UX-PRINCIPLES §7): everything below is visually subordinate.
+
+		 `-mx-4` + `w-[calc(100%+2rem)]` cancel the card's own `p-4`: without them this button is
+		 full-width relative to the *card*, not the screen, which is two padded insets deep
+		 (`main`'s and this card's). At 100% scale that left ~92% of the screen, just over the
+		 ≥90% §4 floor `ux-rules.spec.ts` checks on phones; at a 200% OS font scale — where every
+		 rem-based inset doubles but the device's physical pixels do not — the same nesting ate
+		 down to ~82%. Bleeding past the card's own padding keeps the button at the screen's true
+		 full width at any scale, while the question text above stays comfortably inset. -->
 	<button
 		type="button"
-		class="mt-6 flex min-h-touch-lg w-full items-center justify-center rounded-xl bg-neutral-800 text-lg text-white"
+		class="-mx-4 mt-6 flex min-h-touch-lg w-[calc(100%+2rem)] items-center justify-center rounded-xl bg-neutral-800 text-lg text-white"
 		onclick={answer}
 		data-testid="todays-question-answer"
 		data-primary

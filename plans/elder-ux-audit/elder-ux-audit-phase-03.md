@@ -1,5 +1,13 @@
 # Plan: Elder-UX audit & polish — Phase 3: Copy audit & strings guard
 
+## Notes for future plans (from phase 2)
+
+- Four strings were added mid-implementation, not yet reviewed for tone/plain-language: `strings.nav.mainLabel` ("Main"), `strings.admin.linkFieldLabel` ("The link to send them"), `strings.unsubscribe.title` ("Email preferences"), `strings.home.greetingNoName` ("Hello"). Sweep these along with everything else — they were added to fix accessibility findings (a missing landmark name, a missing input label, two missing headings), not audited against §9/§13/§14.
+- `e2e/fixtures.ts`'s `fontScale` device-matrix projects (`iphone-200pct`, `android-pixel-200pct`) were silently running at 100% scale since phase 1 — the init script ran before `<html>` existed. Fixed this phase. If any new e2e helper creates a claimed Journaler/Viewer page via `browser.newContext()`, route it through `fixtures.ts`'s `newScaledContext(browser)` instead, or the device-matrix projects will silently audit it unscaled again.
+- `e2e/elder-pages.ts` (`buildElderPages`/`walkElderScreens`) and `e2e/conflict.ts` (`aConflictedJournaler`) are now shared helpers — reuse rather than re-inlining if a new spec needs a three-persona walk or a provoked sync conflict.
+- `e2e/viewer.ts`'s `openFeedRow(row)` activates a feed-item link via keyboard (focus + Enter) rather than `.click()`. At extreme font scale on the narrowest phone profile a pointer click's target point can resolve underneath the fixed bottom bar no matter how the row is scrolled — use this helper for any new test that opens a feed row.
+- The Viewer's header + fixed bottom bar can together approach or exceed the viewport height at 200% scale on a 390px-wide phone (`docs/UX-AUDIT.md` finding #4, polish, deliberately deferred). Not this phase's problem to fix, but worth knowing if a later phase touches either shell's chrome.
+
 ## Phase Context
 
 Phase 3 of 6. Phase 1 built the harness (`e2e/screens.ts`, `e2e/fixtures.ts`, the device

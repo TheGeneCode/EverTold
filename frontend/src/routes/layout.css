@@ -33,6 +33,42 @@
 	html[data-text-size='xl'] {
 		font-size: 125%;
 	}
+
+	/* UX-PRINCIPLES §20: "visible focus rings". Declared once, globally, rather than per
+	   component — a ring every control has to opt into is a ring the next control forgets.
+
+	   `:focus-visible` and not `:focus`, so a tap or a click never paints a ring an elder did
+	   not ask for, while every keyboard stop gets one.
+
+	   3px, and offset outside the control, for two reasons: the offset puts the ring on the
+	   page background rather than on the control's own fill, so it stays visible on the black
+	   primary buttons as well as on white cards; and blue-700 on white is 6.3:1, comfortably
+	   past the 3:1 WCAG 2.2 asks of a focus indicator. `e2e/a11y.spec.ts` asserts that every
+	   tab stop *gains* a ring, so weakening this rule fails that test rather than passing
+	   quietly. */
+	:focus-visible {
+		outline: 3px solid #1d4ed8;
+		outline-offset: 2px;
+	}
+}
+
+/* UX-PRINCIPLES §20: animations here are decorative by rule, so honouring the preference is an
+   unconditional override rather than a per-component opt-in. Nothing in the app animates today
+   (e2e/a11y.spec.ts's "the app has no motion to reduce" asserts it), and this makes the first
+   animation somebody adds respect the preference without them having to remember to.
+
+   `0.01ms` rather than `0` is the standard form of this override: a zero-length transition
+   never fires a `transitionend`, and code that waits for one would hang. That guard test reads
+   a duration as motion only past 1ms, so this backstop cannot trip it. */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
 }
 
 @media print {
