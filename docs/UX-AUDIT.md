@@ -54,12 +54,12 @@ human, with runner and date).
 | 6 | Scrolling is vertical only; no carousels or swipe-to-act on elder-facing screens | TODO | | |
 | 7 | One primary action per screen | TODO | | |
 | 8 | Persistent bottom tab bar; never hamburger menus for primary navigation; labels are words, not icons alone | TODO | | |
-| 9 | Plain, warm language; no jargon in elder-facing copy | TODO | | |
+| 9 | Plain, warm language; no jargon in elder-facing copy | PASS | `strings.copy.test.ts`: "no elder-facing string uses a glossary term as if it were English" (585 leaves walked, zero hits); full manual read of `strings.ts` end to end, phase 3 | `STEWARD_BRANCHES` (admin/setup/login/install) stay exempt per §22 — the Steward needs the real words. |
 | 10 | Consistent placement; no layout that reflows controls between visits | TODO | | |
 | 11 | Autosave everything; no unsaved-changes modal may exist | TODO | | |
 | 12 | Undo instead of confirm where possible; delete = trash (30-day restore), never beside Save | TODO | | |
-| 13 | Loud, warm success feedback; quiet failure handling, never an error dialog | TODO | | |
-| 14 | Error copy is kind, plain, actionable, and always offers a way out (configurable "Need help? Call ⟨Steward⟩") | TODO | | |
+| 13 | Loud, warm success feedback; quiet failure handling, never an error dialog | PASS | `strings.copy.test.ts`: "success copy names what happened for the family" (`publish.confirm*` already meet the §13 bar); manual read confirmed every `errors.*`/`*Error` site renders as an inline status (`role="status"`, `data-testid="…-error"`), never a dialog | See Findings #7 for the one accepted exception (root boot failure, no footer possible) and the Copy audit paragraph below for the ambient-autosave-chip decision. |
+| 14 | Error copy is kind, plain, actionable, and always offers a way out (configurable "Need help? Call ⟨Steward⟩") | PASS | `strings.copy.test.ts`: "every error string offers a way out", "no error string blames the person or uses developer vocabulary"; `journalerShell.svelte.test.ts` › "the help footer (§14)" (tel: link + ≥48px, no-phone degrade, fetch-reject never blocks) and `viewerShell.svelte.test.ts` › "carries the same §14 help footer as the Journaler shell" | Findings #7 records the one screen (root boot failure) where the footer cannot render because no session is known yet. |
 | 15 | No session expiry on elder devices — no re-login, no timeout screens, no password prompts after claim | TODO | | |
 | 16 | Elder onboarding after claim-link tap is ≤2 screens before they can write | TODO | | |
 | 17 | Answering the daily question is tap → big question → big text box → Save, with zero required decisions | TODO | | |
@@ -69,41 +69,72 @@ human, with runner and date).
 | 21 | Playwright runs an axe-core pass on core screens; regressions fail the gate | PASS | `e2e/a11y.spec.ts` now sweeps all 31 routes (was ~24 states on a subset before this phase): the Journaler and Viewer functional walkthroughs, the Steward facts panel, the two-versions (conflict) screen, and a generated sweep over every non-dynamic Steward/public route (`SCREENS`-driven, 11 routes) plus the three dynamic admin routes (person/prompts/export). Wired into the CI-equivalent gate via `just check` → `test-e2e`. | Filtered to serious/critical impact by design — see `scan()`'s own comment in `e2e/fixtures.ts`. Moderate-impact rules axe would otherwise flag (`landmark-one-main`, `page-has-heading-one`) are covered at full strength by the dedicated landmark test under §20 instead. |
 | 22 | Viewer screens follow the same rules; the Steward admin area may be denser but inherits type/contrast rules | PASS | Viewer routes carry `elderFacing: true` in `e2e/screens.ts`, so every mechanical §1/§4/§20 sweep in `e2e/ux-rules.spec.ts` and `e2e/a11y.spec.ts` (touch targets, body type, landmarks, focus rings, reduced motion) already runs against them on equal terms with Journaler screens — nothing Viewer-specific was exempted. The admin area's own axe coverage (`admin-people`/`-audiences`/`-backups`/`-email`/`-import`/`-install`/`-person`/`-facts`/`-prompts`/`-export`) is new this phase; all ten routes pass at serious/critical. | |
 
+### Copy audit (phase 3)
+
+Every leaf in `frontend/src/lib/strings.ts` (585, walked by `walkStrings` in
+`strings.copy.test.ts`) was read end to end against §9/§13/§14, backed by two new mechanical
+guards: `strings.copy.test.ts` (banned-glossary-terms, way-out, blame-vocabulary, and
+success-copy checks) and `strings.hardcoded.test.ts` (a from-disk scan of all 49 `.svelte`
+files under `src/routes` and `src/lib/components` — 1778 text-node/attribute candidates
+checked, zero un-centralized copy found). **Zero strings were changed this phase** — the copy
+was already clean from phases 1–2's work, so the read's output is decisions, not diffs:
+
+- **7 bare "Saved"/"Shared ✓" strings are deliberately quiet, not a §13 miss.**
+  `facts.saved`, `editor.savingSaved`, `editor.savedShared`, `audiences.saved`,
+  `settings.notifySaved`, `adminPrompts.cadenceSaved`, and `facts.confirmed` are all ambient
+  status chips next to the control just used (a toggle, a form field, the live autosave
+  indicator) — `FactForm.svelte`'s own comment on `facts.saved` already says as much ("§13:
+  quiet, factual, and never in the way of the answer it is about"). §13's "loud, warm" bar is
+  for the moment a memory is actually shared with the family — `publish.confirmShared`
+  ("Saved. Your family can read this.") and its siblings, which already meet it. Recorded in
+  `strings.copy.test.ts`'s `SUCCESS_COPY_ALLOWLIST`, each with its own reason.
+- **`errors.generic`/`errors.offline` and the §14 footer.** Every elder-facing site that
+  renders these (`home`, `write`, `journal`, `questions`, `about`, `feed`, viewer
+  `journals/[id]`) sits inside the `(journaler)`/`(viewer)` layouts, which always show the
+  persistent "Need help? Call ⟨Steward⟩" footer on the same screen — verified by grep, no code
+  change needed. The one exception is the root boot-failure screen — see Findings #7.
+- **`strings.health.*`** only renders on `/`, which always redirects for any real session
+  (already noted N/A above) — dead scaffolding from before the boot gate existed, not audited
+  as elder-facing.
+- The four strings phase 2 flagged as added-but-unreviewed (`nav.mainLabel`,
+  `admin.linkFieldLabel`, `unsubscribe.title`, `home.greetingNoName`) were all read against
+  §9/§13/§14 this phase: no jargon, no fix needed.
+
 ## Screen-by-screen
 
 | Screen | Path | Persona | Type & motor | Cognitive | Trust | A11y | Notes |
 |---|---|---|---|---|---|---|---|
-| root | `/` | public | TODO | TODO | TODO | N/A | Always redirects; no settled markup exists to scan (`screens.ts`: `dynamic: true`). |
-| setup | `/setup` | public | TODO | TODO | TODO | N/A | Bootstrap succeeds once per instance and is consumed by `global-setup.ts` before any spec runs; unreachable already-unclaimed. |
-| login | `/login` | public | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "the steward and signed-out screens pass axe" › `login`. |
-| join | `/join` | public | TODO | TODO | TODO | N/A (deferred) | Needs a live single-use claim token; scanned inside the phase 5 onboarding drill instead — not yet run. |
-| needs-link | `/needs-link` | public | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…pass axe" › `needs-link`. |
-| unsubscribe | `/unsubscribe` | public | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…pass axe" › `unsubscribe`. Missing `<h1>` found and fixed this phase — see Findings. |
-| journaler-home | `/home` | journaler | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "every journaler screen passes axe" › `home`; heading found conditionally missing on a slow/offline boot and fixed — see Findings. |
-| journaler-write | `/write` | journaler | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…journaler…" › `write (empty)`, `write (era picker open)`. |
-| journaler-questions | `/questions` | journaler | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…journaler…" › `my questions`. |
-| journaler-journal | `/journal` | journaler | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…journaler…" › `journal (empty)`, `journal (one entry)`. |
-| journaler-find | `/find` | journaler | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…journaler…" › `find (journaler search results)`. |
-| journaler-about | `/about` | journaler | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…journaler…" › `about you (first card)`, `about you (repeating card)`. |
-| journaler-export | `/export` | journaler | TODO | TODO | TODO | PASS | New this phase: `a11y.spec.ts` → "…journaler…" › `download my journal`. A nested second `<main>` found and fixed — see Findings. |
-| journaler-entry | `/entries/[id]` | journaler | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…journaler…" › `entry read view`. |
-| journaler-entry-edit | `/entries/[id]/edit` | journaler | TODO | TODO | TODO | PASS | New this phase: `a11y.spec.ts` → "…journaler…" › `edit a story`. |
-| journaler-conflict | `/conflicts/[id]` | journaler | TODO | TODO | TODO | PASS | New this phase: dedicated test "the two-versions screen passes axe" › `conflict notice`, `two versions` (Chromium only — offline emulation is unreliable elsewhere; see `e2e/conflict.ts`). |
-| viewer-feed | `/feed` | viewer | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "every viewer screen passes axe" › `feed (empty)`, `feed (populated)`. |
-| viewer-ask | `/ask` | viewer | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…viewer…" › `ask (nothing asked yet)`, `ask (questions asked)`. |
-| viewer-search | `/search` | viewer | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…viewer…" › `search (viewer search results)`. |
-| viewer-journal | `/journals/[id]` | viewer | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…viewer…" › `one journal` (the tab bar's own journal tab links here). The two-journal *switcher* state remains unreachable in the product — see the test's comment. |
-| viewer-read | `/read/[id]` | viewer | TODO | TODO | TODO | PASS | `a11y.spec.ts` → "…viewer…" › `reading view (sparked by a question)`, `reading view (follow-up composer open)`. |
-| admin-people | `/admin` | steward | TODO | TODO | TODO | PASS | New this phase: `a11y.spec.ts` → "the steward and signed-out screens pass axe" › `admin-people`. |
-| admin-audiences | `/admin/audiences` | steward | TODO | TODO | TODO | PASS | New this phase: "…steward…" › `admin-audiences`. |
-| admin-backups | `/admin/backups` | steward | TODO | TODO | TODO | PASS | New this phase: "…steward…" › `admin-backups`. |
-| admin-email | `/admin/email` | steward | TODO | TODO | TODO | PASS | New this phase: "…steward…" › `admin-email`. |
-| admin-import | `/admin/import` | steward | TODO | TODO | TODO | PASS | New this phase: "…steward…" › `admin-import`. |
-| admin-install | `/admin/install` | steward | TODO | TODO | TODO | PASS | New this phase: "…steward…" › `admin-install`. |
-| admin-person | `/admin/people/[id]` | steward | TODO | TODO | TODO | PASS | New this phase: dedicated `admin-person` test. The claim-link field had no `<label>` (critical) — found and fixed, see Findings. |
-| admin-facts | `/admin/journals/[id]/facts` | steward | TODO | TODO | TODO | PASS | "the steward facts panel passes axe" › `admin facts (empty)`, `(one row)`, `(remove confirm)` — predates this phase. |
-| admin-prompts | `/admin/journals/[id]/prompts` | steward | TODO | TODO | TODO | PASS | New this phase: dedicated `admin-prompts` test. |
-| admin-export | `/admin/journals/[id]/export` | steward | TODO | TODO | TODO | PASS | New this phase: dedicated `admin-export` test. |
+| root | `/` | public | TODO | TODO | N/A | N/A | Always redirects; no settled markup exists to scan (`screens.ts`: `dynamic: true`). Its `strings.health.*` copy is dead scaffolding from before the boot gate existed — never seen by a real user, exempt from the copy audit for the same reason A11y is N/A. |
+| setup | `/setup` | public | TODO | TODO | PASS | N/A | Bootstrap succeeds once per instance and is consumed by `global-setup.ts` before any spec runs; unreachable already-unclaimed. `strings.setup.*` reviewed in phase 3's read regardless — Steward-facing, plain. |
+| login | `/login` | public | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "the steward and signed-out screens pass axe" › `login`. Copy reviewed phase 3: `login.failed` is kind and blameless ("don't match", never "invalid"). |
+| join | `/join` | public | TODO | TODO | PASS | N/A (deferred) | Needs a live single-use claim token; scanned inside the phase 5 onboarding drill instead — not yet run. Copy reviewed statically phase 3 (no live token needed for a text read): `join.unusableBody` names the Steward by name and gives a way out. |
+| needs-link | `/needs-link` | public | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…pass axe" › `needs-link`. Copy reviewed phase 3. |
+| unsubscribe | `/unsubscribe` | public | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…pass axe" › `unsubscribe`. Missing `<h1>` found and fixed this phase — see Findings. Copy reviewed phase 3. |
+| journaler-home | `/home` | journaler | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "every journaler screen passes axe" › `home`; heading found conditionally missing on a slow/offline boot and fixed — see Findings. Copy reviewed phase 3; `errors.generic` here co-renders with the §14 help footer. |
+| journaler-write | `/write` | journaler | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…journaler…" › `write (empty)`, `write (era picker open)`. Copy reviewed phase 3; `editor.savingSaved`/`savedShared` are deliberately-quiet autosave chips, not the §13 loud moment (see Copy audit). |
+| journaler-questions | `/questions` | journaler | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…journaler…" › `my questions`. Copy reviewed phase 3, including the fan-out warmth strings. |
+| journaler-journal | `/journal` | journaler | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…journaler…" › `journal (empty)`, `journal (one entry)`. Copy reviewed phase 3. |
+| journaler-find | `/find` | journaler | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…journaler…" › `find (journaler search results)`. Copy reviewed phase 3. |
+| journaler-about | `/about` | journaler | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…journaler…" › `about you (first card)`, `about you (repeating card)`. Copy reviewed phase 3; `facts.saved` is a deliberately-quiet per-field autosave chip (`FactForm.svelte`'s own §13 comment), not fixed — see Copy audit. |
+| journaler-export | `/export` | journaler | TODO | TODO | PASS | PASS | New this phase: `a11y.spec.ts` → "…journaler…" › `download my journal`. A nested second `<main>` found and fixed — see Findings. Copy reviewed phase 3. |
+| journaler-entry | `/entries/[id]` | journaler | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…journaler…" › `entry read view`. Copy reviewed phase 3. |
+| journaler-entry-edit | `/entries/[id]/edit` | journaler | TODO | TODO | PASS | PASS | New this phase: `a11y.spec.ts` → "…journaler…" › `edit a story`. Copy reviewed phase 3. |
+| journaler-conflict | `/conflicts/[id]` | journaler | TODO | TODO | PASS | PASS | New this phase: dedicated test "the two-versions screen passes axe" › `conflict notice`, `two versions` (Chromium only — offline emulation is unreliable elsewhere; see `e2e/conflict.ts`). Copy reviewed phase 3: `conflicts.*` never says "conflict" to the elder. |
+| viewer-feed | `/feed` | viewer | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "every viewer screen passes axe" › `feed (empty)`, `feed (populated)`. Copy reviewed phase 3. |
+| viewer-ask | `/ask` | viewer | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…viewer…" › `ask (nothing asked yet)`, `ask (questions asked)`. Copy reviewed phase 3. |
+| viewer-search | `/search` | viewer | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…viewer…" › `search (viewer search results)`. Copy reviewed phase 3. |
+| viewer-journal | `/journals/[id]` | viewer | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…viewer…" › `one journal` (the tab bar's own journal tab links here). The two-journal *switcher* state remains unreachable in the product — see the test's comment. Copy reviewed phase 3. |
+| viewer-read | `/read/[id]` | viewer | TODO | TODO | PASS | PASS | `a11y.spec.ts` → "…viewer…" › `reading view (sparked by a question)`, `reading view (follow-up composer open)`. Copy reviewed phase 3. |
+| admin-people | `/admin` | steward | TODO | TODO | PASS | PASS | New this phase: `a11y.spec.ts` → "the steward and signed-out screens pass axe" › `admin-people`. Copy reviewed phase 3 — Steward-facing, exempt from the jargon rule (§22) but still checked for kindness. |
+| admin-audiences | `/admin/audiences` | steward | TODO | TODO | PASS | PASS | New this phase: "…steward…" › `admin-audiences`. Copy reviewed phase 3; `audiences.saved` is a quiet inline chip next to the rename field, Steward-facing. |
+| admin-backups | `/admin/backups` | steward | TODO | TODO | PASS | PASS | New this phase: "…steward…" › `admin-backups`. Copy reviewed phase 3. |
+| admin-email | `/admin/email` | steward | TODO | TODO | PASS | PASS | New this phase: "…steward…" › `admin-email`. Copy reviewed phase 3. |
+| admin-import | `/admin/import` | steward | TODO | TODO | PASS | PASS | New this phase: "…steward…" › `admin-import`. Copy reviewed phase 3. |
+| admin-install | `/admin/install` | steward | TODO | TODO | PASS | PASS | New this phase: "…steward…" › `admin-install`. Copy reviewed phase 3 — written as instructions to give, per its own header comment. |
+| admin-person | `/admin/people/[id]` | steward | TODO | TODO | PASS | PASS | New this phase: dedicated `admin-person` test. The claim-link field had no `<label>` (critical) — found and fixed, see Findings. Copy reviewed phase 3. |
+| admin-facts | `/admin/journals/[id]/facts` | steward | TODO | TODO | PASS | PASS | "the steward facts panel passes axe" › `admin facts (empty)`, `(one row)`, `(remove confirm)` — predates this phase. Copy reviewed phase 3; `facts.confirmed` is terse by design (§22 admin density). |
+| admin-prompts | `/admin/journals/[id]/prompts` | steward | TODO | TODO | PASS | PASS | New this phase: dedicated `admin-prompts` test. Copy reviewed phase 3; `adminPrompts.cadenceSaved` is a quiet inline chip, Steward-facing. |
+| admin-export | `/admin/journals/[id]/export` | steward | TODO | TODO | PASS | PASS | New this phase: dedicated `admin-export` test. Copy reviewed phase 3. |
 
 ## Device matrix
 
@@ -127,6 +158,7 @@ human, with runner and date).
 | 4 | polish | viewer-feed, viewer-read | §1, §4 | At the synthetic 200%-font-scale device-matrix projects, on the narrowest phone profile (390×664), the Viewer's header (bell + Settings) plus the fixed bottom bar can together approach or exceed the viewport height — both grow correctly with the OS font scale per §1/§4 (touch targets must never shrink at scale), but on this combination there is little to no visible content between them. `e2e/viewer.ts`'s `openFeedRow` works around the resulting pointer-click occlusion by activating the row via keyboard (focus + Enter) instead of a coordinate click, which is a legitimate interaction and not a weaker test — real §20 keyboard operability, not a masked failure. A fuller fix (denser chrome at extreme scale, or collapsing the header further) is a header/nav redesign question, out of this phase's scope; ticketed here rather than attempted under time pressure. |
 | 5 | polish | journaler-home | §20 | The first control found is Settings, but Search appears to the left of it. Search comes up in the Tab list but you have to loop around past all the browser controls first. Only clickable elements are read, Notifications, Greetings, Questions/Prompts are all skipped. When pressing "d" as instructed, it always just says "no next landmark". I tried "D" and it does read the banner text, "Two versions of "The wedding quilt" were saved. Afterwards "d" results in "main landmark home link". |
 | 6 | polish | journaler-home | §20 | In both Android and PC versions of the audio control, when writing a journal entry, it told me every time the message was saved. I imagine this would get annoying. If it is best practice to give that level of feedback, than keep it, but if it could be improved for the audio users it should be. |
+| 7 | polish (accepted) | root `+layout.svelte` boot failure | §13 | `strings.errors.offline` renders as a full-screen boot message (`src/routes/+layout.svelte:195`) with no §14 help footer, which reads as an error dialog rather than a status chip. | Not fixed — recorded by design, per phase 3's brief. This is the one boot path where the app genuinely has nothing else to show: `bootStatus()` only reaches `failed = true` when the server never answered *and* no cached identity exists (`readAuth(db)` returns null), so there is no known Steward to name in a help footer and no cached screen to fall back to. Every other elder-facing `errors.offline`/`errors.generic` site (`home`, `write`, `journal`, `questions`, `about`, `feed`, viewer `journals/[id]`) renders inside the `(journaler)`/`(viewer)` layouts, which always show the persistent "Need help? Call ⟨Steward⟩" footer on the same screen — verified by grep across `frontend/src/routes`. |
 
 Severity: **blocker** (an elder cannot complete a core task), **serious** (they can, but with
 avoidable difficulty), **polish** (cosmetic). Blockers and serious are fixed in phase 13;

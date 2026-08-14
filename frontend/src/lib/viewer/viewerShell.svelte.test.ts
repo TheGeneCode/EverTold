@@ -3,6 +3,7 @@ import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ViewerLayout from '../../routes/(viewer)/+layout.svelte';
 import ReadingView from '../../routes/(viewer)/read/[id]/+page.svelte';
+import { fetchHelpContact } from '$lib/api/auth';
 import { db } from '$lib/sync/db';
 import { putJournals } from '$lib/sync/mirror';
 import { askQuestion } from '$lib/sync/prompts';
@@ -39,9 +40,7 @@ vi.mock('$lib/api/notifications', () => ({
 vi.mock('$lib/api/journals', () => ({
 	listJournals: vi.fn(() => Promise.reject(new Error('offline')))
 }));
-vi.mock('$lib/api/auth', () => ({
-	fetchHelpContact: vi.fn(() => Promise.reject(new Error('offline')))
-}));
+vi.mock('$lib/api/auth', () => ({ fetchHelpContact: vi.fn() }));
 // The real mirror write by default, spied so the follow-up specs can assert what it was given
 // and simulate a rejection without changing every other test's otherwise-real behaviour.
 vi.mock('$lib/sync/prompts', async (importOriginal) => {
@@ -66,6 +65,7 @@ async function seedViewer(): Promise<void> {
 describe('the viewer shell', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
 		await db.entries.clear();
 		await db.journals.clear();
 		await db.meta.clear();
@@ -172,6 +172,44 @@ describe('the viewer shell', () => {
 		expect(search).toHaveAttribute('href', '/search');
 		// Same treatment as its siblings — a fourth tab must not read as a different kind of thing.
 		expect(search.className).toContain('min-h-touch-lg');
+	});
+
+	it('carries the same §14 help footer as the Journaler shell', async () => {
+		// §22: a sibling or spouse reading here is often elderly too — the escape hatch binds
+		// exactly as hard as it does for the Journaler.
+		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: '555-0101' });
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const link = await screen.findByRole('link', { name: strings.journaler.needHelpCall('Sam') });
+		expect(link).toHaveAttribute('href', 'tel:555-0101');
+	});
+
+	// The Viewer shell's help footer is a second, independent implementation of §14 (its own
+	// fetchHelpContact().then/.catch in +layout.svelte), not a shared component with the
+	// Journaler's — so the no-phone and fetch-rejected branches need their own coverage here
+	// rather than relying on journalerShell.svelte.test.ts to stand in for both.
+	it('degrades to plain text with no tel: link when there is no phone', async () => {
+		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: null });
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const footer = await screen.findByTestId('help-footer');
+		expect(footer).toHaveTextContent(strings.journaler.needHelpNoPhone('Sam'));
+		expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
+	});
+
+	it('never blocks the rest of the screen when the help-contact fetch fails', async () => {
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		// Something else on the shell finishes mounting first, proving the rejection was reached.
+		await screen.findByTestId('tab-journal');
+		expect(screen.queryByTestId('help-footer')).toBeNull();
 	});
 });
 

@@ -2,6 +2,7 @@ import { render as mount, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JournalerLayout from '../../routes/(journaler)/+layout.svelte';
+import { fetchHelpContact } from '$lib/api/auth';
 import { db } from '$lib/sync/db';
 import { rememberAuth } from '$lib/sync/session';
 import { strings } from '$lib/strings';
@@ -21,7 +22,9 @@ vi.mock('$lib/sync/engine', () => ({
 }));
 vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 vi.mock('$lib/api/auth', () => ({
-	fetchHelpContact: vi.fn(() => Promise.reject(new Error('offline')))
+	fetchHelpContact: vi.fn(),
+	logout: vi.fn(),
+	saveMyEmail: vi.fn()
 }));
 
 const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
@@ -40,6 +43,7 @@ async function seedJournaler(hasGrants: boolean): Promise<void> {
 describe('the journaler tab bar', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
 		await db.entries.clear();
 		await db.meta.clear();
 	});
@@ -88,5 +92,57 @@ describe('the journaler tab bar', () => {
 		expect(screen.getByTestId('tab-questions')).toBeInTheDocument();
 		expect(screen.getByTestId('tab-journal')).toBeInTheDocument();
 		expect(screen.queryByTestId('tab-search')).toBeNull();
+	});
+});
+
+describe('the help footer (§14)', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		await db.entries.clear();
+		await db.meta.clear();
+		await seedJournaler(false);
+	});
+
+	it('renders a tel: link, at least 48px tall, when a phone is configured', async () => {
+		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: '555-0101' });
+
+		mount(JournalerLayout, { props: { children } });
+
+		const link = await screen.findByRole('link', { name: strings.journaler.needHelpCall('Sam') });
+		expect(link).toHaveAttribute('href', 'tel:555-0101');
+		expect(link.className).toContain('min-h-touch');
+	});
+
+	it('degrades to plain text with no tel: link when there is no phone', async () => {
+		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: null });
+
+		mount(JournalerLayout, { props: { children } });
+
+		const footer = await screen.findByTestId('help-footer');
+		expect(footer).toHaveTextContent(strings.journaler.needHelpNoPhone('Sam'));
+		expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
+	});
+
+	it('never blocks the rest of the screen when the fetch fails', async () => {
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
+
+		mount(JournalerLayout, { props: { children } });
+
+		// Something else on the shell finishes mounting first, proving the rejection was reached.
+		await screen.findByTestId('tab-home');
+		expect(screen.queryByTestId('help-footer')).toBeNull();
+	});
+
+	it('treats an empty-string phone the same as no phone at all', async () => {
+		// `{#if help.phone}` is a truthiness check, so '' takes the same falsy branch as null —
+		// this pins that an empty string from the backend degrades rather than rendering a bare
+		// `href="tel:"` link.
+		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: '' });
+
+		mount(JournalerLayout, { props: { children } });
+
+		const footer = await screen.findByTestId('help-footer');
+		expect(footer).toHaveTextContent(strings.journaler.needHelpNoPhone('Sam'));
+		expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
 	});
 });

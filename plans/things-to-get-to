@@ -14,3 +14,4 @@ for them to sign back in. adoptIdentity deliberately leaves the outbox alone unt
 - there should be a way to keep a journal entry private from the start, not have to publish and then decide
 - it shouldn't prompt for a password if they don't have passwords, should make it clear that only Stewards have passwords if that's what's happening
 - no favicon, it's using default Svelt
+- some of the text around trash is wrong. currently, by default, items are never deleted. the text indicates that it will be permanently deleted after 30 days in the trash. we need the text to match what will happen based on what settings are applied.

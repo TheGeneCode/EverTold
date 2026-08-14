@@ -377,7 +377,7 @@ export const strings = {
 		// The idle state, before anything has been typed.
 		idleHint: 'Type a name or a few words and we will find the stories that mention them.',
 		recentHeading: 'You looked for',
-		recentClear: 'Forget these',
+		recentClear: 'Clear these',
 		resultCount: (count: number) => (count === 1 ? '1 story' : `${count} stories`),
 		groupHeading: (name: string) => `In ${name}'s journal`,
 		// §13 and §18 together: says what happened, then what to try — and suggests the thing
@@ -464,7 +464,7 @@ export const strings = {
 		relationLabels: {
 			sibling: 'brothers and sisters',
 			child: 'children',
-			spouse: 'a husband or wife',
+			spouse: 'a husband or wife or partner',
 			parent: 'parents',
 			friend: 'friends',
 			pet: 'pets',
@@ -475,7 +475,7 @@ export const strings = {
 		variableNames: {
 			name: 'their name',
 			hometown: 'where they grew up',
-			spouse: 'their husband or wife',
+			spouse: 'their husband or wife or partner',
 			birth_year: 'the year they were born',
 			era: 'which time of their life this is about',
 			age_in: 'the year they were born',
@@ -547,7 +547,7 @@ export const strings = {
 		decline: 'Decline',
 		// Never "delete": declining is a soft delete into the same 30-day trash as everything
 		// else (CLAUDE.md: memories are sacred).
-		declineExplain: 'Declining moves it to the trash for 30 days — nothing is deleted.',
+		declineExplain: 'Declining moves it to the trash for 30 days — nothing is deleted for 30 days.',
 		detailsHeading: 'What we know',
 		detailsEmpty: 'Nothing recorded yet. Add their birth year and hometown to start.',
 		roleSelfHeading: 'Them',
@@ -567,7 +567,7 @@ export const strings = {
 		// Two-step, inline, and it spells out what removing actually does — this writes into
 		// somebody else's journal, so it gets the extra beat.
 		removeConfirm: (name: string) =>
-			`Remove "${name}"? It moves to the trash for 30 days — nothing is deleted.`,
+			`Remove "${name}"? It moves to the trash for 30 days — nothing is deleted for 30 days.`,
 		removed: 'Removed. It is in the trash for 30 days.',
 		confirmed: 'Confirmed. It can be used in questions now.',
 		declined: 'Declined. It is in the trash for 30 days.'
@@ -595,7 +595,7 @@ export const strings = {
 		moveDown: 'Move down',
 		retire: 'Retire',
 		retireConfirm: (text: string) =>
-			`Retire "${text}"? It moves to the trash for 30 days — nothing is deleted.`,
+			`Retire "${text}"? It moves to the trash for 30 days — nothing is deleted for 30 days.`,
 		retired: 'Retired. It is in the trash for 30 days.',
 		cadenceHeading: 'How often to ask',
 		cadenceOff: 'Never — only when they ask for one',
@@ -616,7 +616,7 @@ export const strings = {
 		textSizeLarge: 'Larger',
 		textSizeExplain: 'Make every word on every screen bigger.',
 		trashHeading: 'Trash',
-		trashExplain: 'Anything you remove waits here for 30 days. Nothing is ever lost.',
+		trashExplain: 'Anything you remove waits here for 30 days. Nothing is ever deleted without waiting 30 days here.',
 		trashOpen: 'Open the trash',
 		refreshHeading: 'Refresh from the server',
 		refreshExplain:

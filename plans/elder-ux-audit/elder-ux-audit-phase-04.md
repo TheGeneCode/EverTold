@@ -1,5 +1,21 @@
 # Plan: Elder-UX audit & polish — Phase 4: Empty & edge states
 
+## Notes for future plans (from phase 3)
+
+- Any new elder-facing string (empty-state copy, a degraded-entry message, etc.) now runs
+  through two mechanical guards: `frontend/src/lib/strings.copy.test.ts` (no glossary-term
+  jargon outside `STEWARD_BRANCHES`, every error offers a way out, no blame/dev vocabulary,
+  and — for anything under `publish.*` or with `confirm`/`saved` in its path — ≥20 chars and a
+  family/reader mention) and `frontend/src/lib/strings.hardcoded.test.ts` (fails on any
+  `.svelte` text node or copy attribute with 2+ consecutive 3+-letter words that isn't routed
+  through `strings.ts`). If a new string is a legitimate exception (a button label, a status
+  chip, a Steward-only string), add it to the relevant allowlist in `strings.copy.test.ts`
+  with a one-line reason rather than working around the test.
+- The empty-state strings this phase will exercise more (`journal.empty`, `viewer.feedEmpty`,
+  `prompts.myQuestionsEmpty`, etc.) were already read against §9/§13/§14 in phase 3's audit and
+  found clean — no changes expected there, but any *new* empty/degraded-state string this phase
+  adds is new territory for the two guards above.
+
 ## Phase Context
 
 Phase 4 of 6. Phase 1 built the harness (`e2e/screens.ts`, `e2e/fixtures.ts`, the device
