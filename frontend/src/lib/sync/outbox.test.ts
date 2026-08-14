@@ -9,6 +9,7 @@ import {
 	pendingCount,
 	recordFailure
 } from '$lib/sync/outbox';
+import { rememberAuth, type CachedAuth } from '$lib/sync/session';
 import { freshDb } from '$lib/sync/test-helpers';
 
 /**
@@ -431,5 +432,101 @@ describe('isPending', () => {
 
 		expect(await isPending(db, 'entry-a')).toBe(true);
 		expect(await isPending(db, 'entry-b')).toBe(false);
+	});
+});
+
+/**
+ * A device changing hands must not push one person's queued write under another person's
+ * session -- the server's journaler-only guard rejects it, and the engine's reject-and-drop
+ * handling then deletes it for good (CLAUDE.md: "a local unsynced draft must never be silently
+ * lost"). `session.test.ts` covers the full handoff via `adoptIdentity`; these test `enqueue`
+ * and `claim` in isolation.
+ */
+describe('person scoping', () => {
+	function auth(personId: string): CachedAuth {
+		return {
+			status: { setup_complete: true, signed_in: true },
+			person_id: personId,
+			journal_id: 'journal-1',
+			is_steward: false,
+			display_name: 'Someone',
+			has_grants: false
+		};
+	}
+
+	it('stamps a new op with the signed-in person', async () => {
+		await rememberAuth(db, auth('person-1'));
+
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+
+		expect(op.person_id).toBe('person-1');
+	});
+
+	it('stamps null when no session is remembered', async () => {
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+
+		expect(op.person_id).toBeNull();
+	});
+
+	it('never overwrites person_id when a later edit coalesces into an existing row', async () => {
+		await rememberAuth(db, auth('person-1'));
+		const first = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'one' }
+		});
+
+		await rememberAuth(db, auth('person-2'));
+		const coalesced = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'two' }
+		});
+
+		expect(coalesced.op_id).toBe(first.op_id);
+		expect(coalesced.person_id).toBe('person-1');
+	});
+
+	it('claim only offers the signed-in person’s ops, leaving another person’s queued write untouched', async () => {
+		await rememberAuth(db, auth('person-1'));
+		const theirs = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+
+		await rememberAuth(db, auth('person-2'));
+		const mine = await enqueue(db, { entity_id: 'entry-b', action: 'update', payload: {} });
+
+		const claimed = await claim(db);
+
+		expect(claimed.map((op) => op.op_id)).toEqual([mine.op_id]);
+		expect(await pendingCount(db)).toBe(2);
+		expect(theirs.op_id).not.toBe(mine.op_id);
+	});
+
+	it('claim does not hand a null-owned op (queued before any session existed) to a signed-in person', async () => {
+		await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		await rememberAuth(db, auth('person-1'));
+
+		expect(await claim(db)).toEqual([]);
+	});
+
+	it('a null-owned op becomes permanently unclaimable once the device is always signed in afterward', async () => {
+		// The one gap in "null never matches a signed-in person, and only matches another
+		// null session": once a real session is remembered, `readAuth` never naturally
+		// returns null again on this device (short of a full sign-out), so nothing can ever
+		// again present the null session a null-owned op requires to be reclaimed. Whether
+		// the op got stamped null here (no session yet) or by the version(5) upgrade
+		// (`db.test.ts`) makes no difference -- either way it sits in the outbox forever,
+		// counted by `pendingCount` but never surfaced as "stuck" to anything that reads it.
+		const stuck = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		expect(stuck.person_id).toBeNull();
+
+		await rememberAuth(db, auth('person-1'));
+		expect(await claim(db)).toEqual([]);
+
+		// Even a later sign-out and back in as the *same* person never helps: nothing in this
+		// app's flows calls `rememberAuth` with a null session once one has been remembered,
+		// so readAuth's answer only ever moves between real person ids from here on.
+		await rememberAuth(db, auth('person-1'));
+		expect(await claim(db)).toEqual([]);
+		expect(await pendingCount(db)).toBe(1);
 	});
 });

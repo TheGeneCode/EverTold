@@ -1,5 +1,6 @@
 import type { EvertoldDb, OutboxAction, OutboxOp } from '$lib/sync/db';
 import { uuidv7 } from '$lib/sync/ids';
+import { readAuth } from '$lib/sync/session';
 
 export interface EnqueueInput {
 	/** Defaults to `'entry'` so existing callers are untouched. */
@@ -65,7 +66,16 @@ function isClaimHeld(op: OutboxOp, now: number): boolean {
  */
 export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<OutboxOp> {
 	const entity = input.entity ?? 'entry';
-	return db.transaction('rw', db.outbox, async () => {
+	// `readAuth` (a `db.meta` read) runs *inside* this transaction rather than before it, and
+	// the transaction is widened to cover `meta` alongside `outbox`. `adoptIdentity` transacts
+	// over `meta` too, so IndexedDB serializes the two against each other: this call either
+	// sees the pre-handoff session and stamps the row before the handoff's own transaction can
+	// start, or the handoff has already fully committed by the time this one opens. Reading
+	// `meta` outside this transaction left a window where a concurrent handoff could complete
+	// in between, stamping a write for a person who had already signed out.
+	return db.transaction('rw', db.outbox, db.meta, async () => {
+		const auth = await readAuth(db);
+		const personId = auth?.person_id ?? null;
 		const existing = await db.outbox
 			.where('[entity+entity_id+action]')
 			.equals([entity, input.entity_id, input.action])
@@ -73,6 +83,8 @@ export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<Outb
 			.first();
 
 		if (existing !== undefined) {
+			// `person_id` is never overwritten, same reasoning as `base_rev`: it names who
+			// queued the intent, not who is signed in when a later edit coalesces into it.
 			const merged: OutboxOp = { ...existing, payload: input.payload, attempts: 0 };
 			await db.outbox.put(merged);
 			return merged;
@@ -85,7 +97,8 @@ export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<Outb
 			action: input.action,
 			payload: input.payload,
 			base_rev: input.base_rev ?? null,
-			attempts: 0
+			attempts: 0,
+			person_id: personId
 		};
 		op.seq = (await db.outbox.add(op)) as number;
 		return op;
@@ -101,13 +114,25 @@ export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<Outb
  *
  * A claim older than `CLAIM_TIMEOUT_MS` is treated as abandoned and handed out again, which
  * is what lets a device that died mid-push recover its queue on the next run.
+ *
+ * Scoped to whoever this device currently remembers being signed in as: `adoptIdentity`
+ * deliberately leaves another person's queued ops in the store across a handoff, and pushing
+ * them under the wrong session is exactly what gets them rejected and then `ack()`'d away for
+ * good. Only ops stamped with the current `person_id` are ever offered to the network.
+ *
+ * The `readAuth` lookup runs inside this transaction, widened to cover `meta` alongside
+ * `outbox`, for the same reason `enqueue` does: it closes the window where a concurrent
+ * `adoptIdentity` could land between reading the session and matching against it, which would
+ * otherwise let this hand out an op under an identity that has already signed out.
  */
 export async function claim(db: EvertoldDb, limit = 50): Promise<OutboxOp[]> {
-	return db.transaction('rw', db.outbox, async () => {
+	return db.transaction('rw', db.outbox, db.meta, async () => {
+		const auth = await readAuth(db);
+		const personId = auth?.person_id ?? null;
 		const claimedAt = Date.now();
 		const ops = await db.outbox
 			.orderBy('seq')
-			.filter((op) => !isClaimHeld(op, claimedAt))
+			.filter((op) => !isClaimHeld(op, claimedAt) && op.person_id === personId)
 			.limit(limit)
 			.toArray();
 		if (ops.length === 0) return ops;

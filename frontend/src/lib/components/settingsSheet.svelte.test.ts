@@ -1,6 +1,7 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsSheet from './SettingsSheet.svelte';
+import { goto } from '$app/navigation';
 import { ApiError } from '$lib/api/client';
 import { fetchMyPrefs, saveMyPrefs, type NotificationPrefs } from '$lib/api/prefs';
 import { db } from '$lib/sync/db';
@@ -19,12 +20,12 @@ function prefs(overrides: Partial<NotificationPrefs> = {}): NotificationPrefs {
 	return { email: null, nudge: false, digest: false, answered: false, ...overrides };
 }
 
-async function seedAuth(journalId: string | null): Promise<void> {
+async function seedAuth(journalId: string | null, isSteward = false): Promise<void> {
 	await rememberAuth(db, {
 		status: { setup_complete: true, signed_in: true },
 		person_id: 'p1',
 		journal_id: journalId,
-		is_steward: false,
+		is_steward: isSteward,
 		display_name: 'Ruth',
 		has_grants: true
 	});
@@ -151,5 +152,81 @@ describe('the settings sheet — notification preferences', () => {
 		rejectFirst(new ApiError(500, 'boom'));
 		const error = await screen.findByTestId('settings-notify-error');
 		expect(error).toBeInTheDocument();
+	});
+});
+
+describe('the settings sheet — sign out', () => {
+	it('hides the control from a non-Steward — they have no password to sign back in with, and /login is the one screen UX-PRINCIPLES §15 forbids showing them', async () => {
+		await seedAuth('j-1', false);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+
+		// `findByTestId` polls a control known to render regardless of role, so the
+		// (async) isSteward read has landed before asserting sign-out stayed absent.
+		await screen.findByTestId('settings-notify-digest');
+		expect(screen.queryByTestId('settings-sign-out')).not.toBeInTheDocument();
+	});
+
+	it('offers the control to a Steward and sends them to the password screen they do have', async () => {
+		await seedAuth('j-1', true);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+		const signOut = await screen.findByTestId('settings-sign-out');
+		await fireEvent.click(signOut);
+
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replaceState: true }));
+	});
+
+	it('defaults to hidden the instant the sheet opens, before the cached-auth read has resolved — fails closed, never open', async () => {
+		// Steward this time: if the control rendered from anything other than a resolved,
+		// checked answer, this is the seed that would prove it by showing up too early.
+		await seedAuth('j-1', true);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+
+		// Asserted synchronously, with no await: `isSteward` starts `$state(false)` and only
+		// flips once `readAuth(db)` — a microtask — resolves. A gate that rendered from a
+		// stale or default *true* would be caught here, before that microtask has had a
+		// chance to run.
+		expect(screen.queryByTestId('settings-sign-out')).not.toBeInTheDocument();
+
+		// Let the pending work settle so it doesn't leak into the next test.
+		await screen.findByTestId('settings-sign-out');
+	});
+
+	it('hides the control when there is no cached session at all — a signed-out render, or one from before is_steward existed', async () => {
+		// No seedAuth(): db.meta is empty (cleared in beforeEach), so readAuth(db) resolves
+		// null and `auth?.is_steward ?? false` must fail closed rather than throw or default open.
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+
+		await screen.findByTestId('settings-notify-digest');
+		expect(screen.queryByTestId('settings-sign-out')).not.toBeInTheDocument();
+	});
+
+	it('re-reads isSteward on every open rather than caching the first answer — a stale verdict must not survive a close/reopen after the cached session changed underneath it', async () => {
+		await seedAuth('j-1', true);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+
+		const { rerender } = mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+		await screen.findByTestId('settings-sign-out');
+
+		await rerender({ open: false, onclose: vi.fn() });
+		// Same device, same person id, but no longer a Steward by the time it is reopened —
+		// stands in for whatever produced the earlier cached row no longer holding, without
+		// depending on a same-mounted-instance identity handoff the app's own navigation
+		// cannot currently produce.
+		await seedAuth('j-1', false);
+		await rerender({ open: true, onclose: vi.fn() });
+
+		// `settings-notify-digest` is unconditional and already in the DOM from the first
+		// open — reopening never removes it — so waiting on it proves nothing about whether
+		// the reopen's own `readAuth(db)` has resolved yet. Polling the sign-out control
+		// itself is what actually waits for that.
+		await vi.waitFor(() => expect(screen.queryByTestId('settings-sign-out')).not.toBeInTheDocument());
 	});
 });

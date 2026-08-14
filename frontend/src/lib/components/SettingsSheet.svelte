@@ -25,6 +25,10 @@
 	/** Whether this person writes a journal of their own — a pure Viewer is never nudged, and
 	 * a toggle that does nothing is worse than no toggle. */
 	let hasOwnJournal = $state(false);
+	/** Only a Steward has a password to sign back in with (`Person.password_hash` is
+	 * Steward-only) — offering "Sign out" to anyone else would strand them on `/login`,
+	 * the one screen UX-PRINCIPLES §15 says an elder must never see. */
+	let isSteward = $state(false);
 	let notifyError = $state('');
 
 	function errorMessage(caught: unknown): string {
@@ -43,6 +47,7 @@
 		// Family tab uses for `hasGrants`.
 		void readAuth(db).then((auth) => {
 			hasOwnJournal = (auth?.journal_id ?? null) !== null;
+			isSteward = auth?.is_steward ?? false;
 		});
 		try {
 			const prefs = await fetchMyPrefs();
@@ -304,13 +309,15 @@
 			</section>
 		{/if}
 
-		<button
-			type="button"
-			class="mt-8 min-h-touch w-full rounded-xl border border-neutral-400"
-			onclick={signOut}
-			data-testid="settings-sign-out"
-		>
-			{strings.journaler.signOut}
-		</button>
+		{#if isSteward}
+			<button
+				type="button"
+				class="mt-8 min-h-touch w-full rounded-xl border border-neutral-400"
+				onclick={signOut}
+				data-testid="settings-sign-out"
+			>
+				{strings.journaler.signOut}
+			</button>
+		{/if}
 	</div>
 </dialog>

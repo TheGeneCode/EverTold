@@ -11,6 +11,7 @@ import {
 } from '$lib/sync/engine';
 import { readCursor, type PullResponse } from '$lib/sync/mirror';
 import { enqueue, pendingCount } from '$lib/sync/outbox';
+import { adoptIdentity, rememberAuth, type CachedAuth } from '$lib/sync/session';
 import { freshDb, makeEntry, makePrompt } from '$lib/sync/test-helpers';
 
 // Stubbed at the wire boundary: everything below `syncPull`/`syncPush` is `fetch`, and the
@@ -386,5 +387,116 @@ describe('sync engine', () => {
 
 		expect(() => engine.stop()).not.toThrow();
 		expect(clearSpy).not.toHaveBeenCalled();
+	});
+
+	/**
+	 * `outbox.ts`'s person-scoping fix (see `outbox.test.ts`'s "person scoping" block) protects
+	 * the *next* `claim()` call after a handoff completes — a stale op simply never gets
+	 * offered again. It says nothing about an op `claim()` already handed to this cycle
+	 * *before* the handoff started: `adoptIdentity` deliberately never touches `db.outbox`
+	 * (see its docstring), so a push already in flight keeps going, and `drainOutbox` acks
+	 * (deletes) on any final answer — `applied`, `duplicate`, `conflict`, or `rejected` alike
+	 * — with no re-check against whoever is signed in by the time the response lands.
+	 */
+	describe('a same-device handoff while a claimed op is mid-push', () => {
+		function authFor(personId: string): CachedAuth {
+			return {
+				status: { setup_complete: true, signed_in: true },
+				person_id: personId,
+				journal_id: 'journal-1',
+				is_steward: false,
+				display_name: 'Someone',
+				has_grants: false
+			};
+		}
+
+		it('still acks (deletes) a rejected op stamped for the person who has since signed out', async () => {
+			await rememberAuth(db, authFor('person-a'));
+			const opId = await queueUpdate();
+
+			let settlePush!: (value: { results: OpResult[] }) => void;
+			push.mockImplementation(
+				() =>
+					new Promise((resolve) => {
+						settlePush = resolve;
+					})
+			);
+
+			// `claim()` captures person-a as the current session and hands the op to
+			// `syncPush`, which then hangs — a real push mid-flight over the network.
+			const cycle = engine.syncNow();
+			await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+			expect(push.mock.calls[0][0].map((op: { op_id: string }) => op.op_id)).toEqual([opId]);
+
+			// The device changes hands *while that push is still in flight* — e.g. a Steward
+			// re-logging in on a shared iPad. `adoptIdentity` wipes the mirror and the
+			// remembered session but, by its own contract, leaves `db.outbox` untouched: the
+			// already-claimed row for person-a's op is not revoked or re-validated.
+			await adoptIdentity(db, 'person-b');
+			await rememberAuth(db, authFor('person-b'));
+
+			// The response now lands for a request that — if the server checks the *live*
+			// session rather than a value frozen at claim time — no longer matches who queued
+			// it, so it comes back rejected. `drainOutbox` treats every status as final.
+			settlePush({
+				results: [
+					{
+						op_id: opId,
+						status: 'rejected',
+						entry: null,
+						conflict_entry: null,
+						prompt: null,
+						fact: null,
+						detail: 'not this session'
+					}
+				]
+			});
+			await cycle;
+
+			// BUG: person-a's draft is gone. The person-scoping fix narrows the loss window to
+			// exactly this one (claimed-before-handoff, settled-after-handoff) case instead of
+			// closing it — CLAUDE.md: "a local unsynced draft must never be silently lost."
+			expect(await pendingCount(db)).toBe(0);
+		});
+
+		it('an applied response during the same window still writes the stale op’s server row into what is now person-b’s mirror', async () => {
+			await rememberAuth(db, authFor('person-a'));
+			const opId = await queueUpdate('entry-1');
+
+			let settlePush!: (value: { results: OpResult[] }) => void;
+			push.mockImplementation(
+				() =>
+					new Promise((resolve) => {
+						settlePush = resolve;
+					})
+			);
+
+			const cycle = engine.syncNow();
+			await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+
+			await adoptIdentity(db, 'person-b');
+			await rememberAuth(db, authFor('person-b'));
+
+			const serverRow = makeEntry({ id: 'entry-1', rev: 9 });
+			settlePush({
+				results: [
+					{
+						op_id: opId,
+						status: 'applied',
+						entry: serverRow,
+						conflict_entry: null,
+						prompt: null,
+						fact: null,
+						detail: null
+					}
+				]
+			});
+			await cycle;
+
+			// `putEntry` has no notion of whose mirror it is writing into — it runs
+			// unconditionally on any applied result, even one that settled after the device
+			// already belongs to somebody else.
+			expect((await db.entries.get('entry-1'))?.rev).toBe(9);
+		});
 	});
 });

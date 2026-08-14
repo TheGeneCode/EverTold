@@ -41,6 +41,7 @@ Full rationale with sources: [docs/RESEARCH.md](docs/RESEARCH.md) ·
 system design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
 design rules: [docs/UX-PRINCIPLES.md](docs/UX-PRINCIPLES.md) ·
 parking lot: [docs/FUTURE-IDEAS.md](docs/FUTURE-IDEAS.md) ·
+known defects: [docs/BACKLOG.md](docs/BACKLOG.md) ·
 vocabulary: [GLOSSARY.md](GLOSSARY.md)
 
 ## Development

@@ -72,8 +72,10 @@ export async function forgetAuth(db: EvertoldDb): Promise<void> {
  * this device, and trying to enumerate them is exactly what went wrong the first time.
  *
  * The outbox is deliberately left alone: it holds writes the server has never seen, which is
- * the one thing this app may not discard. Those ops still belong to the person who queued them
- * — see `plans/things-to-get-to`.
+ * the one thing this app may not discard. Those ops still belong to the person who queued
+ * them — `enqueue()` stamps `person_id` on every row, and `claim()` only ever offers the
+ * current person's ops to the network, so the previous person's writes wait here, intact,
+ * for them to sign back in rather than being pushed under this new session and rejected.
  *
  * Returns whether the device actually changed hands.
  */

@@ -70,6 +70,13 @@ export interface OutboxOp {
 	 * later removes by this op's `op_id` is always the exact payload that was pushed.
 	 */
 	claimed_at?: number | null;
+	/**
+	 * Who queued this op, stamped by `enqueue()` from the signed-in session. `claim()` only
+	 * ever hands out the current person's ops, so another person's unsynced writes wait,
+	 * intact, across a device handoff instead of being pushed under the wrong session and
+	 * rejected. `null` for the rare op enqueued with no remembered session.
+	 */
+	person_id: string | null;
 }
 
 export interface MetaRow {
@@ -120,6 +127,18 @@ export class EvertoldDb extends Dexie {
 			journals: 'id, journaler_person_id',
 			prompts: 'id, journal_id, state, is_deleted, offered_at, position, author_person_id'
 		});
+		// No index change -- `claim()` filters by person in JS, same as it already does for
+		// claim-hold. The upgrade stamps every pre-existing row from whoever this device
+		// currently remembers being signed in as: the one person-scoping question a bare
+		// `person_id: null` default can't answer, and the common case (a device that has not
+		// yet changed hands) gets the right owner rather than an unclaimable orphan.
+		this.version(5)
+			.stores({})
+			.upgrade(async (tx) => {
+				const authRow = await tx.table('meta').get('auth');
+				const personId = (authRow?.value as { person_id?: string } | undefined)?.person_id ?? null;
+				await tx.table('outbox').toCollection().modify({ person_id: personId });
+			});
 	}
 }
 

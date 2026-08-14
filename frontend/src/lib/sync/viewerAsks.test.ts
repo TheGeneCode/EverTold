@@ -164,7 +164,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(4);
+			expect(upgraded.verno).toBe(5);
 			expect((await myAsks(upgraded, 'ruth')).map((row) => row.id)).toEqual(['prompt-1']);
 		} finally {
 			upgraded.close();
@@ -202,7 +202,7 @@ describe('myAsks / mirrored journals', () => {
 		expect(ids).toEqual(['zzz-later-id', 'aaa-earlier-id']);
 	});
 
-	it('opens a version(1)-shaped database (pre-prompts) straight up to v4', async () => {
+	it('opens a version(1)-shaped database (pre-prompts) straight up to v5', async () => {
 		// The earliest possible real device: no prompts/facts/journals stores ever existed.
 		// Every later `version(n)` call must be additive enough that this upgrades cleanly.
 		const name = `upgrade-v1-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -218,7 +218,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(4);
+			expect(upgraded.verno).toBe(5);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			await putJournals(upgraded, [makeJournal({ id: 'j1' })]);
 			expect((await listMirrorJournals(upgraded)).map((row) => row.id)).toEqual(['j1']);
@@ -228,7 +228,7 @@ describe('myAsks / mirrored journals', () => {
 		}
 	});
 
-	it('opens a version(2)-shaped database (prompts, no facts/journals) up to v4', async () => {
+	it('opens a version(2)-shaped database (prompts, no facts/journals) up to v5', async () => {
 		const name = `upgrade-v2-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 		const legacy = new Dexie(name);
 		legacy.version(1).stores({
@@ -248,7 +248,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(4);
+			expect(upgraded.verno).toBe(5);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			expect(await upgraded.prompts.get('legacy-no-author')).toBeDefined();
 		} finally {

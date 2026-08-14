@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CURSOR_KEY, type EvertoldDb } from '$lib/sync/db';
 import { putEntry, readCursor, readResolvedConflicts } from '$lib/sync/mirror';
+import { claim } from '$lib/sync/outbox';
 import {
 	adoptIdentity,
 	forgetAuth,
@@ -120,12 +121,38 @@ describe('adoptIdentity', () => {
 			action: 'update',
 			payload: { body: 'Written on a train with no signal.' },
 			base_rev: null,
-			attempts: 0
+			attempts: 0,
+			person_id: AUTH.person_id
 		});
 
 		await adoptIdentity(db, 'person-2');
 
 		expect(await db.outbox.count()).toBe(1);
+	});
+
+	it('a queued write left behind on handoff never gets pushed under the next person, and is still there when the first person returns', async () => {
+		// CLAUDE.md: "A local unsynced draft must never be silently lost." Before person_id
+		// scoping, claim() offered this row to the network under person-2's session, the
+		// server's journaler-only guard rejected it as not theirs, and the engine's
+		// reject-and-drop handling deleted it for good.
+		await db.outbox.put({
+			op_id: 'op-1',
+			entity: 'entry',
+			entity_id: 'entry-1',
+			action: 'update',
+			payload: { body: 'Written on a train with no signal.' },
+			base_rev: null,
+			attempts: 0,
+			person_id: AUTH.person_id
+		});
+
+		await adoptIdentity(db, 'person-2');
+		await rememberAuth(db, { ...AUTH, person_id: 'person-2' });
+		expect(await claim(db)).toEqual([]);
+
+		await rememberAuth(db, AUTH);
+		const reclaimed = await claim(db);
+		expect(reclaimed.map((op) => op.op_id)).toEqual(['op-1']);
 	});
 
 	it('keeps the mirror when the same person signs in again', async () => {
