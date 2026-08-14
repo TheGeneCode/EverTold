@@ -57,12 +57,23 @@ export async function claimAsJournaler(
 /**
  * Redeem a claim link on a page that is already open — the claim itself, with no cookie jar of
  * its own. `device-handover.spec.ts` needs exactly that; see `claimViewerOn` for why.
+ *
+ * `afterGreeting`, if given, runs once the greeting is visible and before the join action is
+ * clicked — the only point at which the claim landing itself is on screen with a live token.
+ * `onboarding-drill.spec.ts` uses it to `scan()` that screen; nothing else needs it, so it costs
+ * every other caller nothing.
  */
-export async function claimJournalerOn(page: Page, claimUrl: string, name: string): Promise<void> {
+export async function claimJournalerOn(
+	page: Page,
+	claimUrl: string,
+	name: string,
+	afterGreeting?: (page: Page) => Promise<void>
+): Promise<void> {
 	await page.goto(claimUrl);
 
 	// The claim landing page greets them by name, then hands off to the journaler shell.
 	await expect(page.getByTestId('join-greeting')).toHaveText(strings.join.journalerGreeting(name));
+	if (afterGreeting) await afterGreeting(page);
 	await page.getByTestId('join-action').click();
 	await expect(page.getByTestId('tab-home')).toBeVisible();
 }

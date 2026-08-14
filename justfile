@@ -124,6 +124,18 @@ test-e2e: build-web
 test-matrix: build-web
     cd frontend && npx playwright test --project=iphone-200pct --project=android-pixel --project=android-pixel-200pct --project=ipad --project=laptop-small
 
+# The onboarding friction drill: a genuinely fresh instance, bootstrapped, populated, and
+# claimed on three separate devices, ending with Grandma's first answer reaching her family.
+# Its own config and its own scratch database — the main e2e instance has already spent its
+# one bootstrap in global-setup.ts, so the drill cannot share it. Never touches ./data.
+# Not part of `check`: it rebuilds a database from scratch and the gate already runs long.
+# Pinned to desktop-chromium: playwright.drill.config.ts has no globalSetup (the bootstrap IS
+# the first assertion), so two projects sharing its one webServer would race for that one-time
+# bootstrap. For a WebKit pass, wipe drill-data again and run with --project=mobile-iphone.
+drill-onboarding: build-web
+    cd frontend && rm -rf test-results/drill-data
+    cd frontend && npx playwright test --config playwright.drill.config.ts --project=desktop-chromium
+
 # Compose smoke test (requires Docker; runs on the NAS, not the Windows dev box)
 smoke:
     bash scripts/compose-smoke.sh

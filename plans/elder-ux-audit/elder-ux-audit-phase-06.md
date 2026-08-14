@@ -1,5 +1,27 @@
 # Plan: Elder-UX audit & polish — Phase 6: Performance sanity & audit sign-off
 
+## Notes for future plans (from phase 5)
+
+- **The onboarding drill lives entirely outside the main suite** —
+  `frontend/playwright.drill.config.ts` + `frontend/e2e/onboarding-drill.spec.ts`, run via
+  `just drill-onboarding`. It has no `globalSetup` (its own bootstrap is the first assertion) and
+  is explicitly excluded from `playwright.config.ts`'s `testMatch` by name. Don't fold it into
+  `test-e2e`/`test-matrix`/`check`, and don't remove that exclusion — the drill spec fails by
+  construction against an already-bootstrapped instance.
+- **A Playwright config with no `globalSetup` can only run one project per invocation.**
+  `playwright.drill.config.ts` declares both `desktop-chromium` and `mobile-iphone` but
+  `just drill-onboarding` pins `--project=desktop-chromium`, because two projects sharing one
+  `webServer` with no shared bootstrap race for the one-time bootstrap. If phase 6 adds its own
+  perf-only config for a similar single-shot reason, the same constraint applies.
+- **§16/§17 are PASS mechanically, but Manual validation §A-F (the human stopwatch/tap-count run)
+  has not been executed.** `docs/UX-AUDIT.md`'s "Onboarding drill" subsection has the automated
+  timings and tap count filled in, with the human figures left blank pending that run. Phase 6's
+  sign-off should record this explicitly as a known-unverified item rather than treat §16/§17 as
+  fully closed.
+- **`frontend/e2e/urls.ts::isOnOrigin(url, origin)`** now exists for exact origin comparison
+  (scheme+host+port), added because `url.startsWith(origin)` accepts port/host prefix collisions.
+  Reuse it for any URL-points-at-this-server assertion; don't reintroduce `startsWith`.
+
 ## Phase Context
 
 Phase 6 of 6, and the only phase that depends on all the others. Phases 1–5 built the harness,

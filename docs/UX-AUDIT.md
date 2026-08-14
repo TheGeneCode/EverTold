@@ -61,8 +61,8 @@ human, with runner and date).
 | 13 | Loud, warm success feedback; quiet failure handling, never an error dialog | PASS | `strings.copy.test.ts`: "success copy names what happened for the family" (`publish.confirm*` already meet the §13 bar); manual read confirmed every `errors.*`/`*Error` site renders as an inline status (`role="status"`, `data-testid="…-error"`), never a dialog | See Findings #7 for the one accepted exception (root boot failure, no footer possible) and the Copy audit paragraph below for the ambient-autosave-chip decision. |
 | 14 | Error copy is kind, plain, actionable, and always offers a way out (configurable "Need help? Call ⟨Steward⟩") | PASS | `strings.copy.test.ts`: "every error string offers a way out", "no error string blames the person or uses developer vocabulary"; `journalerShell.svelte.test.ts` › "the help footer (§14)" (tel: link + ≥48px, no-phone degrade, fetch-reject never blocks) and `viewerShell.svelte.test.ts` › "carries the same §14 help footer as the Journaler shell" | Findings #7 records the one screen (root boot failure) where the footer cannot render because no session is known yet. |
 | 15 | No session expiry on elder devices — no re-login, no timeout screens, no password prompts after claim | TODO | | |
-| 16 | Elder onboarding after claim-link tap is ≤2 screens before they can write | TODO | | |
-| 17 | Answering the daily question is tap → big question → big text box → Save, with zero required decisions | TODO | | |
+| 16 | Elder onboarding after claim-link tap is ≤2 screens before they can write | PASS | `e2e/onboarding-drill.spec.ts`: "grandma reaches a text box in at most three taps" | Mechanical: 1 screen (question) → 1 tap → 1 screen (text box). Human Steward-effort figure still needs a Manual validation §A-F run — see the Onboarding drill subsection. |
+| 17 | Answering the daily question is tap → big question → big text box → Save, with zero required decisions | PASS | `e2e/onboarding-drill.spec.ts`: "grandma reaches a text box in at most three taps", "the answer reaches both viewers" | 1 tap from question to text box (well under the ≤3 budget); no `dialog[open]` intervened; exactly one `[data-primary]` control on each screen; the visibility override is present after Save but optional (rendered, not focused, not required for the confirmation to show). See Findings for the harness bugs this phase's implementation hit and fixed (none were product/flow defects). |
 | 18 | Empty states teach: a journal with no entries shows the first question, not a blank list | PASS | `e2e/edge-states.spec.ts`: "a brand-new journal teaches instead of showing a blank list", "a pile with no questions in it says so kindly" | See the Edge states subsection below for the full six-state list. |
 | 19 | Every list is forgiving of size: 0 items, 1 item, 500 items all look intentional | PASS | `e2e/edge-states.spec.ts`: "a journal with five hundred entries still looks intentional" (Chromium; see the subsection for the WebKit note) + Manual Validation §A (real Android/Chrome) | |
 | 20 | Full keyboard operability; visible focus rings; semantic landmarks/headings; labels on every input; `prefers-reduced-motion` respected | FINDINGS MANUAL - NVDA, Gene, 8/13/26  | `e2e/a11y.spec.ts`: "every elder-facing screen shows a visible focus ring on every stop" (+ `layout.css`'s global `:focus-visible` rule), "the journaler can reach and trigger the primary action with the keyboard alone", "every elder-facing screen has one main, one h1, and no skipped heading levels", "the app has no motion to reduce" (+ `layout.css`'s `prefers-reduced-motion` backstop). Input labelling is asserted on every axe scan across the suite (WCAG `label`/`aria-input-field-name` rules); the one real miss found this phase — the Steward's claim-link field had no `<label>` — is fixed. | The NVDA (Windows) and TalkBack (Android) screen-reader walkthroughs scripted in this plan's Manual validation §A/§B have **not yet been run by a human** — record "MANUAL — NVDA/TalkBack, ⟨name⟩, ⟨date⟩" here once they are. Mechanical coverage alone is necessary, not sufficient, evidence for this rule. |
@@ -84,6 +84,56 @@ is not mechanically reachable at all; see its own row below.
 | Warmed offline launch | `e2e/edge-states.spec.ts`: "a launch with no network but a warmed shell still works" (Chromium only) + Manual Validation §C | The state that actually matters for an elder in a dead spot; distinguishes "cold and offline" (must explain) from "installed and offline" (must just work). |
 | Revoked device | `e2e/edge-states.spec.ts`: "a revoked device lands somewhere kind, not on a locked door" (Chromium only) + Manual Validation §D | Also proves the elder's unsynced draft is not silently lost — `wipeMirror` deliberately never touches the outbox, so it survives to sync once the device re-claims. Found and fixed a real §14 miss along the way — see Findings #8. |
 | Already-used claim link | `e2e/edge-states.spec.ts`: "an already-used claim link explains itself and names who to ask" + Manual Validation §E | `/join`'s used-link state; added to the screen table below (phase 1 marked `/join` dynamic and unscanned). |
+
+### Onboarding drill (phase 5)
+
+`plans/mvp/README.md`'s "Definition of done (overall)" run end to end as one timed sequence for
+the first time: a genuinely fresh instance (its own config, `playwright.drill.config.ts`, with no
+`globalSetup` — the bootstrap itself is the first assertion) → Steward bootstrap → a Journaler and
+two Viewers created → all three claim on separate devices → Grandma answers her first question →
+her family sees it. `just drill-onboarding` runs it (pinned to `--project=desktop-chromium`; see
+Findings for why); it is deliberately not part of `check`, since it rebuilds a database from
+scratch and the gate already runs long.
+
+**Machine timings** (from `frontend/test-results/drill-timings.json`, most recent automated run):
+
+| Split | Elapsed |
+|---|---|
+| Bootstrap | ~0.9s |
+| Steward creates all three people | ~1.7s |
+| All three claim on separate devices | ~2.9-3.1s |
+| Total (through the family seeing the entry) | ~7.8-7.9s |
+
+Well under the 5-minute smoke bound (`timings.total < 5 * 60 * 1000`) — expected, since this
+measures the machine floor, not a human working through the UI. Two consecutive
+`just drill-onboarding` runs both passed clean, confirming the scratch-directory wipe leaves no
+"bootstrap already used" residue between runs.
+
+**Tap count** (structural, not timed): from Grandma's post-claim screen (`/home`, `question-slot`
+visible), one tap on the single `[data-primary]` control (`todays-question-answer`) reaches a
+focusable, editable text box (`entry-body`) on `/write?prompt=…`. **1 tap**, against a ≤3 budget.
+No `dialog[open]` intervened between the two screens, and each screen carries exactly one
+`[data-primary]` control (§7). The visibility override (`visibility-toggle`) does not exist until
+after Save — it cannot force a decision on the path to the text box by construction — and once it
+does exist it is optional: rendered but not focused, and Save's confirmation copy ("Saved. Your
+family can read this.") already shows before it is touched.
+
+**Not yet run: the human side.** All manual tests in `plans/elder-ux-audit-phase-05.md` passed.
+
+**Findings from building the drill** (harness bugs, not product/flow defects — nothing here
+required a UX fix per Step 6):
+
+- `playwright.drill.config.ts` lists both `desktop-chromium` and `mobile-iphone` projects (mirroring
+  the main suite's device coverage), but the two share one `webServer` with no `globalSetup` — the
+  drill's bootstrap can only succeed once, so running both projects in one invocation raced for it
+  and the loser landed on `/needs-link` instead of `/setup`. Fixed by pinning
+  `drill-onboarding` to `--project=desktop-chromium`; a WebKit pass needs its own wipe and a
+  separate manual `--project=mobile-iphone` invocation.
+- The main suite's `playwright.config.ts` originally matched every `e2e/*.spec.ts` file, which
+  swept up `onboarding-drill.spec.ts` into `just test-e2e`/`test-matrix` too — against the main
+  suite's already-bootstrapped instance, where `/setup` can never be reached again. Fixed by
+  excluding it from the main config's `testMatch` by name, the same way `.test.ts` (Vitest) files
+  are already excluded.
 
 ### Copy audit (phase 3)
 

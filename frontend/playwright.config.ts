@@ -37,7 +37,13 @@ const auditOnly = /(ux-rules|a11y)\.spec\.ts/;
 // `import { describe } from 'vitest'`, and dies at collection time with `Cannot read properties
 // of undefined (reading 'config')` — which aborts the whole run before a single spec executes.
 // Pinning the suffix is what keeps the two runners' claims on this directory disjoint.
-const playwrightOnly = /\.spec\.ts$/;
+//
+// `onboarding-drill.spec.ts` is excluded too, deliberately: it needs a genuinely fresh,
+// never-bootstrapped instance (its own assertion IS the bootstrap), which this suite's
+// `globalSetup` has already spent. Run under this config it can only fail — '/' no longer
+// routes to '/setup' once a Steward exists. It has its own config, `playwright.drill.config.ts`,
+// and its own `just drill-onboarding` recipe.
+const playwrightOnly = /^(?!.*onboarding-drill\.spec\.ts$).*\.spec\.ts$/;
 
 export default defineConfig<{ fontScale: number }>({
 	testDir: 'e2e',
