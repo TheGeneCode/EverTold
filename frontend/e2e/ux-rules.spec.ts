@@ -1,7 +1,10 @@
+import { readFileSync, globSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { buildElderPages, walkElderScreens } from './elder-pages';
-import { signInAsNewJournaler } from './journaler';
+import { openOnlyEntry, signInAsNewJournaler, writeBody } from './journaler';
 import { uniqueName } from './steward';
 import { aFamily, openFeedRow, publishEntry, reloadUntil } from './viewer';
 
@@ -438,5 +441,261 @@ test('nothing is reachable by hover alone', async ({ browser, page }) => {
 		await walkElderScreens(pages, (target) => assertNoHoverOnly(target));
 	} finally {
 		await pages.dispose();
+	}
+});
+
+/**
+ * Phase 6: the remaining UX-PRINCIPLES rules with no mechanical evidence before this phase —
+ * §3, §5's source-level half, §6, §10, and §12. See `docs/UX-AUDIT.md` for the rule text and
+ * where each row's Status cell now points back here.
+ */
+
+/** UX-PRINCIPLES §3: no thin type, no all-caps prose, no text laid over a background image. */
+async function assertTypeHygiene(page: Page, scope: string): Promise<void> {
+	const problems = await page.evaluate(() => {
+		const found: string[] = [];
+		for (const element of Array.from(document.querySelectorAll<HTMLElement>('*'))) {
+			// Only an element that owns a real text node itself — not one whose "text" is entirely
+			// its children's — so a violation is attributed to the element actually rendering it.
+			const hasOwnText = Array.from(element.childNodes).some(
+				(node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== ''
+			);
+			if (!hasOwnText) continue;
+
+			const text = (element.textContent ?? '').trim();
+			const style = getComputedStyle(element);
+			const testId = element.getAttribute('data-testid');
+			const label = testId ? `[data-testid="${testId}"]` : element.tagName.toLowerCase();
+
+			const weight = Number.parseInt(style.fontWeight, 10);
+			if (Number.isFinite(weight) && weight < 400) found.push(`${label}: fontWeight ${weight}`);
+
+			// More than three words: a short all-caps label (a badge, a tab) is a legitimate UI
+			// convention: this app has none today, but §3's rule is specifically about *prose*.
+			if (style.textTransform === 'uppercase' && text.split(/\s+/).length > 3) {
+				found.push(`${label}: uppercase prose "${text.slice(0, 40)}"`);
+			}
+
+			if (style.backgroundImage !== 'none') found.push(`${label}: text over a background-image`);
+		}
+		return found;
+	});
+	expect(problems, `${scope} — §3 type hygiene`).toEqual([]);
+}
+
+test('no elder-facing screen uses thin type, all-caps prose, or text over an image', async ({
+	browser,
+	page
+}) => {
+	test.slow();
+	const pages = await buildElderPages(browser, page, 'TypeHygiene');
+	try {
+		await walkElderScreens(pages, (target, screen) => assertTypeHygiene(target, screen.id));
+	} finally {
+		await pages.dispose();
+	}
+});
+
+const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+
+/** Every line of every `.svelte`/`.ts` source file under `frontend/src`, tagged with its file:line. */
+function sourceLines(): { file: string; line: number; text: string }[] {
+	const lines: { file: string; line: number; text: string }[] = [];
+	for (const file of globSync(join(srcDir, '**/*.{svelte,ts}'))) {
+		readFileSync(file, 'utf-8')
+			.split('\n')
+			.forEach((text, index) => lines.push({ file, line: index + 1, text }));
+	}
+	return lines;
+}
+
+function grepSource(patterns: readonly RegExp[]): string[] {
+	return sourceLines()
+		.filter(({ text }) => patterns.some((pattern) => pattern.test(text)))
+		.map(({ file, line, text }) => `${file}:${line}: ${text.trim()}`);
+}
+
+/**
+ * UX-PRINCIPLES §5: no drag-and-drop, no double-tap, no right-click/long-press-only semantics.
+ *
+ * Phase 1's touch-target and hover sweeps cover the checkable DOM-level subset; the rest — no
+ * component *binds* one of these handlers at all, anywhere in the app — is a source read, not
+ * something a running page can prove a negative about. Recorded as `grep -rn
+ * "ondrag\|ondrop\|ondblclick\|oncontextmenu\|draggable" frontend/src`: zero hits. Kept as an
+ * assertion so it stays that way.
+ */
+test('nothing elder-facing needs a drag, a double-tap, or a long press', () => {
+	const hits = grepSource([
+		/\bondrag\w*\s*=/i,
+		/\bondrop\s*=/i,
+		/\bondblclick\s*=/i,
+		/\boncontextmenu\s*=/i,
+		/\bdraggable\s*=/i,
+		/addEventListener\(\s*['"](dragstart|drop|dblclick|contextmenu)['"]/i
+	]);
+	expect(hits, '§5 — drag/drop/double-tap/long-press handlers under frontend/src').toEqual([]);
+});
+
+/**
+ * UX-PRINCIPLES §6: scrolling is vertical only — no carousels, no swipe-to-act.
+ *
+ * Phase 1's horizontal-scroll test covers the layout half (nothing overflows sideways); this is
+ * the other half — no component binds a touch-swipe handler at all.
+ */
+test('no elder-facing screen binds a swipe gesture', () => {
+	const hits = grepSource([
+		/\bontouchstart\s*=/i,
+		/\bontouchmove\s*=/i,
+		/addEventListener\(\s*['"](touchstart|touchmove)['"]/i
+	]);
+	expect(hits, '§6 — touchstart/touchmove handlers under frontend/src').toEqual([]);
+});
+
+interface LayoutBox {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+interface LayoutBoxes {
+	tabBar: LayoutBox | null;
+	primary: LayoutBox | null;
+}
+
+/** The tab bar's and `[data-primary]`'s current position, rounded — see `captureLayoutBoxes`. */
+function roundBox(box: LayoutBox | null): LayoutBox | null {
+	if (box === null) return null;
+	return {
+		x: Math.round(box.x),
+		y: Math.round(box.y),
+		width: Math.round(box.width),
+		height: Math.round(box.height)
+	};
+}
+
+/**
+ * UX-PRINCIPLES §10: same button, same place, every screen — no layout that reflows controls
+ * between visits.
+ *
+ * Rounded to the nearest pixel: sub-pixel jitter between two otherwise-identical layout passes
+ * is a rendering artifact, not a reflow, and would make this test assert something nobody could
+ * ever see.
+ *
+ * Polled until two consecutive reads agree, for the same reason `assertTabsFitHere` above
+ * polls: the bar's own height is republished by a `ResizeObserver` (`$lib/shell/bottomBar.ts`)
+ * a frame after layout settles, so a single synchronous read right after navigation can catch a
+ * mid-transition value — reproduced on `mobile-iphone`, where `viewer-search`'s bar read back at
+ * double height on the second visit before settling to the first visit's value.
+ */
+async function captureLayoutBoxes(page: Page): Promise<LayoutBoxes> {
+	const read = async (): Promise<LayoutBoxes> => {
+		const tabBar = page.locator('nav[aria-label="Main"]');
+		const primary = page.locator('[data-primary]');
+		return {
+			tabBar: roundBox((await tabBar.count()) > 0 ? await tabBar.boundingBox() : null),
+			primary: roundBox((await primary.count()) > 0 ? await primary.first().boundingBox() : null)
+		};
+	};
+
+	let previous = await read();
+	await expect
+		.poll(
+			async () => {
+				const next = await read();
+				const stable = JSON.stringify(next) === JSON.stringify(previous);
+				previous = next;
+				return stable;
+			},
+			{ timeout: 2_000 }
+		)
+		.toBe(true);
+	return previous;
+}
+
+test('controls stay in the same place between visits', async ({ browser, page }) => {
+	// A full walk of every elder-facing screen, three times over (twice in-session, once after a
+	// reload) — the same cost shape as the other full-suite walks in this file.
+	test.slow();
+
+	const pages = await buildElderPages(browser, page, 'Placement');
+	try {
+		await walkElderScreens(pages, async (target, screen) => {
+			const firstVisit = await captureLayoutBoxes(target);
+
+			await target.goto(screen.path);
+			await expect(target.getByTestId(screen.ready), screen.id).toBeVisible();
+			const secondVisit = await captureLayoutBoxes(target);
+
+			await target.reload();
+			await expect(target.getByTestId(screen.ready), screen.id).toBeVisible();
+			const afterReload = await captureLayoutBoxes(target);
+
+			expect(secondVisit, `${screen.id} — second visit vs first`).toEqual(firstVisit);
+			expect(afterReload, `${screen.id} — after a reload vs first`).toEqual(firstVisit);
+		});
+	} finally {
+		await pages.dispose();
+	}
+});
+
+/**
+ * UX-PRINCIPLES §12: undo instead of confirm; delete = trash, one level down, never beside Save.
+ *
+ * `SaveBar.svelte` and `entries/[id]/+page.svelte` both say as much in their own comments; this
+ * is the regression test that keeps it true. A control counts as "beside Save" if it is a DOM
+ * sibling of the save button and its accessible name reads as destructive — the exact mis-tap
+ * shape §12 rules out.
+ */
+async function assertNoDestructiveSiblingOfSave(page: Page, scope: string): Promise<void> {
+	const problems = await page.evaluate((label) => {
+		const accessibleName = (element: Element): string =>
+			(element.getAttribute('aria-label') ?? element.textContent ?? '').trim();
+		const found: string[] = [];
+		for (const save of Array.from(document.querySelectorAll('[data-testid="entry-save"]'))) {
+			const parent = save.parentElement;
+			if (!parent) continue;
+			for (const sibling of Array.from(parent.children)) {
+				if (sibling === save) continue;
+				const name = accessibleName(sibling);
+				if (/delete|remove|discard/i.test(name)) found.push(`${label}: sibling "${name}"`);
+			}
+		}
+		return found;
+	}, scope);
+	expect(problems, `${scope} — §12 nothing destructive beside Save`).toEqual([]);
+}
+
+test('nothing destructive sits beside Save', async ({ browser, page }) => {
+	const journaler = await signInAsNewJournaler(browser, page, 'Destr');
+	try {
+		const app = journaler.page;
+
+		await app.goto('/write');
+		await writeBody(app, `A quiet afternoon by the window — ${uniqueName('destr')}.`);
+		await assertNoDestructiveSiblingOfSave(app, 'write (editor)');
+
+		await app.getByTestId('entry-save').click();
+		await expect(app.getByTestId('save-confirmation')).toBeVisible();
+
+		await app.getByTestId('tab-journal').click();
+		await openOnlyEntry(app);
+		// entry-read carries no save control of its own, so this is a vacuous but cheap pass —
+		// worth asserting anyway so an editor merged onto this screen later stays covered.
+		await assertNoDestructiveSiblingOfSave(app, 'entry-read');
+
+		await app.getByTestId('entry-edit-link').click();
+		await expect(app.getByTestId('entry-editor')).toBeVisible();
+		await assertNoDestructiveSiblingOfSave(app, 'entry-edit (editor)');
+
+		// The second half of §12: trash lives one level down, reachable only through Settings —
+		// never as a direct control on the screen a writer normally sees.
+		await app.goto('/journal');
+		await expect(app.getByRole('link', { name: /trash/i })).toHaveCount(0);
+		await expect(app.getByRole('button', { name: /trash/i })).toHaveCount(0);
+		await app.getByTestId('settings-open').click();
+		await expect(app.getByTestId('settings-trash-link')).toBeVisible();
+	} finally {
+		await journaler.dispose();
 	}
 });

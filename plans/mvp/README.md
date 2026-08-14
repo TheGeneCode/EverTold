@@ -7,7 +7,8 @@ NAS-hosted behind a Cloudflare Tunnel.
 
 Reference docs the plans build against: `docs/ARCHITECTURE.md` (schema, sync, auth),
 `docs/UX-PRINCIPLES.md` (binding for all UI), `GLOSSARY.md` (exact terms), `docs/RESEARCH.md`
-(why each decision), `docs/FUTURE-IDEAS.md` (explicitly out of scope).
+(why each decision), `docs/FUTURE-IDEAS.md` (explicitly out of scope), `docs/UX-AUDIT.md`
+(phase 13's rule-by-rule certification record against `docs/UX-PRINCIPLES.md`).
 
 ## Locked-in decisions
 

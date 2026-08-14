@@ -28,7 +28,7 @@ const digestWeekday = (utcNow.getUTCDay() + 6) % 7;
 // six profiles puts `just check` into tens of minutes, and a gate that slow gets switched
 // off — which costs more accessibility than the extra coverage buys. The functional suite
 // stays on desktop-chromium + mobile-iphone, which is where behaviour actually differs.
-const auditOnly = /(ux-rules|a11y)\.spec\.ts/;
+const auditOnly = /(ux-rules|a11y|perf)\.spec\.ts/;
 
 // Playwright's default testMatch is `**/*.@(spec|test).?(c|m)[jt]s?(x)` — it claims `.test.ts`
 // as well as `.spec.ts`. But `e2e/*.test.ts` is deliberately Vitest's (see vite.config.ts's

@@ -616,7 +616,8 @@ export const strings = {
 		textSizeLarge: 'Larger',
 		textSizeExplain: 'Make every word on every screen bigger.',
 		trashHeading: 'Trash',
-		trashExplain: 'Anything you remove waits here for 30 days. Nothing is ever deleted without waiting 30 days here.',
+		trashExplain:
+			'Anything you remove waits here for 30 days. Nothing is ever deleted without waiting 30 days here.',
 		trashOpen: 'Open the trash',
 		refreshHeading: 'Refresh from the server',
 		refreshExplain:
