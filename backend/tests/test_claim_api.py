@@ -278,20 +278,21 @@ def test_claim_role_reflects_the_tokens_purpose_not_the_persons_actual_standing(
     assert body["journal_title"] == "your journal"
 
 
-def test_claim_of_a_stewards_own_link_signs_them_in_without_a_password(
+def test_claim_of_a_stewards_own_link_reports_steward_not_journaler(
     client: TestClient, app_db: Session
 ) -> None:
     """Nothing in `issue_link`/`reissue_link` refuses a Steward as the target person.
     Claiming such a link must not crash — and it does authenticate the Steward,
-    bypassing their password entirely, which is worth knowing even though nothing in
-    this phase's admin API actually issues a Steward a claim link today."""
+    bypassing their password entirely. `role` must reflect that the person actually
+    is a Steward regardless of the token's purpose, so `/join` can greet them as one
+    instead of showing the Journaler's "Start writing" screen."""
     steward = make_person(app_db, name="Sam", steward=True)
     _, raw = make_link(app_db, steward, purpose=LinkPurpose.claim, created_by=steward)
 
     response = _claim(client, raw)
 
     assert response.status_code == 200
-    assert response.json()["role"] == "journaler"
+    assert response.json()["role"] == "steward"
     me = client.get(_ME).json()
     assert me["id"] == steward.id
     assert me["is_steward"] is True

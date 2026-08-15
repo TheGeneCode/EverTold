@@ -5,7 +5,7 @@
 	import { claim, saveMyEmail, type ClaimResult } from '$lib/api/auth';
 	import { strings } from '$lib/strings';
 
-	type Phase = 'working' | 'journaler' | 'viewer' | 'unusable' | 'missing';
+	type Phase = 'working' | 'steward' | 'journaler' | 'viewer' | 'unusable' | 'missing';
 
 	let phase = $state<Phase>('working');
 	let result = $state<ClaimResult | null>(null);
@@ -59,6 +59,18 @@
 <main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
 	{#if phase === 'working'}
 		<p data-testid="join-working">{strings.join.working}</p>
+	{:else if phase === 'steward' && result}
+		<h1 class="text-2xl font-semibold" data-testid="join-greeting">
+			{strings.join.stewardGreeting(result.person_name)}
+		</h1>
+		<p>{strings.join.stewardBody}</p>
+		<button
+			class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
+			onclick={() => goto(resolve('/'))}
+			data-testid="join-action"
+		>
+			{strings.join.stewardAction}
+		</button>
 	{:else if phase === 'journaler' && result}
 		<h1 class="text-2xl font-semibold" data-testid="join-greeting">
 			{strings.join.journalerGreeting(result.person_name)}

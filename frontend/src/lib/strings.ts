@@ -247,6 +247,9 @@ export const strings = {
 	},
 	join: {
 		working: 'Opening your journal…',
+		stewardGreeting: (name: string) => `You're signed in, ${name} — here's the family.`,
+		stewardBody: 'Everything you set up is right where you left it.',
+		stewardAction: 'Go to your family',
 		journalerGreeting: (name: string) => `Hi ${name} — this is your journal now.`,
 		journalerBody: 'Everything you write here is yours. We saved you a place to start.',
 		journalerAction: 'Start writing',

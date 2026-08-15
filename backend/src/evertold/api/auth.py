@@ -295,8 +295,15 @@ def claim(
         journaler = db.get(Person, journal.journaler_person_id)
         journaler_name = journaler.display_name if journaler is not None else None
 
+    if person.is_steward:
+        role = "steward"
+    elif is_journaler:
+        role = "journaler"
+    else:
+        role = "viewer"
+
     return ClaimOut(
-        role="journaler" if is_journaler else "viewer",
+        role=role,
         person_name=person.display_name,
         journal_title=journal.title if journal is not None else "your journal",
         journaler_name=journaler_name,

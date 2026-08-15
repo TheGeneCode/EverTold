@@ -127,7 +127,7 @@ class ClaimIn(BaseModel):
 class ClaimOut(BaseModel):
     """What the landing page needs to greet the person by name."""
 
-    role: Literal["journaler", "viewer"]
+    role: Literal["steward", "journaler", "viewer"]
     person_name: str
     journal_title: str
     # Only set for a viewer: whose journal they were invited to read.

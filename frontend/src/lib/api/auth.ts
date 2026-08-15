@@ -17,7 +17,7 @@ export interface Person {
 
 /** Mirrors `ClaimOut` in backend/src/evertold/api/schemas.py. */
 export interface ClaimResult {
-	role: 'journaler' | 'viewer';
+	role: 'steward' | 'journaler' | 'viewer';
 	person_name: string;
 	journal_title: string;
 	journaler_name: string | null;

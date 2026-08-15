@@ -379,6 +379,37 @@ def test_reissue_link_for_a_nonexistent_person_is_404(client: TestClient) -> Non
     assert response.status_code == 404
 
 
+def test_reissue_link_targeting_the_stewards_own_person_id_is_not_refused(
+    client: TestClient,
+) -> None:
+    """`reissue_link` has no guard against `person_id == current.person.id` — a Steward
+    can mint a link for themselves. `/admin/people/[id]/+page.svelte`'s `makeLink()`
+    reaches exactly this: the people list includes the Steward's own row (`list_people`
+    applies no filter), the row links to `/admin/people/[id]` like any other, and
+    `person?.role === 'viewer' ? 'invite' : 'claim'` picks "claim" for a Steward (whose
+    `role` is "steward", never "viewer") — the identical purpose the admin UI already
+    uses for a Journaler's own re-link. So a Steward re-linking their own device via the
+    existing "Reissue" button today mints a claim-purpose link naming themselves, then
+    claiming it must come back "steward", not "journaler"."""
+    steward = steward_client(client)
+    steward_id = steward["id"]
+
+    people = client.get(_PEOPLE).json()
+    own_row = next(person for person in people if person["id"] == steward_id)
+    assert own_row["role"] == "steward"  # not "viewer" — makeLink() would pick "claim"
+
+    response = client.post(f"{_PEOPLE}/{steward_id}/links", json={"purpose": "claim"})
+    assert response.status_code == 201
+
+    fresh = TestClient(client.app, base_url="https://testserver")
+    claimed = fresh.post(
+        "/api/auth/claim", json={"token": response.json()["url"].split("#")[-1]}
+    )
+
+    assert claimed.status_code == 200
+    assert claimed.json()["role"] == "steward"
+
+
 def test_revoke_device_for_a_nonexistent_device_is_404(client: TestClient) -> None:
     steward_client(client)
 
