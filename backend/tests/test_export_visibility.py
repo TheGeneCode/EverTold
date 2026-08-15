@@ -1,4 +1,6 @@
-"""An archive may never contain an entry its downloader could not have read on screen.
+"""An archive may never contain an entry its downloader could not have read on screen —
+except the one documented carve-out: a Journaler or Steward's own archive is the whole
+journal, per `export/scope.py`'s module docstring and ARCHITECTURE.md §Export/Import.
 
 `World` / `build_random_world` / `oracle_visible` are imported from `test_visibility_property`
 **unchanged**, exactly as `test_search_visibility.py` does. That oracle is a second
@@ -7,11 +9,13 @@ from `visibility.py`, so pointing it at the export builder judges the whole path
 resolution, the entry query, the serializer — against something not derived from the code it
 is judging. A hand-written export matrix would have been derived from exactly that code.
 
-The assertion here is **equality**, not the subset `test_search_visibility.py` settles for.
-Search is allowed to withhold (it hides trash from everyone, and a non-matching entry is not
-a hit); an export is not. "Export must always work: a family must be able to walk away with a
-complete archive" cuts both ways — over-hiding is as much a bug as a leak, and only equality
-catches the first.
+The assertion here is **equality against the export-adjusted expectation**, not the subset
+`test_search_visibility.py` settles for. Search is allowed to withhold (it hides trash from
+everyone, and a non-matching entry is not a hit); a non-owner's export is not. "Export must
+always work: a family must be able to walk away with a complete archive" cuts both ways —
+over-hiding is as much a bug as a leak for anyone the oracle governs, and only equality
+catches the first. For an owner, the expectation is the *widened* one on purpose: the archive
+is the one place they get more than the oracle would ever grant them on screen.
 """
 
 import random
@@ -25,7 +29,17 @@ from evertold.export import ExportScope, ScopeKind, build_archive
 from evertold.journals.service import NotFoundError
 
 
+def _is_owner(world: World, person_id: str, journal_id: str) -> bool:
+    if world.journaler_of[journal_id] == person_id:
+        return True
+    return any(person.id == person_id and person.is_steward for person in world.people)
+
+
 def _expected_ids(world: World, person_id: str, journal_id: str) -> set[str]:
+    if _is_owner(world, person_id, journal_id):
+        # The export carve-out: an owner's archive is the whole journal, not what the
+        # visibility oracle would let them read on screen.
+        return {entry.id for entry in world.entries if entry.journal_id == journal_id}
     return {
         entry.id
         for entry in world.entries
@@ -102,7 +116,9 @@ def test_single_entry_archives_match_the_oracle(db_session: Session, seed: int) 
             scope = ExportScope(
                 kind=ScopeKind.entry, journal_id=entry.journal_id, entry_ids=(entry.id,)
             )
-            allowed = oracle_visible(world, person.id, entry)
+            allowed = _is_owner(world, person.id, entry.journal_id) or oracle_visible(
+                world, person.id, entry
+            )
             try:
                 path = build_archive(db_session, person.id, scope)
             except NotFoundError:

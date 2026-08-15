@@ -28,9 +28,13 @@ def visible_entry_filter(person_id: str) -> ColumnElement[bool]:
     Several rules fall out of the structure rather than being special-cased, which is why
     they cannot be forgotten at a call site:
 
-    - **A Steward cannot read private entries or drafts.** There is no steward branch at
-      all: `private` has no viewer clause, and drafts are excluded from the viewer clause,
-      so only the journaler branch reaches either. This is deliberate per ARCHITECTURE.
+    - **A Steward cannot read private entries or drafts through this predicate.** There is
+      no steward branch at all: `private` has no viewer clause, and drafts are excluded from
+      the viewer clause, so only the journaler branch reaches either. This is deliberate per
+      ARCHITECTURE for every path that composes this function. `export/scope.py::resolve`
+      is a documented, intentional exception scoped to export alone (a Steward's *archive*
+      does include them, per ARCHITECTURE §Export/Import) — that carve-out belongs in
+      `scope.py`, not here; do not "fix" it by adding a steward branch to this predicate.
     - **Grant role does not affect reads.** `viewer` and `steward` grants read alike; the
       role governs write/admin permissions elsewhere.
     - **A journal with `default_audience_id IS NULL` keeps `standing` entries

@@ -112,17 +112,14 @@ def test_journaler_exports_own_journal(client: TestClient, app_db: Session) -> N
 
 
 def test_steward_exports_someone_elses_journal(client: TestClient, app_db: Session) -> None:
-    """A Steward may reach any journal, but reads it through the same predicate as anyone.
+    """A Steward's export is the walk-away archive, not a read: it carries the whole journal.
 
-    Diverges deliberately from this phase's plan, which expected drafts and trash in a
-    Steward's archive. `visible_entry_filter` has no steward branch — ARCHITECTURE.md keeps
-    drafts and private entries journaler-only on purpose — and export is not allowed to be
-    the one read path that widens that. So: the Steward gets the journal (life facts and all,
-    which is their real privilege here) but not the elder's unfinished writing.
-
-    `includes_drafts` is `is_owner` per phase 3's spec, so it reads `true` for a Steward while
-    the entry list holds none. That mismatch is phase 3's contract, not something this route
-    invented; it is noted for the import phases rather than changed here.
+    `visible_entry_filter` still has no steward branch and still keeps drafts and private
+    entries journaler-only for every other path (list, search, sync) — that has not changed.
+    `export/scope.py::resolve` composes its own unfiltered query for `is_owner` callers
+    instead, per ARCHITECTURE.md §Export/Import: the Steward administers the account and
+    cannot read an elder's private writing anywhere in the UI, but must still be able to
+    carry it out for them.
     """
     journaler = make_person(app_db, name="Ruth")
     steward = make_person(app_db, name="Sam", steward=True)
@@ -132,6 +129,7 @@ def test_steward_exports_someone_elses_journal(client: TestClient, app_db: Sessi
     assert audience.id == journal.default_audience_id
     make_grant(app_db, journal, steward)
     draft = make_entry(app_db, journal, status=EntryStatus.draft)
+    private = make_entry(app_db, journal, visibility=Visibility.private)
     trashed = make_entry(app_db, journal)
     soft_delete(trashed)
     make_life_fact(app_db, journal, name="Nan")
@@ -144,9 +142,86 @@ def test_steward_exports_someone_elses_journal(client: TestClient, app_db: Sessi
     manifest = manifest_in(response.content)
     assert manifest["generated_by"]["role"] == "steward"
     assert manifest["counts"]["life_facts"] == 1
+    assert entry_ids_in(response.content) == {published.id, draft.id, private.id, trashed.id}
+    assert manifest["includes_drafts"] is True
+    assert manifest["includes_trash"] is True
+
+
+def test_steward_without_grant_still_gets_the_whole_journal(
+    client: TestClient, app_db: Session
+) -> None:
+    """The bug this regresses: a Steward with no `Grant` on the journal passed the
+    reachability check (`is_owner` from `person.is_steward` alone) but the old entry query
+    fell back to `visible_entry_filter`, which needs a grant — so the archive came back with
+    zero entries while `manifest.json` still claimed `includes_drafts`/`includes_trash: true`
+    and the people/grants/audiences rows still populated, making an empty archive look
+    complete. Now the entry query itself doesn't require a grant for an owner, so this Steward
+    gets the real archive instead of a plausible-looking empty one.
+    """
+    journaler = make_person(app_db, name="Ruth")
+    steward = make_person(app_db, name="Sam", steward=True)
+    journal = make_journal(app_db, journaler)
+    published = make_entry(app_db, journal)
+    draft = make_entry(app_db, journal, status=EntryStatus.draft)
+    app_db.commit()
+    login_as(client, app_db, steward)
+
+    response = client.get(f"/api/journals/{journal.id}/export")
+
+    assert response.status_code == 200, response.text
+    manifest = manifest_in(response.content)
+    assert entry_ids_in(response.content) == {published.id, draft.id}
+    assert manifest["includes_drafts"] is True
+
+
+def test_owner_selection_narrows_away_drafts_and_trash_manifest_reflects_that(
+    client: TestClient, app_db: Session
+) -> None:
+    """`includes_drafts`/`includes_trash` must derive from what landed in *this* archive, not
+    from `is_owner`. A Journaler's *narrowed* selection can legitimately contain neither, even
+    though the journal has both elsewhere — the old `rows.is_owner`-based flag would have
+    claimed both `True` here regardless, which is exactly the lie this regression closes.
+    """
+    journaler = make_person(app_db, name="Ruth")
+    journal = make_journal(app_db, journaler)
+    published = make_entry(app_db, journal)
+    make_entry(app_db, journal, status=EntryStatus.draft)
+    trashed = make_entry(app_db, journal)
+    soft_delete(trashed)
+    app_db.commit()
+    login_as(client, app_db, journaler)
+
+    response = client.get(f"/api/journals/{journal.id}/export", params={"entry_id": [published.id]})
+
+    assert response.status_code == 200, response.text
     assert entry_ids_in(response.content) == {published.id}
-    assert draft.id not in entry_ids_in(response.content)
-    assert trashed.id not in entry_ids_in(response.content)
+    manifest = manifest_in(response.content)
+    assert manifest["includes_drafts"] is False
+    assert manifest["includes_trash"] is False
+
+
+def test_owner_single_entry_scope_excluding_drafts_and_trash_manifest_reflects_that(
+    client: TestClient, app_db: Session
+) -> None:
+    """Same claim as above, for the `entry` scope kind: exporting one published entry must not
+    say `includes_drafts`/`includes_trash: true` just because the Journaler *could* reach a
+    draft or trashed entry elsewhere in the journal via a different request."""
+    journaler = make_person(app_db, name="Ruth")
+    journal = make_journal(app_db, journaler)
+    published = make_entry(app_db, journal)
+    make_entry(app_db, journal, status=EntryStatus.draft)
+    trashed = make_entry(app_db, journal)
+    soft_delete(trashed)
+    app_db.commit()
+    login_as(client, app_db, journaler)
+
+    response = client.get(f"/api/entries/{published.id}/export")
+
+    assert response.status_code == 200, response.text
+    assert entry_ids_in(response.content) == {published.id}
+    manifest = manifest_in(response.content)
+    assert manifest["includes_drafts"] is False
+    assert manifest["includes_trash"] is False
 
 
 def test_viewer_export_is_scoped(client: TestClient, app_db: Session) -> None:
@@ -530,6 +605,9 @@ def test_single_entry_export_of_trashed_entry_by_its_journaler(
 
     assert response.status_code == 200, response.text
     assert entry_ids_in(response.content) == {trashed.id}
+    manifest = manifest_in(response.content)
+    assert manifest["includes_trash"] is True
+    assert manifest["includes_drafts"] is False
 
 
 def test_single_entry_export_of_a_draft_by_its_journaler(
@@ -544,6 +622,9 @@ def test_single_entry_export_of_a_draft_by_its_journaler(
 
     assert response.status_code == 200, response.text
     assert entry_ids_in(response.content) == {draft.id}
+    manifest = manifest_in(response.content)
+    assert manifest["includes_drafts"] is True
+    assert manifest["includes_trash"] is False
 
 
 def test_content_disposition_all_non_ascii_name_falls_back_to_journal(

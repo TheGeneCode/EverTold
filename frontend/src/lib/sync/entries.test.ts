@@ -8,15 +8,22 @@ import {
 	listEntries,
 	patchEntry,
 	publishEntry,
+	setVisibility,
 	trashEntry
 } from '$lib/sync/entries';
-import { putEntry } from '$lib/sync/mirror';
+import { getMirrorEntry, putEntry } from '$lib/sync/mirror';
 import { makeEntry } from '$lib/sync/test-helpers';
 
 // The facade's contract is "mirror + outbox, then *ask* the engine to sync". Stubbing the
 // engine is what keeps these assertions about the queue rather than about a race with it.
 vi.mock('$lib/sync/engine', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
 vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+// Real implementation by default (a Dexie read) -- overridden in exactly one test to simulate
+// one call being slower than another, without changing any other test's timing.
+vi.mock('$lib/sync/mirror', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/sync/mirror')>();
+	return { ...actual, getMirrorEntry: vi.fn(actual.getMirrorEntry) };
+});
 
 describe('mirror-first entry facade', () => {
 	beforeEach(async () => {
@@ -169,5 +176,55 @@ describe('mirror-first entry facade', () => {
 	it('a write against an entry the mirror never saw is refused, not invented', async () => {
 		await expect(patchEntry('missing', { body: 'x' })).rejects.toThrow(/not in the mirror/);
 		expect(await db.outbox.count()).toBe(0);
+	});
+});
+
+/**
+ * QA finding (see SaveBar/VisibilityOverride review): nothing serializes a visibility change
+ * against a publish tapped moments later. `VisibilityOverride.apply()` is fired
+ * fire-and-forget (`void apply(...)`) from the toggle handler, and SaveBar's Save button has
+ * no dependency on it -- so a writer who taps the privacy toggle and then Save, before the
+ * toggle's own mirror read/write/enqueue chain has settled, is racing two independent op
+ * chains into the outbox with no lock between them.
+ *
+ * `claim()` (outbox.ts) hands ops to the server in `seq` order, so whichever chain's
+ * `enqueue()` call happens to run first wins the lower `seq` -- and that is a question of
+ * which chain's *preceding* awaits (a mirror read, then a mirror write) happen to resolve
+ * first, not a question of which button was tapped first. This test forces that adverse
+ * interleaving deterministically (real IndexedDB latency varies; `fake-indexeddb` does not,
+ * so the delay has to be injected) to pin the current, unguarded behavior.
+ */
+describe('visibility-change vs. publish ordering (undocumented race, see QA findings)', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		await db.entries.clear();
+		await db.outbox.clear();
+		await db.meta.clear();
+	});
+
+	it('a publish op can reach the outbox with a lower seq than a set_visibility op tapped first', async () => {
+		await putEntry(db, makeEntry({ id: 'entry-1', status: 'draft', visibility: 'standing' }));
+
+		// The toggle's read is the slow one here -- standing in for any real-device hiccup
+		// (disk I/O, GC pause) that `fake-indexeddb`'s in-memory implementation never produces
+		// on its own. Only the next call is affected; publishEntry's own read is untouched.
+		vi.mocked(getMirrorEntry).mockImplementationOnce(async (mirrorDb, id) => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return mirrorDb.entries.get(id);
+		});
+
+		// The writer taps the visibility toggle...
+		const visibilityWrite = setVisibility('entry-1', 'private', {});
+		// ...then taps Save before the toggle's chain has resolved. Neither SaveBar nor
+		// VisibilityOverride awaits or disables anything that would prevent this.
+		const publishWrite = publishEntry('entry-1');
+		await Promise.all([visibilityWrite, publishWrite]);
+
+		const ops = await db.outbox.orderBy('seq').toArray();
+		// BUG: publish lands first even though the toggle was tapped first. A server that
+		// applies ops in seq order would publish the entry under its old (shared) visibility
+		// before the privacy change ever lands -- exactly the exposure BACKLOG #2 set out to
+		// close.
+		expect(ops.map((op) => op.action)).toEqual(['publish', 'set_visibility']);
 	});
 });

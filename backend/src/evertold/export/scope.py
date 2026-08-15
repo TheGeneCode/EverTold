@@ -1,9 +1,15 @@
 """What an archive contains, decided in exactly one place.
 
-Every collection is scoped by composing the rule that already governs the equivalent read:
-entries through `visible_entry_filter`, prompts through the sync pull's journaler-or-author
-rule, facts through its journaler-only rule. Export deliberately owns no permission logic of
-its own — an archive that contained more than a pull would be a leak with a nicer name.
+Prompts and facts are scoped by composing the rule that already governs the equivalent read
+(the sync pull's journaler-or-author rule for prompts, its journaler-only rule for facts).
+Entries are the one deliberate exception: `visible_entry_filter` governs every other read
+path (list, feed, search, sync) and keeps drafts/private entries journaler-only with no
+Steward branch, but an export the Steward runs is not one of those reads — it is the family's
+walk-away archive, and per `docs/ARCHITECTURE.md` §Export/Import a Journaler or Steward's
+archive is the *whole* journal, private entries and drafts and trash included, even though
+neither can read those entries through any other path. `resolve()` is the only place that
+carve-out is allowed to exist; do not add a matching branch to `visible_entry_filter` itself,
+and do not let a non-owner caller (a Viewer) reach it.
 """
 
 import logging
@@ -90,9 +96,16 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
         # exist, matching `list_entries` / `_require_journaler`.
         raise NotFoundError("We couldn't find that journal.")
 
-    entry_query = sa.select(Entry).where(
-        Entry.journal_id == journal.id, visible_entry_filter(person_id)
-    )
+    if is_owner:
+        # The export carve-out (module docstring): a Journaler already reaches every one of
+        # their own entries through `visible_entry_filter`'s `is_journaler` branch, so this
+        # only *widens* anything for a Steward — who gets the whole journal here, unlike any
+        # other read path.
+        entry_query = sa.select(Entry).where(Entry.journal_id == journal.id)
+    else:
+        entry_query = sa.select(Entry).where(
+            Entry.journal_id == journal.id, visible_entry_filter(person_id)
+        )
     if scope.kind == ScopeKind.entry:
         if not scope.entry_ids:
             # A malformed request, not a permission question — but the same "not found"

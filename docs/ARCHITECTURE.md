@@ -95,9 +95,16 @@ editor for elders, clean FTS/export; a `body_format` column can arrive with rich
 A published entry is visible to person P iff P has a journal grant AND:
 `visibility=standing` → P ∈ default audience; `private` → P is the Journaler (Steward does
 **not** see private entries); `custom` → P ∈ any `entry_share` row (audience membership or
-direct person share). Search, feeds, exports, the sync pull, the asker's "questions I asked"
+direct person share). Search, feeds, the sync pull, the asker's "questions I asked"
 resolution, and notifications all filter through this one predicate — implement it once, test
 it hard.
+
+**Export is the one deliberate exception**, not an omission: a Journaler or Steward's archive
+carries the whole journal — private entries, drafts, and trash included — per §Export/Import
+below, even though neither can read those entries through any other path this predicate
+governs. That split is intentional and lives entirely in `export/scope.py::resolve`; it must
+never leak into `visible_entry_filter` itself, which stays the single source of truth for
+every *read* path.
 
 **Notifications are records, never permissions.** A `notification` row is written eagerly when
 an entry answers somebody's question, without checking whether they can read it; **every read
@@ -381,12 +388,20 @@ with `just rebuild-index`; the phase-12 restore drill runs it as a matter of cou
   tiny ones — a deliberate narrowing of this section's earlier "one canonical JSON per
   entry" wording.
 - **Scope, decided in one place.** `export/scope.py::resolve()` composes the same predicates
-  every other read path uses — `visible_entry_filter` for entries, the sync pull's
-  journaler-or-author rule for prompts, its journaler-only rule for facts — rather than
-  inventing export-only permission logic. A Viewer's archive is exactly what a Viewer's
-  sync pull would mirror, with no second rule to keep in sync; a Journaler or Steward's
-  archive additionally includes drafts and trash. Scopes: whole journal / date-or-era/
+  every other read path uses for prompts and facts — the sync pull's journaler-or-author rule
+  for prompts, its journaler-only rule for facts — rather than inventing export-only
+  permission logic there. A Viewer's archive is exactly what a Viewer's sync pull would
+  mirror, with no second rule to keep in sync. Scopes: whole journal / date-or-era /
   entry-id selection / single entry.
+- **Entries are the one place export *does* invent its own rule, on purpose.** A Journaler
+  or Steward (`rows.is_owner`) gets every entry in the journal unfiltered — private, draft,
+  and trashed included — rather than the `visible_entry_filter` result `list_entries`/search/
+  sync would return for that same person. The archive is the walk-away guarantee ("a family
+  must be able to walk away with a complete archive"); a Steward who administers the account
+  but cannot read an elder's private writing anywhere in the UI must still be able to carry it
+  out for them. `manifest.json`'s `includes_drafts`/`includes_trash` are derived from what
+  `resolve()` actually returned, not from `is_owner`, so a selection-scoped or empty export
+  never claims content it doesn't contain.
 - **Deterministic bytes.** `canonical.dump_json` sorts keys and fixes the indent so two runs
   over equal data produce equal bytes; `archive.py::write_archive` gives every zip member an
   explicit `ZipInfo` (fixed 1980-01-01 timestamp, fixed mode, fixed member order, no archive

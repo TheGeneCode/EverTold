@@ -279,21 +279,31 @@ def test_scope_nonexistent_person_raises(db_session: Session) -> None:
         resolve(db_session, "nonexistent-person-id", _journal_scope(journal.id))
 
 
-def test_scope_steward_without_grant_is_owner_but_sees_no_entries(db_session: Session) -> None:
+def test_scope_steward_without_grant_gets_full_journal(db_session: Session) -> None:
     """A Steward's `is_owner=True` comes from `person.is_steward` alone (scope.py:78), with
-    no matching branch in `visible_entry_filter` (grant-based only) — so a Steward who holds
-    no `Grant` on this specific journal is "owner" for drafts/trash flags yet sees zero
-    entries. Non-obvious interaction flagged in the handoff; locking in the actual behavior."""
+    no grant required — so a Steward who holds no `Grant` on this journal still gets the
+    whole archive, drafts and trash included, per the export carve-out in the module
+    docstring and ARCHITECTURE.md §Export/Import. Locks in the fix for the bug where this
+    combination produced a manifest claiming completeness over zero entries."""
     journaler = make_person(db_session, name="journaler")
     steward = make_person(db_session, name="steward", steward=True)
     journal = make_journal(db_session, journaler)
-    make_entry(db_session, journal)
-    make_entry(db_session, journal, status=EntryStatus.draft)
+    published = make_entry(db_session, journal)
+    draft = make_entry(db_session, journal, status=EntryStatus.draft)
+    private = make_entry(db_session, journal, visibility=Visibility.private)
+    trashed = make_entry(db_session, journal)
+    soft_delete(trashed)
+    db_session.commit()
 
     rows = resolve(db_session, steward.id, _journal_scope(journal.id))
 
     assert rows.is_owner is True
-    assert rows.entries == []
+    assert {entry.id for entry in rows.entries} == {
+        published.id,
+        draft.id,
+        private.id,
+        trashed.id,
+    }
 
 
 def test_scope_steward_without_grant_excluded_from_people(db_session: Session) -> None:

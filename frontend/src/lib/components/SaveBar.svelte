@@ -54,8 +54,16 @@
 		}
 	}
 
+	// The entry the visibility control operates on: whatever was last confirmed published, or
+	// else the still-drafting entry, so the toggle is live from the first autosave — not only
+	// after Save is tapped (BACKLOG.md #2).
+	const overridable = $derived(saved ?? entry);
+
 	function onVisibilityChange(updated: Entry): void {
-		saved = updated;
+		// `confirmation` is derived straight from `saved`'s visibility (entryDisplay.ts
+		// confirmationFor), so only update it once a save has actually confirmed — a pre-save
+		// visibility change must not flip on the "Saved…" banner before Save was ever tapped.
+		if (saved !== null) saved = updated;
 		onsaved(updated);
 	}
 </script>
@@ -80,10 +88,6 @@
 		>
 			{strings.journal.backToJournal}
 		</a>
-
-		{#if saved}
-			<VisibilityOverride entry={saved} {journalId} onchange={onVisibilityChange} />
-		{/if}
 	{:else}
 		<!-- The one primary action on the screen (§7). No trash control lives here (§12). -->
 		<button
@@ -96,6 +100,12 @@
 		>
 			{saving ? strings.publish.saving : strings.publish.save}
 		</button>
+	{/if}
+
+	{#if overridable}
+		<!-- Live from the first autosave, not just after publish (BACKLOG.md #2): the writer
+			 can flip to private before ever tapping Save. -->
+		<VisibilityOverride entry={overridable} {journalId} onchange={onVisibilityChange} />
 	{/if}
 
 	{#if error}

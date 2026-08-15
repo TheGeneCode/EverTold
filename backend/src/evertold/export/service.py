@@ -30,7 +30,7 @@ from evertold.export.manifest import (
 from evertold.export.markdown import MarkdownEntry, reading_order_key, render_journal_md
 from evertold.export.scope import ExportScope, ScopedRows, resolve
 from evertold.journals.service import NotFoundError
-from evertold.models import Person
+from evertold.models import EntryStatus, Person
 from evertold.models.base import utcnow
 
 #: Non-alphanumeric runs collapse to one hyphen, so `"Ruth / O'Neill \"Nan\""` becomes one
@@ -132,8 +132,12 @@ def _write_scoped_archive(
             role=role,
             scope=scope,
             counts=counts,
-            includes_drafts=rows.is_owner,
-            includes_trash=rows.is_owner,
+            # What the manifest claims must match what `rows.entries` actually holds, not the
+            # caller's role — `is_owner` says who *may* see drafts/trash, not whether this
+            # particular archive contains any (an owner's selection scope, or a journal with
+            # none, legitimately has neither).
+            includes_drafts=any(entry.status != EntryStatus.published for entry in rows.entries),
+            includes_trash=any(entry.deleted_at is not None for entry in rows.entries),
             generated_at=at,
         )
     )

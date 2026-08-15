@@ -169,6 +169,7 @@
 					name="visibility"
 					checked={visibility === 'standing' && !customMode}
 					onchange={() => choose('standing')}
+					disabled={busy}
 					data-testid="visibility-option-standing"
 				/>
 				<span>{strings.publish.chooseWhoStanding}</span>
@@ -179,6 +180,7 @@
 					name="visibility"
 					checked={visibility === 'private' && !customMode}
 					onchange={() => choose('private')}
+					disabled={busy}
 					data-testid="visibility-option-private"
 				/>
 				<span>{strings.publish.chooseWhoPrivate}</span>
@@ -189,6 +191,7 @@
 					name="visibility"
 					checked={customMode || visibility === 'custom'}
 					onchange={() => choose('custom')}
+					disabled={busy}
 					data-testid="visibility-option-custom"
 				/>
 				<span>{strings.publish.chooseWhoCustom}</span>
@@ -206,6 +209,7 @@
 								type="checkbox"
 								checked={pickedAudiences.has(audience.id)}
 								onchange={() => toggleAudience(audience.id)}
+								disabled={busy}
 								data-testid="visibility-audience"
 							/>
 							<span>{audience.name}</span>
@@ -217,6 +221,7 @@
 								type="checkbox"
 								checked={pickedPeople.has(reader.id)}
 								onchange={() => togglePerson(reader.id)}
+								disabled={busy}
 								data-testid="visibility-person"
 							/>
 							<span>{reader.display_name}</span>
