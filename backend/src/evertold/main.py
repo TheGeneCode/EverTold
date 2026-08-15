@@ -30,6 +30,7 @@ from evertold.middleware.body_limit import BodyLimitMiddleware
 from evertold.middleware.security_headers import SecurityHeadersMiddleware
 from evertold.models import utcnow
 from evertold.people.service import (
+    DefaultAudienceInUseError,
     InvalidAudienceError,
     LastStewardError,
     PersonNotFoundError,
@@ -56,6 +57,11 @@ _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     (PersonNotFoundError, 404, "We couldn't find that person."),
     (InvalidAudienceError, 400, "That group doesn't belong to this journal."),
     (LastStewardError, 409, "There has to be at least one helper."),
+    (
+        DefaultAudienceInUseError,
+        409,
+        "This group is the standing default — choose a different one first.",
+    ),
 ]
 
 

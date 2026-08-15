@@ -32,6 +32,7 @@ function audience(overrides: Partial<AdminAudience> = {}): AdminAudience {
 		name: 'Family',
 		member_ids: [],
 		is_default: false,
+		shared_entry_count: 0,
 		...overrides
 	};
 }

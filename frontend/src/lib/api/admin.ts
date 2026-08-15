@@ -57,6 +57,7 @@ export interface AdminAudience {
 	name: string;
 	member_ids: string[];
 	is_default: boolean;
+	shared_entry_count: number;
 }
 
 export function listPeople(fetchFn?: typeof fetch): Promise<AdminPerson[]> {
@@ -117,6 +118,10 @@ export function updateAudience(
 		method: 'PATCH',
 		body: patch
 	});
+}
+
+export function deleteAudience(audienceId: string): Promise<void> {
+	return request<void>(`/admin/audiences/${audienceId}`, { method: 'DELETE' });
 }
 
 /** `null` clears the standing default, which is a real (if discouraged) state. */

@@ -20,6 +20,7 @@ from evertold.models import (
     Audience,
     AudienceMember,
     DeviceSession,
+    EntryShare,
     Grant,
     GrantRole,
     Journal,
@@ -41,6 +42,10 @@ class InvalidAudienceError(Exception):
 
 class LastStewardError(Exception):
     """Refusing to remove the only Steward — that would lock the family out permanently."""
+
+
+class DefaultAudienceInUseError(Exception):
+    """Refusing to delete a journal's standing default audience."""
 
 
 #: What the help footer says when a family has no Steward at all — unreachable in practice
@@ -256,6 +261,47 @@ def rename_audience(session: Session, *, audience_id: str, name: str) -> Audienc
     audience.name = name
     session.commit()
     return audience
+
+
+def audience_shared_entry_count(session: Session, audience_id: str) -> int:
+    """How many entries name this audience in a `custom`-visibility share.
+
+    Surfaced to the Steward before a delete, since those shares are removed along with the
+    audience — the one consequence deleting a group has on an entry's visibility.
+    """
+    return (
+        session.execute(
+            sa.select(sa.func.count(sa.distinct(EntryShare.entry_id))).where(
+                EntryShare.audience_id == audience_id
+            )
+        ).scalar_one()
+    )
+
+
+def delete_audience(session: Session, *, audience_id: str) -> None:
+    """Remove a group entirely.
+
+    An accepted exception to the no-hard-deletes invariant: an audience is a sharing
+    label, not a memory, so nothing here needs a trash window. Blocked while it is a
+    journal's standing default — deleting it out from under `Journal.default_audience_id`
+    would make every `standing` entry invisible to everyone (`visibility.py`'s
+    `in_default_audience` join simply stops matching), which is the same failure mode as
+    a null default but arrived at silently. `EntryShare` and `AudienceMember` rows naming
+    this audience are cleared first: FKs are enforced (`db.py`'s `PRAGMA foreign_keys=ON`)
+    and neither has an `ON DELETE CASCADE`, so the audience row cannot go while they exist.
+    """
+    audience = get_audience(session, audience_id)
+    journal = get_journal(session, audience.journal_id)
+    if journal.default_audience_id == audience_id:
+        raise DefaultAudienceInUseError(
+            "This group is the standing default — choose a different one first."
+        )
+
+    session.execute(sa.delete(EntryShare).where(EntryShare.audience_id == audience_id))
+    session.execute(sa.delete(AudienceMember).where(AudienceMember.audience_id == audience_id))
+    session.delete(audience)
+    session.commit()
+    logger.info("Deleted audience %s from journal %s", audience_id, journal.id)
 
 
 def set_audience_members(

@@ -2,6 +2,7 @@
 	import { ApiError } from '$lib/api/client';
 	import {
 		createAudience,
+		deleteAudience,
 		listAudiences,
 		listPeople,
 		setDefaultAudience,
@@ -26,6 +27,7 @@
 	let savedTimer: ReturnType<typeof setTimeout>;
 	let busy = $state('');
 	let error = $state('');
+	let confirmingDelete = $state('');
 	let loaded = false;
 
 	$effect(() => {
@@ -111,6 +113,18 @@
 	function chooseDefault(journalId: string, audienceId: string | null) {
 		return save(`default:${journalId}`, () => setDefaultAudience(journalId, audienceId));
 	}
+
+	function remove(audience: AdminAudience) {
+		// Deliberately does NOT clear `confirmingDelete` up front, unlike the arm step above:
+		// clearing it here unconditionally used to hide the confirm block (and its "Deleting…"
+		// label) the instant the button was tapped, before the request even resolved — so the
+		// busy label never rendered, and a failed delete lost the confirm state `save()`'s own
+		// catch comment promises to preserve. Leaving it set keeps the confirm block (and its
+		// busy label) visible while the request is in flight, and on failure, so the Steward can
+		// just retry. On success `refresh()` drops the audience from the list, which makes this
+		// stale id moot without needing to clear it here.
+		return save(`delete:${audience.id}`, () => deleteAudience(audience.id));
+	}
 </script>
 
 <svelte:head><title>{strings.titles.groups}</title></svelte:head>
@@ -190,6 +204,30 @@
 							{/each}
 						{/if}
 					</fieldset>
+
+					<button
+						class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+						onclick={() => (confirmingDelete = audience.id)}
+						disabled={busy !== ''}
+						data-testid="audience-delete"
+					>
+						{strings.audiences.delete}
+					</button>
+					<!-- Two-step and inline, same shape as the life-facts remove: this one can't be
+						 undone, so the second tap is what carries the affected-story count. -->
+					{#if confirmingDelete === audience.id}
+						<p data-testid="audience-delete-confirm">
+							{strings.audiences.deleteConfirm(audience.name, audience.shared_entry_count)}
+						</p>
+						<button
+							class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+							onclick={() => remove(audience)}
+							disabled={busy !== ''}
+							data-testid="audience-delete-yes"
+						>
+							{busy === `delete:${audience.id}` ? strings.audiences.deleting : strings.audiences.delete}
+						</button>
+					{/if}
 				</article>
 			{/each}
 

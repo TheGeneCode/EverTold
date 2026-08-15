@@ -114,6 +114,7 @@ def _audience_out(db: Session, audience_id: str) -> AudienceOut:
         name=audience.name,
         member_ids=list(service.audience_member_ids(db, audience.id)),
         is_default=journal.default_audience_id == audience.id,
+        shared_entry_count=service.audience_shared_entry_count(db, audience.id),
     )
 
 
@@ -491,6 +492,12 @@ def patch_audience(audience_id: str, payload: AudiencePatch, db: DbDep) -> Audie
     if payload.name is not None:
         service.rename_audience(db, audience_id=audience_id, name=payload.name)
     return _audience_out(db, audience_id)
+
+
+@router.delete("/audiences/{audience_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_audience(audience_id: str, db: DbDep) -> Response:
+    service.delete_audience(db, audience_id=audience_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.put("/journals/{journal_id}/default-audience")

@@ -244,7 +244,15 @@ export const strings = {
 		defaultExplain: 'When a story is written without choosing anyone, this group can read it.',
 		defaultIsSet: 'Everyone in this group sees new stories',
 		defaultNone: 'No one yet',
-		defaultMissingWarning: 'No group is set, so new stories stay private until someone is chosen.'
+		defaultMissingWarning: 'No group is set, so new stories stay private until someone is chosen.',
+		delete: 'Delete group',
+		deleting: 'Deleting…',
+		// Two-step, inline, same shape as the life-facts remove — but this one really can't be
+		// undone, so the count of affected stories rides along instead of a trash promise.
+		deleteConfirm: (name: string, sharedCount: number) =>
+			sharedCount === 0
+				? `Delete "${name}"? This can't be undone.`
+				: `Delete "${name}"? This can't be undone. ${sharedCount} ${sharedCount === 1 ? 'story is' : 'stories are'} shared using this group — deleting it removes that sharing too.`
 	},
 	join: {
 		working: 'Opening your journal…',

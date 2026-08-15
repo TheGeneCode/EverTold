@@ -136,3 +136,59 @@ test('clearing the standing default shows the warning; choosing one hides it aga
 	await expect(reloaded.getByTestId('audience-default-warning')).not.toBeVisible();
 	await expect(reloaded.getByRole('radio', { name: 'Family', exact: true })).toBeChecked();
 });
+
+test('deleting a non-default group requires a second tap, then removes it', async ({ page }) => {
+	await signInAsSteward(page);
+	const journalerName = uniqueName('Del');
+	await createJournaler(page, journalerName);
+
+	await page.goto('/admin/audiences');
+	const section = journalSection(page, journalerName);
+
+	const groupName = `Zzz ${uniqueName('group')}`;
+	await section.getByTestId('audience-create-name').fill(groupName);
+	await section.getByTestId('audience-create-submit').click();
+	await expect(section.getByTestId('audience-group')).toHaveCount(2);
+	const newGroup = section.getByTestId('audience-group').last();
+
+	// First tap only arms the confirm — the group must not vanish yet, and the count in the
+	// confirm copy reflects that nothing is shared with this brand-new group.
+	await newGroup.getByTestId('audience-delete').click();
+	await expect(newGroup.getByTestId('audience-delete-confirm')).toHaveText(
+		strings.audiences.deleteConfirm(groupName, 0)
+	);
+	await expect(section.getByTestId('audience-group')).toHaveCount(2);
+
+	await newGroup.getByTestId('audience-delete-yes').click();
+	await expect(section.getByTestId('audience-group')).toHaveCount(1);
+	await expect(page.getByTestId('audience-error')).toHaveCount(0);
+
+	// Reload: the delete actually committed server-side, not just local state.
+	await page.reload();
+	await expect(journalSection(page, journalerName).getByTestId('audience-group')).toHaveCount(1);
+});
+
+test('deleting the standing default group is refused and keeps the confirm step open', async ({
+	page
+}) => {
+	await signInAsSteward(page);
+	const journalerName = uniqueName('DelDef');
+	await createJournaler(page, journalerName);
+
+	await page.goto('/admin/audiences');
+	const section = journalSection(page, journalerName);
+	// The auto-created "Family" audience is already the journal's default (per the baseline
+	// asserted in the test above), so deleting it must hit the 409 guard.
+	const familyGroup = section.getByTestId('audience-group').first();
+
+	await familyGroup.getByTestId('audience-delete').click();
+	await familyGroup.getByTestId('audience-delete-yes').click();
+
+	await expect(page.getByTestId('audience-error')).toHaveText(
+		"This group is the standing default — choose a different one first."
+	);
+	// The confirm step must stay armed after a failed delete, not silently reset — otherwise a
+	// Steward who reads the error has to re-arm the confirm from scratch to retry or reconsider.
+	await expect(familyGroup.getByTestId('audience-delete-confirm')).toBeVisible();
+	await expect(section.getByTestId('audience-group')).toHaveCount(1);
+});

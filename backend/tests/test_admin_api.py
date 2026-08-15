@@ -4,12 +4,20 @@ Every route here is a privilege boundary, so the access tests matter as much as 
 happy paths.
 """
 
-from factories import login_as, make_grant, make_journal, make_person, steward_client
+from factories import (
+    login_as,
+    make_entry,
+    make_grant,
+    make_journal,
+    make_person,
+    share_entry,
+    steward_client,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from evertold.models import Audience, AudienceMember, Grant, GrantRole, Journal, Person
+from evertold.models import Audience, AudienceMember, EntryShare, Grant, GrantRole, Journal, Person
 
 _PEOPLE = "/api/admin/people"
 _JOURNALER = "/api/admin/people/journaler"
@@ -286,6 +294,109 @@ def test_set_default_audience_rejects_a_foreign_audience(
     assert app_db.get(Journal, journal_id).default_audience_id == before
 
 
+def test_delete_audience_removes_it_and_its_shares(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    journal = app_db.get(Journal, journal_id)
+    audience = client.post(
+        f"/api/admin/journals/{journal_id}/audiences", json={"name": "Grandkids"}
+    ).json()
+    entry = make_entry(app_db, journal)
+    app_db.expire_all()
+    share = share_entry(app_db, entry, audience=app_db.get(Audience, audience["id"]))
+
+    share_id = share.id
+    response = client.delete(f"/api/admin/audiences/{audience['id']}")
+
+    assert response.status_code == 204
+    app_db.expire_all()
+    assert app_db.get(Audience, audience["id"]) is None
+    remaining = app_db.execute(
+        select(EntryShare).where(EntryShare.id == share_id)
+    ).scalar_one_or_none()
+    assert remaining is None
+
+
+def test_delete_audience_removes_its_membership_rows(client: TestClient, app_db: Session) -> None:
+    """The sibling test above only pins `EntryShare` cleanup — this pins the other FK
+    `delete_audience` manually clears first: an audience that still has `AudienceMember`
+    rows (but is not the journal's default) must lose those rows too, not just the
+    `Audience` row itself."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    audience = client.post(
+        f"/api/admin/journals/{journal_id}/audiences", json={"name": "Grandkids"}
+    ).json()
+    viewer = client.post(
+        _VIEWER, json={"display_name": "Uncle Ray", "journal_id": journal_id}
+    ).json()
+    client.patch(
+        f"/api/admin/audiences/{audience['id']}",
+        json={"member_ids": [viewer["person"]["id"]]},
+    )
+    app_db.expire_all()
+    member_key = {"audience_id": audience["id"], "person_id": viewer["person"]["id"]}
+    assert app_db.get(AudienceMember, member_key) is not None
+
+    response = client.delete(f"/api/admin/audiences/{audience['id']}")
+
+    assert response.status_code == 204
+    app_db.expire_all()
+    assert app_db.get(Audience, audience["id"]) is None
+    assert app_db.get(AudienceMember, member_key) is None
+    assert (
+        app_db.execute(
+            select(AudienceMember).where(AudienceMember.audience_id == audience["id"])
+        )
+        .scalars()
+        .all()
+        == []
+    )
+
+
+def test_delete_audience_reports_its_shared_entry_count(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    journal = app_db.get(Journal, journal_id)
+    audience = client.post(
+        f"/api/admin/journals/{journal_id}/audiences", json={"name": "Grandkids"}
+    ).json()
+    entry = make_entry(app_db, journal)
+    app_db.expire_all()
+    share_entry(app_db, entry, audience=app_db.get(Audience, audience["id"]))
+
+    fetched = client.get(f"/api/admin/journals/{journal_id}/audiences").json()
+    grandkids = next(a for a in fetched if a["id"] == audience["id"])
+
+    assert grandkids["shared_entry_count"] == 1
+
+
+def test_delete_audience_refuses_the_journals_default(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    journal_id = grandma["person"]["journal_id"]
+    default_id = app_db.get(Journal, journal_id).default_audience_id
+
+    response = client.delete(f"/api/admin/audiences/{default_id}")
+
+    assert response.status_code == 409
+    app_db.expire_all()
+    assert app_db.get(Audience, default_id) is not None
+
+
+def test_delete_unknown_audience_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    assert client.delete("/api/admin/audiences/nope").status_code == 404
+
+
 def test_set_default_audience_accepts_its_own(client: TestClient, app_db: Session) -> None:
     steward_client(client)
     grandma = _create_grandma(client)
@@ -317,6 +428,7 @@ _GUARDED_CALLS = [
     ("get", "/api/admin/journals/x/audiences", None),
     ("post", "/api/admin/journals/x/audiences", {"name": "n"}),
     ("patch", "/api/admin/audiences/x", {"name": "n"}),
+    ("delete", "/api/admin/audiences/x", None),
     ("put", "/api/admin/journals/x/default-audience", {"audience_id": None}),
     ("post", "/api/admin/links/qr", {"url": "https://example.com"}),
     ("post", f"{_PEOPLE}/x/links/send", {"purpose": "claim"}),

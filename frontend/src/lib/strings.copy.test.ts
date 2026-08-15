@@ -113,6 +113,8 @@ const SUCCESS_COPY_ALLOWLIST: Record<string, string> = {
 		'a confirmation *question* asked before an action, not success feedback reported after one',
 	'adminPrompts.retireConfirm':
 		'a confirmation *question* asked before an action, not success feedback reported after one',
+	'audiences.deleteConfirm':
+		'a confirmation *question* asked before an action, not success feedback reported after one',
 	// Deliberately-quiet inline status chips next to the control just used (a toggle, a form
 	// field, the autosave indicator while writing) — §13's "loud" bar is for the moment a memory
 	// is shared with the family (`publish.confirm*`, already warm), not every ambient autosave

@@ -286,6 +286,7 @@ class AudienceOut(BaseModel):
     name: str
     member_ids: list[str]
     is_default: bool
+    shared_entry_count: int
 
 
 class JournalAudienceOut(BaseModel):
