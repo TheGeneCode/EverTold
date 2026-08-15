@@ -227,6 +227,8 @@ describe('the settings sheet — sign out', () => {
 		// open — reopening never removes it — so waiting on it proves nothing about whether
 		// the reopen's own `readAuth(db)` has resolved yet. Polling the sign-out control
 		// itself is what actually waits for that.
-		await vi.waitFor(() => expect(screen.queryByTestId('settings-sign-out')).not.toBeInTheDocument());
+		await vi.waitFor(() =>
+			expect(screen.queryByTestId('settings-sign-out')).not.toBeInTheDocument()
+		);
 	});
 });
