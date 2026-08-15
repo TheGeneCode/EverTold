@@ -33,7 +33,7 @@
 	let devices = $state<AdminDevice[]>([]);
 	let fresh = $state<IssuedLink | null>(null);
 	let qr = $state<string | null>(null);
-	let copied = $state(false);
+	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
 	let working = $state(false);
 	let revoking = $state('');
 	let sendingEmail = $state(false);
@@ -68,7 +68,7 @@
 	function showIssued(link: IssuedLink | null) {
 		fresh = link;
 		qr = null;
-		copied = false;
+		copyState = 'idle';
 		if (link === null) return;
 		qrUrl(link.url)
 			.then((dataUri) => (qr = dataUri))
@@ -92,13 +92,16 @@
 		if (fresh === null) return;
 		try {
 			await navigator.clipboard.writeText(fresh.url);
+			copyState = 'copied';
 		} catch {
-			// Older WebKit has no clipboard API in an insecure context; selecting the text is
-			// the fallback so the Steward can still copy by hand.
+			// `navigator.clipboard` is undefined in any insecure context — which is the ordinary
+			// way this app is reached on the family LAN — not just older WebKit. Selecting the
+			// text is the fallback so the Steward can still copy by hand; the button must not
+			// claim "Copied" when it didn't happen.
 			const field = document.querySelector<HTMLInputElement>('[data-testid="link-url"]');
 			field?.select();
+			copyState = 'failed';
 		}
-		copied = true;
 	}
 
 	async function signOutDevice(deviceId: string) {
@@ -211,8 +214,11 @@
 				onclick={copyLink}
 				data-testid="link-copy"
 			>
-				{copied ? strings.admin.copied : strings.admin.copy}
+				{copyState === 'copied' ? strings.admin.copied : strings.admin.copy}
 			</button>
+			{#if copyState === 'failed'}
+				<p data-testid="link-copy-failed">{strings.admin.copyFailed}</p>
+			{/if}
 			<p>{strings.admin.linkOnlyShownNow}</p>
 			{#if qr}
 				<img class="h-52 w-52" src={qr} alt={strings.admin.qrAlt} data-testid="link-qr" />

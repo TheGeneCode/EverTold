@@ -2,7 +2,14 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PersonPage from '../../routes/admin/people/[id]/+page.svelte';
 import { ApiError } from '$lib/api/client';
-import { listDevices, listLinks, listPeople, type AdminPerson } from '$lib/api/admin';
+import {
+	listDevices,
+	listLinks,
+	listPeople,
+	qrUrl,
+	type AdminPerson,
+	type IssuedLink
+} from '$lib/api/admin';
 import { patchPersonContact } from '$lib/api/adminEmail';
 import { takeIssued } from '$lib/admin/issued.svelte';
 
@@ -33,6 +40,16 @@ vi.mock('$lib/api/adminEmail', () => ({
 	sendLinkByEmail: vi.fn(),
 	patchPersonContact: vi.fn()
 }));
+
+function issuedLink(overrides: Partial<IssuedLink> = {}): IssuedLink {
+	return {
+		id: 'link-1',
+		purpose: 'claim',
+		url: 'https://example.com/join/abc123',
+		expires_at: '2026-08-21T00:00:00Z',
+		...overrides
+	};
+}
 
 function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 	return {
@@ -107,5 +124,45 @@ describe('contact block autosave with no rollback on a failed PATCH', () => {
 		await fireEvent.click(digestToggle);
 
 		expect(patchPersonContact).toHaveBeenNthCalledWith(2, 'person-1', { digest: true });
+	});
+});
+
+/**
+ * Backlog #4: `copyLink` (`routes/admin/people/[id]/+page.svelte`) set `copied = true` on the
+ * way out of both the success path and the `catch`, so the button claimed "Copied" even when
+ * the write never happened. That branch is not a corner case: `navigator.clipboard` is
+ * `undefined` in any insecure context, which is the ordinary way this app is reached on the
+ * family LAN (`http://nas.local:8000`) — jsdom has no `navigator.clipboard` either, so this test
+ * exercises exactly that path without stubbing anything.
+ */
+describe('copy link is honest about whether the clipboard write happened', () => {
+	it('does not claim "Copied" when navigator.clipboard is unavailable', async () => {
+		vi.mocked(takeIssued).mockReturnValue(issuedLink());
+		vi.mocked(qrUrl).mockResolvedValue('data:image/png;base64,');
+
+		mount(PersonPage);
+		const copyButton = await screen.findByTestId('link-copy');
+		expect(copyButton).toHaveTextContent('Copy link');
+
+		await fireEvent.click(copyButton);
+
+		expect(copyButton).not.toHaveTextContent('Copied');
+		expect(await screen.findByTestId('link-copy-failed')).toHaveTextContent(
+			"Couldn't copy it for you"
+		);
+	});
+
+	it('selects the link field text as a fallback so the Steward can still copy by hand', async () => {
+		vi.mocked(takeIssued).mockReturnValue(issuedLink());
+		vi.mocked(qrUrl).mockResolvedValue('data:image/png;base64,');
+
+		mount(PersonPage);
+		const field = await screen.findByTestId<HTMLInputElement>('link-url');
+		const selectSpy = vi.spyOn(field, 'select');
+		const copyButton = await screen.findByTestId('link-copy');
+
+		await fireEvent.click(copyButton);
+
+		expect(selectSpy).toHaveBeenCalled();
 	});
 });

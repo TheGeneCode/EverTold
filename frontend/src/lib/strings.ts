@@ -104,6 +104,7 @@ export const strings = {
 			"Copy it now. For safety we don't keep the link — if you lose it, make a new one.",
 		copy: 'Copy link',
 		copied: 'Copied',
+		copyFailed: "Couldn't copy it for you — the text above is selected, so press Ctrl-C (or ⌘-C) to copy it.",
 		issue: 'Make a link',
 		reissue: 'Make a new link',
 		reissueWarning: 'Making a new link stops the old one from working.',
