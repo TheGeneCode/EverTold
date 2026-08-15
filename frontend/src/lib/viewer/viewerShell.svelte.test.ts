@@ -23,7 +23,7 @@ vi.mock('$app/state', () => ({
 	page: { url: new URL('http://localhost/feed'), params: { id: 'e1' } }
 }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
+vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/sync/engine', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));

@@ -7,6 +7,7 @@
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
+	import { guardShell } from '$lib/shell/guard';
 	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorJournal } from '$lib/sync/db';
@@ -26,6 +27,20 @@
 	 */
 
 	let { children } = $props();
+
+	/**
+	 * Gates the whole shell — a stale bookmark, browser back/forward, or a pasted URL must
+	 * never show a Steward or Journaler-with-no-grants the Viewer's feed and tab bar
+	 * (BACKLOG.md #1, the same gap `admin/+layout.svelte` closed first). Allowed whenever the
+	 * signed-in person holds a grant on somebody else's journal, even if they also write one of
+	 * their own — the "back to my journal" link below assumes exactly that combination is
+	 * legitimate.
+	 */
+	let allowed = $state(false);
+
+	$effect(() => {
+		void guardShell((facts) => !facts.is_steward && facts.has_grants).then((ok) => (allowed = ok));
+	});
 
 	let help = $state<HelpContact | null>(null);
 	let journals = $state<MirrorJournal[]>([]);
@@ -87,130 +102,107 @@
 	}
 </script>
 
-<!-- `flex-wrap`: at a large OS font scale the bell and Settings together are wider than a
+{#if allowed}
+	<!-- `flex-wrap`: at a large OS font scale the bell and Settings together are wider than a
 	 phone, and a nowrap header pushes them off the right-hand edge — which widens the layout
 	 viewport, which drags the fixed tab bar out with it (§6). Wrapping costs a row and keeps
 	 every control on screen. -->
-<header
-	class="no-print mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-2"
->
-	<!-- One journal is the ordinary case, and an empty or single-option control is clutter a
+	<header
+		class="no-print mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-2"
+	>
+		<!-- One journal is the ordinary case, and an empty or single-option control is clutter a
 		 reader has to think about (§19), so the switcher exists only when there is a choice. -->
-	{#if journals.length > 1}
-		<div class="flex items-center gap-2">
-			<label class="text-base text-neutral-700" for="viewer-journal-switcher">
-				{strings.viewer.switcherLabel}
-			</label>
-			<select
-				id="viewer-journal-switcher"
-				class="min-h-touch rounded-xl border border-neutral-400 px-3"
-				value={selectedId}
-				onchange={(event) => choose(event.currentTarget.value)}
-				data-testid="journal-switcher"
-			>
-				{#each journals as journal (journal.id)}
-					<option value={journal.id}>{journal.journaler_display_name}</option>
-				{/each}
-			</select>
-		</div>
-	{:else}
-		<div></div>
-	{/if}
+		{#if journals.length > 1}
+			<div class="flex items-center gap-2">
+				<label class="text-base text-neutral-700" for="viewer-journal-switcher">
+					{strings.viewer.switcherLabel}
+				</label>
+				<select
+					id="viewer-journal-switcher"
+					class="min-h-touch rounded-xl border border-neutral-400 px-3"
+					value={selectedId}
+					onchange={(event) => choose(event.currentTarget.value)}
+					data-testid="journal-switcher"
+				>
+					{#each journals as journal (journal.id)}
+						<option value={journal.id}>{journal.journaler_display_name}</option>
+					{/each}
+				</select>
+			</div>
+		{:else}
+			<div></div>
+		{/if}
 
-	<!-- Wraps for the same reason the header does: back-link + bell + Settings in one nowrap row
+		<!-- Wraps for the same reason the header does: back-link + bell + Settings in one nowrap row
 		 is wider than a phone once the OS font scale is up, and this inner row overflowing is
 		 enough on its own to widen the page. -->
-	<div class="flex flex-wrap items-center justify-end gap-3" data-testid="viewer-bell-slot">
-		{#if ownJournal}
-			<!-- Only for a Journaler who also reads: for a pure Viewer there is no own journal to
+		<div class="flex flex-wrap items-center justify-end gap-3" data-testid="viewer-bell-slot">
+			{#if ownJournal}
+				<!-- Only for a Journaler who also reads: for a pure Viewer there is no own journal to
 				 go back to, and a link to one would be a promise the app cannot keep. -->
-			<a
-				class="flex min-h-touch items-center underline"
-				href={resolve('/home')}
-				data-testid="viewer-back-to-own"
+				<a
+					class="flex min-h-touch items-center underline"
+					href={resolve('/home')}
+					data-testid="viewer-back-to-own"
+				>
+					{strings.journal.backToJournal}
+				</a>
+			{/if}
+			<NotificationBell />
+			<button
+				type="button"
+				class="min-h-touch rounded-xl border border-neutral-400 px-4"
+				onclick={() => (settingsOpen = true)}
+				data-testid="settings-open"
 			>
-				{strings.journal.backToJournal}
-			</a>
-		{/if}
-		<NotificationBell />
-		<button
-			type="button"
-			class="min-h-touch rounded-xl border border-neutral-400 px-4"
-			onclick={() => (settingsOpen = true)}
-			data-testid="settings-open"
-		>
-			{strings.journaler.settings}
-		</button>
-	</div>
-</header>
+				{strings.journaler.settings}
+			</button>
+		</div>
+	</header>
 
-<main class="mx-auto w-full max-w-2xl px-4 pb-[calc(var(--bottom-bar,10rem)+1rem)]">
-	{@render children()}
-</main>
+	<main class="mx-auto w-full max-w-2xl px-4 pb-[calc(var(--bottom-bar,10rem)+1rem)]">
+		{@render children()}
+	</main>
 
-<!-- The help footer and the tab bar share one fixed region pinned to the bottom of the
+	<!-- The help footer and the tab bar share one fixed region pinned to the bottom of the
 	 viewport; `--bottom-bar` (published by `reserveBottomBarSpace`, which measures this element)
 	 is what <main> reserves so content never hides behind it — a constant could not, now that
 	 the bar wraps onto a second row at large font scales. The bottom inset keeps both clear of
 	 the iPhone home indicator (app.html sets viewport-fit=cover). -->
-<div
-	class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
-	use:reserveBottomBarSpace
->
-	{#if help}
-		<div
-			class="mx-auto flex max-w-2xl justify-center px-4 py-1 text-center"
-			data-testid="help-footer"
-		>
-			{#if help.phone}
-				<a class="flex min-h-touch items-center underline" href={`tel:${help.phone}`}>
-					{strings.journaler.needHelpCall(help.steward_name)}
-				</a>
-			{:else}
-				<span class="flex min-h-touch items-center">
-					{strings.journaler.needHelpNoPhone(help.steward_name)}
-				</span>
-			{/if}
-		</div>
-	{/if}
+	<div
+		class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
+		use:reserveBottomBarSpace
+	>
+		{#if help}
+			<div
+				class="mx-auto flex max-w-2xl justify-center px-4 py-1 text-center"
+				data-testid="help-footer"
+			>
+				{#if help.phone}
+					<a class="flex min-h-touch items-center underline" href={`tel:${help.phone}`}>
+						{strings.journaler.needHelpCall(help.steward_name)}
+					</a>
+				{:else}
+					<span class="flex min-h-touch items-center">
+						{strings.journaler.needHelpNoPhone(help.steward_name)}
+					</span>
+				{/if}
+			</div>
+		{/if}
 
-	<!-- A grid, not a wrapping flex row — same reasoning as the Journaler shell's tab bar: at a
+		<!-- A grid, not a wrapping flex row — same reasoning as the Journaler shell's tab bar: at a
 		 large OS font scale the tabs no longer fit across a phone, and `auto-fit`/`minmax` packs
 		 as many per row as actually fit rather than a plain `flex-wrap`'s one-per-row collapse,
 		 which grew the bar to well over half the screen. -->
-	<nav
-		aria-label={strings.nav.mainLabel}
-		class="mx-auto grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"
-	>
-		<a
-			href={resolve('/feed')}
-			class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-			aria-current={isActive('/feed') ? 'page' : undefined}
-			data-testid="tab-feed"
+		<nav
+			aria-label={strings.nav.mainLabel}
+			class="mx-auto grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"
 		>
-			<svg
-				width="24"
-				height="24"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
-			>
-				<path d="M3 10.5 12 3l9 7.5" />
-				<path d="M5 9.5V21h14V9.5" />
-			</svg>
-			<span class="break-words">{strings.viewer.tabHome}</span>
-		</a>
-
-		{#if selected}
 			<a
-				href={resolve('/(viewer)/journals/[id]', { id: selected.id })}
+				href={resolve('/feed')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={page.url.pathname.startsWith('/journals/') ? 'page' : undefined}
-				data-testid="tab-journal"
+				aria-current={isActive('/feed') ? 'page' : undefined}
+				data-testid="tab-feed"
 			>
 				<svg
 					width="24"
@@ -223,61 +215,87 @@
 					stroke-linejoin="round"
 					aria-hidden="true"
 				>
-					<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
-					<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
+					<path d="M3 10.5 12 3l9 7.5" />
+					<path d="M5 9.5V21h14V9.5" />
 				</svg>
-				<span class="break-words">{strings.viewer.tabJournal(selected.journaler_display_name)}</span
-				>
+				<span class="break-words">{strings.viewer.tabHome}</span>
 			</a>
-		{/if}
 
-		<a
-			href={resolve('/search')}
-			class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-			aria-current={isActive('/search') ? 'page' : undefined}
-			data-testid="tab-search"
-		>
-			<svg
-				width="24"
-				height="24"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
+			{#if selected}
+				<a
+					href={resolve('/(viewer)/journals/[id]', { id: selected.id })}
+					class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+					aria-current={page.url.pathname.startsWith('/journals/') ? 'page' : undefined}
+					data-testid="tab-journal"
+				>
+					<svg
+						width="24"
+						height="24"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
+						<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
+					</svg>
+					<span class="break-words"
+						>{strings.viewer.tabJournal(selected.journaler_display_name)}</span
+					>
+				</a>
+			{/if}
+
+			<a
+				href={resolve('/search')}
+				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+				aria-current={isActive('/search') ? 'page' : undefined}
+				data-testid="tab-search"
 			>
-				<circle cx="11" cy="11" r="7" />
-				<path d="m16.5 16.5 4 4" />
-			</svg>
-			<span class="break-words">{strings.search.journalerAction}</span>
-		</a>
+				<svg
+					width="24"
+					height="24"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<circle cx="11" cy="11" r="7" />
+					<path d="m16.5 16.5 4 4" />
+				</svg>
+				<span class="break-words">{strings.search.journalerAction}</span>
+			</a>
 
-		<a
-			href={resolve('/ask')}
-			class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-			aria-current={isActive('/ask') ? 'page' : undefined}
-			data-testid="tab-ask"
-		>
-			<svg
-				width="24"
-				height="24"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
+			<a
+				href={resolve('/ask')}
+				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
+				aria-current={isActive('/ask') ? 'page' : undefined}
+				data-testid="tab-ask"
 			>
-				<path d="M9.2 9a3 3 0 1 1 4.2 2.7c-.9.4-1.4 1.2-1.4 2.1v.4" />
-				<path d="M12 17.5h.01" />
-				<circle cx="12" cy="12" r="9.5" />
-			</svg>
-			<span class="break-words">{strings.viewer.tabAsk}</span>
-		</a>
-	</nav>
-</div>
+				<svg
+					width="24"
+					height="24"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<path d="M9.2 9a3 3 0 1 1 4.2 2.7c-.9.4-1.4 1.2-1.4 2.1v.4" />
+					<path d="M12 17.5h.01" />
+					<circle cx="12" cy="12" r="9.5" />
+				</svg>
+				<span class="break-words">{strings.viewer.tabAsk}</span>
+			</a>
+		</nav>
+	</div>
 
-<SettingsSheet open={settingsOpen} onclose={() => (settingsOpen = false)} />
+	<SettingsSheet open={settingsOpen} onclose={() => (settingsOpen = false)} />
+{/if}

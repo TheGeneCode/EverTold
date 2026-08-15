@@ -16,15 +16,32 @@ import { strings } from '$lib/strings';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/home') } }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
+vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/sync/engine', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
 vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 vi.mock('$lib/api/auth', () => ({
 	fetchHelpContact: vi.fn(),
+	fetchMe: vi.fn(() =>
+		Promise.resolve({
+			id: 'mary',
+			display_name: 'Mary',
+			is_steward: false,
+			email: null,
+			phone: null
+		})
+	),
 	logout: vi.fn(),
 	saveMyEmail: vi.fn()
+}));
+// `guardShell`'s network fallback, only reached when a test mounts with no remembered session
+// (see "renders four tabs when there is no remembered session to read grants from" below) —
+// every other test here seeds one and never touches this.
+vi.mock('$lib/api/journals', () => ({
+	listJournals: vi.fn(() =>
+		Promise.resolve([{ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }])
+	)
 }));
 
 const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
