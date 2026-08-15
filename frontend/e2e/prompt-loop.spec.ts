@@ -186,7 +186,7 @@ test('a Steward curates the pile and the elder gets it in that order', async ({
 		questions[1]
 	]);
 
-	// Retiring is two taps with the consequence spelled out in between — soft delete, 30 days.
+	// Retiring is two taps with the consequence spelled out in between — soft delete, permanent trash.
 	const retiring = page.getByTestId('admin-prompt-row').nth(0);
 	await retiring.getByTestId('admin-prompt-retire').click();
 	await expect(retiring.getByTestId('admin-prompt-retire-confirm')).toBeVisible();

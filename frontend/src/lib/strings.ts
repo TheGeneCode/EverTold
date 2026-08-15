@@ -545,9 +545,11 @@ export const strings = {
 		suggestedByUnknown: 'Suggested by someone in the family',
 		confirm: 'Confirm',
 		decline: 'Decline',
-		// Never "delete": declining is a soft delete into the same 30-day trash as everything
-		// else (CLAUDE.md: memories are sacred).
-		declineExplain: 'Declining moves it to the trash for 30 days — nothing is deleted for 30 days.',
+		// Never "delete": declining is a soft delete into the same trash as everything else
+		// (CLAUDE.md: memories are sacred). Purge is disabled and unscheduled in v1
+		// (config.py purge_enabled, jobs/purge.py), so this copy must not promise a
+		// deletion date — trash is permanent retention until that changes.
+		declineExplain: 'Declining moves it to the trash — nothing here is ever deleted.',
 		detailsHeading: 'What we know',
 		detailsEmpty: 'Nothing recorded yet. Add their birth year and hometown to start.',
 		roleSelfHeading: 'Them',
@@ -567,10 +569,10 @@ export const strings = {
 		// Two-step, inline, and it spells out what removing actually does — this writes into
 		// somebody else's journal, so it gets the extra beat.
 		removeConfirm: (name: string) =>
-			`Remove "${name}"? It moves to the trash for 30 days — nothing is deleted for 30 days.`,
-		removed: 'Removed. It is in the trash for 30 days.',
+			`Remove "${name}"? It moves to the trash — nothing here is ever deleted.`,
+		removed: 'Removed. It is in the trash — nothing here is ever deleted.',
 		confirmed: 'Confirmed. It can be used in questions now.',
-		declined: 'Declined. It is in the trash for 30 days.'
+		declined: 'Declined. It is in the trash — nothing here is ever deleted.'
 	},
 	// The Steward's control panel over one journal's pile. Their vocabulary, not the elder's:
 	// this screen is the one place "retire" and "cadence" are the right words.
@@ -595,8 +597,8 @@ export const strings = {
 		moveDown: 'Move down',
 		retire: 'Retire',
 		retireConfirm: (text: string) =>
-			`Retire "${text}"? It moves to the trash for 30 days — nothing is deleted for 30 days.`,
-		retired: 'Retired. It is in the trash for 30 days.',
+			`Retire "${text}"? It moves to the trash — nothing here is ever deleted.`,
+		retired: 'Retired. It is in the trash — nothing here is ever deleted.',
 		cadenceHeading: 'How often to ask',
 		cadenceOff: 'Never — only when they ask for one',
 		cadenceDaily: 'Every day',
@@ -616,8 +618,7 @@ export const strings = {
 		textSizeLarge: 'Larger',
 		textSizeExplain: 'Make every word on every screen bigger.',
 		trashHeading: 'Trash',
-		trashExplain:
-			'Anything you remove waits here for 30 days. Nothing is ever deleted without waiting 30 days here.',
+		trashExplain: 'Anything you remove waits here. Nothing here is ever deleted.',
 		trashOpen: 'Open the trash',
 		refreshHeading: 'Refresh from the server',
 		refreshExplain:
@@ -703,7 +704,7 @@ export const strings = {
 		writtenOn: (date: string) => `Written ${date}`,
 		trashTitle: 'Trash',
 		trashEmpty: 'The trash is empty.',
-		trashExplain: 'These wait here for 30 days. Nothing is ever lost.',
+		trashExplain: 'These wait here. Nothing here is ever deleted.',
 		remove: 'Move to trash',
 		removed: 'Moved to the trash.',
 		restore: 'Put this back',
