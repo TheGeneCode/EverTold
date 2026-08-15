@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
@@ -95,6 +95,13 @@
 	function choose(journalId: string): void {
 		selectedId = journalId;
 		writeSelectedJournalId(journalId);
+		// The tab-bar link and the switcher's own value both update reactively off `selectedId`,
+		// but a reader already sitting on the journal-scoped route sees neither: that page keys
+		// its content off `page.params.id`, which this state change never touches. Follow through
+		// with the same navigation the tab itself would have made.
+		if (page.url.pathname.startsWith('/journals/')) {
+			void goto(resolve('/(viewer)/journals/[id]', { id: journalId }));
+		}
 	}
 
 	function isActive(path: string): boolean {

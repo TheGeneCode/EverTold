@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ViewerLayout from '../../routes/(viewer)/+layout.svelte';
 import ReadingView from '../../routes/(viewer)/read/[id]/+page.svelte';
 import { fetchHelpContact } from '$lib/api/auth';
+import { goto } from '$app/navigation';
 import { db } from '$lib/sync/db';
 import { putJournals } from '$lib/sync/mirror';
 import { askQuestion } from '$lib/sync/prompts';
@@ -51,6 +52,14 @@ vi.mock('$lib/sync/prompts', async (importOriginal) => {
 const VIEWER = 'viewer-person';
 const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
 
+async function setUrl(url: string): Promise<void> {
+	// Cast past the ambient `$app/state` type: the real `page.url` is on a literal-union route
+	// type, but this module is mocked above, so the object here is really the plain mutable stub
+	// the mock returns.
+	const mod = (await import('$app/state')) as unknown as { page: { url: URL } };
+	mod.page.url = new URL(url);
+}
+
 async function seedViewer(): Promise<void> {
 	await rememberAuth(db, {
 		status: { setup_complete: true, signed_in: true },
@@ -66,6 +75,7 @@ describe('the viewer shell', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
+		await setUrl('http://localhost/feed');
 		await db.entries.clear();
 		await db.journals.clear();
 		await db.meta.clear();
@@ -112,6 +122,40 @@ describe('the viewer shell', () => {
 		expect(screen.getByLabelText(strings.viewer.switcherLabel)).toBe(select);
 		expect(select).toHaveTextContent('Mary');
 		expect(select).toHaveTextContent('Alan');
+	});
+
+	it('navigates to the newly chosen journal when already reading one (BACKLOG #6)', async () => {
+		// A reader already sitting on a journal-scoped route, not just the tab bar's href, is the
+		// case that used to leave the old journal on screen — switching from anywhere else never
+		// needs a navigation, since the tab's href already points at the right place.
+		await setUrl('http://localhost/journals/j-mary');
+		await putJournals(db, [
+			makeJournal({ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }),
+			makeJournal({ id: 'j-alan', journaler_person_id: 'alan', journaler_display_name: 'Alan' })
+		]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const select = await screen.findByTestId('journal-switcher');
+		await fireEvent.change(select, { target: { value: 'j-alan' } });
+
+		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]');
+	});
+
+	it('does not navigate when switching from a screen that is not journal-scoped', async () => {
+		// page.url stays at /feed (the module default) — the tab-bar href already handles this
+		// case, so a forced navigation here would be redundant.
+		await putJournals(db, [
+			makeJournal({ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }),
+			makeJournal({ id: 'j-alan', journaler_person_id: 'alan', journaler_display_name: 'Alan' })
+		]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const select = await screen.findByTestId('journal-switcher');
+		await fireEvent.change(select, { target: { value: 'j-alan' } });
+
+		expect(goto).not.toHaveBeenCalled();
 	});
 
 	it("never offers the viewer's own journal in the shell", async () => {
