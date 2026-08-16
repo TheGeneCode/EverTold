@@ -4,13 +4,17 @@ import { request } from '$lib/api/client';
 export interface Notification {
 	id: string;
 	kind: string;
-	entry_id: string;
-	entry_title: string | null;
 	journal_id: string;
 	journaler_display_name: string;
-	prompt_id: string | null;
 	created_at: string;
 	read_at: string | null;
+	/** `answered` rows only — a question has no entry, which is why it needs telling. */
+	entry_id: string | null;
+	entry_title: string | null;
+	prompt_id: string | null;
+	/** `asked` rows only. */
+	prompt_text: string | null;
+	asker_display_name: string | null;
 }
 
 /**

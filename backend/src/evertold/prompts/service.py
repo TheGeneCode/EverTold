@@ -46,6 +46,7 @@ from evertold.models import (
     ReservoirPrompt,
     utcnow,
 )
+from evertold.notifications import service as notifications
 from evertold.prompts.agemath import era_range, is_plausible_birth_year
 from evertold.prompts.facts import FactContext, build_context
 from evertold.prompts.template import FanoutInstance, RenderResult, expand, is_fanout, render
@@ -611,6 +612,9 @@ def compose_custom(
     logger.info(
         "Composed custom prompt %s in journal %s (position %d)", prompt.id, journal_id, position
     )
+    # After the commit, not before: the notification is a record that the question exists, and
+    # a row pointing at a prompt that rolled back would be a row `list_for` can never resolve.
+    notifications.record_question(session, prompt)
     return prompt
 
 
@@ -678,6 +682,9 @@ def compose_viewer_prompt(
         journal_id,
         person_id,
     )
+    # After the commit, not before: the notification is a record that the question exists, and
+    # a row pointing at a prompt that rolled back would be a row `list_for` can never resolve.
+    notifications.record_question(session, prompt)
     return prompt
 
 

@@ -15,7 +15,8 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/paths', () => ({
-	resolve: (path: string, params?: Record<string, string>) => `/read/${params?.id ?? ''}`
+	resolve: (path: string, params?: Record<string, string>) =>
+		path === '/questions' ? '/questions' : `/read/${params?.id ?? ''}`
 }));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
 vi.mock('$lib/api/notifications', () => ({
@@ -42,6 +43,8 @@ function notification(overrides: Partial<Notification> = {}): Notification {
 		journal_id: 'j-mary',
 		journaler_display_name: 'Mary',
 		prompt_id: 'p-1',
+		prompt_text: null,
+		asker_display_name: null,
 		created_at: '2026-01-01T00:00:00Z',
 		read_at: null,
 		...overrides
@@ -186,5 +189,58 @@ describe('the notification bell', () => {
 		// The navigation is an ordinary link and must not be held up by the server agreeing.
 		await waitFor(() => expect(screen.getByTestId('bell-item')).toBeInTheDocument());
 		expect(screen.queryByTestId('bell-count')).toBeNull();
+	});
+
+	it('bell renders an answered row as a link to the entry', async () => {
+		vi.mocked(listNotifications).mockResolvedValue([
+			notification({ entry_id: 'e42', prompt_id: null })
+		]);
+
+		mount(NotificationBell);
+		await fireEvent.click(await screen.findByTestId('bell-open'));
+
+		const link = await screen.findByTestId('bell-item');
+		expect(link).toHaveAttribute('href', '/read/e42');
+		expect(link).toHaveTextContent(strings.viewer.bellAnswered('Mary'));
+		expect(link).toHaveTextContent('The wedding');
+	});
+
+	it('bell renders an asked row as a link to questions', async () => {
+		vi.mocked(listNotifications).mockResolvedValue([
+			notification({
+				entry_id: null,
+				entry_title: null,
+				prompt_id: 'p-1',
+				prompt_text: 'What was your first job?',
+				asker_display_name: 'Ruth'
+			})
+		]);
+
+		mount(NotificationBell);
+		await fireEvent.click(await screen.findByTestId('bell-open'));
+
+		const link = await screen.findByTestId('bell-item');
+		expect(link).toHaveAttribute('href', '/questions');
+		expect(link).toHaveTextContent(strings.viewer.bellAsked('Ruth'));
+		expect(link).toHaveTextContent('What was your first job?');
+	});
+
+	it('bell shows a count across both kinds', async () => {
+		vi.mocked(listNotifications).mockResolvedValue([
+			notification({ id: 'n-1', read_at: null }),
+			notification({
+				id: 'n-2',
+				entry_id: null,
+				entry_title: null,
+				prompt_id: 'p-2',
+				prompt_text: 'Tell me a story?',
+				asker_display_name: 'Ruth',
+				read_at: null
+			})
+		]);
+
+		mount(NotificationBell);
+
+		expect(await screen.findByTestId('bell-count')).toHaveTextContent('2');
 	});
 });

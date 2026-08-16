@@ -636,22 +636,30 @@ class AskOut(BaseModel):
 
 
 class NotificationOut(BaseModel):
-    """One notification, already joined to the entry it points at (and already visibility-checked).
+    """One notification, already joined to whatever it points at (and already re-checked).
 
-    Carries the entry's title and the Journaler's name so the bell reads as a sentence —
-    "Mary answered your question" — without a second request the client would have to make
-    while a menu is already open.
+    Carries the answer's title and the Journaler's name, or the question's text and who asked
+    it, so the bell reads as a sentence — "Mary answered your question", "Ruth asked you
+    something" — without a second request while a menu is already open.
+
+    The entry fields are nullable because an `asked` notification points at a *prompt*: a
+    question has no entry, which is the whole reason it needs telling.
     """
 
     id: str
     kind: str
-    entry_id: str
-    entry_title: str | None
     journal_id: str
     journaler_display_name: str
-    prompt_id: str | None
     created_at: datetime
     read_at: datetime | None
+    #: `answered` rows only.
+    entry_id: str | None = None
+    entry_title: str | None = None
+    #: Set on both kinds: the question that was answered, or the question that was asked.
+    prompt_id: str | None = None
+    #: `asked` rows only.
+    prompt_text: str | None = None
+    asker_display_name: str | None = None
 
     @classmethod
     def from_view(cls, view: "NotificationView") -> "NotificationOut":
@@ -659,13 +667,15 @@ class NotificationOut(BaseModel):
         return cls(
             id=view.notification.id,
             kind=view.notification.kind,
-            entry_id=view.entry_id,
-            entry_title=view.entry_title,
             journal_id=view.journal_id,
             journaler_display_name=view.journaler_display_name,
-            prompt_id=payload.get("prompt_id"),
             created_at=view.notification.created_at,
             read_at=view.notification.read_at,
+            entry_id=view.entry_id,
+            entry_title=view.entry_title,
+            prompt_id=view.prompt_id or payload.get("prompt_id"),
+            prompt_text=view.prompt_text,
+            asker_display_name=view.asker_display_name,
         )
 
 

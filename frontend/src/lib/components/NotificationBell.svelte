@@ -143,19 +143,39 @@
 			<ul class="mt-6 flex flex-col gap-4" data-testid="bell-list">
 				{#each notifications as item (item.id)}
 					<li>
-						<a
-							class="flex min-h-touch-lg w-full flex-col justify-center rounded-2xl border border-neutral-300 p-4"
-							href={resolve('/(viewer)/read/[id]', { id: item.entry_id })}
-							onclick={() => openAnswer(item.id)}
-							data-testid="bell-item"
-						>
-							<span class="text-lg">
-								{strings.viewer.bellAnswered(item.journaler_display_name)}
-							</span>
-							{#if item.entry_title}
-								<span class="mt-1 text-neutral-700">{item.entry_title}</span>
-							{/if}
-						</a>
+						{#if item.entry_id}
+							<a
+								class="flex min-h-touch-lg w-full flex-col justify-center rounded-2xl border border-neutral-300 p-4"
+								href={resolve('/(viewer)/read/[id]', { id: item.entry_id })}
+								onclick={() => openAnswer(item.id)}
+								data-testid="bell-item"
+							>
+								<span class="text-lg">
+									{strings.viewer.bellAnswered(item.journaler_display_name)}
+								</span>
+								{#if item.entry_title}
+									<span class="mt-1 text-neutral-700">{item.entry_title}</span>
+								{/if}
+							</a>
+						{:else}
+							<!-- An `asked` row. It belongs to somebody who *writes* this journal, so it
+								 only ever appears here for a Journaler who also reads (see
+								 `plans/multi-role-people/`). `/questions` lives in the other shell —
+								 crossing is legitimate and already established by `viewer-back-to-own`. -->
+							<a
+								class="flex min-h-touch-lg w-full flex-col justify-center rounded-2xl border border-neutral-300 p-4"
+								href={resolve('/questions')}
+								onclick={() => openAnswer(item.id)}
+								data-testid="bell-item"
+							>
+								<span class="text-lg">
+									{strings.viewer.bellAsked(item.asker_display_name ?? '')}
+								</span>
+								{#if item.prompt_text}
+									<span class="mt-1 text-neutral-700">{item.prompt_text}</span>
+								{/if}
+							</a>
+						{/if}
 					</li>
 				{/each}
 			</ul>

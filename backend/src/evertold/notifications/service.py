@@ -21,23 +21,42 @@ from sqlalchemy.orm import Session
 
 from evertold.journals.visibility import visible_entry_filter
 from evertold.mail.producers import enqueue_answered
-from evertold.models import Entry, Journal, Notification, Prompt, utcnow
+from evertold.models import Entry, Journal, Notification, Prompt, PromptState, utcnow
 
 logger = logging.getLogger(__name__)
 
 #: A question this person asked has been answered by an entry they may read.
 KIND_ANSWERED = "answered"
 
+#: Somebody in the family has asked this Journaler a question, and it is still waiting.
+KIND_ASKED = "asked"
+
+#: The prompt states an `asked` notification is still true for. Answering, skipping, snoozing
+#: past it or retiring it are all "the elder has dealt with this", and `list_for` stops
+#: serving the row — no cleanup pass, nothing to mark read. `snoozed` counts as waiting: the
+#: elder pushed it back, they did not dismiss it.
+_WAITING_STATES = (PromptState.pile, PromptState.offered, PromptState.snoozed)
+
 
 @dataclass(frozen=True)
 class NotificationView:
-    """One notification, joined to the entry it points at — after the visibility check."""
+    """One notification, joined to whatever it points at — after that thing's own re-check.
+
+    Exactly one of the two groups below is populated, decided by `notification.kind`. They are
+    optional rather than two classes because `list_for` returns one ordered stream and the
+    bell renders one list; a union would push the branch out to every caller.
+    """
 
     notification: Notification
-    entry_id: str
-    entry_title: str | None
     journal_id: str
     journaler_display_name: str
+    #: `answered` rows only.
+    entry_id: str | None = None
+    entry_title: str | None = None
+    #: `asked` rows only.
+    prompt_id: str | None = None
+    prompt_text: str | None = None
+    asker_display_name: str | None = None
 
 
 def record_answer(session: Session, entry: Entry) -> Notification | None:
@@ -101,28 +120,97 @@ def record_answer(session: Session, entry: Entry) -> Notification | None:
     return notification
 
 
+def record_question(session: Session, prompt: Prompt) -> Notification | None:
+    """Note that somebody has asked this journal's writer a question.
+
+    The mirror image of `record_answer`, and guarded the same way. Returns None (and writes
+    nothing) when:
+
+    * the prompt has no author (a reservoir draw — nobody asked, the app offered);
+    * the author *is* the journal's own Journaler (they wrote their own question);
+    * the prompt is a fan-out `template` parent or one of its children (`parent_prompt_id`
+      set) — a Steward expanding a collection is one deliberate act, and six rows for it is
+      noise an elder cannot act on six ways;
+    * a row for this journaler and this prompt already exists.
+
+    Unlike `record_answer`, the *recipient* is the journal's writer rather than the prompt's
+    author. Everything else — eager write, re-resolution at read time, commit — is identical.
+    """
+    if prompt.author_person_id is None or prompt.parent_prompt_id is not None:
+        return None
+    if prompt.state is PromptState.template:
+        return None
+    journal = session.get(Journal, prompt.journal_id)
+    if journal is None or prompt.author_person_id == journal.journaler_person_id:
+        return None
+
+    existing = session.execute(
+        sa.select(Notification.id).where(
+            Notification.person_id == journal.journaler_person_id,
+            Notification.kind == KIND_ASKED,
+            sa.func.json_extract(Notification.payload, "$.prompt_id") == prompt.id,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return None
+
+    notification = Notification(
+        person_id=journal.journaler_person_id,
+        kind=KIND_ASKED,
+        payload={"prompt_id": prompt.id, "journal_id": prompt.journal_id},
+    )
+    session.add(notification)
+    session.commit()
+    logger.info(
+        "Notified %s that %s asked question %s",
+        journal.journaler_person_id,
+        prompt.author_person_id,
+        prompt.id,
+    )
+    return notification
+
+
 def list_for(
     session: Session, person_id: str, *, unread_only: bool = False
 ) -> list[NotificationView]:
-    """This person's notifications, newest first — **only** those still readable.
+    """This person's notifications, newest first — **only** those still true.
 
-    The join to `Entry` carries `visible_entry_filter(person_id)`, so a row whose entry has
-    since gone private, been trashed, or fallen outside a revoked grant simply does not come
-    back. It is not filtered out afterwards and it is not deleted; it stops matching. That is
-    the phase-8 requirement "if the answer's visibility excludes the asker, they simply never
-    hear more", implemented as a property of this query.
+    Two kinds, two re-checks, one rule: a row is a record that something happened, never
+    permission to see it.
 
-    `Journal` is resolved in a second query rather than joined into the main `select`: the
-    predicate's own subqueries reference `Journal` internally, and adding it to this query's
-    FROM makes SQLAlchemy auto-correlate those references to the outer copy, breaking the
-    audience-membership subquery. `prompts.service.list_asks` composes the predicate the same
-    way for the same reason.
+    * `answered` rows re-resolve through `visible_entry_filter`, so a revoked grant, a
+      narrowed audience or a trashed answer makes the row stop matching.
+    * `asked` rows re-resolve through the prompt: still live, still waiting, and this person
+      still the journal's writer. Answering or skipping the question therefore clears the
+      notification with nothing to mark and nothing to clean up.
+
+    Merged in Python rather than as a SQL union: the two branches have genuinely different
+    joins, and `visible_entry_filter`'s subqueries reference `Journal` internally — adding it
+    to a combined query's FROM makes SQLAlchemy auto-correlate them to the outer copy and
+    silently break the audience-membership leg. That is the same trap the two builders below
+    each sidestep by resolving `Journal` separately.
     """
+    views = [
+        *_answered_views(session, person_id, unread_only=unread_only),
+        *_asked_views(session, person_id, unread_only=unread_only),
+    ]
+    views.sort(
+        key=lambda view: (view.notification.created_at, view.notification.id), reverse=True
+    )
+    return views
+
+
+def _answered_views(
+    session: Session, person_id: str, *, unread_only: bool
+) -> list[NotificationView]:
     query = (
         sa.select(Notification, Entry)
         .join(Entry, Entry.id == sa.func.json_extract(Notification.payload, "$.entry_id"))
-        .where(Notification.person_id == person_id, visible_entry_filter(person_id))
-        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .where(
+            Notification.person_id == person_id,
+            Notification.kind == KIND_ANSWERED,
+            visible_entry_filter(person_id),
+        )
     )
     if unread_only:
         query = query.where(Notification.read_at.is_(None))
@@ -139,13 +227,57 @@ def list_for(
     return [
         NotificationView(
             notification=notification,
-            entry_id=entry.id,
-            entry_title=entry.title,
             journal_id=entry.journal_id,
             journaler_display_name=journals[entry.journal_id].journaler_display_name,
+            entry_id=entry.id,
+            entry_title=entry.title,
         )
         for notification, entry in rows
     ]
+
+
+def _asked_views(
+    session: Session, person_id: str, *, unread_only: bool
+) -> list[NotificationView]:
+    """Questions still waiting for this person, whose journal it still is.
+
+    The `journaler_person_id == person_id` leg is the permission check: it is what makes the
+    row stop being served if this person stops being the journal's writer, without anything
+    having to remember to delete it.
+    """
+    query = (
+        sa.select(Notification, Prompt, Journal)
+        .join(Prompt, Prompt.id == sa.func.json_extract(Notification.payload, "$.prompt_id"))
+        .join(Journal, Journal.id == Prompt.journal_id)
+        .where(
+            Notification.person_id == person_id,
+            Notification.kind == KIND_ASKED,
+            Journal.journaler_person_id == person_id,
+            Prompt.deleted_at.is_(None),
+            Prompt.state.in_(_WAITING_STATES),
+        )
+    )
+    if unread_only:
+        query = query.where(Notification.read_at.is_(None))
+    return [
+        NotificationView(
+            notification=notification,
+            journal_id=journal.id,
+            journaler_display_name=journal.journaler_display_name,
+            prompt_id=prompt.id,
+            prompt_text=prompt.rendered_text,
+            # `Prompt.author` is a `selectin`-batched viewonly relationship, so this costs no
+            # extra query per row.
+            asker_display_name=prompt.author_display_name,
+        )
+        for notification, prompt, journal in session.execute(query).all()
+    ]
+
+
+# Unlike `_answered_views`, this branch *can* join `Journal` into its main query: nothing here
+# composes `visible_entry_filter`, so there are no correlated subqueries for SQLAlchemy to
+# re-point at the outer copy. Do not "tidy" `_answered_views` to match — that one's second query
+# is load-bearing.
 
 
 def unread_count(session: Session, person_id: str) -> int:

@@ -399,6 +399,7 @@ export const strings = {
 		bellLabel: 'What is new',
 		bellEmpty: 'Nothing new right now.',
 		bellAnswered: (name: string) => `${name} answered your question`,
+		bellAsked: (name: string) => `${name} asked you a question`,
 		bellMarkAll: 'Mark all as read',
 		// `relativeDay` in `$lib/viewer/feed.ts`; every other day is an Intl-formatted date.
 		whenToday: 'Today',

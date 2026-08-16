@@ -1,5 +1,22 @@
 # Plan: A Question Is Waiting — Phase 2: The `asked` email
 
+## Notes for future plans (from phase 1)
+
+- Phase 1 landed with a few line numbers shifted from what's cited above: `record_answer`'s
+  `enqueue_answered(...)` call is now at `notifications/service.py:119` (not 97-101), and
+  `record_question` runs from line 123 to its final `return notification` at line 170 — add
+  `enqueue_asked(...)` right before that final `return`, mirroring `record_answer`'s placement
+  right before its own `return notification`. Re-check line numbers against the file rather
+  than trusting the table above; only this one entry is known stale.
+- `notifications/service.py` already defines `_WAITING_STATES = (PromptState.pile,
+  PromptState.offered, PromptState.snoozed)` at module scope (used by `_asked_views`'s
+  read-time re-check). If this phase's send-time suppression needs "is the question still
+  waiting" (mirroring `_nudge_context`'s "only while still on offer"), reuse this constant
+  rather than redefining the state tuple in `mail/context.py`.
+- `NotificationView` and `NotificationOut` already carry `prompt_text` and
+  `asker_display_name` for `asked` rows — the email template can source its copy from the
+  same fields the bell uses rather than re-deriving them.
+
 ## Phase Context
 
 Phase 2 of 3. Phase 1 records an `asked` notification and serves it, but only in the app. A
