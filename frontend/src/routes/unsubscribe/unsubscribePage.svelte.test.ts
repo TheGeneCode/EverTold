@@ -111,6 +111,15 @@ describe('the unsubscribe page — token/kind boundary shapes', () => {
 
 		expect(applyUnsubscribe).toHaveBeenCalledWith('a-raw-token', 'answered');
 	});
+
+	it('accepts "asked" as a valid kind rather than falling through to "all"', async () => {
+		mockUrl.current = new URL('http://localhost/unsubscribe?kind=asked');
+
+		mount(UnsubscribePage);
+		await screen.findByTestId('unsubscribe-done');
+
+		expect(applyUnsubscribe).toHaveBeenCalledWith('a-raw-token', 'asked');
+	});
 });
 
 describe('the unsubscribe page — resubscribe', () => {
@@ -124,7 +133,8 @@ describe('the unsubscribe page — resubscribe', () => {
 			email: 'r@example.com',
 			nudge: true,
 			digest: true,
-			answered: true
+			answered: true,
+			asked: true
 		});
 
 		mount(UnsubscribePage);
@@ -132,7 +142,12 @@ describe('the unsubscribe page — resubscribe', () => {
 		await fireEvent.click(button);
 
 		await vi.waitFor(() => expect(saveMyPrefs).toHaveBeenCalledTimes(1));
-		expect(saveMyPrefs).toHaveBeenCalledWith({ nudge: true, digest: true, answered: true });
+		expect(saveMyPrefs).toHaveBeenCalledWith({
+			nudge: true,
+			digest: true,
+			answered: true,
+			asked: true
+		});
 	});
 
 	it('sends only the one toggle for a specific kind', async () => {
@@ -140,7 +155,8 @@ describe('the unsubscribe page — resubscribe', () => {
 			email: 'r@example.com',
 			nudge: false,
 			digest: true,
-			answered: false
+			answered: false,
+			asked: false
 		});
 
 		mount(UnsubscribePage);
@@ -162,14 +178,21 @@ describe('the unsubscribe page — resubscribe', () => {
 			email: 'r@example.com',
 			nudge: false,
 			digest: true,
-			answered: false
+			answered: false,
+			asked: false
 		});
 
 		mount(UnsubscribePage);
 		const button = await screen.findByTestId('unsubscribe-resubscribe');
 		await fireEvent.click(button);
 		await fireEvent.click(button);
-		resolveFirst({ email: 'r@example.com', nudge: false, digest: true, answered: false });
+		resolveFirst({
+			email: 'r@example.com',
+			nudge: false,
+			digest: true,
+			answered: false,
+			asked: false
+		});
 
 		await vi.waitFor(() => expect(saveMyPrefs).toHaveBeenCalledTimes(2));
 	});

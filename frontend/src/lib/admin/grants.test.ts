@@ -39,6 +39,7 @@ function makePerson(overrides: Partial<AdminPerson> = {}): AdminPerson {
 		nudge: true,
 		digest: true,
 		answered: true,
+		asked: true,
 		journals,
 		default_surface: null,
 		...overrides

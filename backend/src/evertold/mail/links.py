@@ -9,13 +9,22 @@ def _base() -> str:
     return get_settings().public_base_url.rstrip("/")
 
 
-def nudge_url(prompt_id: str) -> str:
+def answer_url(prompt_id: str) -> str:
     """Straight into the answer editor with the question already loaded.
 
     `/write?prompt=<id>` is the route the SPA already reads (see the journaler write page).
-    A signed-out device lands on the claim-refresh page instead — phase 7 wires that guard.
+    A signed-out device lands on the claim-refresh page instead.
     """
     return f"{_base()}/write?prompt={quote(prompt_id, safe='')}"
+
+
+def nudge_url(prompt_id: str) -> str:
+    """The cadence nudge's destination — the same editor `answer_url` opens.
+
+    Kept as its own name because `render.py`'s `_ACTION_URLS` is keyed by kind and reads
+    better that way; delegating rather than duplicating so the two can never drift.
+    """
+    return answer_url(prompt_id)
 
 
 def entry_url(entry_id: str) -> str:

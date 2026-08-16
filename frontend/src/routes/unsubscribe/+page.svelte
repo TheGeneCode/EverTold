@@ -10,7 +10,7 @@
 	import { strings } from '$lib/strings';
 
 	type Phase = 'working' | 'done' | 'failed';
-	type ToggleKind = 'nudge' | 'digest' | 'answered' | 'all';
+	type ToggleKind = 'nudge' | 'digest' | 'answered' | 'asked' | 'all';
 
 	let phase = $state<Phase>('working');
 	let signedIn = $state(false);
@@ -20,8 +20,8 @@
 
 	function reenablePatch(
 		k: ToggleKind
-	): Partial<Pick<NotificationPrefs, 'nudge' | 'digest' | 'answered'>> {
-		return k === 'all' ? { nudge: true, digest: true, answered: true } : { [k]: true };
+	): Partial<Pick<NotificationPrefs, 'nudge' | 'digest' | 'answered' | 'asked'>> {
+		return k === 'all' ? { nudge: true, digest: true, answered: true, asked: true } : { [k]: true };
 	}
 
 	$effect(() => {
@@ -31,7 +31,10 @@
 		started = true;
 
 		const rawKind = page.url.searchParams.get('kind');
-		kind = rawKind === 'nudge' || rawKind === 'digest' || rawKind === 'answered' ? rawKind : 'all';
+		kind =
+			rawKind === 'nudge' || rawKind === 'digest' || rawKind === 'answered' || rawKind === 'asked'
+				? rawKind
+				: 'all';
 		const token = location.hash.startsWith('#') ? location.hash.slice(1) : '';
 
 		applyUnsubscribe(token, kind)

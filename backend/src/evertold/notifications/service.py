@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from evertold.journals.visibility import visible_entry_filter
-from evertold.mail.producers import enqueue_answered
+from evertold.mail.producers import enqueue_answered, enqueue_asked
 from evertold.models import Entry, Journal, Notification, Prompt, PromptState, utcnow
 
 logger = logging.getLogger(__name__)
@@ -167,6 +167,10 @@ def record_question(session: Session, prompt: Prompt) -> Notification | None:
         prompt.author_person_id,
         prompt.id,
     )
+    # The email counterpart of the row just written, in the same position and on the same
+    # terms as `record_answer`'s: enqueue only, unconditional, deduped per prompt, and
+    # re-checked by `mail/context.py::_asked_context` before it is ever sent.
+    enqueue_asked(session, prompt=prompt, journal=journal)
     return notification
 
 

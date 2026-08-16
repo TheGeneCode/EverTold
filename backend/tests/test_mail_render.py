@@ -57,6 +57,18 @@ def _answered_context(**overrides: Any) -> dict[str, Any]:
     return context
 
 
+def _asked_context(**overrides: Any) -> dict[str, Any]:
+    context: dict[str, Any] = {
+        "display_name": "Mary",
+        "asker": "Ruth",
+        "question": "What was your first job?",
+        "prompt_id": "p-1",
+        "steward": _STEWARD,
+    }
+    context.update(overrides)
+    return context
+
+
 def _link_context(purpose: str, **overrides: Any) -> dict[str, Any]:
     context: dict[str, Any] = {
         "purpose": purpose,
@@ -113,6 +125,33 @@ def test_answered_snapshot() -> None:
     assert "/read/e-9" in rendered.html
 
 
+def test_asked_subject_names_the_asker() -> None:
+    rendered = render("asked", _asked_context())
+    assert rendered.subject == "Ruth has a question for you"
+
+
+def test_asked_action_url_opens_the_editor() -> None:
+    rendered = render("asked", _asked_context(prompt_id="p-42"))
+    assert "https://evertold.example.com/write?prompt=p-42" in rendered.html
+    assert "https://evertold.example.com/write?prompt=p-42" in rendered.text
+
+
+def test_asked_names_the_asker_and_quotes_the_question_in_both_parts() -> None:
+    rendered = render("asked", _asked_context(question="What was the wedding like?"))
+    assert "Ruth" in rendered.html
+    assert "Ruth" in rendered.text
+    assert "What was the wedding like?" in rendered.html
+    assert "What was the wedding like?" in rendered.text
+
+
+def test_asked_html_escapes_hostile_question_text() -> None:
+    hostile = "What was the wedding like? <script>alert(1)</script>&"
+    rendered = render("asked", _asked_context(question=hostile))
+    assert "<script>" not in rendered.html
+    assert "&lt;script&gt;" in rendered.html
+    assert hostile in rendered.text
+
+
 def test_link_snapshot_claim() -> None:
     rendered = render("link", _link_context("claim"))
     assert_snapshot("link_claim.html", rendered.html)
@@ -130,6 +169,7 @@ def test_templates_reference_no_remote_assets() -> None:
         "nudge": _nudge_context(),
         "digest": {"display_name": "Ann", "items": [_digest_item()], "steward": _STEWARD},
         "answered": _answered_context(),
+        "asked": _asked_context(),
         "link": _link_context("claim"),
     }
     known_urls = {

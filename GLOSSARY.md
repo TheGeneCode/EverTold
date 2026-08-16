@@ -90,6 +90,11 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
   sends). Opt-out per person.
 - **Answered notice** — the email telling a Viewer that a question they asked now has a
   readable answer. Only sent if the answering entry is still visible to them at send time.
+- **Asked notice** — the email telling a Journaler that a family member has asked them a
+  question ("Ruth has a question for you"). One per question, ever. Only sent while the
+  question is still waiting — answering, skipping, or retiring it before send time suppresses
+  it; a snooze does not. Its own toggle (`notify_asked`), separate from Nudge: turning off the
+  cadence robot must not silently mute a family member's question.
 
 Note: Elder-facing copy — on screen and in every email — says "question", never "prompt"
 (cross-reference **Ask** and **Prompt** in [## Prompts](#prompts) for the on-screen rule;

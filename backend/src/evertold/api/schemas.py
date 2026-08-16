@@ -114,6 +114,7 @@ class NotificationPrefsOut(BaseModel):
     nudge: bool
     digest: bool
     answered: bool
+    asked: bool
 
 
 class NotificationPrefsPatch(BaseModel):
@@ -122,6 +123,7 @@ class NotificationPrefsPatch(BaseModel):
     nudge: bool | None = None
     digest: bool | None = None
     answered: bool | None = None
+    asked: bool | None = None
 
 
 class ClaimIn(BaseModel):
@@ -183,6 +185,7 @@ class AdminPersonOut(BaseModel):
     nudge: bool
     digest: bool
     answered: bool
+    asked: bool
 
 
 class PersonGrantOut(BaseModel):
@@ -309,6 +312,7 @@ class AdminContactPatch(BaseModel):
     nudge: bool | None = None
     digest: bool | None = None
     answered: bool | None = None
+    asked: bool | None = None
 
     _check_email = field_validator("email")(normalize_optional_email)
 

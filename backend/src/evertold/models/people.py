@@ -41,6 +41,9 @@ class Person(Base):
     notify_answers: Mapped[bool] = mapped_column(
         nullable=False, default=True, server_default=sa.true()
     )
+    notify_asked: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=sa.true()
+    )
     # The long-lived, multi-use opt-out token, minted lazily by `mail.prefs` and then stable.
     # Stored in PLAINTEXT, unlike every other token in this app — see the note below.
     #

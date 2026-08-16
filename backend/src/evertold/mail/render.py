@@ -36,6 +36,7 @@ _ENV = Environment(
 KIND_NUDGE = "nudge"
 KIND_DIGEST = "digest"
 KIND_ANSWERED = "answered"
+KIND_ASKED = "asked"
 KIND_LINK = "link"
 
 
@@ -63,6 +64,7 @@ _ACTION_URLS: dict[str, Callable[[dict[str, Any]], str]] = {
     KIND_NUDGE: lambda c: links.nudge_url(c["prompt_id"]),
     KIND_DIGEST: lambda c: links.feed_url(),
     KIND_ANSWERED: lambda c: links.entry_url(c["entry_id"]),
+    KIND_ASKED: lambda c: links.answer_url(c["prompt_id"]),
     KIND_LINK: lambda c: c["claim_url"],
 }
 
@@ -70,6 +72,7 @@ _ACTION_TEXTS: dict[str, Callable[[dict[str, Any]], str]] = {
     KIND_NUDGE: lambda c: copy.NUDGE_ACTION,
     KIND_DIGEST: lambda c: copy.DIGEST_ACTION,
     KIND_ANSWERED: lambda c: copy.ANSWERED_ACTION,
+    KIND_ASKED: lambda c: copy.ASKED_ACTION,
     KIND_LINK: _link_action_text,
 }
 
@@ -77,6 +80,7 @@ _SUBJECTS: dict[str, Callable[[dict[str, Any]], str]] = {
     KIND_NUDGE: lambda c: copy.nudge_subject(c["display_name"], c["weekday"]),
     KIND_DIGEST: lambda c: copy.digest_subject(len(c["items"])),
     KIND_ANSWERED: lambda c: copy.answered_subject(c["journaler"]),
+    KIND_ASKED: lambda c: copy.asked_subject(c["asker"]),
     KIND_LINK: _link_subject,
 }
 

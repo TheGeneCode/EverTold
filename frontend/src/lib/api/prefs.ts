@@ -6,6 +6,7 @@ export interface NotificationPrefs {
 	nudge: boolean;
 	digest: boolean;
 	answered: boolean;
+	asked: boolean;
 }
 
 export function fetchMyPrefs(fetchFn?: typeof fetch): Promise<NotificationPrefs> {
@@ -14,7 +15,7 @@ export function fetchMyPrefs(fetchFn?: typeof fetch): Promise<NotificationPrefs>
 
 /** Set-only, like `patchPersonContact`: an omitted key leaves that toggle alone. */
 export function saveMyPrefs(
-	patch: Partial<Pick<NotificationPrefs, 'nudge' | 'digest' | 'answered'>>
+	patch: Partial<Pick<NotificationPrefs, 'nudge' | 'digest' | 'answered' | 'asked'>>
 ): Promise<NotificationPrefs> {
 	return request<NotificationPrefs>('/me/notifications', { method: 'PATCH', body: patch });
 }

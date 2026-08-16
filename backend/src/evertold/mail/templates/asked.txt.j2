@@ -1,0 +1,10 @@
+{% extends "base.txt.j2" %}
+{% block body %}
+{{ copy.nudge_greeting(display_name) }}
+
+{{ copy.ASKED_BODY.format(asker=asker) }}
+
+{{ question }}
+
+{{ copy.ASKED_CLOSING }}
+{% endblock %}

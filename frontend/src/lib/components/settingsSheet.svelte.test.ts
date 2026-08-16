@@ -17,7 +17,7 @@ vi.mock('$lib/sync/engine', () => ({
 vi.mock('$lib/sync/mirror', () => ({ wipeMirror: vi.fn() }));
 
 function prefs(overrides: Partial<NotificationPrefs> = {}): NotificationPrefs {
-	return { email: null, nudge: false, digest: false, answered: false, ...overrides };
+	return { email: null, nudge: false, digest: false, answered: false, asked: false, ...overrides };
 }
 
 async function seedAuth(journalId: string | null, isSteward = false): Promise<void> {
@@ -76,10 +76,11 @@ describe('the settings sheet — notification preferences', () => {
 		expect(nudge).toBeDisabled();
 		expect(screen.getByTestId('settings-notify-digest')).toBeDisabled();
 		expect(screen.getByTestId('settings-notify-answered')).toBeDisabled();
+		expect(screen.getByTestId('settings-notify-asked')).toBeDisabled();
 		expect(screen.getByText(/Add an email above/)).toBeInTheDocument();
 	});
 
-	it('hides the nudge toggle for a Viewer with no journal of their own', async () => {
+	it("hides the nudge and asked toggles for a Viewer with no journal of their own — `_asked_context` only ever fires for a journal's own writer, so the toggle would do nothing", async () => {
 		await seedAuth(null);
 		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
 
@@ -87,6 +88,20 @@ describe('the settings sheet — notification preferences', () => {
 
 		await screen.findByTestId('settings-notify-digest');
 		expect(screen.queryByTestId('settings-notify-nudge')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('settings-notify-asked')).not.toBeInTheDocument();
+	});
+
+	it('settings sheet toggles the asked preference', async () => {
+		await seedAuth('j-1');
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com', asked: true }));
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+		const asked = await screen.findByTestId('settings-notify-asked');
+		expect(asked).toBeChecked();
+		await fireEvent.click(asked);
+
+		await vi.waitFor(() => expect(saveMyPrefs).toHaveBeenCalledTimes(1));
+		expect(saveMyPrefs).toHaveBeenCalledWith({ asked: false });
 	});
 
 	it('shows a quiet inline error, never a dialog', async () => {

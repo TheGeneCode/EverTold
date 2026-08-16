@@ -41,7 +41,7 @@ class UnsubscribeIn(BaseModel):
     token: str
     # Which toggle to flip. "all" turns off every kind at once — the honest reading of somebody
     # clicking "stop emailing me".
-    kind: Literal["nudge", "digest", "answered", "all"]
+    kind: Literal["nudge", "digest", "answered", "asked", "all"]
 
 
 class UnsubscribeOut(BaseModel):

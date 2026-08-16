@@ -185,15 +185,17 @@ becomes a logged no-op instead of accumulating a backlog. A message that fails t
 retries with exponential backoff and, past `EVERTOLD_EMAIL_MAX_ATTEMPTS`, becomes a dead
 letter — visible (and revivable) from the Steward's admin screen (phase 6).
 
-Two messages are queued automatically today: a **nudge** when the cadence tick surfaces a
-fresh question (one per question, ever), and an **answered notice** to the family member whose
-question an entry answers. Both are opt-out per person, and both are queued as ids only — the
-words are assembled when the worker sends, re-reading the rows and re-applying the visibility
-rule, so an entry made private after it was queued is silently never mailed. Phase 7 adds the
-elder-facing side: a Viewer sets their email and toggles nudge/digest/answered-notice in Settings
-(same `SettingsSheet` both shells share), a signed-out arrival opening an email deep link with a
-dead session lands on `/needs-link` rather than a password screen, and every unsubscribe link
-works at `/unsubscribe` with no login at all.
+Three messages are queued automatically today: a **nudge** when the cadence tick surfaces a
+fresh question (one per question, ever), an **answered notice** to the family member whose
+question an entry answers, and an **asked notice** ("Ruth has a question for you") to the
+journal's writer the moment a family member asks one. All three are opt-out per person, and
+all three are queued as ids only — the words are assembled when the worker sends, re-reading
+the rows and re-applying the visibility (or "still waiting") rule, so an entry made private, or
+a question already answered, after it was queued is silently never mailed. Phase 7 adds the
+elder-facing side: a Viewer sets their email and toggles nudge/digest/answered-notice/asked-
+notice in Settings (same `SettingsSheet` both shells share), a signed-out arrival opening an
+email deep link with a dead session lands on `/needs-link` rather than a password screen, and
+every unsubscribe link works at `/unsubscribe` with no login at all.
 
 ### Health check
 
@@ -942,9 +944,9 @@ does not rename itself between visits.
 
 **Settings in the Viewer shell.** Viewers now reach the same `SettingsSheet` component as
 Journalers: a gear icon in the header opens the sheet where a Viewer sets their email address
-and toggles nudge/digest/answered-notice delivery — the only place a Viewer touches their own
-preferences. The same component means Viewers inherit the Larger-text toggle and the design,
-so it is one familiar place whatever they write or read.
+and toggles nudge/digest/answered-notice/asked-notice delivery — the only place a Viewer touches
+their own preferences. The same component means Viewers inherit the Larger-text toggle and the
+design, so it is one familiar place whatever they write or read.
 
 ### Production shape
 

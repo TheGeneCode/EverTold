@@ -31,6 +31,7 @@ from evertold.mail.digest import assemble
 from evertold.mail.prefs import ensure_unsubscribe_token
 from evertold.mail.render import (
     KIND_ANSWERED,
+    KIND_ASKED,
     KIND_DIGEST,
     KIND_LINK,
     KIND_NUDGE,
@@ -154,6 +155,51 @@ def _answered_context(session: Session, job: EmailJob, person: Person) -> dict[s
     return context
 
 
+#: The prompt states an `asked` notice is still true for — mirrors
+#: `notifications/service.py::_WAITING_STATES` (kept as its own copy rather than an import:
+#: `notifications.service` imports `mail.producers`, so importing back from it here would be a
+#: circular dependency between the two packages). `snoozed` counts as waiting: the elder pushed
+#: the question back, they did not dismiss it.
+_ASKED_WAITING_STATES = (PromptState.pile, PromptState.offered, PromptState.snoozed)
+
+
+def _asked_context(session: Session, job: EmailJob, person: Person) -> dict[str, Any] | None:
+    """ "Ruth has a question for you" — only while the question is still waiting.
+
+    The mirror of `_nudge_context`'s rule, and of `notifications/service.py::_asked_views`'
+    read-time check: a question the elder has already answered, skipped or retired must not
+    produce mail telling them one is waiting. Telling somebody about work they have already
+    done is worse than silence.
+
+    `prompt.journal_id`, not `payload["journal_id"]`: the payload's copy is there for a human
+    reading the queue, the row is what decides — the same rule `_nudge_context` states.
+    """
+    prompt = session.get(Prompt, job.payload["prompt_id"])
+    if prompt is None or prompt.deleted_at is not None:
+        return None
+    if prompt.state not in _ASKED_WAITING_STATES:
+        return None
+    journal = session.get(Journal, prompt.journal_id)
+    if journal is None or person.id != journal.journaler_person_id:
+        # This mail is only ever for the journal's own writer.
+        return None
+    asker = session.get(Person, prompt.author_person_id) if prompt.author_person_id else None
+    if asker is None:
+        # A question with no author is a reservoir draw; nothing to attribute and nobody
+        # waiting on an answer. Suppress rather than send an unattributed message.
+        return None
+
+    context = _footer_context(session, job, person)
+    context.update(
+        {
+            "asker": asker.display_name,
+            "question": prompt.rendered_text,
+            "prompt_id": prompt.id,
+        }
+    )
+    return context
+
+
 def _link_context(session: Session, job: EmailJob, person: Person) -> dict[str, Any] | None:
     """A claim or invite link, composed by the Steward's own action.
 
@@ -218,6 +264,7 @@ def _digest_context(session: Session, job: EmailJob, person: Person) -> dict[str
 _BUILDERS: dict[str, Callable[[Session, EmailJob, Person], dict[str, Any] | None]] = {
     KIND_NUDGE: _nudge_context,
     KIND_ANSWERED: _answered_context,
+    KIND_ASKED: _asked_context,
     KIND_LINK: _link_context,
     KIND_DIGEST: _digest_context,
 }

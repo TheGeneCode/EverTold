@@ -27,6 +27,7 @@ TOGGLE_BY_KIND: dict[str, str] = {
     "nudge": "notify_nudges",
     "digest": "notify_digest",
     "answered": "notify_answers",
+    "asked": "notify_asked",
 }
 
 
@@ -115,5 +116,5 @@ def set_preference(session: Session, person: Person, kind: str, enabled: bool) -
 
 
 def all_preferences(person: Person) -> dict[str, bool]:
-    """`{"nudge": bool, "digest": bool, "answered": bool}` — the API's shape."""
+    """`{"nudge": bool, "digest": bool, "answered": bool, "asked": bool}` — the API's shape."""
     return {kind: bool(getattr(person, column)) for kind, column in TOGGLE_BY_KIND.items()}

@@ -45,6 +45,31 @@ def test_unsubscribe_all_flips_every_toggle(client: TestClient, app_db: Session)
     assert stored.notify_digest is False
     assert stored.notify_nudges is False
     assert stored.notify_answers is False
+    assert stored.notify_asked is False
+
+
+def test_unsubscribe_asked_flips_only_that_toggle(client: TestClient, app_db: Session) -> None:
+    person, token = _person_with_token(app_db)
+
+    response = client.post(_URL, json={"token": token, "kind": "asked"})
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    stored = app_db.get(Person, person.id)
+    assert stored.notify_asked is False
+    assert stored.notify_digest is True
+    assert stored.notify_nudges is True
+    assert stored.notify_answers is True
+
+
+def test_unsubscribe_all_covers_asked(client: TestClient, app_db: Session) -> None:
+    person, token = _person_with_token(app_db)
+
+    response = client.post(_URL, json={"token": token, "kind": "all"})
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    assert app_db.get(Person, person.id).notify_asked is False
 
 
 def test_unsubscribe_is_idempotent(client: TestClient, app_db: Session) -> None:

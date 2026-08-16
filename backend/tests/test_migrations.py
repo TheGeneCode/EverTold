@@ -17,6 +17,7 @@ from alembic import command
 from evertold import db
 from evertold.config import get_settings
 from evertold.models import Base, Entry, Journal, Person, Prompt, PromptSource, PromptState
+from evertold.models.base import new_id
 from evertold.sync.revision import soft_delete
 
 
@@ -434,6 +435,71 @@ def test_migration_check_rejects_invalid_state(migrated_engine: sa.Engine) -> No
             sa.text("UPDATE prompt SET state = 'bogus' WHERE id = :id"), {"id": prompt_id}
         )
         session.commit()
+
+
+def test_notify_asked_backfills_existing_rows_on_upgrade(migrated_engine: sa.Engine) -> None:
+    """`b7e39f53c68e` adds `person.notify_asked` with `server_default=sa.true()`. SQLite's
+    `ALTER TABLE ADD COLUMN` applies a literal server default to every existing row at alter
+    time (not just rows inserted afterwards) -- prove that directly rather than trusting the
+    migration's docstring: downgrade to the revision before the column existed, insert a
+    person row with raw SQL the way a pre-migration production row would look, upgrade to
+    head, and read the column back for that same row."""
+    cfg = _alembic_config()
+    db.reset_engine()
+    before_notify_asked = "b0994cfd1a72"
+
+    command.downgrade(cfg, before_notify_asked)
+    engine = db.get_engine()
+    assert "notify_asked" not in {c["name"] for c in sa.inspect(engine).get_columns("person")}
+    person_id = new_id()
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO person (id, display_name, is_steward, created_at) "
+                "VALUES (:id, :name, 0, :created_at)"
+            ),
+            {
+                "id": person_id,
+                "name": "Pre-migration Nan",
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    with engine.connect() as conn:
+        value = conn.execute(
+            sa.text("SELECT notify_asked FROM person WHERE id = :id"), {"id": person_id}
+        ).scalar_one()
+    assert value == 1
+
+
+def test_notify_asked_downgrade_does_not_error_with_existing_rows(
+    migrated_engine: sa.Engine,
+) -> None:
+    """Downgrade must not raise with a live row in place, mirroring `test_downgrade_then_
+    upgrade_round_trips_with_real_rows`'s convention but scoped to just this column's
+    boundary rather than a full drop-to-base."""
+    with db.session_scope() as session:
+        session.add(Person(display_name="Nan"))
+        session.commit()
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    before_notify_asked = "b0994cfd1a72"
+
+    command.downgrade(cfg, before_notify_asked)
+    engine = db.get_engine()
+    assert "notify_asked" not in {c["name"] for c in sa.inspect(engine).get_columns("person")}
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    columns = {c["name"] for c in sa.inspect(engine).get_columns("person")}
+    assert "notify_asked" in columns
+    with engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT count(*) FROM person")).scalar_one() == 1
 
 
 def test_migration_downgrade_drops_source_fact_index_and_fk(migrated_engine: sa.Engine) -> None:

@@ -48,6 +48,15 @@ def answered_subject(journaler: str) -> str:
 ANSWERED_BODY = "You asked {journaler} something, and they've written an answer."
 ANSWERED_ACTION = "Read the answer"
 
+
+def asked_subject(asker: str) -> str:
+    return f"{asker} has a question for you"
+
+
+ASKED_BODY = "{asker} would love to hear about this."
+ASKED_ACTION = "Answer this question"
+ASKED_CLOSING = "There's no rush, and there's no wrong answer."
+
 CLAIM_SUBJECT = "Your place in {journaler}'s journal"
 CLAIM_BODY = (
     "This link opens your journal on this device and keeps you signed in. "

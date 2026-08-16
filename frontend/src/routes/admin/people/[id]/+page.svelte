@@ -236,7 +236,7 @@
 		}
 	}
 
-	async function toggleNotify(kind: 'nudge' | 'digest' | 'answered', value: boolean) {
+	async function toggleNotify(kind: 'nudge' | 'digest' | 'answered' | 'asked', value: boolean) {
 		error = '';
 		try {
 			person = await patchPersonContact(personId, { [kind]: value });
@@ -444,6 +444,15 @@
 					data-testid="person-notify-answered"
 				/>
 				<span>{strings.admin.notifyAnswers}</span>
+			</label>
+			<label class="flex min-h-touch items-center gap-2">
+				<input
+					type="checkbox"
+					checked={person.asked}
+					onchange={(event) => toggleNotify('asked', (event.target as HTMLInputElement).checked)}
+					data-testid="person-notify-asked"
+				/>
+				<span>{strings.admin.notifyAsked}</span>
 			</label>
 			<p class="text-neutral-700">{strings.admin.notifyExplain}</p>
 		{/if}

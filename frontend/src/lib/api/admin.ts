@@ -27,6 +27,7 @@ export interface AdminPerson {
 	nudge: boolean;
 	digest: boolean;
 	answered: boolean;
+	asked: boolean;
 	/** Every journal they write or may read. Use this, not `journal_id`. */
 	journals: PersonJournal[];
 	/** Which app they open first, or null for "work it out". */

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from evertold.auth.links import IssuedLink
 from evertold.mail import queue
 from evertold.mail.prefs import may_send
-from evertold.mail.render import KIND_ANSWERED, KIND_DIGEST, KIND_LINK, KIND_NUDGE
+from evertold.mail.render import KIND_ANSWERED, KIND_ASKED, KIND_DIGEST, KIND_LINK, KIND_NUDGE
 from evertold.models import EmailJob, Entry, Journal, Notification, Person, Prompt
 
 logger = logging.getLogger(__name__)
@@ -68,6 +68,32 @@ def enqueue_answered(
         payload={"entry_id": entry.id, "prompt_id": notification.payload["prompt_id"]},
         # Mirrors the uniqueness `record_answer` already enforces on the in-app row.
         dedupe_key=f"answered:{entry.id}:{notification.person_id}",
+    )
+
+
+def enqueue_asked(session: Session, *, prompt: Prompt, journal: Journal) -> EmailJob | None:
+    """ "Ruth has a question for you." Sent to the journal's writer, once per question, ever.
+
+    The `dedupe_key` is the prompt id alone, the same shape `enqueue_nudge` uses and for the
+    same reason: a prompt belongs to exactly one journal and therefore to exactly one
+    Journaler, so a person id would be redundant. The UNIQUE index on `email_job.dedupe_key`
+    is what makes "one email per question" a database fact.
+
+    Prefixed `asked:` rather than reusing `nudge:`: the same prompt can legitimately produce
+    both — a family question that later gets offered by the cadence — and they are two
+    different things to say.
+    """
+    person = session.get(Person, journal.journaler_person_id)
+    if person is None or not may_send(person, KIND_ASKED):
+        # Same optimisation-not-gate rule as `enqueue_nudge`: `worker.build_message` re-checks
+        # `may_send` at send time and that check is the authoritative one.
+        return None
+    return queue.enqueue(
+        session,
+        person_id=person.id,
+        kind=KIND_ASKED,
+        payload={"prompt_id": prompt.id, "journal_id": journal.id},
+        dedupe_key=f"asked:{prompt.id}",
     )
 
 

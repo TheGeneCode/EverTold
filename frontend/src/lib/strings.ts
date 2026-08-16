@@ -189,6 +189,7 @@ export const strings = {
 		notifyNudges: 'When a new question is ready for them',
 		notifyDigest: 'Their weekly summary email',
 		notifyAnswers: 'When someone answers a question they asked',
+		notifyAsked: 'When someone asks me a question',
 		notifyExplain: "We only ever email what's ticked here, and only if there's an address.",
 		grantsHeading: 'Journals they can read',
 		grantsNone: (name: string) => `${name} can't read anyone's journal yet.`,
@@ -678,6 +679,7 @@ export const strings = {
 		notifyNudges: "Tell me when there's a new question",
 		notifyDigest: 'Send me a weekly note about new stories',
 		notifyAnswers: 'Tell me when someone answers my question',
+		notifyAsked: 'When someone asks me a question',
 		notifyNeedsEmail: "Add an email above and we'll be able to send these.",
 		notifySaved: 'Saved'
 	},

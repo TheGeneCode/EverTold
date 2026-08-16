@@ -22,6 +22,7 @@
 	let notifyNudge = $state(false);
 	let notifyDigest = $state(false);
 	let notifyAnswered = $state(false);
+	let notifyAsked = $state(false);
 	/** Whether this person writes a journal of their own — a pure Viewer is never nudged, and
 	 * a toggle that does nothing is worse than no toggle. */
 	let hasOwnJournal = $state(false);
@@ -55,6 +56,7 @@
 			notifyNudge = prefs.nudge;
 			notifyDigest = prefs.digest;
 			notifyAnswered = prefs.answered;
+			notifyAsked = prefs.asked;
 		} catch (caught) {
 			notifyError = errorMessage(caught);
 		}
@@ -69,7 +71,7 @@
 		}
 	}
 
-	async function toggleNotify(kind: 'nudge' | 'digest' | 'answered', value: boolean) {
+	async function toggleNotify(kind: 'nudge' | 'digest' | 'answered' | 'asked', value: boolean) {
 		notifyError = '';
 		try {
 			await saveMyPrefs({ [kind]: value });
@@ -213,6 +215,19 @@
 							data-testid="settings-notify-nudge"
 						/>
 						<span>{strings.settings.notifyNudges}</span>
+					</label>
+					<label class="flex min-h-touch items-center gap-3">
+						<input
+							type="checkbox"
+							checked={notifyAsked}
+							disabled={email.trim() === ''}
+							onchange={(event) => {
+								notifyAsked = event.currentTarget.checked;
+								void toggleNotify('asked', notifyAsked);
+							}}
+							data-testid="settings-notify-asked"
+						/>
+						<span>{strings.settings.notifyAsked}</span>
 					</label>
 				{/if}
 				<label class="flex min-h-touch items-center gap-3">

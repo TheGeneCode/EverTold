@@ -25,6 +25,7 @@ def test_defaults_are_all_on(db_session: Session) -> None:
     assert person.notify_nudges is True
     assert person.notify_digest is True
     assert person.notify_answers is True
+    assert person.notify_asked is True
 
 
 def test_may_send_is_false_without_an_address(db_session: Session) -> None:
@@ -116,7 +117,12 @@ def test_set_preference_flips_the_right_column(db_session: Session) -> None:
 
     set_preference(db_session, person, "answered", False)
 
-    assert all_preferences(person) == {"nudge": True, "digest": True, "answered": False}
+    assert all_preferences(person) == {
+        "nudge": True,
+        "digest": True,
+        "answered": False,
+        "asked": True,
+    }
 
 
 def test_may_send_fails_open_for_an_unrecognized_kind(db_session: Session) -> None:

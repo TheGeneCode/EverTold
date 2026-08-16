@@ -118,6 +118,32 @@ def test_people_listing_reports_roles_and_counts(client: TestClient, app_db: Ses
     assert grandma["device_count"] == 0
 
 
+def test_admin_person_out_carries_asked(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    _create_grandma(client)
+
+    people = client.get(_PEOPLE).json()
+
+    grandma = next(person for person in people if person["display_name"] == "Grandma")
+    assert grandma["asked"] is True
+
+
+def test_admin_contact_patch_sets_asked(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma_id = _create_grandma(client)["person"]["id"]
+
+    response = client.patch(f"{_PEOPLE}/{grandma_id}/contact", json={"asked": False})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["asked"] is False
+    assert body["nudge"] is True
+    app_db.expire_all()
+    person = app_db.get(Person, grandma_id)
+    assert person.notify_asked is False
+    assert person.notify_nudges is True
+
+
 # --- links ----------------------------------------------------------------------------
 
 

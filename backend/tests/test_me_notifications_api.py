@@ -21,6 +21,7 @@ def test_get_prefs_returns_defaults(client: TestClient, app_db: Session) -> None
         "nudge": True,
         "digest": True,
         "answered": True,
+        "asked": True,
     }
 
 
@@ -37,11 +38,13 @@ def test_patch_prefs_is_set_only(client: TestClient, app_db: Session) -> None:
     assert body["digest"] is False
     assert body["nudge"] is True
     assert body["answered"] is True
+    assert body["asked"] is True
     app_db.expire_all()
     stored = app_db.get(Person, person.id)
     assert stored.notify_digest is False
     assert stored.notify_nudges is True
     assert stored.notify_answers is True
+    assert stored.notify_asked is True
 
 
 def test_patch_prefs_requires_a_session(client: TestClient) -> None:
@@ -74,12 +77,14 @@ def test_patch_prefs_with_an_empty_body_changes_nothing(
         "nudge": True,
         "digest": True,
         "answered": True,
+        "asked": True,
     }
     app_db.expire_all()
     stored = app_db.get(Person, person.id)
     assert stored.notify_nudges is True
     assert stored.notify_digest is True
     assert stored.notify_answers is True
+    assert stored.notify_asked is True
 
 
 def test_patch_prefs_can_set_every_toggle_in_one_request(
@@ -91,7 +96,8 @@ def test_patch_prefs_can_set_every_toggle_in_one_request(
     login_as(client, app_db, person)
 
     response = client.patch(
-        "/api/me/notifications", json={"nudge": False, "digest": False, "answered": False}
+        "/api/me/notifications",
+        json={"nudge": False, "digest": False, "answered": False, "asked": False},
     )
 
     assert response.status_code == 200
@@ -100,12 +106,32 @@ def test_patch_prefs_can_set_every_toggle_in_one_request(
         "nudge": False,
         "digest": False,
         "answered": False,
+        "asked": False,
     }
     app_db.expire_all()
     stored = app_db.get(Person, person.id)
     assert stored.notify_nudges is False
     assert stored.notify_digest is False
     assert stored.notify_answers is False
+    assert stored.notify_asked is False
+
+
+def test_me_notifications_patch_sets_asked(client: TestClient, app_db: Session) -> None:
+    person = make_person(app_db, name="Viewer")
+    person.email = "viewer@example.com"
+    app_db.commit()
+    login_as(client, app_db, person)
+
+    response = client.patch("/api/me/notifications", json={"asked": False})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["asked"] is False
+    assert body["nudge"] is True
+    app_db.expire_all()
+    stored = app_db.get(Person, person.id)
+    assert stored.notify_asked is False
+    assert stored.notify_nudges is True
 
 
 def test_patch_prefs_rejects_a_non_boolean_value(client: TestClient, app_db: Session) -> None:
