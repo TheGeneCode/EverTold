@@ -129,7 +129,14 @@
 
 	<!-- Plain disclosures, not modals: modals are hostile to keyboards and to a phone. -->
 	<details class="rounded-xl border border-neutral-300 p-4">
-		<summary class="flex min-h-touch items-center text-lg" data-testid="admin-add-journaler">
+		<summary
+			class="flex min-h-touch items-center gap-3 text-lg font-semibold"
+			data-testid="admin-add-journaler"
+		>
+			<span
+				class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
+				aria-hidden="true">+</span
+			>
 			{strings.admin.addJournaler}
 		</summary>
 		<form class="mt-4 flex flex-col gap-4" onsubmit={addJournaler}>
@@ -155,7 +162,14 @@
 	</details>
 
 	<details class="rounded-xl border border-neutral-300 p-4">
-		<summary class="flex min-h-touch items-center text-lg" data-testid="admin-add-viewer">
+		<summary
+			class="flex min-h-touch items-center gap-3 text-lg font-semibold"
+			data-testid="admin-add-viewer"
+		>
+			<span
+				class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
+				aria-hidden="true">+</span
+			>
 			{strings.admin.addViewer}
 		</summary>
 		<form class="mt-4 flex flex-col gap-4" onsubmit={addViewer}>

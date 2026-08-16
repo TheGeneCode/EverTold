@@ -2,13 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	createJournaler,
 	createViewer,
+	grantJournal,
 	issueLink,
 	listAudiences,
 	listDevices,
 	listLinks,
 	listPeople,
+	listPersonGrants,
 	qrUrl,
-	revokeDevice
+	revokeDevice,
+	revokeJournal
 } from '$lib/api/admin';
 import { ApiError } from '$lib/api/client';
 import { strings } from '$lib/strings';
@@ -142,6 +145,42 @@ describe('api/admin — each wrapper hits the right path, method, and body', () 
 		await expect(revokeDevice('d1')).resolves.toBeUndefined();
 		expect(spy).toHaveBeenCalledWith(
 			'/api/admin/devices/d1',
+			expect.objectContaining({ method: 'DELETE', body: undefined })
+		);
+	});
+
+	it('listPersonGrants GETs /admin/people/{id}/grants with no body', async () => {
+		const spy = vi.fn(async () => new Response('[]', { status: 200 }));
+
+		await listPersonGrants('p1', spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/people/p1/grants',
+			expect.objectContaining({ method: 'GET', body: undefined })
+		);
+	});
+
+	it('grantJournal POSTs { journal_id } to /admin/people/{id}/grants, with no audience_ids key', async () => {
+		const spy = stubFetch(200, []);
+
+		await grantJournal('p1', 'journal-9');
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/people/p1/grants',
+			expect.objectContaining({
+				method: 'POST',
+				body: JSON.stringify({ journal_id: 'journal-9' })
+			})
+		);
+	});
+
+	it('revokeJournal DELETEs /admin/people/{id}/grants/{journalId} with no body', async () => {
+		const spy = stubFetch(200, []);
+
+		await revokeJournal('p1', 'journal-9');
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/people/p1/grants/journal-9',
 			expect.objectContaining({ method: 'DELETE', body: undefined })
 		);
 	});

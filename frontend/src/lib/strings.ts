@@ -104,7 +104,8 @@ export const strings = {
 			"Copy it now. For safety we don't keep the link — if you lose it, make a new one.",
 		copy: 'Copy link',
 		copied: 'Copied',
-		copyFailed: "Couldn't copy it for you — the text above is selected, so press Ctrl-C (or ⌘-C) to copy it.",
+		copyFailed:
+			"Couldn't copy it for you — the text above is selected, so press Ctrl-C (or ⌘-C) to copy it.",
 		issue: 'Make a link',
 		reissue: 'Make a new link',
 		reissueWarning: 'Making a new link stops the old one from working.',
@@ -183,7 +184,19 @@ export const strings = {
 		notifyNudges: 'When a new question is ready for them',
 		notifyDigest: 'Their weekly summary email',
 		notifyAnswers: 'When someone answers a question they asked',
-		notifyExplain: "We only ever email what's ticked here, and only if there's an address."
+		notifyExplain: "We only ever email what's ticked here, and only if there's an address.",
+		grantsHeading: 'Journals they can read',
+		grantsNone: (name: string) => `${name} can't read anyone's journal yet.`,
+		grantsRow: (journaler: string) => `${journaler}'s journal`,
+		grantAdd: 'Give them another journal to read',
+		grantJournalLabel: 'Whose journal?',
+		grantSubmit: 'Give them access',
+		grantWorking: 'Giving access…',
+		grantNoneToAdd: "They can already read everyone else's journal.",
+		grantRevoke: 'Take this away',
+		grantRevoking: 'Taking it away…',
+		grantRevokeExplain:
+			"They'll stop seeing this journal straight away. Nothing anyone wrote is deleted, and you can give it back later."
 	},
 	// Written for the Steward standing next to the elder, so every line is an instruction to
 	// give rather than one to follow.

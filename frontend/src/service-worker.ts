@@ -28,6 +28,11 @@ const CACHE = `evertold-${version}`;
 const PRECACHE = ['/', ...build, ...files];
 
 sw.addEventListener('install', (event) => {
+	// `vite dev` never bumps `version` (see below), so a worker installed early in a dev
+	// session keeps the same cache name for as long as that server runs — every edit after
+	// that first install would otherwise be cached over, and Vite's own dev server, which
+	// already serves each module fresh on every request, would silently lose that race.
+	if (import.meta.env.DEV) return;
 	event.waitUntil(
 		caches.open(CACHE).then((cache) => cache.addAll(PRECACHE))
 		// No skipWaiting() here on purpose — see the 'message' handler below.
@@ -35,6 +40,7 @@ sw.addEventListener('install', (event) => {
 });
 
 sw.addEventListener('activate', (event) => {
+	if (import.meta.env.DEV) return;
 	event.waitUntil(
 		(async () => {
 			for (const key of await caches.keys()) {
@@ -46,6 +52,15 @@ sw.addEventListener('activate', (event) => {
 });
 
 sw.addEventListener('fetch', (event) => {
+	// Same reasoning as 'install': in dev, `version` never changes between edits, so
+	// cache-first here would keep answering with whatever a module looked like the moment it
+	// was first requested this session, regardless of what the developer has since changed on
+	// disk — until an unrelated module fetched fresh expects a shape the stale one no longer
+	// provides. Left unguarded, that is exactly what produced a `TypeError: Cannot read
+	// properties of undefined (reading 'call')` on `/join` mid-session: `/join` shares kit
+	// runtime chunks with every other route, some cached from before that session's edits, some
+	// fetched fresh after them.
+	if (import.meta.env.DEV) return;
 	const request = event.request;
 	// Only GET is cacheable, and only our own origin. Sync push/pull are POSTs and fall
 	// through to the network untouched.

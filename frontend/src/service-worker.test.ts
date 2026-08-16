@@ -179,6 +179,9 @@ beforeEach(() => {
 	fetchMock.mockReset();
 	claimMock.mockClear();
 	skipWaitingMock.mockClear();
+	// Every test below except the 'dev mode' describe block exercises the production
+	// (built-and-deployed) behaviour; Vitest's own default `import.meta.env.DEV` is `true`.
+	import.meta.env.DEV = false;
 });
 
 describe('install', () => {
@@ -370,6 +373,43 @@ describe('fetch — offline fallback', () => {
 		await expect(
 			fetchEvent(fakeRequest('/journal/deep-link', { mode: 'navigate' }))
 		).rejects.toThrow('offline and not cached');
+	});
+});
+
+describe('dev mode — no interception', () => {
+	// `$service-worker`'s `version` is fixed for the life of one `vite dev` process (it only
+	// changes on a fresh server start), so a worker that cached anything early in a dev session
+	// would keep serving that snapshot indefinitely, out of step with whatever Vite's dev
+	// server would otherwise have served for a since-edited module. The guard exists so dev
+	// never caches or intercepts at all, and every request reaches the live dev server.
+
+	it('does not precache anything on install', async () => {
+		import.meta.env.DEV = true;
+
+		await runLifecycleEvent('install');
+
+		expect(await fakeCaches.keys()).toEqual([]);
+	});
+
+	it('does not delete stale caches or claim clients on activate', async () => {
+		import.meta.env.DEV = true;
+		await fakeCaches.open('evertold-old-version');
+
+		await runLifecycleEvent('activate');
+
+		expect(await fakeCaches.keys()).toEqual(['evertold-old-version']);
+		expect(claimMock).not.toHaveBeenCalled();
+	});
+
+	it('leaves every fetch — including same-origin GETs — to the browser', async () => {
+		import.meta.env.DEV = true;
+		const cache = await fakeCaches.open(CACHE_NAME);
+		await cache.put(fakeRequest('/src/lib/strings.ts'), fakeResponse('stale-strings'));
+
+		const response = await fetchEvent(fakeRequest('/src/lib/strings.ts'));
+
+		expect(response).toBeUndefined();
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
 

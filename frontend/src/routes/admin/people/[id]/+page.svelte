@@ -10,27 +10,37 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import {
+		grantJournal,
 		issueLink,
 		listDevices,
 		listLinks,
 		listPeople,
+		listPersonGrants,
 		qrUrl,
 		revokeDevice,
+		revokeJournal,
 		type AdminDevice,
 		type AdminLink,
 		type AdminPerson,
-		type IssuedLink
+		type IssuedLink,
+		type PersonGrant
 	} from '$lib/api/admin';
 	import { patchPersonContact, sendLinkByEmail } from '$lib/api/adminEmail';
 	import { takeIssued } from '$lib/admin/issued.svelte';
+	import { grantableJournals } from '$lib/admin/grants';
 	import { deviceStatusLabel, linkStatusLabel, roleLabel } from '$lib/admin/people';
 	import { strings } from '$lib/strings';
 
 	const personId = page.params.id ?? '';
 
 	let person = $state<AdminPerson | null>(null);
+	let people = $state<AdminPerson[]>([]);
 	let links = $state<AdminLink[]>([]);
 	let devices = $state<AdminDevice[]>([]);
+	let grants = $state<PersonGrant[]>([]);
+	let grantJournalId = $state('');
+	let granting = $state(false);
+	let revokingGrant = $state('');
 	let fresh = $state<IssuedLink | null>(null);
 	let qr = $state<string | null>(null);
 	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
@@ -52,16 +62,49 @@
 
 	async function refresh() {
 		try {
-			const [people, personLinks, personDevices] = await Promise.all([
+			const [allPeople, personLinks, personDevices, personGrants] = await Promise.all([
 				listPeople(),
 				listLinks(personId),
-				listDevices(personId)
+				listDevices(personId),
+				listPersonGrants(personId)
 			]);
-			person = people.find((candidate) => candidate.id === personId) ?? null;
+			people = allPeople;
+			person = allPeople.find((candidate) => candidate.id === personId) ?? null;
 			links = personLinks;
 			devices = personDevices;
+			grants = personGrants;
 		} catch (caught) {
 			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		}
+	}
+
+	const grantable = $derived(grantableJournals(people, person, grants));
+
+	async function addGrant(event: SubmitEvent) {
+		event.preventDefault();
+		if (grantJournalId === '' || granting) return;
+		granting = true;
+		error = '';
+		try {
+			grants = await grantJournal(personId, grantJournalId);
+			grantJournalId = '';
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			granting = false;
+		}
+	}
+
+	async function removeGrant(journalId: string) {
+		if (revokingGrant !== '') return;
+		revokingGrant = journalId;
+		error = '';
+		try {
+			grants = await revokeJournal(personId, journalId);
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			revokingGrant = '';
 		}
 	}
 
@@ -306,6 +349,78 @@
 			</label>
 			<p class="text-neutral-700">{strings.admin.notifyExplain}</p>
 		{/if}
+	</section>
+
+	<section class="flex flex-col gap-4">
+		<h2 class="text-xl font-semibold">{strings.admin.grantsHeading}</h2>
+
+		{#if grants.length === 0}
+			<p data-testid="grant-empty">{strings.admin.grantsNone(person?.display_name ?? '')}</p>
+		{:else}
+			<ul class="flex flex-col gap-3">
+				{#each grants as grant (grant.journal_id)}
+					<li
+						class="flex flex-col gap-2 rounded-xl border border-neutral-300 p-4"
+						data-testid="grant-row"
+					>
+						<span class="text-lg">{strings.admin.grantsRow(grant.journaler_display_name)}</span>
+						<!-- The warning is above the tap, not a dialog after it: §7 forbids modal
+							 confirmations, and this is the one sentence that makes the action safe to
+							 take — nothing anybody wrote is touched. -->
+						<span class="text-neutral-700">{strings.admin.grantRevokeExplain}</span>
+						<button
+							class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+							onclick={() => removeGrant(grant.journal_id)}
+							disabled={revokingGrant === grant.journal_id}
+							data-testid="grant-revoke"
+						>
+							{revokingGrant === grant.journal_id
+								? strings.admin.grantRevoking
+								: strings.admin.grantRevoke}
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
+		<!-- A plain disclosure, not a modal — the same pattern the people list uses for its
+			 two create forms. -->
+		<details class="rounded-xl border border-neutral-300 p-4">
+			<summary class="flex min-h-touch items-center gap-3 text-lg font-semibold" data-testid="grant-add">
+				<span
+					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
+					aria-hidden="true">+</span
+				>
+				{strings.admin.grantAdd}
+			</summary>
+			{#if grantable.length === 0}
+				<p class="mt-4" data-testid="grant-none-to-add">{strings.admin.grantNoneToAdd}</p>
+			{:else}
+				<form class="mt-4 flex flex-col gap-4" onsubmit={addGrant} data-testid="grant-add-form">
+					<label class="flex flex-col gap-2">
+						<span>{strings.admin.grantJournalLabel}</span>
+						<select
+							class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+							bind:value={grantJournalId}
+							data-testid="grant-journal"
+							required
+						>
+							{#each grantable as journal (journal.journal_id)}
+								<option value={journal.journal_id}>{journal.journaler_display_name}</option>
+							{/each}
+						</select>
+					</label>
+					<button
+						class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
+						type="submit"
+						disabled={granting}
+						data-testid="grant-submit"
+					>
+						{granting ? strings.admin.grantWorking : strings.admin.grantSubmit}
+					</button>
+				</form>
+			{/if}
+		</details>
 	</section>
 
 	<section class="flex flex-col gap-4">

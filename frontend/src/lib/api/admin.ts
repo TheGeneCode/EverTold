@@ -60,6 +60,14 @@ export interface AdminAudience {
 	shared_entry_count: number;
 }
 
+/** Mirrors `PersonGrantOut`. One journal this person has been granted read access to. */
+export interface PersonGrant {
+	journal_id: string;
+	journal_title: string;
+	journaler_display_name: string;
+	journaler_person_id: string;
+}
+
 export function listPeople(fetchFn?: typeof fetch): Promise<AdminPerson[]> {
 	return request<AdminPerson[]>('/admin/people', { fetchFn });
 }
@@ -78,6 +86,33 @@ export function createViewer(input: {
 	email?: string;
 }): Promise<NewPerson> {
 	return request<NewPerson>('/admin/people/viewer', { method: 'POST', body: input });
+}
+
+export function listPersonGrants(personId: string, fetchFn?: typeof fetch): Promise<PersonGrant[]> {
+	return request<PersonGrant[]>(`/admin/people/${personId}/grants`, { fetchFn });
+}
+
+/**
+ * Give an existing person read access to one more journal.
+ *
+ * `audience_ids` is deliberately omitted: the server defaults them into the journal's
+ * standing audience, which is the same thing `routes/admin/+page.svelte::addViewer` does by
+ * hand when creating a Viewer. Sending an empty array would mean something else entirely —
+ * granted, but in no group, so nothing to read.
+ *
+ * Returns the person's full grant list, so callers re-render from the response.
+ */
+export function grantJournal(personId: string, journalId: string): Promise<PersonGrant[]> {
+	return request<PersonGrant[]>(`/admin/people/${personId}/grants`, {
+		method: 'POST',
+		body: { journal_id: journalId }
+	});
+}
+
+export function revokeJournal(personId: string, journalId: string): Promise<PersonGrant[]> {
+	return request<PersonGrant[]>(`/admin/people/${personId}/grants/${journalId}`, {
+		method: 'DELETE'
+	});
 }
 
 export function listLinks(personId: string, fetchFn?: typeof fetch): Promise<AdminLink[]> {
