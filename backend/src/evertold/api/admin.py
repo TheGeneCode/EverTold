@@ -32,6 +32,7 @@ from evertold.api.schemas import (
     EmailStatusOut,
     FanoutComposeIn,
     FanoutComposeOut,
+    GrantCreateIn,
     IssuedLinkOut,
     JournalOut,
     LifeFactCreate,
@@ -44,6 +45,7 @@ from evertold.api.schemas import (
     NewJournalerIn,
     NewPersonOut,
     NewViewerIn,
+    PersonGrantOut,
     PromptComposeIn,
     PromptOut,
     PromptPreviewIn,
@@ -116,6 +118,28 @@ def _audience_out(db: Session, audience_id: str) -> AudienceOut:
         is_default=journal.default_audience_id == audience.id,
         shared_entry_count=service.audience_shared_entry_count(db, audience.id),
     )
+
+
+def _person_grants(db: Session, person_id: str) -> list[PersonGrantOut]:
+    grants = service.list_grants(db, person_id)
+    journals = {
+        journal.id: journal
+        for journal in db.query(Journal).filter(
+            Journal.id.in_([grant.journal_id for grant in grants])
+        )
+    }
+    return [
+        PersonGrantOut(
+            journal_id=journal.id,
+            journal_title=journal.title,
+            journaler_display_name=journal.journaler_display_name,
+            journaler_person_id=journal.journaler_person_id,
+        )
+        for grant in grants
+        # A dangling grant is unreachable under the FK, but a 500 on the Steward's people
+        # screen is a worse failure than one missing row.
+        if (journal := journals.get(grant.journal_id)) is not None
+    ]
 
 
 def _person_role(person: Person, *, owns_journal: bool) -> str:
@@ -217,6 +241,80 @@ def create_viewer(payload: NewViewerIn, current: StewardDep, db: DbDep) -> NewPe
         },
     )
     return NewPersonOut(person=_admin_person_out(db, person), link=_issued_link_out(issued))
+
+
+@router.get("/people/{person_id}/grants")
+def list_person_grants(person_id: str, db: DbDep) -> list[PersonGrantOut]:
+    """Which journals this person can read.
+
+    Deliberately a route of its own rather than a field on `AdminPersonOut`: that schema's
+    `role` is a single `Literal` and its `journal_id` is a single id, both of which are wrong
+    for a person with more than one relationship. Reshaping them is `plans/multi-role-people/`
+    phase 1's job, and doing it twice would be worse than doing it once.
+    """
+    return _person_grants(db, person_id)
+
+
+@router.post("/people/{person_id}/grants", status_code=status.HTTP_201_CREATED)
+def grant_person_journal(
+    person_id: str, payload: GrantCreateIn, current: StewardDep, db: DbDep
+) -> list[PersonGrantOut]:
+    """Give somebody who already exists read access to one more journal.
+
+    The whole point of the route: `POST /people/viewer` always creates a *new* Person, so a
+    granddaughter reading both grandparents' journals needed two accounts, two links and two
+    devices' worth of history.
+
+    With no `audience_ids`, they join the journal's standing audience — the same default
+    `routes/admin/+page.svelte::addViewer` applies, and without it a new grant would see
+    nothing at all until somebody edited a group.
+
+    201 and idempotent: `grant_viewer` tops up rather than duplicating, so a double-tapped
+    button is a no-op, not a second grant. Returns the person's full grant list so the caller
+    never has to follow up with a GET.
+    """
+    person = service.get_person(db, person_id)
+    journal = service.get_journal(db, payload.journal_id)
+
+    audience_ids = payload.audience_ids
+    if audience_ids is None:
+        audiences = service.list_audiences(db, journal.id)
+        default = next(
+            (a for a in audiences if a.id == journal.default_audience_id),
+            audiences[0] if audiences else None,
+        )
+        audience_ids = [default.id] if default is not None else []
+
+    service.grant_viewer(
+        db, journal_id=journal.id, person_id=person.id, audience_ids=audience_ids
+    )
+    db.commit()
+    logger.info(
+        "Steward %s granted person %s access to journal %s",
+        current.person.id,
+        person_id,
+        journal.id,
+    )
+    return _person_grants(db, person_id)
+
+
+@router.delete("/people/{person_id}/grants/{journal_id}")
+def revoke_person_journal(
+    person_id: str, journal_id: str, current: StewardDep, db: DbDep
+) -> list[PersonGrantOut]:
+    """Take a grant back. Idempotent, and never touches a word anybody wrote.
+
+    200 with the remaining grants rather than 204: the Steward's screen re-renders from this
+    response, and a revoke that races another tab should leave both showing the truth.
+    """
+    service.revoke_viewer(db, journal_id=journal_id, person_id=person_id)
+    logger.info(
+        "Steward %s revoked person %s's access to journal %s",
+        current.person.id,
+        person_id,
+        journal_id,
+    )
+    return _person_grants(db, person_id)
 
 
 # --- links ----------------------------------------------------------------------------

@@ -44,6 +44,10 @@ class LastStewardError(Exception):
     """Refusing to remove the only Steward — that would lock the family out permanently."""
 
 
+class SelfGrantError(Exception):
+    """Refusing to grant somebody read access to the journal they write."""
+
+
 class DefaultAudienceInUseError(Exception):
     """Refusing to delete a journal's standing default audience."""
 
@@ -168,6 +172,15 @@ def grant_viewer(
     """
     _require_audiences_of(session, journal_id=journal_id, audience_ids=audience_ids)
 
+    journal = get_journal(session, journal_id)
+    if journal.journaler_person_id == person_id:
+        # Not merely redundant — `visible_entry_filter`'s `is_journaler` branch already
+        # covers the writer. It is actively wrong: `journals/service.py::list_journal_readers`
+        # selects grants with `role == viewer`, so a self-grant would offer the Journaler
+        # themself as a share target in their own visibility picker.
+        logger.warning("Rejected a viewer grant naming journal %s's own writer", journal_id)
+        raise SelfGrantError("They already write this journal.")
+
     existing_grant = session.get(Grant, {"journal_id": journal_id, "person_id": person_id})
     if existing_grant is None:
         session.add(Grant(journal_id=journal_id, person_id=person_id, role=GrantRole.viewer))
@@ -177,6 +190,66 @@ def grant_viewer(
         if member is None:
             session.add(AudienceMember(audience_id=audience_id, person_id=person_id))
     session.flush()
+
+
+def list_grants(session: Session, person_id: str) -> Sequence[Grant]:
+    """Every journal this person has been granted read access to, oldest journal first.
+
+    Ordered by the *journal's* `created_at` rather than by grant, so the Steward's list and
+    the Viewer's own header switcher (`journals/service.py::list_journals`, ordered the same
+    way) name the journals in the same order. A person reading two journals should not have
+    to re-find the switcher's second entry in a different place on the admin screen.
+    """
+    get_person(session, person_id)
+    return (
+        session.execute(
+            sa.select(Grant)
+            .join(Journal, Journal.id == Grant.journal_id)
+            .where(Grant.person_id == person_id)
+            .order_by(Journal.created_at.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+
+def revoke_viewer(session: Session, *, journal_id: str, person_id: str) -> None:
+    """Take a grant back. Idempotent — revoking what is not granted is a no-op, not an error.
+
+    An accepted exception to the no-hard-deletes invariant, on the same grounds as
+    `delete_audience`: a grant is an access label, not a memory.
+
+    Two rows go and one stays, deliberately:
+
+    * The `Grant` goes. It is the switch — `journals/visibility.py::visible_entry_filter`
+      gates its whole viewer branch on `has_grant`, so this alone ends every read, on every
+      path (list, get, search, sync, export), with nothing else to remember.
+    * The person's `AudienceMember` rows **for this journal's audiences** go with it. Not for
+      visibility (the grant already did that) but for honesty: `set_audience_members` refuses
+      an ungranted person (`_require_grants_on`), so a lingering membership would put somebody
+      in a roster the Steward cannot then edit.
+    * `EntryShare` rows naming this person **stay**. Those are the *Journaler's* explicit
+      per-entry decisions about who may read one story. They are inert without a grant, and
+      deleting them would silently discard a choice an elder made — and one that a later
+      re-grant is expected to restore.
+    """
+    get_journal(session, journal_id)
+    get_person(session, person_id)
+
+    grant = session.get(Grant, {"journal_id": journal_id, "person_id": person_id})
+    if grant is None:
+        return
+
+    audience_ids = sa.select(Audience.id).where(Audience.journal_id == journal_id)
+    session.execute(
+        sa.delete(AudienceMember).where(
+            AudienceMember.person_id == person_id,
+            AudienceMember.audience_id.in_(audience_ids),
+        )
+    )
+    session.delete(grant)
+    session.commit()
+    logger.info("Revoked person %s's grant on journal %s", person_id, journal_id)
 
 
 def _require_audiences_of(

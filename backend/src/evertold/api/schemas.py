@@ -154,6 +154,31 @@ class AdminPersonOut(BaseModel):
     answered: bool
 
 
+class PersonGrantOut(BaseModel):
+    """One journal an existing person has been granted read access to.
+
+    Carries the journal's title and its writer's name so the Steward's screen renders the row
+    without a second request — the same reason `JournalOut` exposes `journaler_display_name`.
+    """
+
+    journal_id: str
+    journal_title: str
+    journaler_display_name: str
+    journaler_person_id: str
+
+
+class GrantCreateIn(BaseModel):
+    """Give an existing person read access to one more journal.
+
+    `audience_ids` is optional and defaults to empty, which the route fills with the journal's
+    standing audience — the same default `routes/admin/+page.svelte::addViewer` already
+    applies when creating a Viewer, so a freshly granted reader can see something immediately.
+    """
+
+    journal_id: str
+    audience_ids: list[str] | None = None
+
+
 class IssuedLinkOut(BaseModel):
     """The **only** response that ever carries a claim URL.
 
