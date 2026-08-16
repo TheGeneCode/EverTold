@@ -1,5 +1,26 @@
 # Notes for future plans
 
+## From `question-waiting-phase-03.md` (Questions tab badge, done — question-waiting is now complete)
+
+- `refreshWaiting()` in `(journaler)/+layout.svelte` (and the pre-existing, structurally
+  identical `refresh()` in `questions/+page.svelte`) fires un-awaited from both `onMount` and
+  every `engine.subscribe` tick, with no in-flight guard. Two overlapping calls can resolve
+  out of order and let a slower, stale read clobber a newer one — confirmed by a QA
+  characterization test (`journalerShell.svelte.test.ts`), left as a known, pre-existing
+  pattern rather than silently patched. Any future phase that adds a third mirror-derived,
+  sync-tick-refreshed UI value should either accept this same race or introduce a shared
+  in-flight guard once, rather than one-off fixing only the newest call site.
+- A component mocking `engine.subscribe` in a unit test must capture **every** listener, not
+  just the last one: `ConflictNotice.svelte` also subscribes to `engine` from inside
+  `(journaler)/+layout.svelte`, so a test that stores `onSync = listener` from a single
+  `mockImplementation` callback silently captures whichever component subscribed *last* and
+  the test passes without ever exercising the one under test. Fan a sync tick out to a
+  collected array of listeners instead.
+- `docs/UX-AUDIT.md` finding 2 (tab bar reachability at 200% font scale) was re-verified with
+  the badge present and still holds — no constant needed updating, because the badge's markup
+  lives inside the existing tab's own flex column and the bar's `ResizeObserver`
+  (`lib/shell/bottomBar.ts`) already republishes `--bottom-bar` on any height change.
+
 ## From `multi-role-people-phase-04.md` (frontend migrated to `roles`/`journals`, multi-role-people is now complete)
 
 - `AdminPerson.journal_id` and `.role` are **not** gone — they're the historical primary

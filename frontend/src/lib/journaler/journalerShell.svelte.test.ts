@@ -1,10 +1,14 @@
-import { render as mount, screen } from '@testing-library/svelte';
+import { render as mount, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JournalerLayout from '../../routes/(journaler)/+layout.svelte';
 import { fetchHelpContact } from '$lib/api/auth';
-import { db } from '$lib/sync/db';
+import { db, toMirrorPrompt } from '$lib/sync/db';
+import { engine } from '$lib/sync/engine';
+import { putPrompt } from '$lib/sync/mirror';
+import { getOffered, listPile } from '$lib/sync/prompts';
 import { rememberAuth } from '$lib/sync/session';
+import { makePrompt } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
 
 /**
@@ -21,6 +25,13 @@ vi.mock('$lib/sync/engine', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
 vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+// Real by default (delegates to the actual mirror-backed implementation) so every existing
+// test keeps exercising the real read path; the race test below overrides one call at a time
+// via `mockImplementationOnce`/`mockResolvedValueOnce` to force a specific resolution order.
+vi.mock('$lib/sync/prompts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/sync/prompts')>();
+	return { ...actual, listPile: vi.fn(actual.listPile), getOffered: vi.fn(actual.getOffered) };
+});
 vi.mock('$lib/api/auth', () => ({
 	fetchHelpContact: vi.fn(),
 	fetchMe: vi.fn(() =>
@@ -190,5 +201,161 @@ describe('the help footer (§14)', () => {
 		const footer = await screen.findByTestId('help-footer');
 		expect(footer).toHaveTextContent(strings.journaler.needHelpNoPhone('Sam'));
 		expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
+	});
+});
+
+describe('the Questions tab badge', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
+		await db.entries.clear();
+		await db.prompts.clear();
+		await db.meta.clear();
+	});
+
+	it('renders no badge at zero, mirror holds only reservoir prompts', async () => {
+		await seedJournaler(false);
+		await putPrompt(
+			db,
+			makePrompt({ id: 'p-1', journal_id: 'j-mary', author_person_id: null, state: 'pile' })
+		);
+
+		mount(JournalerLayout, { props: { children } });
+
+		await screen.findByTestId('tab-home');
+		expect(screen.queryByTestId('questions-badge')).toBeNull();
+	});
+
+	it('renders the count, with the sr-only sentence present exactly once', async () => {
+		await seedJournaler(false);
+		await putPrompt(
+			db,
+			makePrompt({ id: 'p-1', journal_id: 'j-mary', author_person_id: 'ruth', state: 'pile' })
+		);
+		await putPrompt(
+			db,
+			makePrompt({ id: 'p-2', journal_id: 'j-mary', author_person_id: 'ruth', state: 'snoozed' })
+		);
+
+		mount(JournalerLayout, { props: { children } });
+
+		expect(await screen.findByTestId('questions-badge')).toHaveTextContent('2');
+		expect(screen.getAllByText(strings.journaler.questionsWaiting(2))).toHaveLength(1);
+	});
+
+	it('updates on a sync tick without a navigation', async () => {
+		// `ConflictNotice`, rendered by this same layout, also subscribes to the engine — so the
+		// mock has to fan a tick out to every listener, not just the badge's, or whichever
+		// component subscribed last silently wins the shared mock.
+		const listeners: ((state: 'idle' | 'syncing' | 'offline') => void)[] = [];
+		vi.mocked(engine.subscribe).mockImplementation((listener) => {
+			listeners.push(listener);
+			return () => {};
+		});
+		await seedJournaler(false);
+		await putPrompt(
+			db,
+			makePrompt({ id: 'p-1', journal_id: 'j-mary', author_person_id: 'ruth', state: 'pile' })
+		);
+
+		mount(JournalerLayout, { props: { children } });
+		expect(await screen.findByTestId('questions-badge')).toHaveTextContent('1');
+
+		await putPrompt(
+			db,
+			makePrompt({ id: 'p-2', journal_id: 'j-mary', author_person_id: 'ruth', state: 'pile' })
+		);
+		for (const listener of listeners) listener('idle');
+
+		await waitFor(() => {
+			expect(screen.getByTestId('questions-badge')).toHaveTextContent('2');
+		});
+	});
+
+	it('shows no badge and does not crash for a Viewer with no journal of their own', async () => {
+		await rememberAuth(db, {
+			status: { setup_complete: true, signed_in: true },
+			person_id: 'ruth',
+			journal_id: null,
+			is_steward: false,
+			display_name: 'Ruth',
+			has_grants: true,
+			default_surface: null
+		});
+
+		mount(JournalerLayout, { props: { children } });
+
+		// This shell is gated on has_own_journal, which a pure Viewer never has: nothing renders,
+		// and in particular nothing throws trying to query a null journal id.
+		await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+		expect(screen.queryByTestId('questions-badge')).toBeNull();
+		expect(screen.queryByTestId('tab-home')).toBeNull();
+	});
+
+	it('lets a slower first read clobber a faster second read — no in-flight guard on refreshWaiting', async () => {
+		// Characterizes a known, unfixed gap (see implement-handoff.md "highest-risk areas"):
+		// `refreshWaiting()` is fired un-awaited from both `onMount` and every `engine.subscribe`
+		// tick, with nothing to stop an older in-flight read from overwriting `waiting` after a
+		// newer one has already landed. Here the onMount-triggered read is forced to resolve
+		// *after* a sync-tick read that fires while it is still in flight — so the badge briefly
+		// shows the correct, newer count and then regresses to the stale one. This pins the
+		// current (buggy) behavior; once an in-flight guard lands, this test should be rewritten
+		// to assert the count stays at 2.
+		const listeners: ((state: 'idle' | 'syncing' | 'offline') => void)[] = [];
+		vi.mocked(engine.subscribe).mockImplementation((listener) => {
+			listeners.push(listener);
+			return () => {};
+		});
+		await seedJournaler(false);
+
+		const stale = [
+			toMirrorPrompt(
+				makePrompt({ id: 'p-1', journal_id: 'j-mary', author_person_id: 'ruth', state: 'pile' })
+			)
+		];
+		const fresh = [
+			...stale,
+			toMirrorPrompt(
+				makePrompt({ id: 'p-2', journal_id: 'j-mary', author_person_id: 'ruth', state: 'pile' })
+			)
+		];
+		vi.mocked(getOffered).mockResolvedValue(undefined);
+		// Call #1 (onMount's own read): slow — a real 60ms delay comfortably wider than
+		// `waitFor`'s 1ms poll below — sees only the 1-question snapshot.
+		vi.mocked(listPile).mockImplementationOnce(async () => {
+			await new Promise((r) => setTimeout(r, 60));
+			return stale;
+		});
+		// Call #2 (the sync tick's read, fired while call #1 is still in flight): fast, sees
+		// the newer 2-question snapshot.
+		vi.mocked(listPile).mockResolvedValueOnce(fresh);
+
+		mount(JournalerLayout, { props: { children } });
+		await screen.findByTestId('tab-home');
+		// A tight poll interval, not the default ~50ms: at the default interval the first check
+		// can land after call #1's own 60ms delay has already elapsed, which would let it finish
+		// before the tick ever fires and defeat the race entirely.
+		await waitFor(() => expect(listPile).toHaveBeenCalledTimes(1), { interval: 1 });
+
+		// Fire the sync tick while call #1 (the slow onMount read) is still unresolved.
+		for (const listener of listeners) listener('idle');
+		await waitFor(() => expect(listPile).toHaveBeenCalledTimes(2), { interval: 1 });
+
+		// The fast, later-issued call lands first and correctly shows the newer count...
+		await waitFor(
+			() => {
+				expect(screen.getByTestId('questions-badge')).toHaveTextContent('2');
+			},
+			{ interval: 1 }
+		);
+
+		// ...but the slow, earlier-issued call is still in flight and clobbers it back down
+		// once it finally resolves — proving there is no guard against out-of-order resolution.
+		await waitFor(
+			() => {
+				expect(screen.getByTestId('questions-badge')).toHaveTextContent('1');
+			},
+			{ timeout: 1000 }
+		);
 	});
 });

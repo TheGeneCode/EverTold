@@ -342,6 +342,12 @@ export const strings = {
 		tabWrite: 'Write',
 		tabJournal: 'My Journal',
 		tabQuestions: 'Questions',
+		// The badge on the Questions tab. Worded for a screen reader (the numeral beside it is
+		// `aria-hidden`) — see `+layout.svelte` and `journaler/questionsBadge.ts`.
+		questionsWaiting: (count: number) =>
+			count === 1
+				? '1 question from your family is waiting'
+				: `${count} questions from your family are waiting`,
 		// The fifth tab, for a Journaler who also reads somebody else's journal.
 		tabFamily: 'Family',
 		settings: 'Settings',

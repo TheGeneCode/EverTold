@@ -7,10 +7,13 @@
 	import ConflictNotice from '$lib/components/ConflictNotice.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
+	import { waitingQuestionCount } from '$lib/journaler/questionsBadge';
 	import { guardShell } from '$lib/shell/guard';
 	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
 	import { strings } from '$lib/strings';
 	import { db } from '$lib/sync/db';
+	import { engine } from '$lib/sync/engine';
+	import { getOffered, listPile } from '$lib/sync/prompts';
 	import { readAuth } from '$lib/sync/session';
 
 	let { children } = $props();
@@ -45,6 +48,31 @@
 	/** Whether this writer also looks after the family. A property of the *person*, not of
 	 *  the screen, so the link never appears or disappears between visits (§10). */
 	let isSteward = $state(false);
+	/**
+	 * How many questions from the family are waiting. Mirror-derived, so it is right on an
+	 * offline boot and clears itself when the elder answers or skips — there is no read-state
+	 * to mark and nothing to get stuck.
+	 */
+	let waiting = $state(0);
+	let ownPersonId: string | null = null;
+	let ownJournal: string | null = null;
+
+	async function refreshWaiting(): Promise<void> {
+		const journalId = ownJournal;
+		if (journalId === null) return;
+		const [pile, offered] = await Promise.all([listPile(journalId), getOffered(journalId)]);
+		waiting = waitingQuestionCount(offered ? [...pile, offered] : pile, ownPersonId);
+	}
+
+	// A background sync can land a question with no tap from the writer — a granddaughter
+	// asking while the app is open, or the first pull after a claim. Without this the badge
+	// would be whatever the mirror held at mount and would never correct itself, which is the
+	// same reason the Questions page and `TodaysQuestion` both subscribe.
+	$effect(() =>
+		engine.subscribe(() => {
+			void refreshWaiting();
+		})
+	);
 
 	onMount(() => {
 		// Apply the stored text size before first paint of any journaler screen, so an elder who
@@ -55,6 +83,9 @@
 		void readAuth(db).then((auth) => {
 			hasGrants = auth?.has_grants ?? false;
 			isSteward = auth?.is_steward ?? false;
+			ownPersonId = auth?.person_id ?? null;
+			ownJournal = auth?.journal_id ?? null;
+			return refreshWaiting();
 		});
 		fetchHelpContact()
 			.then((contact) => (help = contact))
@@ -229,6 +260,20 @@
 					<circle cx="12" cy="12" r="9.5" />
 				</svg>
 				<span class="break-words">{strings.journaler.tabQuestions}</span>
+				{#if waiting > 0}
+					<!-- Worded for a screen reader, numeric for the eye. A bare numeral beside a
+						 word is meaningless when read aloud, and §8's "worded, not icon-only"
+						 rule is the same instinct. `aria-hidden` on the numeral so the count is
+						 announced once, not twice. -->
+					<span
+						class="rounded-full bg-neutral-900 px-2 py-0.5 text-base text-white"
+						aria-hidden="true"
+						data-testid="questions-badge"
+					>
+						{waiting}
+					</span>
+					<span class="sr-only">{strings.journaler.questionsWaiting(waiting)}</span>
+				{/if}
 			</a>
 			<a
 				href={resolve('/journal')}
