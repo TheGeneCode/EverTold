@@ -12,6 +12,8 @@ does — two cross-journal leaks were already found that way.
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -55,6 +57,23 @@ class DefaultAudienceInUseError(Exception):
 #: What the help footer says when a family has no Steward at all — unreachable in practice
 #: (bootstrap makes one), but every screen and every email still needs something kind to print.
 NO_STEWARD_NAME = "the person who set this up"
+
+#: The three apps a person can land in. Values are the wire contract for
+#: `AdminPersonOut.default_surface` and `PersonOut.default_surface`; `landingRouteFor` in the
+#: SPA maps them to routes, so this list and that map are the two halves of one decision.
+SURFACES: tuple[str, ...] = ("admin", "journal", "feed")
+
+
+class UnknownSurfaceError(Exception):
+    """A landing surface that is not one of `SURFACES`."""
+
+
+@dataclass(frozen=True)
+class PersonJournal:
+    """One journal a person has a relationship with, and which relationship it is."""
+
+    journal: Journal
+    relation: Literal["writes", "reads"]
 
 
 def help_contact(session: Session) -> tuple[str, str | None]:
@@ -278,6 +297,81 @@ def _require_audiences_of(
 
 def list_people(session: Session) -> Sequence[Person]:
     return session.execute(sa.select(Person).order_by(Person.created_at.asc())).scalars().all()
+
+
+def person_journals(session: Session, person_id: str) -> list[PersonJournal]:
+    """Every journal this person writes or may read, oldest journal first.
+
+    The same "writes or is granted" set `journals/service.py::list_journals` returns to the
+    person themself, in the same order — so the Steward's admin screen names a family's
+    journals in the order that person's own header switcher does. Two lists of the same thing
+    in two different orders is how a helper on the phone and an elder on the iPad end up
+    describing different journals with the same words.
+
+    A person can appear in both legs only through a self-grant, which `grant_viewer` refuses
+    (`SelfGrantError`); `writes` wins here regardless, so a legacy row cannot produce a
+    duplicate.
+    """
+    has_grant = (
+        sa.select(Grant.journal_id)
+        .where(Grant.journal_id == Journal.id, Grant.person_id == person_id)
+        .exists()
+    )
+    journals = (
+        session.execute(
+            sa.select(Journal)
+            .where(sa.or_(Journal.journaler_person_id == person_id, has_grant))
+            .order_by(Journal.created_at.asc())
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        PersonJournal(
+            journal=journal,
+            relation="writes" if journal.journaler_person_id == person_id else "reads",
+        )
+        for journal in journals
+    ]
+
+
+def person_roles(person: Person, journals: Sequence[PersonJournal]) -> list[str]:
+    """Every role this person holds, most-defining first.
+
+    Order is `journaler`, `viewer`, `steward` — the same order `admin/people.ts::ROLE_ORDER`
+    sorts the people list by, and for the same reason: the family is here because somebody
+    writes. It is deliberately NOT a cascade. `_person_role`, which this replaces, returned
+    "steward" before it looked at anything else, which is why a Steward who also writes was
+    invisible as a writer on every screen.
+
+    Takes the already-computed journals rather than a session, so a caller rendering a list of
+    people runs one query per person, not two.
+    """
+    roles = []
+    if any(entry.relation == "writes" for entry in journals):
+        roles.append("journaler")
+    if any(entry.relation == "reads" for entry in journals):
+        roles.append("viewer")
+    if person.is_steward:
+        roles.append("steward")
+    return roles
+
+
+def set_default_surface(session: Session, *, person_id: str, surface: str | None) -> Person:
+    """Record which app this person opens first. `None` clears it back to "work it out".
+
+    Only checks that the name is a known surface — deliberately *not* that this person can
+    currently reach it. Access changes (a grant revoked, a journal not yet created) and a
+    stored surface has to degrade at read time, in `landingRouteFor`, or a family would have
+    to remember to come back here and fix a setting they cannot see is now wrong.
+    """
+    person = get_person(session, person_id)
+    if surface is not None and surface not in SURFACES:
+        raise UnknownSurfaceError("We don't know that screen.")
+    person.default_surface = surface
+    session.commit()
+    logger.info("Person %s now opens %s first", person_id, surface or "whatever fits")
+    return person
 
 
 def list_devices(session: Session, person_id: str) -> Sequence[DeviceSession]:

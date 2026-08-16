@@ -46,12 +46,14 @@ from evertold.api.schemas import (
     NewPersonOut,
     NewViewerIn,
     PersonGrantOut,
+    PersonJournalOut,
     PromptComposeIn,
     PromptOut,
     PromptPreviewIn,
     PromptPreviewOut,
     PromptReorderIn,
     QrIn,
+    SurfaceUpdate,
 )
 from evertold.auth.deps import StewardDep, get_current_steward
 from evertold.auth.links import IssuedLink, issue_link, link_state, links_for
@@ -142,25 +144,42 @@ def _person_grants(db: Session, person_id: str) -> list[PersonGrantOut]:
     ]
 
 
-def _person_role(person: Person, *, owns_journal: bool) -> str:
-    if person.is_steward:
-        return "steward"
-    return "journaler" if owns_journal else "viewer"
-
-
 def _admin_person_out(db: Session, person: Person) -> AdminPersonOut:
-    own_journal = db.query(Journal).filter(Journal.journaler_person_id == person.id).first()
-    granted_journal_id = (
-        db.query(Grant.journal_id).filter(Grant.person_id == person.id).limit(1).scalar()
-    )
+    """A person as the Steward's screens see them — every relationship, not the first one.
+
+    `service.person_journals` replaces both a `.first()` on the journal they write and a
+    `.limit(1)` on their grants. Those two truncations were the whole of item 1 in
+    `docs/FUTURE-IDEAS.md`: a person with two relationships was displayed with one, so a
+    Steward who also wrote a journal had no writer's screen anywhere in the admin surface.
+
+    `role` and `journal_id` keep their historical meanings and are documented on the schema as
+    the *primary* relationship. Do not "fix" them here — callers still read them, and phase 4
+    of `plans/multi-role-people/` migrates those callers to `roles`/`journals` deliberately.
+    """
+    journals = service.person_journals(db, person.id)
+    roles = service.person_roles(person, journals)
+    written = next((entry for entry in journals if entry.relation == "writes"), None)
     links = links_for(db, person.id)
     return AdminPersonOut(
         id=person.id,
         display_name=person.display_name,
         is_steward=person.is_steward,
         email=person.email,
-        role=_person_role(person, owns_journal=own_journal is not None),
-        journal_id=own_journal.id if own_journal is not None else granted_journal_id,
+        roles=roles,
+        journals=[
+            PersonJournalOut(
+                journal_id=entry.journal.id,
+                journal_title=entry.journal.title,
+                journaler_display_name=entry.journal.journaler_display_name,
+                relation=entry.relation,
+            )
+            for entry in journals
+        ],
+        default_surface=person.default_surface,
+        role="steward" if person.is_steward else ("journaler" if written else "viewer"),
+        journal_id=(
+            written.journal.id if written else (journals[0].journal.id if journals else None)
+        ),
         device_count=len(service.list_devices(db, person.id)),
         latest_link_state=link_state(links[0]) if links else None,
         **all_preferences(person),
@@ -518,6 +537,32 @@ def patch_person_contact(
         logger.info(
             "Steward %s updated contact details for person %s", current.person.id, person_id
         )
+    return _admin_person_out(db, person)
+
+
+@router.patch("/people/{person_id}/surface")
+def patch_person_surface(
+    person_id: str, payload: SurfaceUpdate, current: StewardDep, db: DbDep
+) -> AdminPersonOut:
+    """Which app this person opens first, when they hold more than one role.
+
+    Steward-only like the rest of this router: an elder never opens a settings screen
+    (UX-PRINCIPLES §15), and this is the one setting that decides what they see when they tap
+    the icon on their home screen.
+
+    Not folded into `PATCH /people/{id}/contact`: that route is set-only over
+    `model_fields_set` so that omitting a field leaves it alone, and `default_surface`'s
+    `null` is a *meaningful* value ("clear it"), which that idiom cannot express.
+    """
+    person = service.set_default_surface(
+        db, person_id=person_id, surface=payload.default_surface
+    )
+    logger.info(
+        "Steward %s set person %s's landing surface to %s",
+        current.person.id,
+        person_id,
+        payload.default_surface or "auto",
+    )
     return _admin_person_out(db, person)
 
 

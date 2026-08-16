@@ -51,6 +51,13 @@ class Person(Base):
     # to False, which is strictly less than its owner can already do and cannot be reversed
     # through this route. It still rides in the URL fragment, so it never reaches a log.
     unsubscribe_token: Mapped[str | None] = mapped_column(String)
+    # Which app this person opens first, when they hold more than one role: "admin",
+    # "journal", "feed", or NULL for "work it out from what they hold". A plain String, not
+    # an enum: this is a routing hint the family can change, not a domain state anything
+    # branches on, and `landingRouteFor` re-validates it against what the person can actually
+    # reach on every boot — a stored surface they have since lost access to falls back rather
+    # than stranding them.
+    default_surface: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 

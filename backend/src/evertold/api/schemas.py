@@ -135,6 +135,20 @@ class ClaimOut(BaseModel):
     steward_name: str
 
 
+class PersonJournalOut(BaseModel):
+    """One journal a person has a relationship with, and which relationship it is.
+
+    `relation` is the whole point: `AdminPersonOut.journal_id` cannot distinguish "the journal
+    they write" from "a journal they were invited to read", and every screen that guessed got
+    it wrong for somebody.
+    """
+
+    journal_id: str
+    journal_title: str
+    journaler_display_name: str
+    relation: Literal["writes", "reads"]
+
+
 class AdminPersonOut(BaseModel):
     """A person as the Steward's people list sees them."""
 
@@ -142,8 +156,21 @@ class AdminPersonOut(BaseModel):
     display_name: str
     is_steward: bool
     email: str | None
+    # Every role this person holds, most-defining first: journaler, viewer, steward. A person
+    # can hold two or three of them — that is the whole feature.
+    roles: list[Literal["steward", "journaler", "viewer"]]
+    # Every journal they write or may read. `role`/`journal_id` below describe only the first
+    # of these relationships; this is the honest list.
+    journals: list[PersonJournalOut]
+    # Which app they open first, or null for "work it out from what they hold".
+    default_surface: Literal["admin", "journal", "feed"] | None
+    # --- primary-relationship fields, kept for callers not yet reading `roles`/`journals` ---
+    # The *primary* role, by the historical steward-first cascade. Kept because the Steward's
+    # people list sorts and links off it; describe a person with `roles`, not with this.
     role: Literal["steward", "journaler", "viewer"]
-    # The journal they write, or the one they were invited to read.
+    # The journal that primary role concerns: the one they write, else the first they may
+    # read. Use `journals` to find a specific relationship — a Steward who also writes has a
+    # `role` of "steward" and this will still be their own journal.
     journal_id: str | None
     device_count: int
     latest_link_state: Literal["active", "used", "expired"] | None
@@ -280,6 +307,12 @@ class AdminContactPatch(BaseModel):
     answered: bool | None = None
 
     _check_email = field_validator("email")(normalize_optional_email)
+
+
+class SurfaceUpdate(BaseModel):
+    """Which app this person opens first. `null` clears it back to "work it out"."""
+
+    default_surface: Literal["admin", "journal", "feed"] | None = None
 
 
 class NewJournalerIn(BaseModel):
