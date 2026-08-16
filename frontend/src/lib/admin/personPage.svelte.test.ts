@@ -10,6 +10,7 @@ import {
 	listPersonGrants,
 	qrUrl,
 	revokeJournal,
+	setDefaultSurface,
 	type AdminPerson,
 	type IssuedLink,
 	type PersonGrant
@@ -42,7 +43,8 @@ vi.mock('$lib/api/admin', () => ({
 	revokeJournal: vi.fn(),
 	issueLink: vi.fn(),
 	qrUrl: vi.fn(),
-	revokeDevice: vi.fn()
+	revokeDevice: vi.fn(),
+	setDefaultSurface: vi.fn()
 }));
 vi.mock('$lib/api/adminEmail', () => ({
 	sendLinkByEmail: vi.fn(),
@@ -72,6 +74,8 @@ function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 		nudge: true,
 		digest: true,
 		answered: true,
+		journals: [],
+		default_surface: null,
 		...overrides
 	};
 }
@@ -402,5 +406,122 @@ describe('grant/revoke re-entry and failure boundaries', () => {
 		await pending.promise;
 
 		expect(revokeJournal).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the landing surface picker', () => {
+	it('is hidden for a single-role person', async () => {
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				is_steward: false,
+				journals: [
+					{
+						journal_id: 'journal-1',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'writes'
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		await screen.findByTestId('person-name');
+		expect(screen.queryByTestId('surface-auto')).not.toBeInTheDocument();
+	});
+
+	it('is hidden for an ordinary Steward with no journal of their own (the boundary at exactly 1)', async () => {
+		// `multiRole` is `journals.length + (is_steward ? 1 : 0) > 1`. The single-role test above
+		// pins the `false + 1 journal = 1` leg; this pins the `true + 0 journals = 1` leg — the
+		// far more common shape in practice, since most Stewards write nothing.
+		vi.mocked(listPeople).mockResolvedValue([person({ is_steward: true, journals: [] })]);
+
+		mount(PersonPage);
+
+		await screen.findByTestId('person-name');
+		expect(screen.queryByTestId('surface-auto')).not.toBeInTheDocument();
+	});
+
+	it('renders for a non-Steward who both writes and reads (2 journals, no Steward leg)', async () => {
+		// Pins the `false + 2 journals = 2` leg of the same boundary — multi-role without the
+		// Steward flag contributing at all, unlike every other test in this block.
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				is_steward: false,
+				journals: [
+					{
+						journal_id: 'journal-1',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'writes'
+					},
+					{
+						journal_id: 'journal-2',
+						journal_title: "Sibling's journal",
+						journaler_display_name: 'Sibling',
+						relation: 'reads'
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		expect(await screen.findByTestId('surface-auto')).toBeInTheDocument();
+	});
+
+	it('renders for a Steward who also writes, with the matching radio checked', async () => {
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				is_steward: true,
+				default_surface: 'journal',
+				journals: [
+					{
+						journal_id: 'journal-1',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'writes'
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		expect(await screen.findByTestId<HTMLInputElement>('surface-journal')).toBeChecked();
+		expect(screen.getByTestId<HTMLInputElement>('surface-auto').checked).toBe(false);
+		expect(screen.getByTestId('surface-admin')).toBeInTheDocument();
+		expect(screen.getByTestId('surface-feed')).toBeInTheDocument();
+	});
+
+	it('PATCHes and re-renders from the response, with no full page refetch', async () => {
+		const multiRolePerson = person({
+			is_steward: true,
+			default_surface: null,
+			journals: [
+				{
+					journal_id: 'journal-1',
+					journal_title: "Grandma's journal",
+					journaler_display_name: 'Grandma',
+					relation: 'writes'
+				}
+			]
+		});
+		vi.mocked(listPeople).mockResolvedValue([multiRolePerson]);
+		vi.mocked(setDefaultSurface).mockResolvedValue({
+			...multiRolePerson,
+			default_surface: 'journal'
+		});
+
+		mount(PersonPage);
+		const journalRadio = await screen.findByTestId<HTMLInputElement>('surface-journal');
+		expect(journalRadio.checked).toBe(false);
+
+		await fireEvent.click(journalRadio);
+
+		expect(setDefaultSurface).toHaveBeenCalledWith('person-1', 'journal');
+		expect(await screen.findByTestId<HTMLInputElement>('surface-journal')).toBeChecked();
+		expect(listPeople).toHaveBeenCalledTimes(1);
 	});
 });

@@ -42,28 +42,53 @@ export function decideBootRoute(status: AuthStatus, pathname: string): BootRoute
 	return { kind: 'redirect', to: '/needs-link' };
 }
 
-/** The only three things about a person that decide where they land. */
+/** The facts that decide where a person lands. */
 export interface LandingFacts {
 	is_steward: boolean;
 	has_own_journal: boolean;
 	/** Can they read somebody else's journal? A Viewer's whole app hangs off this. */
 	has_grants: boolean;
+	/**
+	 * Which app this person's family chose for them, when they hold more than one role.
+	 * `null` or `undefined` means "work it out" — and so does a value they can no longer
+	 * reach. Optional so a caller that has not been migrated yet still type-checks.
+	 */
+	default_surface?: 'admin' | 'journal' | 'feed' | null;
 }
+
+/** Which fact has to be true for a stored surface to be a real destination. */
+const SURFACE_ROUTES: Record<
+	NonNullable<NonNullable<LandingFacts['default_surface']>>,
+	{ route: LandingRoute; reachable: (facts: LandingFacts) => boolean }
+> = {
+	admin: { route: '/admin', reachable: (facts) => facts.is_steward },
+	journal: { route: '/home', reachable: (facts) => facts.has_own_journal },
+	feed: { route: '/feed', reachable: (facts) => facts.has_grants }
+};
 
 /**
  * Where a signed-in person belongs. Pure, like `decideBootRoute` — `+layout.svelte` does the
  * navigating.
  *
- * A Steward goes to admin even if they also write a journal: administering is why they
- * signed in, and they reach their own journal from there. Someone who writes a journal gets
- * the Journaler shell — including someone who also reads a sibling's, because their own
- * writing is the thing they came back for. A Viewer gets the Viewer shell.
+ * A person who holds one role has exactly one answer, and the cascade below is it: a Steward
+ * administers, a writer writes, a reader reads.
+ *
+ * A person who holds more than one is the whole of `FUTURE-IDEAS.md` item 1, and for them the
+ * family's stored choice wins — but only over a destination they can *actually reach*. That
+ * `reachable` check is not defensive tidiness: `shell/guard.ts::applyDecision` calls this
+ * same function to decide where to send somebody who does not belong on the shell they
+ * opened, so a surface they have lost access to would send them to a shell that bounces them
+ * straight back here, which bounces them straight back there. An override reorders legitimate
+ * destinations; it never invents one.
  *
  * Stated over `LandingFacts` rather than over `Person` + `Journal[]` because the offline boot
- * path has only the flags: the persisted session (`$lib/sync/session`) caches exactly
- * these, never the full rows.
+ * path has only the flags: the persisted session (`$lib/sync/session`) caches exactly these,
+ * never the full rows.
  */
 export function landingRouteFor(facts: LandingFacts): LandingRoute {
+	const chosen = facts.default_surface ? SURFACE_ROUTES[facts.default_surface] : undefined;
+	if (chosen !== undefined && chosen.reachable(facts)) return chosen.route;
+
 	if (facts.is_steward) return '/admin';
 	if (facts.has_own_journal) return '/home';
 	// `/` stays the answer for somebody with neither a journal nor a grant — a person a Steward
@@ -76,6 +101,7 @@ export function decideLandingRoute(person: Person, journals: Journal[]): Landing
 	return landingRouteFor({
 		is_steward: person.is_steward,
 		has_own_journal: journals.some((journal) => journal.journaler_person_id === person.id),
-		has_grants: journals.some((journal) => journal.journaler_person_id !== person.id)
+		has_grants: journals.some((journal) => journal.journaler_person_id !== person.id),
+		default_surface: person.default_surface
 	});
 }

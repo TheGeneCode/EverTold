@@ -19,6 +19,7 @@
 		qrUrl,
 		revokeDevice,
 		revokeJournal,
+		setDefaultSurface,
 		type AdminDevice,
 		type AdminLink,
 		type AdminPerson,
@@ -79,6 +80,26 @@
 	}
 
 	const grantable = $derived(grantableJournals(people, person, grants));
+
+	const surfaceOptions = [
+		{ value: null, label: strings.admin.surfaceAuto },
+		{ value: 'admin' as const, label: strings.admin.surfaceAdmin },
+		{ value: 'journal' as const, label: strings.admin.surfaceJournal },
+		{ value: 'feed' as const, label: strings.admin.surfaceFeed }
+	];
+
+	const multiRole = $derived(
+		person !== null && person.journals.length + (person.is_steward ? 1 : 0) > 1
+	);
+
+	async function chooseSurface(surface: 'admin' | 'journal' | 'feed' | null) {
+		error = '';
+		try {
+			person = await setDefaultSurface(personId, surface);
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		}
+	}
 
 	async function addGrant(event: SubmitEvent) {
 		event.preventDefault();
@@ -231,6 +252,27 @@
 				</a>
 			{/if}
 		</header>
+	{/if}
+
+	{#if person && multiRole}
+		<section class="flex flex-col gap-4">
+			<h2 class="text-xl font-semibold">{strings.admin.surfaceHeading}</h2>
+			<p class="text-neutral-700">{strings.admin.surfaceExplain(person.display_name)}</p>
+			<div class="flex flex-col gap-2" role="radiogroup" aria-label={strings.admin.surfaceHeading}>
+				{#each surfaceOptions as option (option.value ?? 'auto')}
+					<label class="flex min-h-touch items-center gap-3">
+						<input
+							type="radio"
+							name="default-surface"
+							checked={person.default_surface === option.value}
+							onchange={() => chooseSurface(option.value)}
+							data-testid={`surface-${option.value ?? 'auto'}`}
+						/>
+						<span>{option.label}</span>
+					</label>
+				{/each}
+			</div>
+		</section>
 	{/if}
 
 	<section class="flex flex-col gap-4">
@@ -386,7 +428,10 @@
 		<!-- A plain disclosure, not a modal — the same pattern the people list uses for its
 			 two create forms. -->
 		<details class="rounded-xl border border-neutral-300 p-4">
-			<summary class="flex min-h-touch items-center gap-3 text-lg font-semibold" data-testid="grant-add">
+			<summary
+				class="flex min-h-touch items-center gap-3 text-lg font-semibold"
+				data-testid="grant-add"
+			>
 				<span
 					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
 					aria-hidden="true">+</span

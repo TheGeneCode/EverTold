@@ -13,6 +13,7 @@ from evertold.demo_seed.bulk import seed_bulk_for_journal
 from evertold.jobs.digest import run_digest_tick
 from evertold.mail.worker import run_email_tick
 from evertold.models import Journal
+from evertold.people import service
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,27 @@ class BulkEntriesIn(BaseModel):
     # to be a general-purpose data loader. A larger request is a 422, not a silently truncated
     # write.
     count: int = Field(ge=1, le=1000)
+
+
+class StewardWithJournalIn(BaseModel):
+    display_name: str
+    password: str
+
+
+@seed_router.post("/steward-with-journal", status_code=201)
+def create_steward_with_journal(db: DbDep, payload: StewardWithJournalIn) -> dict[str, str]:
+    """Create a second Steward who also writes their own journal, for the e2e suite only.
+
+    Mounted ONLY when EVERTOLD_DEV_SEED_API=1 (see main.py::create_app). The public bootstrap
+    flow (`api/auth.py::bootstrap`) permits exactly one Steward, so this is the only way the
+    e2e suite can exercise "a Steward who writes" without mutating the shared bootstrapped
+    Steward every other spec assumes owns no journal — see
+    `people/service.py::create_steward_with_journal` for why that state is otherwise valid.
+    """
+    person, journal = service.create_steward_with_journal(
+        db, display_name=payload.display_name, password=payload.password
+    )
+    return {"person_id": person.id, "journal_id": journal.id}
 
 
 @seed_router.post("/bulk-entries")

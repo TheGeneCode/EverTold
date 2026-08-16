@@ -81,6 +81,10 @@ class PersonOut(BaseModel):
     is_steward: bool
     email: str | None
     phone: str | None
+    # Which app this person opens first when they hold more than one role, or null for
+    # "work it out". The SPA's `landingRouteFor` re-validates it against what they can
+    # actually reach, so a stale value degrades rather than stranding them.
+    default_surface: Literal["admin", "journal", "feed"] | None = None
 
 
 class MePatch(BaseModel):

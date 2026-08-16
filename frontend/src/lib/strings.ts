@@ -196,7 +196,14 @@ export const strings = {
 		grantRevoke: 'Take this away',
 		grantRevoking: 'Taking it away…',
 		grantRevokeExplain:
-			"They'll stop seeing this journal straight away. Nothing anyone wrote is deleted, and you can give it back later."
+			"They'll stop seeing this journal straight away. Nothing anyone wrote is deleted, and you can give it back later.",
+		surfaceHeading: 'Which app opens first',
+		surfaceExplain: (name: string) =>
+			`${name} does more than one thing here. Choose what opens when they tap the icon on their phone.`,
+		surfaceAuto: 'Work it out for them',
+		surfaceAdmin: 'Looking after the family',
+		surfaceJournal: 'Their own journal',
+		surfaceFeed: "Their family's stories"
 	},
 	// Written for the Steward standing next to the elder, so every line is an instruction to
 	// give rather than one to follow.

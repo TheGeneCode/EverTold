@@ -38,7 +38,8 @@ async function seedJournaler(): Promise<void> {
 		journal_id: JOURNAL,
 		is_steward: false,
 		display_name: 'Mary',
-		has_grants: false
+		has_grants: false,
+		default_surface: null
 	});
 }
 

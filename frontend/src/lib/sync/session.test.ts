@@ -18,7 +18,8 @@ const AUTH: CachedAuth = {
 	journal_id: 'journal-1',
 	is_steward: false,
 	display_name: 'Marjorie',
-	has_grants: false
+	has_grants: false,
+	default_surface: null
 };
 
 describe('persisted session', () => {
@@ -50,6 +51,14 @@ describe('persisted session', () => {
 		await db.meta.put({ key: 'auth', value: legacy });
 
 		expect(await readAuth(db)).toEqual({ ...AUTH, has_grants: false });
+	});
+
+	it('defaults default_surface on a session remembered before the field existed, not to undefined', async () => {
+		const legacy = { ...AUTH } as Partial<CachedAuth>;
+		delete legacy.default_surface;
+		await db.meta.put({ key: 'auth', value: legacy });
+
+		expect(await readAuth(db)).toEqual({ ...AUTH, default_surface: null });
 	});
 
 	it('forgetAuth clears it', async () => {

@@ -1,6 +1,14 @@
 import { ApiError, request } from '$lib/api/client';
 import { strings } from '$lib/strings';
 
+/** Mirrors `PersonJournalOut`. `relation` is what `journal_id` could never tell you. */
+export interface PersonJournal {
+	journal_id: string;
+	journal_title: string;
+	journaler_display_name: string;
+	relation: 'writes' | 'reads';
+}
+
 /** Mirrors `AdminPersonOut` in backend/src/evertold/api/schemas.py. */
 export interface AdminPerson {
 	id: string;
@@ -14,6 +22,10 @@ export interface AdminPerson {
 	nudge: boolean;
 	digest: boolean;
 	answered: boolean;
+	/** Every journal they write or may read. Use this, not `journal_id`. */
+	journals: PersonJournal[];
+	/** Which app they open first, or null for "work it out". */
+	default_surface: 'admin' | 'journal' | 'feed' | null;
 }
 
 /** Mirrors `LinkOut`. Deliberately carries NO token and NO url. */
@@ -112,6 +124,17 @@ export function grantJournal(personId: string, journalId: string): Promise<Perso
 export function revokeJournal(personId: string, journalId: string): Promise<PersonGrant[]> {
 	return request<PersonGrant[]>(`/admin/people/${personId}/grants/${journalId}`, {
 		method: 'DELETE'
+	});
+}
+
+/** `null` clears the choice back to "work it out from what they hold". */
+export function setDefaultSurface(
+	personId: string,
+	surface: 'admin' | 'journal' | 'feed' | null
+): Promise<AdminPerson> {
+	return request<AdminPerson>(`/admin/people/${personId}/surface`, {
+		method: 'PATCH',
+		body: { default_surface: surface }
 	});
 }
 

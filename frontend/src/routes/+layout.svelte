@@ -53,7 +53,8 @@
 				journal_id: own?.id ?? null,
 				is_steward: person.is_steward,
 				display_name: person.display_name,
-				has_grants: journals.some((journal) => journal.journaler_person_id !== person.id)
+				has_grants: journals.some((journal) => journal.journaler_person_id !== person.id),
+				default_surface: person.default_surface ?? null
 			};
 			await rememberAuth(db, auth);
 			// Journals carry no `rev` and never arrive through `pull`, so this is the only place
@@ -112,7 +113,8 @@
 			const to = landingRouteFor({
 				is_steward: auth.is_steward,
 				has_own_journal: auth.journal_id !== null,
-				has_grants: auth.has_grants
+				has_grants: auth.has_grants,
+				default_surface: auth.default_surface
 			});
 			// A person with neither a journal nor a grant legitimately lands on '/': there is no
 			// app to send them to, and an empty feed would look broken rather than explain itself.

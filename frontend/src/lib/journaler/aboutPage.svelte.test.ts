@@ -32,7 +32,8 @@ describe('the about screen', () => {
 			journal_id: JOURNAL,
 			is_steward: false,
 			display_name: 'Marjorie',
-			has_grants: false
+			has_grants: false,
+			default_surface: null
 		});
 	});
 

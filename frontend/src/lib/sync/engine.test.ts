@@ -406,7 +406,8 @@ describe('sync engine', () => {
 				journal_id: 'journal-1',
 				is_steward: false,
 				display_name: 'Someone',
-				has_grants: false
+				has_grants: false,
+				default_surface: null
 			};
 		}
 

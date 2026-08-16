@@ -13,6 +13,8 @@ export interface Person {
 	is_steward: boolean;
 	email: string | null;
 	phone: string | null;
+	/** Which app they open first when they hold more than one role. `null` = work it out. */
+	default_surface: 'admin' | 'journal' | 'feed' | null;
 }
 
 /** Mirrors `ClaimOut` in backend/src/evertold/api/schemas.py. */

@@ -3,6 +3,8 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import { login } from '$lib/api/auth';
+	import { listJournals } from '$lib/api/journals';
+	import { decideLandingRoute, type LandingRoute } from '$lib/session';
 	import { db } from '$lib/sync/db';
 	import { adoptIdentity } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
@@ -24,7 +26,26 @@
 			// first pull with the last person's cursor. Awaited before navigating for the same
 			// reason: the screen we are about to open reads the mirror.
 			await adoptIdentity(db, person.id);
-			await goto(resolve('/admin'), { replaceState: true });
+			// Only a Steward ever reaches this form (UX-PRINCIPLES §15: no elder types a
+			// password), but a Steward who also writes or reads is exactly who
+			// `default_surface` exists for — routing here through the same `decideLandingRoute`
+			// the root page uses is what makes their chosen surface win on this path too, not
+			// just on a fresh `/` boot.
+			//
+			// A separate try/catch: `login` and `adoptIdentity` above have already succeeded, so
+			// this person IS signed in. A `listJournals` failure here (a dropped connection, a
+			// slow server) must not be indistinguishable from a wrong password — the outer catch
+			// would paint a login-failure banner over somebody who is, in fact, already
+			// authenticated, and strand them on `/login` with no way forward. `/admin` is always
+			// a safe fallback for a Steward; that shell's own guard re-validates from there.
+			let landing: LandingRoute = '/admin';
+			try {
+				const journals = await listJournals();
+				landing = decideLandingRoute(person, journals);
+			} catch {
+				// Signed in either way — see above.
+			}
+			await goto(resolve(landing), { replaceState: true });
 		} catch (caught) {
 			if (caught instanceof ApiError) {
 				// 401 gets our own copy so the wording stays warm and identical for a wrong

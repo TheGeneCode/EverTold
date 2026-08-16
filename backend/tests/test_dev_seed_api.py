@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 from conftest import _app_client
-from factories import make_journal, make_person
+from factories import make_journal, make_person, make_steward
 from fastapi.testclient import TestClient
 
 from evertold import db
 from evertold.config import get_settings
-from evertold.models import Entry
+from evertold.models import Entry, Person
 
 
 def _enable_dev_seed_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -242,6 +242,51 @@ def test_bulk_entries_route_rejects_a_missing_journal_id(
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert any("journal_id" in error["loc"] for error in detail)
+
+
+def test_steward_with_journal_route_is_absent_by_default(client: TestClient) -> None:
+    response = client.post(
+        "/api/dev/steward-with-journal", json={"display_name": "Extra", "password": "x"}
+    )
+
+    assert response.status_code == 404
+
+
+def test_steward_with_journal_route_creates_a_second_steward_who_can_log_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The public bootstrap flow permits exactly one Steward — this route exists so the e2e
+    suite can exercise "a Steward who writes" without giving the shared bootstrapped Steward a
+    journal, which would break every other spec's assumption that Steward owns no journal."""
+    _enable_dev_seed_api(monkeypatch, tmp_path)
+
+    with _app_client() as test_client:
+        with db.session_scope() as session:
+            make_steward(session, name="Original Steward")
+
+        response = test_client.post(
+            "/api/dev/steward-with-journal",
+            json={"display_name": "Second Steward", "password": "correct-horse-battery"},
+        )
+
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert set(body) == {"person_id", "journal_id"}
+
+        with db.session_scope() as session:
+            steward_count = session.scalar(
+                sa.select(sa.func.count()).select_from(Person).where(Person.is_steward.is_(True))
+            )
+        assert steward_count == 2
+
+        login = test_client.post(
+            "/api/auth/login",
+            json={"display_name": "Second Steward", "password": "correct-horse-battery"},
+        )
+        assert login.status_code == 200, login.text
+        me = login.json()
+        assert me["id"] == body["person_id"]
+        assert me["is_steward"] is True
 
 
 def test_bulk_entries_route_rejects_a_missing_count(

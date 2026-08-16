@@ -21,6 +21,13 @@ export interface CachedAuth {
 	 * alone, and a returning Viewer must reach their feed with no connection.
 	 */
 	has_grants: boolean;
+	/**
+	 * Which app this person's family chose for them. Cached alongside the two flags above
+	 * because the offline boot path decides the landing route from these three alone, and a
+	 * Steward who writes must relaunch into their journal with no connection, not into admin.
+	 * `null` on a session remembered before this field existed.
+	 */
+	default_surface: 'admin' | 'journal' | 'feed' | null;
 }
 
 /**
@@ -42,9 +49,15 @@ export async function readAuth(db: EvertoldDb): Promise<CachedAuth | null> {
 	const row = await db.meta.get(AUTH_KEY);
 	const cached = row?.value as CachedAuth | undefined;
 	if (cached === undefined) return null;
-	// A session remembered before `has_grants` existed is still a valid session. Defaulting it
-	// keeps a returning device booting; the first online boot rewrites the row with the truth.
-	return { ...cached, has_grants: cached.has_grants ?? false };
+	// A session remembered before these fields existed is still a valid session. Defaulting
+	// them keeps a returning device booting; the first online boot rewrites the row with the
+	// truth. `default_surface: null` is also its real "no choice made" value, so an old row
+	// and a new unset one behave identically.
+	return {
+		...cached,
+		has_grants: cached.has_grants ?? false,
+		default_surface: cached.default_surface ?? null
+	};
 }
 
 export async function forgetAuth(db: EvertoldDb): Promise<void> {

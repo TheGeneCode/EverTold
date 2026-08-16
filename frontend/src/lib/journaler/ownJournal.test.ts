@@ -38,12 +38,20 @@ function auth(over: Partial<CachedAuth> = {}): CachedAuth {
 		is_steward: false,
 		display_name: 'A',
 		has_grants: false,
+		default_surface: null,
 		...over
 	};
 }
 
 function person() {
-	return { id: 'person-1', display_name: 'A', is_steward: false, email: null, phone: null };
+	return {
+		id: 'person-1',
+		display_name: 'A',
+		is_steward: false,
+		email: null,
+		phone: null,
+		default_surface: null
+	};
 }
 
 describe('ownJournalId', () => {

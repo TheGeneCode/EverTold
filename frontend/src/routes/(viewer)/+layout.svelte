@@ -30,16 +30,20 @@
 
 	/**
 	 * Gates the whole shell — a stale bookmark, browser back/forward, or a pasted URL must
-	 * never show a Steward or Journaler-with-no-grants the Viewer's feed and tab bar
-	 * (BACKLOG.md #1, the same gap `admin/+layout.svelte` closed first). Allowed whenever the
-	 * signed-in person holds a grant on somebody else's journal, even if they also write one of
-	 * their own — the "back to my journal" link below assumes exactly that combination is
-	 * legitimate.
+	 * never show a Journaler-with-no-grants the Viewer's feed and tab bar (BACKLOG.md #1, the
+	 * same gap `admin/+layout.svelte` closed first). Allowed whenever the signed-in person
+	 * holds a grant on somebody else's journal, even if they also write one of their own — the
+	 * "back to my journal" link below assumes exactly that combination is legitimate.
+	 *
+	 * `is_steward` is deliberately not consulted. It never protected anything here: being a
+	 * Steward is not evidence you do not also read. The check that keeps a non-Steward out of
+	 * the administration surface is `routes/admin/+layout.svelte`'s own guard, and that one is
+	 * untouched.
 	 */
 	let allowed = $state(false);
 
 	$effect(() => {
-		void guardShell((facts) => !facts.is_steward && facts.has_grants).then((ok) => (allowed = ok));
+		void guardShell((facts) => facts.has_grants).then((ok) => (allowed = ok));
 	});
 
 	let help = $state<HelpContact | null>(null);

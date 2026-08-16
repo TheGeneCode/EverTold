@@ -18,6 +18,7 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.auth.passwords import hash_password
 from evertold.models import (
     Audience,
     AudienceMember,
@@ -122,24 +123,18 @@ def get_audience(session: Session, audience_id: str) -> Audience:
     return audience
 
 
-def create_journaler(
+def _create_journal_with_starter_audience(
     session: Session,
     *,
+    journaler_person_id: str,
     display_name: str,
-    email: str | None = None,
-    journal_title: str | None = None,
-) -> tuple[Person, Journal]:
-    """Create a Journaler, their journal, and a starter audience, in one transaction.
-
-    The starter audience is set as the journal's default so the journal is never in the
-    "standing entries visible to nobody" state a null default produces.
-    """
-    person = Person(display_name=display_name, email=email)
-    session.add(person)
-    session.flush()
-
+    journal_title: str | None,
+) -> Journal:
+    """Shared by `create_journaler` and `create_steward_with_journal`: a journal plus its
+    starter audience, set as the journal's default so it is never in the "standing entries
+    visible to nobody" state a null default produces."""
     journal = Journal(
-        journaler_person_id=person.id,
+        journaler_person_id=journaler_person_id,
         title=journal_title or f"{display_name}'s journal",
     )
     session.add(journal)
@@ -149,9 +144,66 @@ def create_journaler(
     session.add(audience)
     session.flush()
     journal.default_audience_id = audience.id
+    return journal
+
+
+def create_journaler(
+    session: Session,
+    *,
+    display_name: str,
+    email: str | None = None,
+    journal_title: str | None = None,
+) -> tuple[Person, Journal]:
+    """Create a Journaler, their journal, and a starter audience, in one transaction."""
+    person = Person(display_name=display_name, email=email)
+    session.add(person)
+    session.flush()
+
+    journal = _create_journal_with_starter_audience(
+        session,
+        journaler_person_id=person.id,
+        display_name=display_name,
+        journal_title=journal_title,
+    )
 
     session.commit()
     logger.info("Created journaler %s with journal %s", person.id, journal.id)
+    return person, journal
+
+
+def create_steward_with_journal(
+    session: Session,
+    *,
+    display_name: str,
+    password: str,
+    journal_title: str | None = None,
+) -> tuple[Person, Journal]:
+    """Create an additional Steward who also writes their own journal.
+
+    Dev/test-only, called from the `EVERTOLD_DEV_SEED_API`-gated `/dev/steward-with-journal`
+    route. The public bootstrap flow (`api/auth.py::bootstrap`) permits exactly one Steward,
+    but the domain already tolerates more than one (`help_contact` picks the oldest by
+    `created_at`; `LastStewardError` guards only against removing the *last* one) — this
+    exists so the e2e suite can exercise "a Steward who writes" without mutating the shared
+    bootstrapped Steward every other spec assumes owns no journal.
+    """
+    person = Person(
+        display_name=display_name,
+        is_steward=True,
+        password_hash=hash_password(password),
+    )
+    session.add(person)
+    session.flush()
+
+    journal = _create_journal_with_starter_audience(
+        session,
+        journaler_person_id=person.id,
+        display_name=display_name,
+        journal_title=journal_title,
+    )
+
+    session.commit()
+    logger.info("Created steward-with-journal %s with journal %s", person.id, journal.id)
     return person, journal
 
 

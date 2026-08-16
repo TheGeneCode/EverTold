@@ -27,7 +27,8 @@ async function seedAuth(journalId: string | null, isSteward = false): Promise<vo
 		journal_id: journalId,
 		is_steward: isSteward,
 		display_name: 'Ruth',
-		has_grants: true
+		has_grants: true,
+		default_surface: null
 	});
 }
 

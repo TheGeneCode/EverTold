@@ -1,5 +1,26 @@
 # Plan: One Person, More Than One Role — Phase 3: Give an existing person a journal
 
+## Notes for future plans (from phase 2)
+
+- The journal + starter-audience extraction this phase plans to do (§"Approach": pull it out of
+  `create_journaler` into `create_journal_for(session, person, ...)`) **already exists** —
+  phase 2 needed the same block for its dev-only `create_steward_with_journal` seed helper and
+  extracted it first, as `_create_journal_with_starter_audience` in
+  `backend/src/evertold/people/service.py` (currently lines 126-148; `create_journaler` now
+  calls it at line ~150). It's underscore-prefixed (private/dev-only caller only, so far) —
+  this phase's new route needs it too, so drop the underscore and use its existing name/shape
+  rather than re-extracting a second copy. Its signature is
+  `(session, *, journaler_person_id, display_name, journal_title) -> Journal`.
+- The `backend/src/evertold/people/service.py:102-132` line reference above (this file's own
+  "Critical Reference Files" table) is stale — phase 2 added `_create_journal_with_starter_audience`
+  and `create_steward_with_journal` above `create_journaler`, shifting everything below. Look up
+  the current line numbers rather than trusting the ones already written into this plan.
+- `frontend/src/routes/login/+page.svelte` no longer hardcodes `goto('/admin')` after login —
+  phase 2 routed it through `decideLandingRoute(person, journals)` so a Steward's chosen
+  `default_surface` wins on the password-login path too, not just on a `/` boot. If this phase's
+  claim-role fix changes how a Steward's own journal is created, double-check the login
+  redirect still lands them correctly afterward.
+
 ## Phase Context
 
 Phase 3 of 4. Phases 1 and 2 made the backend's picture of a person honest and let a Steward

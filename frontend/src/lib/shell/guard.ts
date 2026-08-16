@@ -38,7 +38,8 @@ export async function guardShell(belongsHere: (facts: LandingFacts) => boolean):
 		return applyDecision(belongsHere, {
 			is_steward: cached.is_steward,
 			has_own_journal: cached.journal_id !== null,
-			has_grants: cached.has_grants
+			has_grants: cached.has_grants,
+			default_surface: cached.default_surface
 		});
 	}
 
@@ -47,7 +48,8 @@ export async function guardShell(belongsHere: (facts: LandingFacts) => boolean):
 		return await applyDecision(belongsHere, {
 			is_steward: person.is_steward,
 			has_own_journal: journals.some((journal) => journal.journaler_person_id === person.id),
-			has_grants: journals.some((journal) => journal.journaler_person_id !== person.id)
+			has_grants: journals.some((journal) => journal.journaler_person_id !== person.id),
+			default_surface: person.default_surface
 		});
 	} catch {
 		// A genuine "no" (401) has nowhere safe to stay. A dropped connection has no cache to

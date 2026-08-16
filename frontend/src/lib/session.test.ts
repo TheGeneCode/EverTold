@@ -14,6 +14,7 @@ function person(overrides: Partial<Person> = {}): Person {
 		is_steward: false,
 		email: null,
 		phone: null,
+		default_surface: null,
 		...overrides
 	};
 }
@@ -240,6 +241,11 @@ describe('decideLandingRoute', () => {
 		// look broken; the root page at least explains itself.
 		expect(decideLandingRoute(person(), [])).toBe('/');
 	});
+
+	it("passes the person's surface through", () => {
+		const steward = person({ id: 's1', is_steward: true, default_surface: 'journal' });
+		expect(decideLandingRoute(steward, [journal({ journaler_person_id: 's1' })])).toBe('/home');
+	});
 });
 
 describe('landingRouteFor', () => {
@@ -273,5 +279,85 @@ describe('landingRouteFor', () => {
 		expect(landingRouteFor({ is_steward: true, has_own_journal: false, has_grants: true })).toBe(
 			'/admin'
 		);
+	});
+});
+
+describe('landingRouteFor — the default_surface override', () => {
+	it('single-role people are unaffected by the override field', () => {
+		expect(landingRouteFor({ is_steward: true, has_own_journal: false, has_grants: false })).toBe(
+			'/admin'
+		);
+	});
+
+	it('an omitted default_surface falls through to the cascade', () => {
+		expect(landingRouteFor({ is_steward: false, has_own_journal: true, has_grants: false })).toBe(
+			'/home'
+		);
+	});
+
+	it('a null default_surface falls through to the cascade (the historical answer)', () => {
+		expect(
+			landingRouteFor({
+				is_steward: true,
+				has_own_journal: true,
+				has_grants: false,
+				default_surface: null
+			})
+		).toBe('/admin');
+	});
+
+	it('a Steward who writes can be sent to their journal', () => {
+		expect(
+			landingRouteFor({
+				is_steward: true,
+				has_own_journal: true,
+				has_grants: false,
+				default_surface: 'journal'
+			})
+		).toBe('/home');
+	});
+
+	it('a Journaler who reads can be sent to the feed', () => {
+		expect(
+			landingRouteFor({
+				is_steward: false,
+				has_own_journal: true,
+				has_grants: true,
+				default_surface: 'feed'
+			})
+		).toBe('/feed');
+	});
+
+	it('an unreachable surface falls back rather than stranding — the redirect-loop case', () => {
+		expect(
+			landingRouteFor({
+				is_steward: false,
+				has_own_journal: true,
+				has_grants: false,
+				default_surface: 'feed'
+			})
+		).toBe('/home');
+	});
+
+	it('an unreachable admin surface falls back', () => {
+		expect(
+			landingRouteFor({
+				is_steward: false,
+				has_own_journal: true,
+				has_grants: false,
+				default_surface: 'admin'
+			})
+		).toBe('/home');
+	});
+
+	it('an override cannot rescue somebody with nothing', () => {
+		expect(
+			landingRouteFor({
+				is_steward: false,
+				has_own_journal: false,
+				has_grants: false,
+				default_surface: 'journal'
+			})
+		).toBe('/');
 	});
 });

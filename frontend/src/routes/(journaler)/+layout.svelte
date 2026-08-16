@@ -17,17 +17,21 @@
 
 	/**
 	 * Gates the whole shell — a stale bookmark, browser back/forward, or a pasted URL must
-	 * never show a Steward or Viewer the Journaler's write button and tab bar (BACKLOG.md #1,
-	 * the same gap `admin/+layout.svelte` closed first). Allowed whenever the signed-in person
-	 * writes a journal of their own, even if they also hold grants elsewhere — the "Family" tab
-	 * below assumes exactly that combination is legitimate.
+	 * never show somebody the Journaler's write button and tab bar when they write nothing
+	 * (BACKLOG.md #1, the same gap `admin/+layout.svelte` closed first). Allowed whenever the
+	 * signed-in person writes a journal of their own, whatever else they also are — including
+	 * a Steward, who may write their own journal (`FUTURE-IDEAS.md` item 1) and previously
+	 * could not reach this shell by any route at all.
+	 *
+	 * `is_steward` is deliberately not consulted. It never protected anything here: being a
+	 * Steward is not evidence you do not also write. The check that keeps a non-Steward out of
+	 * the administration surface is `routes/admin/+layout.svelte`'s own guard, and that one is
+	 * untouched.
 	 */
 	let allowed = $state(false);
 
 	$effect(() => {
-		void guardShell((facts) => !facts.is_steward && facts.has_own_journal).then(
-			(ok) => (allowed = ok)
-		);
+		void guardShell((facts) => facts.has_own_journal).then((ok) => (allowed = ok));
 	});
 
 	let help = $state<HelpContact | null>(null);

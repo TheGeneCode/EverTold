@@ -53,7 +53,8 @@ async function seedJournaler(hasGrants: boolean): Promise<void> {
 		journal_id: 'j-mary',
 		is_steward: false,
 		display_name: 'Mary',
-		has_grants: hasGrants
+		has_grants: hasGrants,
+		default_surface: null
 	});
 }
 

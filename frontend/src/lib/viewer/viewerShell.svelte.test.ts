@@ -67,7 +67,8 @@ async function seedViewer(): Promise<void> {
 		journal_id: null,
 		is_steward: false,
 		display_name: 'Ruth',
-		has_grants: true
+		has_grants: true,
+		default_surface: null
 	});
 }
 
@@ -198,7 +199,8 @@ describe('the viewer shell', () => {
 			journal_id: 'j-mine',
 			is_steward: false,
 			display_name: 'Ruth',
-			has_grants: true
+			has_grants: true,
+			default_surface: null
 		});
 		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
 
