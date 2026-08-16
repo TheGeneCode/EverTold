@@ -331,6 +331,16 @@ class NewViewerIn(BaseModel):
     email: str | None = None
 
 
+class GiveJournalIn(BaseModel):
+    """Give somebody who already exists a journal of their own.
+
+    `journal_title` is optional; omitted, the service names it after them, exactly as
+    `POST /admin/people/journaler` does for a brand-new Journaler.
+    """
+
+    journal_title: str | None = Field(default=None, max_length=200)
+
+
 class DeviceOut(BaseModel):
     id: str
     label: str

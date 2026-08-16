@@ -197,6 +197,12 @@ export const strings = {
 		grantRevoking: 'Taking it away…',
 		grantRevokeExplain:
 			"They'll stop seeing this journal straight away. Nothing anyone wrote is deleted, and you can give it back later.",
+		giveJournalHeading: 'A journal of their own',
+		giveJournalExplain: (name: string) =>
+			`${name} looks after everyone else here. They can also keep a journal of their own.`,
+		giveJournal: 'Give them a journal',
+		giveJournalWorking: 'Setting it up…',
+		giveJournalHas: (name: string) => `${name} already has a journal.`,
 		surfaceHeading: 'Which app opens first',
 		surfaceExplain: (name: string) =>
 			`${name} does more than one thing here. Choose what opens when they tap the icon on their phone.`,

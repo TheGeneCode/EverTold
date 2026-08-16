@@ -55,6 +55,10 @@ class DefaultAudienceInUseError(Exception):
     """Refusing to delete a journal's standing default audience."""
 
 
+class AlreadyWritesError(Exception):
+    """Refusing to give somebody a second journal of their own."""
+
+
 #: What the help footer says when a family has no Steward at all — unreachable in practice
 #: (bootstrap makes one), but every screen and every email still needs something kind to print.
 NO_STEWARD_NAME = "the person who set this up"
@@ -123,16 +127,18 @@ def get_audience(session: Session, audience_id: str) -> Audience:
     return audience
 
 
-def _create_journal_with_starter_audience(
+def create_journal_with_starter_audience(
     session: Session,
     *,
     journaler_person_id: str,
     display_name: str,
     journal_title: str | None,
 ) -> Journal:
-    """Shared by `create_journaler` and `create_steward_with_journal`: a journal plus its
-    starter audience, set as the journal's default so it is never in the "standing entries
-    visible to nobody" state a null default produces."""
+    """Shared by `create_journaler`, `create_steward_with_journal`, and `give_journal`: a
+    journal plus its starter audience, set as the journal's default so it is never in the
+    "standing entries visible to nobody" state a null default produces — see
+    `journals/visibility.py::visible_entry_filter`, whose `in_default_audience` join simply
+    stops matching."""
     journal = Journal(
         journaler_person_id=journaler_person_id,
         title=journal_title or f"{display_name}'s journal",
@@ -159,7 +165,7 @@ def create_journaler(
     session.add(person)
     session.flush()
 
-    journal = _create_journal_with_starter_audience(
+    journal = create_journal_with_starter_audience(
         session,
         journaler_person_id=person.id,
         display_name=display_name,
@@ -169,6 +175,29 @@ def create_journaler(
     session.commit()
     logger.info("Created journaler %s with journal %s", person.id, journal.id)
     return person, journal
+
+
+def _steward_person(*, display_name: str, password: str) -> Person:
+    return Person(
+        display_name=display_name,
+        is_steward=True,
+        password_hash=hash_password(password),
+    )
+
+
+def create_steward(session: Session, *, display_name: str, password: str) -> Person:
+    """Create an additional bare Steward, with no journal.
+
+    Dev/test-only, called from the `EVERTOLD_DEV_SEED_API`-gated `/dev/steward` route — the
+    twin of `create_steward_with_journal` without the journal, so the e2e suite can exercise
+    `give_journal`'s admin-UI path (the "give a Steward their own journal" flow) against a
+    Steward nothing else in the suite touches.
+    """
+    person = _steward_person(display_name=display_name, password=password)
+    session.add(person)
+    session.commit()
+    logger.info("Created steward %s with no journal", person.id)
+    return person
 
 
 def create_steward_with_journal(
@@ -187,15 +216,11 @@ def create_steward_with_journal(
     exists so the e2e suite can exercise "a Steward who writes" without mutating the shared
     bootstrapped Steward every other spec assumes owns no journal.
     """
-    person = Person(
-        display_name=display_name,
-        is_steward=True,
-        password_hash=hash_password(password),
-    )
+    person = _steward_person(display_name=display_name, password=password)
     session.add(person)
     session.flush()
 
-    journal = _create_journal_with_starter_audience(
+    journal = create_journal_with_starter_audience(
         session,
         journaler_person_id=person.id,
         display_name=display_name,
@@ -205,6 +230,41 @@ def create_steward_with_journal(
     session.commit()
     logger.info("Created steward-with-journal %s with journal %s", person.id, journal.id)
     return person, journal
+
+
+def give_journal(
+    session: Session, *, person_id: str, journal_title: str | None = None
+) -> Journal:
+    """The admin action: a journal for somebody who already exists. Commits.
+
+    Refuses a second journal (`AlreadyWritesError`). One person writing two journals is
+    `FUTURE-IDEAS.md` item 16 (multi-journaler collaboration) and nothing downstream is built
+    for it: `list_journals` would return two, `ownJournal.ts` picks one, and
+    `CachedAuth.journal_id` is a single id.
+    """
+    person = get_person(session, person_id)
+    existing = session.execute(
+        sa.select(Journal.id).where(Journal.journaler_person_id == person.id)
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise AlreadyWritesError(f"{person.display_name} already has a journal.")
+
+    journal = create_journal_with_starter_audience(
+        session,
+        journaler_person_id=person.id,
+        display_name=person.display_name,
+        journal_title=journal_title,
+    )
+    if person.is_steward and person.default_surface is None:
+        # Without this, `landingRouteFor`'s Steward-first cascade (session.ts) sends them
+        # straight back to /admin the moment they claim this journal's link — greeted as a
+        # writer (api/auth.py::claim's role fix) but landed as an administrator, the same
+        # mismatch this phase exists to remove. Only when nothing was already chosen: a
+        # Steward who picked a surface before writing anywhere keeps that choice.
+        person.default_surface = "journal"
+    session.commit()
+    logger.info("Gave person %s a journal of their own: %s", person_id, journal.id)
+    return journal
 
 
 def create_viewer(

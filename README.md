@@ -304,6 +304,7 @@ gets the usual `401`.
 | `GET` | `/api/admin/people` | Everyone, with role, journal, device count, newest link state |
 | `POST` | `/api/admin/people/journaler` | Create a Journaler + their journal + a "Family" audience, and issue a claim link |
 | `POST` | `/api/admin/people/viewer` | Create a Viewer with a grant and audience membership, and issue an invite link |
+| `POST` | `/api/admin/people/{id}/journal` | Give somebody who already exists a journal of their own (`409` if they already write one), and issue a claim link |
 | `GET` | `/api/admin/people/{id}/links` | Link history — state only, **never** a token or URL |
 | `POST` | `/api/admin/people/{id}/links` | Re-issue a link (invalidates prior unused ones) |
 | `GET` | `/api/admin/people/{id}/devices` | Devices, including revoked ones |

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInAsNewJournaler } from './journaler';
-import { uniqueName } from './steward';
+import { claimAsJournaler, signInAsNewJournaler } from './journaler';
+import { signInAsSteward, uniqueName } from './steward';
 
 /**
  * A second Steward, created only for this file, who also writes a journal.
@@ -117,4 +117,50 @@ test('a Journaler with no grants still cannot reach /feed', async ({ browser, pa
 	} finally {
 		await journaler.dispose();
 	}
+});
+
+/**
+ * A second bare Steward, created only for this file, with no journal.
+ *
+ * The `/journal`-less twin of `makeStewardWithJournal` above, via `/api/dev/steward`: giving
+ * *this* file's own isolated Steward a journal through the admin UI is exactly what the two
+ * tests below need to exercise, and doing that to the shared bootstrapped Steward would break
+ * every other spec's "Sam owns no journal" assumption the same way `makeStewardWithJournal`'s
+ * own comment already explains.
+ */
+async function makeBareSteward(page: Page): Promise<{ name: string; personId: string }> {
+	const name = uniqueName('StewardBare');
+	const response = await page.request.post('/api/dev/steward', {
+		data: { display_name: name, password: 'correct-horse-battery' }
+	});
+	expect(response.ok(), 'the dev seed route must be enabled for the e2e webServer').toBe(true);
+	const body = (await response.json()) as { person_id: string };
+	return { name, personId: body.person_id };
+}
+
+test('a Steward gives themself a journal and claims it', async ({ page, browser }) => {
+	const { name, personId } = await makeBareSteward(page);
+	await signInAsSteward(page);
+
+	await page.goto(`/admin/people/${personId}`);
+	await page.getByTestId('person-give-journal').click();
+	const claimUrl = await page.getByTestId('link-url').inputValue();
+	expect(claimUrl).toContain('/join#');
+
+	// A fresh context, exactly like the elder's phone: the greeting must read as a Journaler's
+	// now that the claim link's own journal exists — the concrete fix this phase makes.
+	const elder = await claimAsJournaler(browser, claimUrl, name);
+	await elder.dispose();
+});
+
+test('the button disappears once they write one', async ({ page }) => {
+	const { personId } = await makeBareSteward(page);
+	await signInAsSteward(page);
+
+	await page.goto(`/admin/people/${personId}`);
+	await page.getByTestId('person-give-journal').click();
+	await expect(page.getByTestId('link-url')).toBeVisible();
+
+	await page.goto(`/admin/people/${personId}`);
+	await expect(page.getByTestId('person-give-journal')).toHaveCount(0);
 });

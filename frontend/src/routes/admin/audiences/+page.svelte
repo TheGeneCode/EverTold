@@ -225,7 +225,9 @@
 							disabled={busy !== ''}
 							data-testid="audience-delete-yes"
 						>
-							{busy === `delete:${audience.id}` ? strings.audiences.deleting : strings.audiences.delete}
+							{busy === `delete:${audience.id}`
+								? strings.audiences.deleting
+								: strings.audiences.delete}
 						</button>
 					{/if}
 				</article>

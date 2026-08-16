@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from evertold import db
 from evertold.config import get_settings
-from evertold.models import Entry, Person
+from evertold.models import Entry, Journal, Person
 
 
 def _enable_dev_seed_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -242,6 +242,52 @@ def test_bulk_entries_route_rejects_a_missing_journal_id(
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert any("journal_id" in error["loc"] for error in detail)
+
+
+def test_steward_route_is_absent_by_default(client: TestClient) -> None:
+    response = client.post("/api/dev/steward", json={"display_name": "Extra", "password": "x"})
+
+    assert response.status_code == 404
+
+
+def test_steward_route_creates_a_bare_second_steward_with_no_journal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The `/journal`-less twin of `/steward-with-journal`, so `multi-role.spec.ts` can
+    exercise `POST /admin/people/{id}/journal`'s UI path against an isolated Steward the
+    shared bootstrapped Steward (which every other spec assumes owns no journal) never
+    touches."""
+    _enable_dev_seed_api(monkeypatch, tmp_path)
+
+    with _app_client() as test_client:
+        with db.session_scope() as session:
+            make_steward(session, name="Original Steward")
+
+        response = test_client.post(
+            "/api/dev/steward",
+            json={"display_name": "Second Steward", "password": "correct-horse-battery"},
+        )
+
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert set(body) == {"person_id"}
+
+        with db.session_scope() as session:
+            steward_count = session.scalar(
+                sa.select(sa.func.count()).select_from(Person).where(Person.is_steward.is_(True))
+            )
+            journal_count = session.scalar(sa.select(sa.func.count()).select_from(Journal))
+        assert steward_count == 2
+        assert journal_count == 0
+
+        login = test_client.post(
+            "/api/auth/login",
+            json={"display_name": "Second Steward", "password": "correct-horse-battery"},
+        )
+        assert login.status_code == 200, login.text
+        me = login.json()
+        assert me["id"] == body["person_id"]
+        assert me["is_steward"] is True
 
 
 def test_steward_with_journal_route_is_absent_by_default(client: TestClient) -> None:

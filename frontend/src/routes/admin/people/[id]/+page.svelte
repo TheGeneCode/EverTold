@@ -10,6 +10,7 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import {
+		giveJournal,
 		grantJournal,
 		issueLink,
 		listDevices,
@@ -45,6 +46,7 @@
 	let fresh = $state<IssuedLink | null>(null);
 	let qr = $state<string | null>(null);
 	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
+	let makingJournal = $state(false);
 	let working = $state(false);
 	let revoking = $state('');
 	let sendingEmail = $state(false);
@@ -92,6 +94,10 @@
 		person !== null && person.journals.length + (person.is_steward ? 1 : 0) > 1
 	);
 
+	const writesAJournal = $derived(
+		person?.journals.some((entry) => entry.relation === 'writes') ?? false
+	);
+
 	async function chooseSurface(surface: 'admin' | 'journal' | 'feed' | null) {
 		error = '';
 		try {
@@ -137,6 +143,26 @@
 		qrUrl(link.url)
 			.then((dataUri) => (qr = dataUri))
 			.catch(() => (qr = null));
+	}
+
+	/**
+	 * The new journal comes with a fresh claim link, and this page is already the screen that
+	 * shows a one-time link — so it is shown in place rather than round-tripped through
+	 * `holdIssued`, which exists for the *other* screen navigating here.
+	 */
+	async function makeJournal() {
+		makingJournal = true;
+		error = '';
+		try {
+			const result = await giveJournal(personId);
+			person = result.person;
+			showIssued(result.link);
+			await refresh();
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			makingJournal = false;
+		}
 	}
 
 	async function makeLink() {
@@ -252,6 +278,21 @@
 				</a>
 			{/if}
 		</header>
+	{/if}
+
+	{#if person && !writesAJournal}
+		<section class="flex flex-col gap-4">
+			<h2 class="text-xl font-semibold">{strings.admin.giveJournalHeading}</h2>
+			<p class="text-neutral-700">{strings.admin.giveJournalExplain(person.display_name)}</p>
+			<button
+				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 text-lg disabled:opacity-60"
+				onclick={makeJournal}
+				disabled={makingJournal}
+				data-testid="person-give-journal"
+			>
+				{makingJournal ? strings.admin.giveJournalWorking : strings.admin.giveJournal}
+			</button>
+		</section>
 	{/if}
 
 	{#if person && multiRole}

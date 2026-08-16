@@ -105,6 +105,19 @@ export function listPersonGrants(personId: string, fetchFn?: typeof fetch): Prom
 }
 
 /**
+ * Give somebody who already exists a journal of their own — the Steward who also writes.
+ *
+ * Returns the same `NewPerson` shape the two create flows return, one-time link included, so
+ * the caller can hand it to `holdIssued` exactly as `routes/admin/+page.svelte` does.
+ */
+export function giveJournal(personId: string, journalTitle?: string): Promise<NewPerson> {
+	return request<NewPerson>(`/admin/people/${personId}/journal`, {
+		method: 'POST',
+		body: journalTitle ? { journal_title: journalTitle } : {}
+	});
+}
+
+/**
  * Give an existing person read access to one more journal.
  *
  * `audience_ids` is deliberately omitted: the server defaults them into the journal's

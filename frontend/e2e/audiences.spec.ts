@@ -185,7 +185,7 @@ test('deleting the standing default group is refused and keeps the confirm step 
 	await familyGroup.getByTestId('audience-delete-yes').click();
 
 	await expect(page.getByTestId('audience-error')).toHaveText(
-		"This group is the standing default — choose a different one first."
+		'This group is the standing default — choose a different one first.'
 	);
 	// The confirm step must stay armed after a failed delete, not silently reset — otherwise a
 	// Steward who reads the error has to re-arm the confirm from scratch to retry or reconsider.

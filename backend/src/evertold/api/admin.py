@@ -32,6 +32,7 @@ from evertold.api.schemas import (
     EmailStatusOut,
     FanoutComposeIn,
     FanoutComposeOut,
+    GiveJournalIn,
     GrantCreateIn,
     IssuedLinkOut,
     JournalOut,
@@ -259,6 +260,27 @@ def create_viewer(payload: NewViewerIn, current: StewardDep, db: DbDep) -> NewPe
             "audience_ids": list(payload.audience_ids),
         },
     )
+    return NewPersonOut(person=_admin_person_out(db, person), link=_issued_link_out(issued))
+
+
+@router.post("/people/{person_id}/journal", status_code=status.HTTP_201_CREATED)
+def give_person_journal(
+    person_id: str, payload: GiveJournalIn, current: StewardDep, db: DbDep
+) -> NewPersonOut:
+    """Give somebody who already exists a journal of their own.
+
+    `POST /people/journaler` always makes a **new** `Person`, so there was no way to create a
+    journal *for* the Steward — `FUTURE-IDEAS.md` item 1's first scenario, and the reason a
+    Steward who wanted to write had to be invented twice as two people.
+
+    Issues a fresh **claim** link along with it, like `create_journaler` does: a journal
+    nobody has a link to is a journal nobody can open, and re-issuing later is the same
+    action anyway.
+    """
+    person = service.get_person(db, person_id)
+    service.give_journal(db, person_id=person.id, journal_title=payload.journal_title)
+    issued = issue_link(db, person=person, purpose=LinkPurpose.claim, created_by=current.person)
+    logger.info("Steward %s gave person %s a journal", current.person.id, person_id)
     return NewPersonOut(person=_admin_person_out(db, person), link=_issued_link_out(issued))
 
 

@@ -1,5 +1,32 @@
 # Plan: One Person, More Than One Role — Phase 4: Say what is true
 
+## Notes for future plans (from phase 3)
+
+- `people/service.py::give_journal` (the `POST /admin/people/{id}/journal` handler) now sets a
+  **bare Steward's** `default_surface` to `"journal"` the moment they gain their first journal,
+  but only when nothing was already chosen (`person.default_surface is None`). Without it,
+  `landingRouteFor`'s Steward-first cascade (`session.ts`) sent a newly-self-journaled Steward
+  straight to `/admin` right after their claim greeted them as a journaler — the mismatch this
+  phase's own claim-role fix (`api/auth.py::claim`) would otherwise have introduced. If phase 4
+  changes how/when `default_surface` gets read or defaulted, keep this write path in mind — a
+  Steward on `/admin/people/[id]` can already see and override it via the existing surface
+  radio group (`multiRole` section).
+- The person page (`frontend/src/routes/admin/people/[id]/+page.svelte`) gained a new section —
+  `{#if person && !writesAJournal}` ("A journal of their own", `data-testid="person-give-journal"`)
+  — placed **above** the `multiRole` surface section, which sits above the grants section. Phase
+  4's prompts/facts-link and Admin-link changes touch this same file; check the section ordering
+  still reads top-to-bottom sensibly once a Steward-who-writes also gets prompts/facts links in
+  the header.
+- A new dev-seed route exists for e2e tests: `POST /dev/steward` (`EVERTOLD_DEV_SEED_API`-gated)
+  creates a **bare** second Steward with no journal — the `/journal`-less twin of the pre-existing
+  `/dev/steward-with-journal`. Useful if phase 4's e2e specs need an isolated multi-role Steward
+  that starts from zero rather than already-journaled.
+- `people/service.py`'s journal+starter-audience helper is `create_journal_with_starter_audience`
+  (no leading underscore, dropped in phase 3) — shared by `create_journaler`,
+  `create_steward_with_journal`, and `give_journal`. Phase 3 deliberately did *not* re-extract a
+  differently-shaped `create_journal_for(session, person, ...)` despite an earlier plan draft
+  naming one; this is the one journal-creation path.
+
 ## Phase Context
 
 Phase 4 of 4. Phases 1–3 shipped the honest backend shape (`roles`, `journals`), fixed routing

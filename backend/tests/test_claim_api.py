@@ -296,3 +296,75 @@ def test_claim_of_a_stewards_own_link_reports_steward_not_journaler(
     me = client.get(_ME).json()
     assert me["id"] == steward.id
     assert me["is_steward"] is True
+
+
+def test_claim_greets_a_steward_who_writes_as_a_journaler(
+    client: TestClient, app_db: Session
+) -> None:
+    """A `claim` link exists because somebody is about to write — a Steward who also writes
+    must not be greeted as an administrator on the first screen they ever see."""
+    steward = make_person(app_db, name="Sam", steward=True)
+    make_journal(app_db, steward, title="Sam's journal")
+    _, raw = make_link(app_db, steward, purpose=LinkPurpose.claim, created_by=steward)
+
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    assert response.json()["role"] == "journaler"
+
+
+def test_claim_greets_a_bare_steward_as_a_steward(client: TestClient, app_db: Session) -> None:
+    """A claim link with no journal behind it is the Steward's own device link."""
+    steward = make_person(app_db, name="Sam", steward=True)
+    _, raw = make_link(app_db, steward, purpose=LinkPurpose.claim, created_by=steward)
+
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    assert response.json()["role"] == "steward"
+
+
+def test_claim_greets_an_ordinary_journaler_unchanged(
+    client: TestClient, app_db: Session
+) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    grandma = make_person(app_db, name="Grandma")
+    make_journal(app_db, grandma)
+    _, raw = make_link(app_db, grandma, purpose=LinkPurpose.claim)
+
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    assert response.json()["role"] == "journaler"
+
+
+def test_claim_greets_an_invite_as_a_viewer(client: TestClient, app_db: Session) -> None:
+    """Being a Steward must not hijack an invite's greeting."""
+    steward = make_person(app_db, name="Sam", steward=True)
+    grandma = make_person(app_db, name="Grandma")
+    journal = make_journal(app_db, grandma, title="Grandma's journal")
+    audience = make_audience(app_db, journal, [], name="Family")
+    _, raw = make_link(
+        app_db,
+        steward,
+        purpose=LinkPurpose.invite,
+        grant_payload={"journal_id": journal.id, "audience_ids": [audience.id]},
+    )
+
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    assert response.json()["role"] == "viewer"
+
+
+def test_claim_journal_title_for_a_steward_who_writes(
+    client: TestClient, app_db: Session
+) -> None:
+    steward = make_person(app_db, name="Sam", steward=True)
+    make_journal(app_db, steward, title="Sam's journal")
+    _, raw = make_link(app_db, steward, purpose=LinkPurpose.claim, created_by=steward)
+
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    assert response.json()["journal_title"] == "Sam's journal"

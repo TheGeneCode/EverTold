@@ -30,6 +30,7 @@ from evertold.middleware.body_limit import BodyLimitMiddleware
 from evertold.middleware.security_headers import SecurityHeadersMiddleware
 from evertold.models import utcnow
 from evertold.people.service import (
+    AlreadyWritesError,
     DefaultAudienceInUseError,
     InvalidAudienceError,
     LastStewardError,
@@ -49,6 +50,7 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 # sync push path can reuse it without importing HTTP; the mapping lives here instead.
 # Fallback copy is plain-language per the elder-first error rule (docs/UX-PRINCIPLES.md).
 _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
+    (AlreadyWritesError, 409, "They already have a journal."),
     (ArchiveError, 400, "We couldn't read that file."),
     (ImportPlanError, 400, "We couldn't work out what that import would change."),
     (ImportApplyError, 409, "We couldn't finish that import."),

@@ -84,6 +84,27 @@ class BulkEntriesIn(BaseModel):
     count: int = Field(ge=1, le=1000)
 
 
+class StewardIn(BaseModel):
+    display_name: str
+    password: str
+
+
+@seed_router.post("/steward", status_code=201)
+def create_steward(db: DbDep, payload: StewardIn) -> dict[str, str]:
+    """Create a second bare Steward, with no journal, for the e2e suite only.
+
+    Mounted ONLY when EVERTOLD_DEV_SEED_API=1. The `/journal`-less twin of
+    `/steward-with-journal` below — exists so `multi-role.spec.ts` can exercise
+    `POST /admin/people/{id}/journal`'s UI path against an isolated Steward the rest of the
+    suite never touches, for the same reason that route exists rather than reusing the shared
+    bootstrapped Steward.
+    """
+    person = service.create_steward(
+        db, display_name=payload.display_name, password=payload.password
+    )
+    return {"person_id": person.id}
+
+
 class StewardWithJournalIn(BaseModel):
     display_name: str
     password: str

@@ -262,7 +262,9 @@ describe('strings copy audit', () => {
 	// string may promise a deletion date the backend never honours.
 	it('no trash string promises a numbered-day deletion the backend never runs', () => {
 		const leaves = walkStrings(strings);
-		const offenders = leaves.filter((leaf) => /\d+[- ]days?\b[^.]*delet|delet[^.]*\d+[- ]days?/i.test(leaf.value));
+		const offenders = leaves.filter((leaf) =>
+			/\d+[- ]days?\b[^.]*delet|delet[^.]*\d+[- ]days?/i.test(leaf.value)
+		);
 
 		expect(offenders, offenders.map((o) => `${o.path}: "${o.value}"`).join('\n')).toEqual([]);
 	});

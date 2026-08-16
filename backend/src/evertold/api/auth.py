@@ -295,12 +295,19 @@ def claim(
         journaler = db.get(Person, journal.journaler_person_id)
         journaler_name = journaler.display_name if journaler is not None else None
 
-    if person.is_steward:
-        role = "steward"
-    elif is_journaler:
-        role = "journaler"
-    else:
+    # Derived from what the *link* is for, not from what the person is. A `claim` link exists
+    # because somebody is about to write, and returning "steward" for a Steward who also
+    # writes greeted them as an administrator on the first screen they ever saw — the concrete
+    # symptom `FUTURE-IDEAS.md` item 1 names.
+    #
+    # The one case where being a Steward still decides it is a claim link with no journal
+    # behind it: that is the Steward's own device link, and there is nothing to write.
+    if not is_journaler:
         role = "viewer"
+    elif journal is None and person.is_steward:
+        role = "steward"
+    else:
+        role = "journaler"
 
     return ClaimOut(
         role=role,
