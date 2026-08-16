@@ -152,11 +152,25 @@
 				<!-- Only for a Journaler who also reads: for a pure Viewer there is no own journal to
 				 go back to, and a link to one would be a promise the app cannot keep. -->
 				<a
-					class="flex min-h-touch items-center underline"
+					class="flex min-h-touch items-center gap-2 rounded-xl border border-neutral-400 px-4"
 					href={resolve('/home')}
 					data-testid="viewer-back-to-own"
 				>
-					{strings.journal.backToJournal}
+					<svg
+						width="20"
+						height="20"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M12 19 5 12l7-7" />
+						<path d="M5 12h14" />
+					</svg>
+					{strings.viewer.backToOwn}
 				</a>
 			{/if}
 			<NotificationBell />

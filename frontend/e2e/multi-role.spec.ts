@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { claimAsJournaler, signInAsNewJournaler } from './journaler';
-import { signInAsSteward, uniqueName } from './steward';
+import { createJournaler, createViewerLink, signInAsSteward, uniqueName } from './steward';
 
 /**
  * A second Steward, created only for this file, who also writes a journal.
@@ -163,4 +163,67 @@ test('the button disappears once they write one', async ({ page }) => {
 
 	await page.goto(`/admin/people/${personId}`);
 	await expect(page.getByTestId('person-give-journal')).toHaveCount(0);
+});
+
+test('a Steward who writes is labelled as both', async ({ page }) => {
+	const { name, personId } = await makeStewardWithJournal(page);
+	await signInAsSteward(page);
+
+	await page.goto('/admin');
+	const row = page.getByTestId('admin-person-row').filter({ hasText: name });
+	await expect(row).toContainText('Writes their journal');
+	await expect(row).toContainText('Helper');
+
+	await page.goto(`/admin/people/${personId}`);
+	const relationships = page.getByTestId('person-relationships');
+	await expect(relationships).toContainText('Writes their own journal');
+	await expect(relationships).toContainText('Looks after the family');
+});
+
+test('their journal can be granted to somebody else', async ({ page }) => {
+	const stewardWriter = await makeStewardWithJournal(page);
+	await signInAsSteward(page);
+
+	// A plain Journaler + Viewer, just to have a person to grant the Steward's journal to.
+	const journalerName = uniqueName('MultiRoleJournaler');
+	await page.goto('/admin');
+	await createJournaler(page, journalerName);
+
+	await page.goto('/admin');
+	await createViewerLink(page, uniqueName('MultiRoleViewer'), journalerName);
+	await expect(page).toHaveURL(/\/admin\/people\/.+$/);
+	const viewerPageUrl = page.url();
+
+	// The regression this phase closes: a Steward-who-writes' journal used to be invisible in
+	// every other person's grant picker.
+	await page.goto(viewerPageUrl);
+	await page.getByTestId('grant-add').click();
+	await page.getByTestId('grant-journal').selectOption({ label: stewardWriter.name });
+	await page.getByTestId('grant-submit').click();
+
+	await expect(page.getByTestId('grant-row').filter({ hasText: stewardWriter.name })).toBeVisible();
+});
+
+test('the Journaler shell links back to admin', async ({ page }) => {
+	const { name, password, personId } = await makeStewardWithJournal(page);
+	await signInAs(page, name, password);
+
+	await page.goto(`/admin/people/${personId}`);
+	await chooseSurface(page, personId, 'surface-journal');
+
+	await page.getByTestId('admin-sign-out').click();
+	await signInAs(page, name, password);
+	await expect(page).toHaveURL(/\/home$/);
+
+	// `login/+page.svelte` navigates here client-side and never repopulates the cached
+	// `CachedAuth` in Dexie (only the boot layout's `identity()` does, on a full page load) —
+	// the same "no live-query reactivity, force a fresh page.goto" pattern already documented
+	// in `docs/plan-notes.md` for mirror-backed content. `isSteward` reads that cache, so a
+	// reload is required before the link can appear.
+	await page.reload();
+
+	await page.getByTestId('journaler-back-to-admin').click();
+
+	await expect(page).toHaveURL(/\/admin$/);
+	await expect(page.getByTestId('admin-people')).toBeVisible();
 });

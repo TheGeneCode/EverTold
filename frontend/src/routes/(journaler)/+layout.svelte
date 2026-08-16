@@ -42,6 +42,9 @@
 	 * disappears between visits (§10). A pure Journaler's four-tab bar is untouched.
 	 */
 	let hasGrants = $state(false);
+	/** Whether this writer also looks after the family. A property of the *person*, not of
+	 *  the screen, so the link never appears or disappears between visits (§10). */
+	let isSteward = $state(false);
 
 	onMount(() => {
 		// Apply the stored text size before first paint of any journaler screen, so an elder who
@@ -49,7 +52,10 @@
 		applyTextSize(readTextSize(), document.documentElement);
 		// The cached session, not a request: the tab bar is the elder's whole map of the app (§2)
 		// and it must be complete on an offline boot, not one tab short until the network answers.
-		void readAuth(db).then((auth) => (hasGrants = auth?.has_grants ?? false));
+		void readAuth(db).then((auth) => {
+			hasGrants = auth?.has_grants ?? false;
+			isSteward = auth?.is_steward ?? false;
+		});
 		fetchHelpContact()
 			.then((contact) => (help = contact))
 			.catch(() => {
@@ -82,6 +88,20 @@
 		 conditional fifth (Family); a sixth would put five-and-a-bit tabs on a 375px screen and
 		 would reflow the moment a grant appears, which §8 budgets against and §10 forbids. The
 		 writer's own doorway to search is this button and the field on My Journal. -->
+		{#if isSteward}
+			<!-- Only for a Steward who also writes: phase 2 let them into this shell, and §7 says
+				 a screen must never be a dead end. The header, not a sixth tab — the bar already
+				 carries four and a conditional fifth, and a sixth reflows at 200% font scale
+				 (docs/UX-AUDIT.md finding #2). The Viewer shell's `viewer-back-to-own` is the
+				 mirror image of this. -->
+			<a
+				class="flex min-h-touch items-center rounded-xl border border-neutral-400 px-4"
+				href={resolve('/admin')}
+				data-testid="journaler-back-to-admin"
+			>
+				{strings.journaler.backToAdmin}
+			</a>
+		{/if}
 		<a
 			class="flex min-h-touch items-center rounded-xl border border-neutral-400 px-4"
 			href={resolve('/find')}

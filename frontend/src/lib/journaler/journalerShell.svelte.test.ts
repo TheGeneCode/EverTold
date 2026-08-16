@@ -46,12 +46,12 @@ vi.mock('$lib/api/journals', () => ({
 
 const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
 
-async function seedJournaler(hasGrants: boolean): Promise<void> {
+async function seedJournaler(hasGrants: boolean, isSteward = false): Promise<void> {
 	await rememberAuth(db, {
 		status: { setup_complete: true, signed_in: true },
 		person_id: 'mary',
 		journal_id: 'j-mary',
-		is_steward: false,
+		is_steward: isSteward,
 		display_name: 'Mary',
 		has_grants: hasGrants,
 		default_surface: null
@@ -110,6 +110,34 @@ describe('the journaler tab bar', () => {
 		expect(screen.getByTestId('tab-questions')).toBeInTheDocument();
 		expect(screen.getByTestId('tab-journal')).toBeInTheDocument();
 		expect(screen.queryByTestId('tab-search')).toBeNull();
+	});
+});
+
+describe('the admin link for a Steward who writes', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
+		await db.entries.clear();
+		await db.meta.clear();
+	});
+
+	it('shows the admin link for a Steward', async () => {
+		await seedJournaler(false, true);
+
+		mount(JournalerLayout, { props: { children } });
+
+		const link = await screen.findByTestId('journaler-back-to-admin');
+		expect(link).toHaveAttribute('href', '/admin');
+		expect(link).toHaveTextContent(strings.journaler.backToAdmin);
+	});
+
+	it("hides it for an ordinary writer — a pure Journaler's header is untouched", async () => {
+		await seedJournaler(false, false);
+
+		mount(JournalerLayout, { props: { children } });
+
+		await screen.findByTestId('tab-home');
+		expect(screen.queryByTestId('journaler-back-to-admin')).toBeNull();
 	});
 });
 

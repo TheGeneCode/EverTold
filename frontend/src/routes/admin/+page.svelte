@@ -10,7 +10,7 @@
 		type AdminPerson
 	} from '$lib/api/admin';
 	import { holdIssued } from '$lib/admin/issued.svelte';
-	import { personLinkSummary, roleLabel, sortPeople } from '$lib/admin/people';
+	import { personLinkSummary, roleLabel, sortPeople, writtenJournalId } from '$lib/admin/people';
 	import { strings } from '$lib/strings';
 
 	let people = $state<AdminPerson[] | null>(null);
@@ -22,7 +22,9 @@
 	let viewerJournalId = $state('');
 
 	const journalers = $derived(
-		(people ?? []).filter((person) => person.role === 'journaler' && person.journal_id)
+		(people ?? [])
+			.map((person) => ({ person, journal_id: writtenJournalId(person) }))
+			.filter((row) => row.journal_id !== null)
 	);
 
 	$effect(() => {
@@ -112,11 +114,13 @@
 						</span>
 					</a>
 					<!-- Outside the row's own link — nesting an anchor inside it would be invalid
-						 markup. Only a journaler has a journal of their own to export. -->
-					{#if person.role === 'journaler' && person.journal_id}
+						 markup. Only somebody who writes a journal of their own has one to export. -->
+					{#if writtenJournalId(person)}
 						<a
 							class="flex min-h-touch items-center px-4 underline"
-							href={resolve('/admin/journals/[id]/export', { id: person.journal_id })}
+							href={resolve('/admin/journals/[id]/export', {
+								id: writtenJournalId(person) as string
+							})}
 							data-testid="admin-person-export-link"
 						>
 							{strings.exportArchive.action}
@@ -135,8 +139,21 @@
 		>
 			<span
 				class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
-				aria-hidden="true">+</span
+				aria-hidden="true"
 			>
+				<svg
+					width="16"
+					height="16"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.5"
+					stroke-linecap="round"
+				>
+					<path d="M12 5v14" />
+					<path d="M5 12h14" />
+				</svg>
+			</span>
 			{strings.admin.addJournaler}
 		</summary>
 		<form class="mt-4 flex flex-col gap-4" onsubmit={addJournaler}>
@@ -168,8 +185,21 @@
 		>
 			<span
 				class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
-				aria-hidden="true">+</span
+				aria-hidden="true"
 			>
+				<svg
+					width="16"
+					height="16"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.5"
+					stroke-linecap="round"
+				>
+					<path d="M12 5v14" />
+					<path d="M5 12h14" />
+				</svg>
+			</span>
 			{strings.admin.addViewer}
 		</summary>
 		<form class="mt-4 flex flex-col gap-4" onsubmit={addViewer}>
@@ -191,8 +221,8 @@
 					data-testid="admin-viewer-journal"
 					required
 				>
-					{#each journalers as person (person.id)}
-						<option value={person.journal_id}>{person.display_name}</option>
+					{#each journalers as row (row.person.id)}
+						<option value={row.journal_id}>{row.person.display_name}</option>
 					{/each}
 				</select>
 			</label>

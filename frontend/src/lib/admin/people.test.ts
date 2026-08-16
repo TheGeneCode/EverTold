@@ -4,19 +4,26 @@ import {
 	lastSeenLabel,
 	linkStatusLabel,
 	personLinkSummary,
+	readJournals,
 	roleLabel,
-	sortPeople
+	sortPeople,
+	writtenJournalId
 } from '$lib/admin/people';
-import type { AdminDevice, AdminLink, AdminPerson } from '$lib/api/admin';
+import type { AdminPerson, AdminDevice, AdminLink, PersonJournal } from '$lib/api/admin';
 import { strings } from '$lib/strings';
 
 function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
+	// `roles` defaults from the (possibly overridden) `role`, so every existing single-role
+	// fixture keeps working without having to name both — only a genuinely multi-role fixture
+	// needs to pass `roles` explicitly.
+	const role = overrides.role ?? 'journaler';
 	return {
 		id: 'p1',
 		display_name: 'Grandma',
 		is_steward: false,
 		email: null,
-		role: 'journaler',
+		roles: [role],
+		role,
 		journal_id: 'j1',
 		device_count: 0,
 		latest_link_state: null,
@@ -25,6 +32,16 @@ function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 		answered: true,
 		journals: [],
 		default_surface: null,
+		...overrides
+	};
+}
+
+function journal(overrides: Partial<PersonJournal> = {}): PersonJournal {
+	return {
+		journal_id: 'j1',
+		journal_title: "Grandma's journal",
+		journaler_display_name: 'Grandma',
+		relation: 'writes',
 		...overrides
 	};
 }
@@ -68,8 +85,10 @@ describe('roleLabel', () => {
 		);
 	});
 
-	it('prefers the steward label even when the role field disagrees', () => {
-		expect(roleLabel(person({ is_steward: true, role: 'journaler' }))).toBe(
+	it('prefers `roles` over the singular `role` field when they disagree', () => {
+		// `roles` is the honest list; `role` is only the historical primary-role fallback for a
+		// response that predates it. A response carrying both must trust `roles`.
+		expect(roleLabel(person({ role: 'journaler', roles: ['steward'] }))).toBe(
 			strings.admin.roleSteward
 		);
 	});
@@ -80,6 +99,67 @@ describe('roleLabel', () => {
 		const garbage = person({ role: 'ghost' as AdminPerson['role'], is_steward: false });
 
 		expect(roleLabel(garbage)).toBe(strings.admin.roleViewer);
+	});
+
+	it('names one role unchanged', () => {
+		expect(roleLabel(person({ roles: ['journaler'] }))).toBe(strings.admin.roleJournaler);
+	});
+
+	it('names both roles for a Steward who writes', () => {
+		expect(roleLabel(person({ roles: ['journaler', 'steward'] }))).toBe(
+			strings.admin.roleJoin([strings.admin.roleJournaler, strings.admin.roleSteward])
+		);
+	});
+
+	it('names both for a Journaler who reads', () => {
+		expect(roleLabel(person({ roles: ['journaler', 'viewer'] }))).toBe(
+			strings.admin.roleJoin([strings.admin.roleJournaler, strings.admin.roleViewer])
+		);
+	});
+
+	it('falls back to the singular role when `roles` is empty', () => {
+		expect(roleLabel(person({ roles: [], role: 'viewer' }))).toBe(strings.admin.roleViewer);
+	});
+
+	it('falls back to the singular role when `roles` is missing entirely, not just empty', () => {
+		// The wire type says `roles` is always present, but a row cached in IndexedDB before
+		// this phase shipped — or a test fixture built by hand — can still hand this function
+		// `undefined`. `person.roles?.length` must treat that the same as `[]`, not throw on
+		// `.length` of undefined.
+		const stale = person({ role: 'journaler' });
+		delete (stale as { roles?: unknown }).roles;
+
+		expect(roleLabel(stale)).toBe(strings.admin.roleJournaler);
+	});
+
+	it('names all three roles at once, joined in order', () => {
+		expect(roleLabel(person({ roles: ['journaler', 'viewer', 'steward'] }))).toBe(
+			strings.admin.roleJoin([
+				strings.admin.roleJournaler,
+				strings.admin.roleViewer,
+				strings.admin.roleSteward
+			])
+		);
+	});
+
+	it('repeats the label for a duplicate role rather than de-duplicating (documents current behaviour)', () => {
+		// Nothing in `roleLabel` de-dupes `roles` before mapping it to labels — the server never
+		// sends a role twice, so this pins what a malformed/hand-built list actually renders
+		// rather than asserting a de-dupe guarantee that doesn't exist.
+		expect(roleLabel(person({ roles: ['journaler', 'journaler'] }))).toBe(
+			strings.admin.roleJoin([strings.admin.roleJournaler, strings.admin.roleJournaler])
+		);
+	});
+
+	it('falls back to the viewer label for a garbage entry inside `roles`, not just inside `role`', () => {
+		// The existing "falls back to the viewer label" test above only exercises the fallback
+		// on the singular `role` field; the per-entry ternary inside the `roles.map(...)` is a
+		// separate fallback that needed its own coverage.
+		const garbageRoles = ['journaler', 'ghost'] as unknown as AdminPerson['roles'];
+
+		expect(roleLabel(person({ roles: garbageRoles }))).toBe(
+			strings.admin.roleJoin([strings.admin.roleJournaler, strings.admin.roleViewer])
+		);
 	});
 });
 
@@ -313,13 +393,31 @@ describe('sortPeople', () => {
 		expect(original.map((entry) => entry.id)).toEqual(['s', 'j']);
 	});
 
-	it('ranks by is_steward even when the role field disagrees (a journaler flagged as steward)', () => {
+	it('ranks purely on `roles`/`role`, ignoring `is_steward` directly — equal ranks keep input order', () => {
+		// `is_steward` is no longer consulted by `roleRank` at all; both of these carry
+		// `roles: ['journaler']` (the default derived from `role`), so they tie and the stable
+		// sort below just preserves the order they were passed in.
 		const sorted = sortPeople([
 			person({ id: 'j', display_name: 'Ann', role: 'journaler' }),
 			person({ id: 's', display_name: 'Zed', is_steward: true, role: 'journaler' })
 		]);
 
 		expect(sorted.map((entry) => entry.id)).toEqual(['j', 's']);
+	});
+
+	it('puts a Steward who writes with the writers', () => {
+		const stewardWriter = person({
+			id: 's',
+			display_name: 'Sam',
+			is_steward: true,
+			roles: ['journaler', 'steward']
+		});
+		const viewer = person({ id: 'v', display_name: 'Ray', role: 'viewer' });
+		const bareSteward = person({ id: 'b', display_name: 'Bea', is_steward: true, role: 'steward' });
+
+		const sorted = sortPeople([bareSteward, viewer, stewardWriter]);
+
+		expect(sorted.map((entry) => entry.id)).toEqual(['s', 'v', 'b']);
 	});
 
 	it('preserves the original relative order for duplicate display names (stable sort)', () => {
@@ -340,5 +438,100 @@ describe('sortPeople', () => {
 		]);
 
 		expect(sorted.map((entry) => entry.id)).toEqual(['a', 'z']);
+	});
+
+	it('ranks on the singular `role` when `roles` is empty, same fallback `roleLabel` uses', () => {
+		// `roleRank` reads `person.roles?.[0] ?? person.role` — an empty array's `[0]` is
+		// `undefined`, which the `??` must still catch and fall through to `role`. A person with
+		// `roles: []` and `role: 'viewer'` must sort with the viewers, not crash and not sort as
+		// a journaler by accident.
+		const sorted = sortPeople([
+			person({ id: 'v', display_name: 'Ray', roles: [], role: 'viewer' }),
+			person({ id: 'j', display_name: 'Grandma', role: 'journaler' })
+		]);
+
+		expect(sorted.map((entry) => entry.id)).toEqual(['j', 'v']);
+	});
+});
+
+describe('writtenJournalId', () => {
+	it('returns the written journal', () => {
+		const both = person({
+			journals: [journal({ relation: 'writes' }), journal({ journal_id: 'j2', relation: 'reads' })]
+		});
+
+		expect(writtenJournalId(both)).toBe('j1');
+	});
+
+	it('returns null for a pure Viewer', () => {
+		const viewer = person({ journals: [journal({ relation: 'reads' })] });
+
+		expect(writtenJournalId(viewer)).toBeNull();
+	});
+
+	it('returns null for a null person', () => {
+		expect(writtenJournalId(null)).toBeNull();
+	});
+
+	it('returns null when `journals` is missing entirely, not just empty', () => {
+		// Mirrors the `roles`-missing case above: `person?.journals?.find` must tolerate a row
+		// that predates this phase (or a hand-built fixture) with no `journals` key at all.
+		const stale = person({ journals: [] });
+		delete (stale as { journals?: unknown }).journals;
+
+		expect(writtenJournalId(stale)).toBeNull();
+	});
+
+	it('returns the first writes entry when two are present, rather than throwing on the ambiguity', () => {
+		// The domain should never produce two "writes" entries for one person, but `.find` picks
+		// array order silently rather than flagging the conflict — documents that behaviour.
+		const doubled = person({
+			journals: [
+				journal({ journal_id: 'first-writes', relation: 'writes' }),
+				journal({ journal_id: 'second-writes', relation: 'writes' })
+			]
+		});
+
+		expect(writtenJournalId(doubled)).toBe('first-writes');
+	});
+});
+
+describe('readJournals', () => {
+	it('excludes the written one', () => {
+		const both = person({
+			journals: [
+				journal({ relation: 'writes' }),
+				journal({ journal_id: 'j2', journaler_display_name: 'Sibling', relation: 'reads' })
+			]
+		});
+
+		expect(readJournals(both)).toEqual([
+			journal({ journal_id: 'j2', journaler_display_name: 'Sibling', relation: 'reads' })
+		]);
+	});
+
+	it('returns an empty list for a null person', () => {
+		expect(readJournals(null)).toEqual([]);
+	});
+
+	it('returns an empty list when `journals` is missing entirely, not just empty', () => {
+		const stale = person({ journals: [] });
+		delete (stale as { journals?: unknown }).journals;
+
+		expect(readJournals(stale)).toEqual([]);
+	});
+
+	it('keeps every reads entry, including duplicate journal_ids, without de-duplicating', () => {
+		// Two grants pointing at the same journal shouldn't occur, but `readJournals` is a plain
+		// `.filter` with no de-dupe step — documents that both survive rather than one being
+		// silently dropped.
+		const duplicateReads = person({
+			journals: [
+				journal({ journal_id: 'j2', journaler_display_name: 'Sibling', relation: 'reads' }),
+				journal({ journal_id: 'j2', journaler_display_name: 'Sibling', relation: 'reads' })
+			]
+		});
+
+		expect(readJournals(duplicateReads)).toHaveLength(2);
 	});
 });

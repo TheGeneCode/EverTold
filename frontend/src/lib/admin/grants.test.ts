@@ -1,21 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { grantableJournals } from './grants';
-import type { AdminPerson, PersonGrant } from '$lib/api/admin';
+import type { AdminPerson, PersonGrant, PersonJournal } from '$lib/api/admin';
 
+/**
+ * `journals` defaults from `role`/`journal_id` when not given explicitly, so every existing
+ * "journaler with a journal_id" fixture keeps meaning what it always meant — a person who
+ * *writes* that journal — without every call site having to spell out the relation by hand.
+ * A `role: 'viewer'` fixture gets no such default: `journal_id` on a viewer was always their
+ * *invitation*, never something to derive a `writes` entry from, and that gap is exactly the
+ * bug `grantableJournals` used to have.
+ */
 function makePerson(overrides: Partial<AdminPerson> = {}): AdminPerson {
+	const role = overrides.role ?? 'journaler';
+	const journalId = overrides.journal_id === undefined ? 'journal-1' : overrides.journal_id;
+	const displayName = overrides.display_name ?? 'Alan';
+	const journals: PersonJournal[] =
+		overrides.journals ??
+		(role === 'journaler' && journalId
+			? [
+					{
+						journal_id: journalId,
+						journal_title: `${displayName}'s journal`,
+						journaler_display_name: displayName,
+						relation: 'writes'
+					}
+				]
+			: []);
 	return {
 		id: 'person-1',
-		display_name: 'Alan',
+		display_name: displayName,
 		is_steward: false,
 		email: null,
-		role: 'journaler',
-		journal_id: 'journal-1',
+		roles: [role],
+		role,
+		journal_id: journalId,
 		device_count: 0,
 		latest_link_state: null,
 		nudge: true,
 		digest: true,
 		answered: true,
-		journals: [],
+		journals,
 		default_surface: null,
 		...overrides
 	};
@@ -102,6 +126,125 @@ describe('grantableJournals', () => {
 		const result = grantableJournals([person], person, []);
 
 		expect(result).toEqual([]);
+	});
+
+	it("offers a Steward-who-writes' journal — the regression this phase closes", () => {
+		const stewardWriter = makePerson({
+			id: 's',
+			display_name: 'Sam',
+			is_steward: true,
+			role: 'steward',
+			journal_id: null,
+			journals: [
+				{
+					journal_id: 'journal-s',
+					journal_title: "Sam's journal",
+					journaler_display_name: 'Sam',
+					relation: 'writes'
+				}
+			]
+		});
+		const person = makePerson({
+			id: 'p',
+			display_name: 'Person',
+			role: 'viewer',
+			journal_id: null
+		});
+
+		const result = grantableJournals([stewardWriter], person, []);
+
+		expect(result).toEqual([{ journal_id: 'journal-s', journaler_display_name: 'Sam' }]);
+	});
+
+	it("still excludes a Viewer's invitation", () => {
+		const viewerInvitation = makePerson({
+			id: 'w',
+			display_name: 'Wendy',
+			role: 'viewer',
+			journal_id: 'journal-a'
+		});
+		const person = makePerson({
+			id: 'p',
+			display_name: 'Person',
+			role: 'viewer',
+			journal_id: null
+		});
+
+		const result = grantableJournals([viewerInvitation], person, []);
+
+		expect(result).toEqual([]);
+	});
+
+	describe('journals: [] overriding a stale legacy journal_id', () => {
+		// Risk area 2 from the phase 4 handoff: `writtenJournalId` reads `journals`, never
+		// `journal_id` directly. A candidate carrying a non-null legacy `journal_id` but an
+		// explicit empty `journals` array (the shape a partially-migrated/legacy response could
+		// send, as opposed to `makePerson`'s default which *derives* `journals` from
+		// `journal_id`) must still be excluded — `written` comes back null regardless of what
+		// `journal_id` says.
+		it('excludes a candidate with a non-null journal_id but an explicitly empty journals array', () => {
+			const staleShape = makePerson({
+				id: 'stale',
+				display_name: 'Stale',
+				role: 'journaler',
+				journal_id: 'journal-stale',
+				journals: []
+			});
+			const person = makePerson({
+				id: 'p',
+				display_name: 'Person',
+				role: 'viewer',
+				journal_id: null
+			});
+
+			const result = grantableJournals([staleShape, person], person, []);
+
+			expect(result).toEqual([]);
+		});
+
+		it('stays excluded even when the stale candidate is not the viewer themself and nothing is held', () => {
+			// Same shape as above, but proves the exclusion is `written === null`, not an
+			// accidental match against the `self`/`held` checks — neither applies here.
+			const staleShape = makePerson({
+				id: 'stale',
+				display_name: 'Stale',
+				role: 'journaler',
+				journal_id: 'journal-stale',
+				journals: []
+			});
+			const bystander = makePerson({
+				id: 'b',
+				display_name: 'Bystander',
+				role: 'viewer',
+				journal_id: null
+			});
+			const other = makePerson({ id: 'o', display_name: 'Other', journal_id: 'journal-other' });
+
+			const result = grantableJournals([staleShape, other], bystander, []);
+
+			expect(result).toEqual([{ journal_id: 'journal-other', journaler_display_name: 'Other' }]);
+		});
+	});
+
+	it('does not de-duplicate the same person appearing twice in `people` (documents current behaviour)', () => {
+		// Not a regression from this phase — `grantableJournals` has never keyed by `candidate.id`
+		// — but the handoff flagged it as worth confirming rather than assuming. A duplicate
+		// entry in `people` (e.g. a stale re-fetch racing a fresh one) produces a duplicate
+		// grantable option rather than being collapsed.
+		const journaler = makePerson({ id: 'a', display_name: 'Alan', journal_id: 'journal-a' });
+		const person = makePerson({
+			id: 'p',
+			display_name: 'Person',
+			role: 'viewer',
+			journal_id: null
+		});
+
+		const result = grantableJournals([journaler, journaler], person, []);
+
+		expect(result).toEqual([
+			{ journal_id: 'journal-a', journaler_display_name: 'Alan' },
+			{ journal_id: 'journal-a', journaler_display_name: 'Alan' }
+		]);
 	});
 
 	describe('rule combinations — a candidate hit by two exclusions at once', () => {

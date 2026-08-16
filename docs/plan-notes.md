@@ -1,5 +1,27 @@
 # Notes for future plans
 
+## From `multi-role-people-phase-04.md` (frontend migrated to `roles`/`journals`, multi-role-people is now complete)
+
+- `AdminPerson.journal_id` and `.role` are **not** gone — they're the historical primary
+  relationship, still read by `roleRank`'s fallback (`person.roles?.[0] ?? person.role`) and by
+  `admin/people/[id]/+page.svelte`'s link-purpose check (`person.role === 'viewer' ? 'invite' :
+  'claim'`). Any future phase that actually removes them needs to migrate that link-purpose
+  check too — it was deliberately left alone this phase since it's orthogonal to labelling.
+- `writtenJournalId(person)` / `readJournals(person)` (`frontend/src/lib/admin/people.ts`) are
+  now the only correct way to ask "which journal does this person write/read" — reading
+  `person.journal_id` directly is exactly the bug this phase closed (`grantableJournals` used
+  to filter on it and silently dropped a Steward-who-writes' journal from every grant picker).
+  New admin-surface code should call these helpers, never the primary fields, for that question.
+- Four `person()` test fixtures (`people.test.ts`, `grants.test.ts`, `personPage.svelte.test.ts`,
+  `audiences.test.ts`) now derive `roles: [role]` from the (possibly overridden) `role` field,
+  and `grants.test.ts`/`personPage.svelte.test.ts` additionally derive `journals` from
+  `role === 'journaler' && journal_id`. A fixture override that sets `role`/`journal_id` to a
+  *multi*-role shape (e.g. a Steward who also writes) must pass `roles`/`journals` explicitly —
+  the derivation only reconstructs the single-role case a real backend response would produce.
+- `docs/FUTURE-IDEAS.md` Tier 1 items 1 and 2 are struck (both scenarios shipped). The remaining
+  "Viewer promoted to Journaler" scenario is now its own smaller entry naming
+  `POST /admin/people/{person_id}/journal` as the mechanism already in place.
+
 ## From `journal-grants-phase-02.md` (Steward UI for grant/revoke, done — journal-grants is now complete)
 
 - Grant and revoke do not bump `Entry.rev` (by design, same as audience membership changes).

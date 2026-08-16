@@ -62,19 +62,38 @@ function issuedLink(overrides: Partial<IssuedLink> = {}): IssuedLink {
 }
 
 function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
+	const role = overrides.role ?? 'journaler';
+	const journalId = overrides.journal_id === undefined ? null : overrides.journal_id;
+	// `journals` defaults from `role`/`journal_id` when not given explicitly, so a fixture built
+	// the old way — naming only `role` and `journal_id` — still produces a person `writtenJournalId`
+	// recognises as a writer, the same way `admin/grants.test.ts`'s fixture does.
+	const displayName = overrides.display_name ?? 'Grandma';
+	const journals =
+		overrides.journals ??
+		(role === 'journaler' && journalId
+			? [
+					{
+						journal_id: journalId,
+						journal_title: `${displayName}'s journal`,
+						journaler_display_name: displayName,
+						relation: 'writes' as const
+					}
+				]
+			: []);
 	return {
 		id: 'person-1',
-		display_name: 'Grandma',
+		display_name: displayName,
 		is_steward: false,
 		email: 'grandma@example.com',
-		role: 'journaler',
-		journal_id: null,
+		roles: [role],
+		role,
+		journal_id: journalId,
 		device_count: 0,
 		latest_link_state: null,
 		nudge: true,
 		digest: true,
 		answered: true,
-		journals: [],
+		journals,
 		default_surface: null,
 		...overrides
 	};
@@ -432,10 +451,12 @@ describe('the landing surface picker', () => {
 	});
 
 	it('is hidden for an ordinary Steward with no journal of their own (the boundary at exactly 1)', async () => {
-		// `multiRole` is `journals.length + (is_steward ? 1 : 0) > 1`. The single-role test above
-		// pins the `false + 1 journal = 1` leg; this pins the `true + 0 journals = 1` leg — the
-		// far more common shape in practice, since most Stewards write nothing.
-		vi.mocked(listPeople).mockResolvedValue([person({ is_steward: true, journals: [] })]);
+		// `multiRole` is `person.roles.length > 1`. The single-role test above pins a bare
+		// Journaler; this pins a bare Steward — the far more common shape in practice, since
+		// most Stewards write nothing.
+		vi.mocked(listPeople).mockResolvedValue([
+			person({ is_steward: true, role: 'steward', journals: [] })
+		]);
 
 		mount(PersonPage);
 
@@ -444,11 +465,12 @@ describe('the landing surface picker', () => {
 	});
 
 	it('renders for a non-Steward who both writes and reads (2 journals, no Steward leg)', async () => {
-		// Pins the `false + 2 journals = 2` leg of the same boundary — multi-role without the
-		// Steward flag contributing at all, unlike every other test in this block.
+		// Pins the two-role boundary without the Steward flag contributing at all, unlike every
+		// other test in this block.
 		vi.mocked(listPeople).mockResolvedValue([
 			person({
 				is_steward: false,
+				roles: ['journaler', 'viewer'],
 				journals: [
 					{
 						journal_id: 'journal-1',
@@ -475,6 +497,7 @@ describe('the landing surface picker', () => {
 		vi.mocked(listPeople).mockResolvedValue([
 			person({
 				is_steward: true,
+				roles: ['journaler', 'steward'],
 				default_surface: 'journal',
 				journals: [
 					{
@@ -498,6 +521,7 @@ describe('the landing surface picker', () => {
 	it('PATCHes and re-renders from the response, with no full page refetch', async () => {
 		const multiRolePerson = person({
 			is_steward: true,
+			roles: ['journaler', 'steward'],
 			default_surface: null,
 			journals: [
 				{
@@ -523,5 +547,108 @@ describe('the landing surface picker', () => {
 		expect(setDefaultSurface).toHaveBeenCalledWith('person-1', 'journal');
 		expect(await screen.findByTestId<HTMLInputElement>('surface-journal')).toBeChecked();
 		expect(listPeople).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('what they do here', () => {
+	it('lists every relationship, in order', async () => {
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				is_steward: true,
+				roles: ['journaler', 'viewer', 'steward'],
+				journals: [
+					{
+						journal_id: 'journal-own',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'writes'
+					},
+					{
+						journal_id: 'journal-b',
+						journal_title: "Bea's journal",
+						journaler_display_name: 'Bea',
+						relation: 'reads'
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		const relationships = await screen.findByTestId('person-relationships');
+		const items = relationships.querySelectorAll('li');
+		expect(items).toHaveLength(3);
+		expect(items[0]).toHaveTextContent(strings.admin.writesJournal);
+		expect(items[1]).toHaveTextContent(strings.admin.readsJournal('Bea'));
+		expect(items[2]).toHaveTextContent(strings.admin.isSteward);
+	});
+
+	it('renders multiple read-journal entries in journals-array order, not alphabetised (documents current behaviour)', async () => {
+		// Risk area 4 from the phase 4 handoff: `readJournals(person)` is a plain `.filter` with
+		// no sort, and `{#each readJournals(person) as entry}` renders whatever order that
+		// returns — which is whatever order the backend's `journals` array happens to carry.
+		// This pins that "Zeta" rendering before "Alan" (an order a Steward would not expect if
+		// they assumed alphabetical) is the actual current behaviour, not an oversight in the
+		// test fixture.
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				roles: ['journaler', 'viewer'],
+				journals: [
+					{
+						journal_id: 'journal-own',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'writes'
+					},
+					{
+						journal_id: 'journal-z',
+						journal_title: "Zeta's journal",
+						journaler_display_name: 'Zeta',
+						relation: 'reads'
+					},
+					{
+						journal_id: 'journal-a',
+						journal_title: "Alan's journal",
+						journaler_display_name: 'Alan',
+						relation: 'reads'
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		const relationships = await screen.findByTestId('person-relationships');
+		const items = relationships.querySelectorAll('li');
+		expect(items).toHaveLength(3);
+		expect(items[0]).toHaveTextContent(strings.admin.writesJournal);
+		expect(items[1]).toHaveTextContent(strings.admin.readsJournal('Zeta'));
+		expect(items[2]).toHaveTextContent(strings.admin.readsJournal('Alan'));
+	});
+
+	it('shows the prompts and facts links for a Steward who writes, pointing at their own journal', async () => {
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				is_steward: true,
+				roles: ['journaler', 'steward'],
+				journals: [
+					{
+						journal_id: 'journal-own',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'writes'
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		// `$app/paths`'s `resolve` is mocked to ignore route params in this file, so the id
+		// substitution itself is an e2e concern (`journalIdFromPersonPage` already exercises the
+		// real thing) — this pins that a Steward who writes gets both links at all, which the
+		// old `person.role === 'journaler'` check denied them.
+		expect(await screen.findByTestId('person-prompts-link')).toBeInTheDocument();
+		expect(screen.getByTestId('person-facts-link')).toBeInTheDocument();
 	});
 });

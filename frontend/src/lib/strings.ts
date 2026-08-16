@@ -92,6 +92,11 @@ export const strings = {
 		roleSteward: 'Helper',
 		roleJournaler: 'Writes their journal',
 		roleViewer: 'Reads the journal',
+		roleJoin: (labels: string[]) => labels.join(' and '),
+		relationshipsHeading: 'What they do here',
+		writesJournal: 'Writes their own journal',
+		readsJournal: (journaler: string) => `Reads ${journaler}'s journal`,
+		isSteward: 'Looks after the family',
 		noPeople: 'No one yet. Add the person whose stories you want to keep.',
 		deviceCount: (count: number) => (count === 1 ? '1 device' : `${count} devices`),
 		linkHeading: 'Their link',
@@ -331,6 +336,7 @@ export const strings = {
 		mainLabel: 'Main'
 	},
 	journaler: {
+		backToAdmin: 'Look after the family',
 		tabHome: 'Home',
 		tabWrite: 'Write',
 		tabJournal: 'My Journal',
@@ -399,7 +405,10 @@ export const strings = {
 		whenYesterday: 'Yesterday',
 		// §13: says what is true rather than hiding it. Shown only when the shell could not
 		// reach the server, never as a permanent banner.
-		offlineNote: 'Showing what is saved on this device.'
+		offlineNote: 'Showing what is saved on this device.',
+		// The header's back-to-own-journal link: an arrow icon carries "back to", so the label
+		// only needs to name the destination.
+		backToOwn: 'My Journal'
 	},
 	search: {
 		title: 'Search — Evertold',

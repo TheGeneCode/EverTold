@@ -30,7 +30,13 @@
 	import { patchPersonContact, sendLinkByEmail } from '$lib/api/adminEmail';
 	import { takeIssued } from '$lib/admin/issued.svelte';
 	import { grantableJournals } from '$lib/admin/grants';
-	import { deviceStatusLabel, linkStatusLabel, roleLabel } from '$lib/admin/people';
+	import {
+		deviceStatusLabel,
+		linkStatusLabel,
+		readJournals,
+		roleLabel,
+		writtenJournalId
+	} from '$lib/admin/people';
 	import { strings } from '$lib/strings';
 
 	const personId = page.params.id ?? '';
@@ -90,13 +96,11 @@
 		{ value: 'feed' as const, label: strings.admin.surfaceFeed }
 	];
 
-	const multiRole = $derived(
-		person !== null && person.journals.length + (person.is_steward ? 1 : 0) > 1
-	);
+	const multiRole = $derived((person?.roles.length ?? 0) > 1);
 
-	const writesAJournal = $derived(
-		person?.journals.some((entry) => entry.relation === 'writes') ?? false
-	);
+	const writes = $derived(writtenJournalId(person));
+
+	const writesAJournal = $derived(writes !== null);
 
 	async function chooseSurface(surface: 'admin' | 'journal' | 'feed' | null) {
 		error = '';
@@ -259,24 +263,35 @@
 		<header class="flex flex-col gap-1">
 			<h1 class="text-2xl font-semibold" data-testid="person-name">{person.display_name}</h1>
 			<p class="text-neutral-700">{roleLabel(person)}</p>
-			<!-- Only a Journaler has a pile to curate; a Viewer's `journal_id` is the journal
-				 they were invited to *read*, which has no admin surface of its own. -->
-			{#if person.role === 'journaler' && person.journal_id}
+			<!-- Only somebody who writes has a pile to curate; a journal they were invited to
+				 *read* has no admin surface of its own. -->
+			{#if writes}
 				<a
 					class="flex min-h-touch items-center underline"
-					href={resolve('/admin/journals/[id]/prompts', { id: person.journal_id })}
+					href={resolve('/admin/journals/[id]/prompts', { id: writes })}
 					data-testid="person-prompts-link"
 				>
 					{strings.adminPrompts.navLink}
 				</a>
 				<a
 					class="flex min-h-touch items-center underline"
-					href={resolve('/admin/journals/[id]/facts', { id: person.journal_id })}
+					href={resolve('/admin/journals/[id]/facts', { id: writes })}
 					data-testid="person-facts-link"
 				>
 					{strings.facts.navLink}
 				</a>
 			{/if}
+			<ul class="flex flex-col gap-1 text-neutral-700" data-testid="person-relationships">
+				{#if writes}
+					<li>{strings.admin.writesJournal}</li>
+				{/if}
+				{#each readJournals(person) as entry (entry.journal_id)}
+					<li>{strings.admin.readsJournal(entry.journaler_display_name)}</li>
+				{/each}
+				{#if person.is_steward}
+					<li>{strings.admin.isSteward}</li>
+				{/if}
+			</ul>
 		</header>
 	{/if}
 
@@ -475,8 +490,21 @@
 			>
 				<span
 					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
-					aria-hidden="true">+</span
+					aria-hidden="true"
 				>
+					<svg
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.5"
+						stroke-linecap="round"
+					>
+						<path d="M12 5v14" />
+						<path d="M5 12h14" />
+					</svg>
+				</span>
 				{strings.admin.grantAdd}
 			</summary>
 			{#if grantable.length === 0}

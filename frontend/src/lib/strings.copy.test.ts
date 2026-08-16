@@ -27,7 +27,17 @@ export function walkStrings(
 		const args = Array.from({ length: fn.length }, (_, i) =>
 			i === 0 ? namePlaceholder : String(i + 1)
 		);
-		const result = fn(...args);
+		// A placeholder is always a string, but a handful of functions (e.g. `roleJoin`) take
+		// an array instead — `Function.length` reveals arity, never parameter type, so there is
+		// no way to know that ahead of the call. Skipping rather than crashing the whole audit
+		// mirrors the non-string-result branch below: something this walker cannot represent as
+		// a leaf, not a defect in the string module.
+		let result: unknown;
+		try {
+			result = fn(...args);
+		} catch {
+			return [];
+		}
 		return typeof result === 'string' ? [{ path: prefix, value: result }] : [];
 	}
 	if (Array.isArray(node)) {

@@ -15,7 +15,12 @@ export interface AdminPerson {
 	display_name: string;
 	is_steward: boolean;
 	email: string | null;
+	/** Every role they hold, most-defining first. A person may hold two or three. */
+	roles: ('steward' | 'journaler' | 'viewer')[];
+	/** The *primary* role, by the historical steward-first cascade. Sorts the people list;
+	 *  describe a person with `roles`. */
 	role: 'steward' | 'journaler' | 'viewer';
+	/** The journal that primary role concerns. Prefer `writtenJournalId` / `readJournals`. */
 	journal_id: string | null;
 	device_count: number;
 	latest_link_state: 'active' | 'used' | 'expired' | null;

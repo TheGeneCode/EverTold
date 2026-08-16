@@ -1,4 +1,4 @@
-import type { AdminDevice, AdminLink, AdminPerson } from '$lib/api/admin';
+import type { AdminDevice, AdminLink, AdminPerson, PersonJournal } from '$lib/api/admin';
 import { strings } from '$lib/strings';
 
 /**
@@ -24,9 +24,23 @@ export function daysSince(value: string, now: Date = new Date()): number {
 	return Math.round((startOfNow.getTime() - startOfThen.getTime()) / 86_400_000);
 }
 
+/**
+ * What this person is to the family, in as many words as it takes.
+ *
+ * A list, not a choice. `roleLabel` used to return one label from a cascade that checked
+ * `is_steward` first, so a Steward who also wrote a journal read as "Helper" on every screen
+ * and their journal was nowhere — `docs/FUTURE-IDEAS.md` item 1's most visible symptom.
+ *
+ * Falls back to the singular `role` for a response that predates `roles`, so a cached page or
+ * an older server never renders a blank.
+ */
 export function roleLabel(person: AdminPerson): string {
-	if (person.is_steward || person.role === 'steward') return strings.admin.roleSteward;
-	return person.role === 'journaler' ? strings.admin.roleJournaler : strings.admin.roleViewer;
+	const roles = person.roles?.length ? person.roles : [person.role];
+	const labels = roles.map((role) => {
+		if (role === 'steward') return strings.admin.roleSteward;
+		return role === 'journaler' ? strings.admin.roleJournaler : strings.admin.roleViewer;
+	});
+	return strings.admin.roleJoin(labels);
 }
 
 /**
@@ -77,12 +91,29 @@ export function deviceStatusLabel(device: AdminDevice, now: Date = new Date()): 
 // needs their own row least often.
 const ROLE_ORDER: Record<AdminPerson['role'], number> = { journaler: 0, viewer: 1, steward: 2 };
 
+/**
+ * Rank on the *most-defining* role they hold, which is the first entry of `roles` —
+ * `people/service.py::person_roles` orders them `journaler, viewer, steward` to match
+ * `ROLE_ORDER` here, precisely so a Steward who also writes sorts with the writers rather
+ * than to the bottom of the list where nobody looks for them.
+ */
 function roleRank(person: AdminPerson): number {
-	return person.is_steward ? ROLE_ORDER.steward : ROLE_ORDER[person.role];
+	const primary = person.roles?.[0] ?? person.role;
+	return ROLE_ORDER[primary];
 }
 
 export function sortPeople(people: AdminPerson[]): AdminPerson[] {
 	return [...people].sort(
 		(a, b) => roleRank(a) - roleRank(b) || a.display_name.localeCompare(b.display_name)
 	);
+}
+
+/** The journal this person *writes*, or null. Never a journal they were merely invited to. */
+export function writtenJournalId(person: AdminPerson | null): string | null {
+	return person?.journals?.find((entry) => entry.relation === 'writes')?.journal_id ?? null;
+}
+
+/** Journals this person may *read*. Empty for somebody who only writes. */
+export function readJournals(person: AdminPerson | null): PersonJournal[] {
+	return person?.journals?.filter((entry) => entry.relation === 'reads') ?? [];
 }

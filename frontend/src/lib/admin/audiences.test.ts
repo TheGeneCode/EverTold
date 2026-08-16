@@ -9,12 +9,14 @@ import type { AdminAudience, AdminPerson } from '$lib/api/admin';
 import { strings } from '$lib/strings';
 
 function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
+	const role = overrides.role ?? 'viewer';
 	return {
 		id: 'p1',
 		display_name: 'Ann',
 		is_steward: false,
 		email: null,
-		role: 'viewer',
+		roles: [role],
+		role,
 		journal_id: 'j1',
 		device_count: 0,
 		latest_link_state: null,
