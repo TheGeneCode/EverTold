@@ -21,6 +21,7 @@ from evertold.models.misc import (
 )
 from evertold.models.people import DeviceSession, LinkPurpose, LinkToken, Person
 from evertold.models.prompt import Prompt, PromptSource, PromptState, ReservoirPrompt
+from evertold.models.reaction import Reaction
 
 __all__ = [
     "Audience",
@@ -47,6 +48,7 @@ __all__ = [
     "Prompt",
     "PromptSource",
     "PromptState",
+    "Reaction",
     "Relation",
     "ReservoirPrompt",
     "RevCounter",
