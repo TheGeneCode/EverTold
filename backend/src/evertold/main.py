@@ -39,6 +39,7 @@ from evertold.people.service import (
     UnknownSurfaceError,
 )
 from evertold.prompts.reservoir import load_reservoir
+from evertold.reactions.service import InvalidEmojiError, TooManyReactionsError
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,8 @@ _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     (ImportApplyError, 409, "We couldn't finish that import."),
     (NotFoundError, 404, "We couldn't find that."),
     (ForbiddenError, 403, "Only the journal's writer can change entries."),
+    (InvalidEmojiError, 422, "Please pick an emoji."),
+    (TooManyReactionsError, 409, "That's plenty of reactions for one memory."),
     (ConflictStateError, 409, "This entry is in the trash — restore it first."),
     (InvalidShareTargetError, 400, "We couldn't share it with those people."),
     (PersonNotFoundError, 404, "We couldn't find that person."),

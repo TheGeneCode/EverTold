@@ -10,6 +10,7 @@ from evertold.api.imports import router as imports_router
 from evertold.api.journals import router as journals_router
 from evertold.api.me import router as me_router
 from evertold.api.prompts import router as prompts_router
+from evertold.api.reactions import router as reactions_router
 from evertold.api.search import router as search_router
 from evertold.api.sync import router as sync_router
 from evertold.api.unsubscribe import router as unsubscribe_router
@@ -27,6 +28,7 @@ api_router.include_router(prompts_router)
 api_router.include_router(viewer_router)
 api_router.include_router(facts_router)
 api_router.include_router(entries_router)
+api_router.include_router(reactions_router)
 api_router.include_router(sync_router)
 api_router.include_router(search_router)
 api_router.include_router(export_router)

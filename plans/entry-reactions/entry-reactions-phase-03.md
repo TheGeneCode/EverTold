@@ -1,5 +1,22 @@
 # Plan: Reactions — Phase 3: Sync, server half
 
+## Notes for future plans
+
+- **HTTP status mapping for `InvalidEmojiError`/`TooManyReactionsError` lives in `main.py`'s
+  `_ERROR_MAP`, not in `api/reactions.py`.** Every router in this codebase (confirmed via
+  `entries.py`, `viewer.py`, `main.py`) calls its service directly with no per-route
+  `try`/`except` — a single global exception-handler table maps domain exceptions to status
+  codes once, at app startup. Phase 2 added both reaction exceptions there (422 and 409). The
+  sync push path is a **separate** mapping (`_REJECTABLE` at `sync/service.py:254`) — do not
+  assume `_ERROR_MAP` membership means push already rejects these ops cleanly; check
+  `_REJECTABLE` independently and add both exceptions there too if push should reject rather
+  than 500 on them.
+- **`ReactionOut`'s field set is final and matches the `Reaction` ORM row's own shape**
+  (`id`, `entry_id`, `person_id`, `person_display_name`, `emoji`, `label`, `rev`, `created_at`,
+  `updated_at`, `deleted_at`) — `person_display_name` and `label` are both `@property` on the
+  model (`models/reaction.py`), not columns, so they're safe to reuse verbatim in the sync
+  wire schema without recomputation.
+
 ## Phase Context
 
 Phase 3 of 7. Phases 1 and 2 gave reactions a table, a service and a REST surface. But every
