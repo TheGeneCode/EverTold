@@ -96,6 +96,42 @@ describe('the reaction bar', () => {
 		expect(button).toHaveAccessibleName(strings.reactions.sent('a heart'));
 	});
 
+	it('the bar marks a sent default as pressed', async () => {
+		await seedMine();
+
+		mount(ReactionBar, { props: PROPS });
+
+		const pressed = await screen.findByTestId('reaction-0');
+		await waitFor(() => expect(pressed).toHaveAttribute('aria-pressed', 'true'));
+		const unpressed = screen.getByTestId('reaction-1');
+		expect(unpressed).toHaveAttribute('aria-pressed', 'false');
+		expect(pressed.className).not.toBe(unpressed.className);
+	});
+
+	it('the bar marks a sent palette emoji as pressed', async () => {
+		await seedMine({ id: 'mine-bike', emoji: '🚲' });
+
+		mount(ReactionBar, { props: PROPS });
+		await fireEvent.click(screen.getByTestId('reaction-more'));
+
+		const button = await screen.findByTestId('reaction-palette-🚲');
+		await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'));
+	});
+
+	it('tapping a default flips its pressed styling without a sync round trip', async () => {
+		mount(ReactionBar, { props: PROPS });
+		const button = screen.getByTestId('reaction-0');
+		const restClassName = button.className;
+
+		// The `send()` optimistic update, not `engine.subscribe`'s refresh — the mocked
+		// `subscribe` listener is never invoked in this test, so a pressed class appearing here
+		// can only have come from `send()`'s own `mine` update on the resolved write.
+		await fireEvent.click(button);
+
+		await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'));
+		expect(button.className).not.toBe(restClassName);
+	});
+
 	it('tapping a sent reaction takes it back', async () => {
 		await seedMine();
 

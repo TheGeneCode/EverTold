@@ -1,5 +1,32 @@
 # Notes for future plans
 
+## From `entry-reactions-phase-08.md` (everyone sees the reactions, done — entry-reactions is now complete, phase 8 of 8)
+
+- **`frontend/e2e/*.spec.ts` runs against a prebuilt static bundle, not the vite dev server.**
+  `playwright.config.ts`'s `webServer` serves `frontend/build` (via `EVERTOLD_STATIC_DIR`) through
+  uvicorn — the production shape. Editing a `.svelte`/`.ts` source file does **not** get picked up
+  by a subsequent `npx playwright test` run unless `npm run build` runs first. A stale build fails
+  silently: the page loads fine and unrelated assertions (`aria-pressed`, existing markup) still
+  pass, so it looks like a real product bug in the *new* behaviour rather than a stale artifact.
+  Cost a long debugging detour this phase (chased a phantom "own reaction never appears, even
+  after reload" bug that vanished the moment the build was refreshed). Always rebuild before
+  trusting an e2e failure that only touches something just-edited.
+- **A component mounted ungated, above a `{#if someAsyncField]}` gate on the same page, can render
+  one tick before that field resolves.** `(viewer)/read/[id]/+page.svelte` sets `entry` and
+  `personId` inside the same `.then()` callback but in sequence — `entry` first — so
+  `<ReactionSentences youPersonId={personId}>` (deliberately ungated, unlike `<ReactionBar>` which
+  stays behind `{#if canAsk && personId}`) briefly mounts with `personId` still `null`. It
+  self-corrects via normal prop reactivity once `personId` resolves, but any future phase adding
+  another ungated-but-identity-dependent component to this page should test the real route
+  end-to-end (see `viewerShell.svelte.test.ts`'s two new phase-8 cases), not just the isolated
+  component with the prop pre-supplied — the isolated-component tests alone would not have caught
+  a regression in that resolution window.
+- `reactionSentences()` (moved to `frontend/src/lib/reactions/sentences.ts`) trusts its caller to
+  have already filtered `is_deleted`; it does not check the flag itself. Anyone reusing this
+  function outside `entryReactions()`/`listEntryReactions()`'s existing call sites must keep
+  filtering tombstoned rows before calling it, or a dead reaction can silently be worded as "You"
+  and pinned first.
+
 ## From `question-waiting-phase-03.md` (Questions tab badge, done — question-waiting is now complete)
 
 - `refreshWaiting()` in `(journaler)/+layout.svelte` (and the pre-existing, structurally

@@ -441,8 +441,13 @@ export const strings = {
 		unnamed: 'something',
 		// A reactor whose name has not synced yet. Never a blank, never an id.
 		someone: 'Someone',
-		// The entry page's heading for the block.
+		// The reader's own line. Second person beats their own display name: "You sent a heart"
+		// answers "what did I just tap?", which is the question this line exists to answer.
+		you: 'You',
+		// The entry page's heading for the block. The Journaler's specifically.
 		entryHeading: 'Your family said',
+		// The Viewer's heading. "Your family said" is the Journaler's — a Viewer *is* the family.
+		readHeading: 'The family said',
 		// Home's section. §18: it teaches what the section is rather than reporting a count.
 		homeHeading: 'Your family has been reading',
 		homeAbout: (heading: string) => `about ${heading}`,

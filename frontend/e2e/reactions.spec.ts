@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { aFamily, publishEntry, reloadUntil } from './viewer';
+import { aFamily, publishEntry, reloadUntil, signInAsNewViewer } from './viewer';
 import { openOnlyEntry, warmShell } from './journaler';
 import { uniqueName } from './steward';
 import { strings } from '../src/lib/strings';
@@ -127,6 +127,109 @@ test('the elder never sees a bare emoji', async ({ browser, page }) => {
 		await expect(family.journaler.page.getByTestId('reaction-sentence')).toContainText(
 			expectedSentence
 		);
+	} finally {
+		await family.dispose();
+	}
+});
+
+test('a viewer sees their own reaction named back to them, and taking it back removes both the line and the pressed state', async ({
+	browser,
+	page
+}) => {
+	test.slow();
+	const family = await aFamily(browser, page, 'Own');
+	try {
+		const title = `Memory — ${uniqueName('own')}`;
+		const body = 'A story one reader will react to on their own screen.';
+		await publishEntry(family.journaler.page, title, body);
+
+		await reloadUntil(family.viewer.page, '/feed', (t) =>
+			t.getByTestId('feed-item').filter({ hasText: title })
+		);
+		await family.viewer.page.getByTestId('feed-item').filter({ hasText: title }).click();
+		await expect(family.viewer.page.getByTestId('viewer-entry-read')).toBeVisible();
+
+		// 1. Tap the default heart: it shows pressed, and "You sent a heart ❤️" is pinned above it.
+		const heartButton = family.viewer.page.getByTestId('reaction-0');
+		await heartButton.click();
+		await expect(heartButton).toHaveAttribute('aria-pressed', 'true');
+		await expect(
+			family.viewer.page.locator('[data-testid="reaction-sentence"][data-mine="true"]')
+		).toHaveText(`${strings.reactions.you} sent a heart ❤️`);
+
+		// 2. Tap it again: both the pressed state and the "You sent…" line disappear.
+		await heartButton.click();
+		await expect(heartButton).toHaveAttribute('aria-pressed', 'false');
+		await expect(
+			family.viewer.page.locator('[data-testid="reaction-sentence"][data-mine="true"]')
+		).toHaveCount(0);
+
+		// 3. Send a non-default emoji from "More…": its palette button shows pressed, and the
+		//    line reads "You sent a bicycle 🚲" — never a bare glyph.
+		await family.viewer.page.getByTestId('reaction-more').click();
+		const bikeButton = family.viewer.page.getByTestId('reaction-palette-🚲');
+		await bikeButton.click();
+		await expect(bikeButton).toHaveAttribute('aria-pressed', 'true');
+		await expect(
+			family.viewer.page.locator('[data-testid="reaction-sentence"][data-mine="true"]')
+		).toHaveText(`${strings.reactions.you} sent a bicycle 🚲`);
+	} finally {
+		await family.dispose();
+	}
+});
+
+test("a viewer sees another viewer's reaction, and their own line is absent until they react", async ({
+	browser,
+	page
+}) => {
+	test.slow();
+	const family = await aFamily(browser, page, 'Cross');
+	try {
+		const title = `Memory — ${uniqueName('cross')}`;
+		const body = 'A story two readers will both see reactions on.';
+		await publishEntry(family.journaler.page, title, body);
+
+		// Viewer 1 opens the entry and sends a heart.
+		await reloadUntil(family.viewer.page, '/feed', (t) =>
+			t.getByTestId('feed-item').filter({ hasText: title })
+		);
+		await family.viewer.page.getByTestId('feed-item').filter({ hasText: title }).click();
+		await expect(family.viewer.page.getByTestId('viewer-entry-read')).toBeVisible();
+		await family.viewer.page.getByTestId('reaction-0').click();
+		await expect(family.viewer.page.getByTestId('reaction-0')).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		// A second Viewer joins the same journal after the fact.
+		const viewer2 = await signInAsNewViewer(
+			browser,
+			family.steward,
+			family.journalerName,
+			'Cross2'
+		);
+		try {
+			const entryRow = await reloadUntil(viewer2.page, '/feed', (t) =>
+				t.getByTestId('feed-item').filter({ hasText: title })
+			);
+			await entryRow.click();
+			await expect(viewer2.page.getByTestId('viewer-entry-read')).toBeVisible();
+
+			// Viewer 1's name and reaction are listed; Viewer 2's own line is absent until they react.
+			const expectedSentence = strings.reactions.sentence(family.viewer.name, 'a heart ❤️');
+			await expect(viewer2.page.getByTestId('entry-reactions')).toContainText(expectedSentence);
+			await expect(
+				viewer2.page.locator('[data-testid="reaction-sentence"][data-mine="true"]')
+			).toHaveCount(0);
+
+			// Once Viewer 2 reacts too, their own line pins to the top.
+			await viewer2.page.getByTestId('reaction-1').click();
+			await expect(
+				viewer2.page.locator('[data-testid="reaction-sentence"]').first()
+			).toHaveAttribute('data-mine', 'true');
+		} finally {
+			await viewer2.dispose();
+		}
 	} finally {
 		await family.dispose();
 	}

@@ -4,11 +4,7 @@
 	import TodaysQuestion from '$lib/components/TodaysQuestion.svelte';
 	import { entryHeading } from '$lib/journaler/entryDisplay';
 	import { ownJournalId } from '$lib/journaler/ownJournal';
-	import {
-		HOME_LIMIT,
-		reactionSentences,
-		type ReactionSentence
-	} from '$lib/journaler/reactionSentences';
+	import { HOME_LIMIT, reactionSentences, type ReactionSentence } from '$lib/reactions/sentences';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorEntry, type MirrorReaction } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';

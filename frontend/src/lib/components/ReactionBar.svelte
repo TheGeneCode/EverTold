@@ -23,6 +23,13 @@
 	let other = $state('');
 	let error = $state('');
 
+	// Constant border *weight* across both states: a press must never move the row it is in.
+	// Colour is not the only cue — the sentence list directly above this bar says "You sent a
+	// heart ❤️" in words, which is the channel that survives a colour-blind reader, a monochrome
+	// display, and an elder who is simply not looking closely (§8, §13).
+	const pressedClass = 'border-neutral-900 bg-neutral-200 font-semibold';
+	const restClass = 'border-neutral-400';
+
 	// The initial-load effect and the `engine.subscribe` refresh can both have a `myEmoji` call
 	// in flight at once, and nothing guarantees they settle in the order they were issued. A
 	// token per call, applied only by whichever call is still the latest when it resolves,
@@ -80,7 +87,7 @@
 			{@const pressed = mine.includes(d.emoji)}
 			<button
 				type="button"
-				class="flex min-h-touch-lg min-w-touch-lg items-center justify-center rounded-xl border border-neutral-400 text-3xl"
+				class={`flex min-h-touch-lg min-w-touch-lg items-center justify-center rounded-xl border-2 text-3xl ${pressed ? pressedClass : restClass}`}
 				aria-pressed={pressed}
 				aria-label={pressed ? strings.reactions.sent(d.label) : strings.reactions.send(d.label)}
 				onclick={() => send(d.emoji)}
@@ -104,11 +111,14 @@
 			<p class="text-lg">{strings.reactions.moreHeading}</p>
 			<div class="mt-2 flex flex-wrap gap-2">
 				{#each PALETTE as emoji (emoji)}
+					{@const pressed = mine.includes(emoji)}
 					<button
 						type="button"
-						class="flex min-h-touch min-w-touch items-center justify-center rounded-xl border border-neutral-400 text-3xl"
-						aria-label={strings.reactions.send(emoji)}
+						class={`flex min-h-touch min-w-touch items-center justify-center rounded-xl border-2 text-3xl ${pressed ? pressedClass : restClass}`}
+						aria-pressed={pressed}
+						aria-label={pressed ? strings.reactions.sent(emoji) : strings.reactions.send(emoji)}
 						onclick={() => send(emoji)}
+						data-testid={`reaction-palette-${emoji}`}
 					>
 						{emoji}
 					</button>

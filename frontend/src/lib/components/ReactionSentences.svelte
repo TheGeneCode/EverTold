@@ -1,16 +1,20 @@
 <script lang="ts">
-	import { reactionSentences } from '$lib/journaler/reactionSentences';
+	import { reactionSentences } from '$lib/reactions/sentences';
 	import { strings } from '$lib/strings';
 	import type { MirrorReaction } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
 	import { listEntryReactions } from '$lib/sync/reactions';
 
 	/**
-	 * The Journaler's own read of who reacted to one memory — "Jill sent a heart ❤️ and a hug
-	 * 🫂", never a bare emoji. Mirror-only, so it is right on an offline boot.
+	 * Any reader's view of who reacted to one memory — "Jill sent a heart ❤️ and a hug 🫂",
+	 * never a bare emoji. Mirror-only, so it is right on an offline boot.
 	 */
 
-	let { entryId }: { entryId: string } = $props();
+	let {
+		entryId,
+		youPersonId = null,
+		heading = strings.reactions.entryHeading
+	}: { entryId: string; youPersonId?: string | null; heading?: string } = $props();
 
 	let rows = $state<MirrorReaction[]>([]);
 
@@ -32,16 +36,22 @@
 	// A reaction sent from another device must appear here without a reload.
 	$effect(() => engine.subscribe(() => void refresh()));
 
-	const sentences = $derived(reactionSentences(rows));
+	const sentences = $derived(reactionSentences(rows, { youPersonId }));
 </script>
 
 {#if sentences.length > 0}
 	<!-- No `no-print`: unlike the reaction bar, who was moved by a memory belongs on the
 		 keepsake. -->
 	<section class="mt-6" data-print="reactions" data-testid="entry-reactions">
-		<h2 class="text-lg font-semibold">{strings.reactions.entryHeading}</h2>
+		<h2 class="text-lg font-semibold">{heading}</h2>
 		{#each sentences as sentence (sentence.personId)}
-			<p class="mt-2 text-xl" data-testid="reaction-sentence">{sentence.text}</p>
+			<p
+				class="mt-2 text-xl"
+				data-testid="reaction-sentence"
+				data-mine={sentence.isYou ? 'true' : undefined}
+			>
+				{sentence.text}
+			</p>
 		{/each}
 	</section>
 {/if}

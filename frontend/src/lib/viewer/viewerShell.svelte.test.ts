@@ -6,10 +6,10 @@ import ReadingView from '../../routes/(viewer)/read/[id]/+page.svelte';
 import { fetchHelpContact } from '$lib/api/auth';
 import { goto } from '$app/navigation';
 import { db } from '$lib/sync/db';
-import { putJournals } from '$lib/sync/mirror';
+import { putJournals, putReaction } from '$lib/sync/mirror';
 import { askQuestion } from '$lib/sync/prompts';
 import { rememberAuth } from '$lib/sync/session';
-import { makeEntry, makeJournal } from '$lib/sync/test-helpers';
+import { makeEntry, makeJournal, makeReaction } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
 
 /**
@@ -267,6 +267,7 @@ describe('the viewer reading view', () => {
 		await db.prompts.clear();
 		await db.outbox.clear();
 		await db.meta.clear();
+		await db.reactions.clear();
 		await seedViewer();
 		await putJournals(db, [
 			makeJournal({ id: 'journal-1', journaler_person_id: 'mary', journaler_display_name: 'Mary' })
@@ -406,5 +407,82 @@ describe('the viewer reading view', () => {
 		const error = await screen.findByTestId('viewer-entry-error');
 		expect(error).toHaveTextContent(strings.viewer.readMissing);
 		expect(screen.getByText(strings.viewer.readBack)).toBeInTheDocument();
+	});
+
+	// Phase-8 handoff risk area #1: `personId` is set asynchronously, one microtask after `entry`,
+	// inside the same `.then()` — so `<ReactionSentences>` briefly mounts with `youPersonId=null`
+	// before `personId` resolves. The handoff's own tests only exercise `ReactionSentences` in
+	// isolation with a `youPersonId` prop supplied up front; nothing here, through the real route,
+	// had ever seeded a reaction and let that resolution actually happen. This confirms the
+	// self-correction claim end to end: the reader's own line lands as "You", worded and pinned,
+	// once `personId` catches up.
+	it("marks the reader's own reaction as You once personId resolves, through the real page", async () => {
+		await seedEntry({ title: 'The wedding' });
+		const mineRow = {
+			...makeReaction({
+				id: 'r-mine',
+				entry_id: 'e1',
+				person_id: VIEWER,
+				person_display_name: 'Ruth',
+				emoji: '❤️',
+				label: 'a heart',
+				created_at: '2026-01-01T00:00:00Z'
+			}),
+			is_deleted: 0
+		};
+		const theirsRow = {
+			...makeReaction({
+				id: 'r-theirs',
+				entry_id: 'e1',
+				person_id: 'someone-else',
+				person_display_name: 'Alan',
+				emoji: '🫂',
+				label: 'a hug',
+				created_at: '2026-01-01T00:05:00Z'
+			}),
+			is_deleted: 0
+		};
+		await putReaction(db, mineRow);
+		await putReaction(db, theirsRow);
+
+		mount(ReadingView);
+
+		await screen.findByTestId('viewer-entry-read');
+		expect(await screen.findByText(strings.reactions.readHeading)).toBeInTheDocument();
+		expect(screen.queryByText(strings.reactions.entryHeading)).toBeNull();
+		const sentences = await screen.findAllByTestId('reaction-sentence');
+		expect(sentences).toHaveLength(2);
+		const mine = sentences.filter((node) => node.getAttribute('data-mine') === 'true');
+		expect(mine).toHaveLength(1);
+		expect(mine[0]).toHaveTextContent(`${strings.reactions.you} sent`);
+	});
+
+	// The design decision noted in the handoff: `<ReactionSentences>` mounts ungated, directly
+	// above `<ReactionBar>` which stays behind `{#if canAsk && personId}`. Nothing exercised the
+	// no-`personId` branch through the real route before — a reader with no remembered session
+	// (an old device mid-boot, a signed-out visit to a bookmarked link) must still see who reacted,
+	// even though they cannot react or ask themselves.
+	it('shows the reaction sentences with no reader identity known, while the bar and Ask stay hidden', async () => {
+		await seedEntry({ title: 'The wedding' });
+		await db.meta.clear(); // undo this describe block's own seedViewer(): no session at all.
+		const theirsRow = {
+			...makeReaction({
+				entry_id: 'e1',
+				person_id: 'someone-else',
+				person_display_name: 'Alan',
+				emoji: '🫂',
+				label: 'a hug'
+			}),
+			is_deleted: 0
+		};
+		await putReaction(db, theirsRow);
+
+		mount(ReadingView);
+
+		const sentence = await screen.findByTestId('reaction-sentence');
+		expect(sentence).toHaveTextContent('Alan sent a hug');
+		expect(sentence).not.toHaveAttribute('data-mine');
+		expect(screen.queryByTestId('reaction-bar')).toBeNull();
+		expect(screen.queryByTestId('viewer-entry-ask')).toBeNull();
 	});
 });

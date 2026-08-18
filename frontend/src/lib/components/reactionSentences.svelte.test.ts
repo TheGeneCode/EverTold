@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ReactionSentences from './ReactionSentences.svelte';
 import HomePage from '../../routes/(journaler)/home/+page.svelte';
 import EntryPage from '../../routes/(journaler)/entries/[id]/+page.svelte';
-import { HOME_LIMIT } from '$lib/journaler/reactionSentences';
+import { HOME_LIMIT } from '$lib/reactions/sentences';
+import { strings } from '$lib/strings';
 import { db, type MirrorReaction } from '$lib/sync/db';
 import { engine } from '$lib/sync/engine';
 import { putReaction } from '$lib/sync/mirror';
@@ -233,6 +234,80 @@ describe('the entry-page reaction sentences', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(screen.getByTestId('reaction-sentence')).toBeInTheDocument();
+	});
+
+	it('the component renders the viewer heading when given one', async () => {
+		const row = {
+			...makeReaction({
+				entry_id: 'entry-1',
+				person_display_name: 'Jill',
+				emoji: '❤️',
+				label: 'a heart'
+			}),
+			is_deleted: 0
+		};
+		await putReaction(db, row);
+
+		mount(ReactionSentences, {
+			props: { entryId: 'entry-1', heading: strings.reactions.readHeading }
+		});
+
+		expect(await screen.findByText(strings.reactions.readHeading)).toBeInTheDocument();
+		expect(screen.queryByText(strings.reactions.entryHeading)).toBeNull();
+	});
+
+	it("the component marks the reader's own line", async () => {
+		const mine = {
+			...makeReaction({
+				id: 'r1',
+				entry_id: 'entry-1',
+				person_id: 'reader-1',
+				person_display_name: 'Reader',
+				emoji: '❤️',
+				label: 'a heart'
+			}),
+			is_deleted: 0
+		};
+		const theirs = {
+			...makeReaction({
+				id: 'r2',
+				entry_id: 'entry-1',
+				person_id: 'person-2',
+				person_display_name: 'Jack',
+				emoji: '🫂',
+				label: 'a hug'
+			}),
+			is_deleted: 0
+		};
+		await putReaction(db, mine);
+		await putReaction(db, theirs);
+
+		mount(ReactionSentences, { props: { entryId: 'entry-1', youPersonId: 'reader-1' } });
+
+		const sentences = await screen.findAllByTestId('reaction-sentence');
+		expect(sentences).toHaveLength(2);
+		const mineNodes = sentences.filter((node) => node.getAttribute('data-mine') === 'true');
+		expect(mineNodes).toHaveLength(1);
+		expect(mineNodes[0].textContent).toContain(strings.reactions.you);
+	});
+
+	it("the journaler's two mounts are unchanged", async () => {
+		const row = {
+			...makeReaction({
+				entry_id: 'entry-1',
+				person_display_name: 'Jill',
+				emoji: '❤️',
+				label: 'a heart'
+			}),
+			is_deleted: 0
+		};
+		await putReaction(db, row);
+
+		mount(ReactionSentences, { props: { entryId: 'entry-1' } });
+
+		expect(await screen.findByText(strings.reactions.entryHeading)).toBeInTheDocument();
+		const sentence = await screen.findByTestId('reaction-sentence');
+		expect(sentence).not.toHaveAttribute('data-mine');
 	});
 });
 

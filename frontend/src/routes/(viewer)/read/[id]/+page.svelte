@@ -4,6 +4,7 @@
 	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import ReactionBar from '$lib/components/ReactionBar.svelte';
+	import ReactionSentences from '$lib/components/ReactionSentences.svelte';
 	import { downloadArchive, entryExportUrl } from '$lib/api/export';
 	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
@@ -133,6 +134,16 @@
 				<p class="text-neutral-700" role="status">{exportError}</p>
 			{/if}
 		</div>
+
+		<!-- Ungated: knowing what the family said does not depend on knowing what to call the
+			 person who wrote it, and this list is the reaction bar's own feedback, so it must be
+			 present whenever the bar is. The component already renders nothing when there are no
+			 reactions, so an unreacted memory looks exactly as it does today. -->
+		<ReactionSentences
+			entryId={entry.id}
+			youPersonId={personId}
+			heading={strings.reactions.readHeading}
+		/>
 
 		{#if canAsk && personId}
 			<!-- Under the memory and above Ask. Ask is still the page's one *primary* action (§3);
