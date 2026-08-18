@@ -11,6 +11,7 @@ from evertold.api.schemas import (
     EntryOut,
     LifeFactOut,
     PromptOut,
+    ReactionOut,
     SyncOpResult,
     SyncPullIn,
     SyncPullOut,
@@ -55,9 +56,13 @@ def pull(
         entries=[EntryOut.model_validate(entry) for entry in page.entries],
         prompts=[PromptOut.model_validate(prompt) for prompt in page.prompts],
         facts=[LifeFactOut.model_validate(fact) for fact in page.facts],
+        reactions=[ReactionOut.model_validate(r) for r in page.reactions],
         entry_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.entry_tombstones],
         prompt_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.prompt_tombstones],
         fact_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.fact_tombstones],
+        reaction_tombstones=[
+            TombstoneOut(id=row.id, rev=row.rev) for row in page.reaction_tombstones
+        ],
         new_cursor=page.new_cursor,
         has_more=page.has_more,
     )
@@ -79,6 +84,11 @@ def push(
                     None if outcome.prompt is None else PromptOut.model_validate(outcome.prompt)
                 ),
                 fact=None if outcome.fact is None else LifeFactOut.model_validate(outcome.fact),
+                reaction=(
+                    None
+                    if outcome.reaction is None
+                    else ReactionOut.model_validate(outcome.reaction)
+                ),
                 conflict_entry=(
                     None
                     if outcome.conflict_entry is None

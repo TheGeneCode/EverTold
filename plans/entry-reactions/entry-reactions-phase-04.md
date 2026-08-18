@@ -1,5 +1,23 @@
 # Plan: Reactions — Phase 4: Sync, client half
 
+## Notes for future plans
+
+- **`npm run check` came back with 0 errors after phase 3, not the type-error punch list this
+  plan's Phase Context expects.** The hand-mirrored TS types in `frontend/src/lib/sync/mirror.ts`
+  and `sync/api.ts` are not compile-coupled to the Python `SyncPullOut`/`SyncOpResult` schemas —
+  nothing generates one from the other — so adding `reactions`/`reaction_tombstones`/`reaction`
+  server-side produced no TS diagnostic pointing at the gap. Do not rely on `npm run check` to
+  find every place this phase needs to touch; grep the wire-type definitions directly instead.
+- **`op.entity_id` is a hint, not an identity, and the server now closes both ways that could
+  go wrong** (`backend/src/evertold/sync/service.py::_apply_reaction_op`,
+  `backend/src/evertold/reactions/service.py::set_reaction`): a `set` op whose `entity_id`
+  collides with an *unrelated* existing reaction's id comes back `rejected` (not a 500), and
+  two of the same person's devices racing to set an identical fresh triple are serialized by
+  a `_reaction_lock` so both come back `applied` holding the *same* row rather than one
+  raising `IntegrityError`. The client's ack-reconciliation path (this phase) can therefore
+  assume `applied`/`duplicate`/`rejected` are the only outcomes a `set` op will ever produce —
+  no need to special-case a 500 from this endpoint.
+
 ## Phase Context
 
 Phase 4 of 7. Phase 3 made the server send reaction rows and accept reaction ops; the client

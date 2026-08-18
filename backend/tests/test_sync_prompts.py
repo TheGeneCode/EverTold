@@ -355,9 +355,11 @@ def test_pull_empty_when_already_caught_up(
         "entries": [],
         "prompts": [],
         "facts": [],
+        "reactions": [],
         "entry_tombstones": [],
         "prompt_tombstones": [],
         "fact_tombstones": [],
+        "reaction_tombstones": [],
         "new_cursor": caught_up["new_cursor"],
         "has_more": False,
     }

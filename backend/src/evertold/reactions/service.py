@@ -8,6 +8,7 @@ Commits, matching every other service in this codebase.
 """
 
 import logging
+import threading
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -23,6 +24,23 @@ logger = logging.getLogger(__name__)
 #: a hug is a real thing to feel about a memory); an unbounded pile is not, because the
 #: Journaler's view of it is a sentence they have to read.
 MAX_PER_PERSON = 12
+
+# One lock per (entry_id, person_id, emoji) triple, serializing `set_reaction`'s "does a row
+# already hold this triple" check against its own insert — the same check-then-act gap
+# `prompts.service._journal_offer_lock` exists to close, here for two of one person's own
+# devices racing to set the identical triple for the first time. Without it, both can read
+# "nothing here yet" before either writes, and the UNIQUE index (not this lock) is the only
+# thing left to stop a duplicate row — which it does by raising a raw `IntegrityError`
+# instead of the "applied, here is the other device's row" outcome the sync push path
+# promises. Locks are created lazily and never removed; one per triple that has ever
+# contended for a few hundred bytes is immaterial at family scale.
+_reaction_locks: dict[tuple[str, str, str], threading.Lock] = {}
+_reaction_locks_guard = threading.Lock()
+
+
+def _reaction_lock(entry_id: str, person_id: str, emoji: str) -> threading.Lock:
+    with _reaction_locks_guard:
+        return _reaction_locks.setdefault((entry_id, person_id, emoji), threading.Lock())
 
 
 class InvalidEmojiError(ValueError):
@@ -83,40 +101,41 @@ def set_reaction(
         raise InvalidEmojiError("Please pick an emoji.")
     _reachable_entry(session, person_id, entry_id)
 
-    existing = session.execute(
-        sa.select(Reaction).where(
-            Reaction.entry_id == entry_id,
-            Reaction.person_id == person_id,
-            Reaction.emoji == emoji,
-        )
-    ).scalar_one_or_none()
-    if existing is not None:
-        # A tombstoned row becomes live again on restore, so it competes for the cap just
-        # like a brand-new row would — skipping this check here would let a full-then-clear-
-        # then-refill-then-restore sequence push a person past MAX_PER_PERSON. A live row
-        # short-circuits past this: `restore` is already a no-op on it, and its `is not None`
-        # guard is what stops that no-op from marking the object dirty and burning a rev (see
-        # sync/revision.py).
-        was_tombstoned = existing.deleted_at is not None
-        if was_tombstoned and _live_count(session, person_id, entry_id) >= MAX_PER_PERSON:
+    with _reaction_lock(entry_id, person_id, emoji):
+        existing = session.execute(
+            sa.select(Reaction).where(
+                Reaction.entry_id == entry_id,
+                Reaction.person_id == person_id,
+                Reaction.emoji == emoji,
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            # A tombstoned row becomes live again on restore, so it competes for the cap
+            # just like a brand-new row would — skipping this check here would let a
+            # full-then-clear-then-refill-then-restore sequence push a person past
+            # MAX_PER_PERSON. A live row short-circuits past this: `restore` is already a
+            # no-op on it, and its `is not None` guard is what stops that no-op from marking
+            # the object dirty and burning a rev (see sync/revision.py).
+            was_tombstoned = existing.deleted_at is not None
+            if was_tombstoned and _live_count(session, person_id, entry_id) >= MAX_PER_PERSON:
+                raise TooManyReactionsError("That's plenty of reactions for one memory.")
+            restore(existing)
+            session.commit()
+            return existing
+
+        if _live_count(session, person_id, entry_id) >= MAX_PER_PERSON:
             raise TooManyReactionsError("That's plenty of reactions for one memory.")
-        restore(existing)
+
+        reaction = Reaction(
+            id=reaction_id or new_id(),
+            entry_id=entry_id,
+            person_id=person_id,
+            emoji=emoji,
+        )
+        session.add(reaction)
         session.commit()
-        return existing
-
-    if _live_count(session, person_id, entry_id) >= MAX_PER_PERSON:
-        raise TooManyReactionsError("That's plenty of reactions for one memory.")
-
-    reaction = Reaction(
-        id=reaction_id or new_id(),
-        entry_id=entry_id,
-        person_id=person_id,
-        emoji=emoji,
-    )
-    session.add(reaction)
-    session.commit()
-    logger.info("Person %s reacted to entry %s", person_id, entry_id)
-    return reaction
+        logger.info("Person %s reacted to entry %s", person_id, entry_id)
+        return reaction
 
 
 def clear_reaction(session: Session, person_id: str, entry_id: str, emoji: str) -> Reaction | None:

@@ -26,11 +26,13 @@ from evertold.models import (
     LifeFactKind,
     OccurredPrecision,
     Prompt,
+    Reaction,
     Relation,
     SyncOp,
     Visibility,
 )
 from evertold.prompts import service as prompts_service
+from evertold.reactions import service as reactions_service
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +61,16 @@ class Tombstone:
 
 @dataclass(frozen=True)
 class PullPage:
-    """One rev-ordered page of the merged entry/prompt/fact stream."""
+    """One rev-ordered page of the merged entry/prompt/fact/reaction stream."""
 
     entries: list[Entry]
     prompts: list[Prompt]
     facts: list[LifeFact]
+    reactions: list[Reaction]
     entry_tombstones: list[Tombstone]
     prompt_tombstones: list[Tombstone]
     fact_tombstones: list[Tombstone]
+    reaction_tombstones: list[Tombstone]
     new_cursor: int
     has_more: bool
 
@@ -101,6 +105,12 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     it. Unconfirmed *suggestions* are sent live (not tombstoned) so the Journaler can review
     them; the client's own `buildContext` filters `status === 'confirmed'` just as the server
     does, so a suggestion in the mirror never personalizes a prompt.
+
+    Reactions are scoped by their entry's journal, exactly as the entry arm is, then
+    partitioned by two things at once: the reaction's own tombstone, and whether its entry is
+    still visible to this caller. A reaction on an entry that stops being visible therefore
+    tombstones out of the mirror on the next pull that touches it — the same withdrawal the
+    entry itself already gets, by the same predicate.
     """
     entry_rows = list(
         session.execute(
@@ -134,30 +144,53 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
             .limit(limit + 1)
         ).scalars()
     )
+    # Scoped by the entry's journal, exactly as the entry arm is: an id in a journal this
+    # person has no relationship with is a (small) leak even as a tombstone. Whether the
+    # *entry* is visible is decided below, with the same predicate and in the same query as
+    # the entry arm's own partition.
+    reaction_rows = list(
+        session.execute(
+            sa.select(Reaction)
+            .join(Entry, Entry.id == Reaction.entry_id)
+            .where(
+                Reaction.rev > cursor,
+                Entry.journal_id.in_(_reachable_journal_ids(person_id)),
+            )
+            .order_by(Reaction.rev)
+            .limit(limit + 1)
+        ).scalars()
+    )
 
-    tagged: list[tuple[str, Entry | Prompt | LifeFact]] = (
+    tagged: list[tuple[str, Entry | Prompt | LifeFact | Reaction]] = (
         [("entry", row) for row in entry_rows]
         + [("prompt", row) for row in prompt_rows]
         + [("fact", row) for row in fact_rows]
+        + [("reaction", row) for row in reaction_rows]
     )
     tagged.sort(key=lambda item: item[1].rev)
     has_more = len(tagged) > limit
     page = tagged[:limit]
     if not page:
-        return PullPage([], [], [], [], [], [], cursor, False)
+        return PullPage([], [], [], [], [], [], [], [], cursor, False)
 
     new_cursor = page[-1][1].rev
     page_entries = [row for kind, row in page if kind == "entry"]
     page_prompts = [row for kind, row in page if kind == "prompt"]
     page_facts = [row for kind, row in page if kind == "fact"]
+    page_reactions = [row for kind, row in page if kind == "reaction"]
 
-    # Re-run the predicate over just this page rather than as a second full query: the set
-    # is already bounded by `limit`, and one ordering query per table is what keeps the
-    # cursor honest (see docstring).
+    # One predicate, one query, two partitions. The entry arm needs visibility of the page's
+    # own entries; the reaction arm needs visibility of the entries its reactions hang off,
+    # which is a different id set. Asking twice would be a second copy of the same security
+    # decision — and the set is already bounded by `limit`, which is what makes a single
+    # `IN (...)` the cheap option.
+    checked_entry_ids = {row.id for row in page_entries} | {
+        row.entry_id for row in page_reactions
+    }
     visible_ids = set(
         session.execute(
             sa.select(Entry.id).where(
-                Entry.id.in_([row.id for row in page_entries]), visible_entry_filter(person_id)
+                Entry.id.in_(checked_entry_ids), visible_entry_filter(person_id)
             )
         ).scalars()
     )
@@ -177,13 +210,29 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
         Tombstone(row.id, row.rev) for row in page_facts if row.deleted_at is not None
     ]
 
+    # A reaction is live only if it is not itself tombstoned AND its memory is still readable
+    # by this person. A revoked grant therefore withdraws the reactions along with the entry,
+    # by the same mechanism and with no second rule to keep in step.
+    live_reactions = [
+        row
+        for row in page_reactions
+        if row.deleted_at is None and row.entry_id in visible_ids
+    ]
+    reaction_tombstones = [
+        Tombstone(row.id, row.rev)
+        for row in page_reactions
+        if row.deleted_at is not None or row.entry_id not in visible_ids
+    ]
+
     return PullPage(
         entries=live_entries,
         prompts=live_prompts,
         facts=live_facts,
+        reactions=live_reactions,
         entry_tombstones=entry_tombstones,
         prompt_tombstones=prompt_tombstones,
         fact_tombstones=fact_tombstones,
+        reaction_tombstones=reaction_tombstones,
         new_cursor=new_cursor,
         has_more=has_more,
     )
@@ -225,6 +274,10 @@ _PROMPT_ACTIONS = frozenset({"create", "skip", "snooze", "reorder", "answer", "r
 # `suggest` is deliberately absent: only Viewers suggest and only Journalers push, so a
 # `suggest` op could never be legal on this path (see the plan's Approach section).
 _FACT_ACTIONS = frozenset({"create", "update", "trash", "restore", "confirm"})
+# One verb, deliberately. The client's outbox coalesces on `[entity+entity_id+action]` and
+# replaces the payload wholesale, so a desired-state payload settles a tap-untap-tap correctly
+# while a `set`/`clear` pair would queue two rows whose relative order decides the outcome.
+_REACTION_ACTIONS = frozenset({"set"})
 
 # Fact payload coercions. Kept fact-specific rather than folded into `_coerce`/`_ENUM_FIELDS`
 # because facts carry their own enums and a year field that must reject a JSON boolean.
@@ -256,6 +309,8 @@ _REJECTABLE = (
     service.ForbiddenError,
     service.ConflictStateError,
     service.InvalidShareTargetError,
+    reactions_service.InvalidEmojiError,
+    reactions_service.TooManyReactionsError,
 )
 
 
@@ -272,13 +327,15 @@ class OpPayloadError(ValueError):
 class OpOutcome:
     """What one op did, before the router turns it into a `SyncOpResult`.
 
-    Exactly one of `entry`/`prompt`/`fact` is ever set, matching the op's `entity`.
+    Exactly one of `entry`/`prompt`/`fact`/`reaction` is ever set, matching the op's `entity`
+    — except `reaction`, which is also null on an applied clear that had nothing to clear.
     """
 
     status: str
     entry: Entry | None = None
     prompt: Prompt | None = None
     fact: LifeFact | None = None
+    reaction: Reaction | None = None
     conflict_entry: Entry | None = None
     detail: str | None = None
 
@@ -545,6 +602,73 @@ def _apply_fact_op(session: Session, person_id: str, op: Any) -> OpOutcome:
     return OpOutcome("applied", fact=result)
 
 
+def _visible_reaction_or_none(session: Session, person_id: str, op: Any) -> Reaction | None:
+    """The caller's own view of a reaction, or nothing — the reaction twin of
+    `_visible_fact_or_none`, used for a replayed op's `duplicate` result.
+
+    Looked up by the `(entry_id, person_id, emoji)` triple from the payload rather than
+    `op.entity_id`: a reaction's id is a hint, not an identity (see `_apply_reaction_op`), so
+    the row a replay must echo back is whichever one actually holds the triple, tombstoned or
+    not — matching `set_reaction`/`clear_reaction`'s own lookup.
+    """
+    entry_id = op.payload.get("entry_id")
+    emoji = op.payload.get("emoji")
+    if not isinstance(entry_id, str) or not isinstance(emoji, str):
+        return None
+    return session.execute(
+        sa.select(Reaction).where(
+            Reaction.entry_id == entry_id,
+            Reaction.person_id == person_id,
+            Reaction.emoji == emoji,
+        )
+    ).scalar_one_or_none()
+
+
+def _apply_reaction_op(session: Session, person_id: str, op: Any) -> OpOutcome:
+    """Dispatch one reaction op onto `reactions.service`. The reaction half of `_apply_one`.
+
+    `op.entity_id` is a *hint*, not an identity. A reaction is keyed by
+    `(entry_id, person_id, emoji)` under a UNIQUE index, so the row that ends up holding this
+    triple may be one another of this person's devices minted first. That is `applied`, not a
+    conflict: the authoritative row rides back in the result and the client reconciles the id
+    it guessed. `_visible_or_none`'s "echo the caller's own view back" concern does not arise —
+    the row returned is by construction this person's own reaction on an entry the service has
+    already checked they may reach.
+    """
+    entry_id = op.payload.get("entry_id")
+    emoji = op.payload.get("emoji")
+    on = op.payload.get("on", True)
+    if not isinstance(entry_id, str) or not isinstance(emoji, str):
+        return OpOutcome("rejected", detail="We couldn't read that reaction.")
+    if not isinstance(on, bool):
+        raise OpPayloadError("We couldn't read that reaction.")
+
+    if on:
+        # `entity_id` is trusted as a *hint* only when it does not already name a row for a
+        # different triple: every other entity's `create` checks `session.get(Model,
+        # op.entity_id)` before inserting (see the fact/prompt/entry branches above), and a
+        # reaction needs the same guard — without it, an id that happens to collide with an
+        # unrelated reaction's primary key would reach `set_reaction`'s insert and hit the
+        # UNIQUE-by-id constraint as an unhandled `IntegrityError` instead of a clean reject.
+        colliding = session.get(Reaction, op.entity_id)
+        if colliding is not None and (
+            colliding.entry_id != entry_id
+            or colliding.person_id != person_id
+            or colliding.emoji != emoji
+        ):
+            return OpOutcome("rejected", detail="We couldn't save that reaction.")
+        reaction = reactions_service.set_reaction(
+            session, person_id, entry_id, emoji, reaction_id=op.entity_id
+        )
+        return OpOutcome("applied", reaction=reaction)
+
+    # A clear with nothing to clear is `applied` with no row: the caller's intent is already
+    # true on the server, and the client has already removed it locally. Rejecting would put a
+    # detail string in a log for something that is not a failure.
+    cleared = reactions_service.clear_reaction(session, person_id, entry_id, emoji)
+    return OpOutcome("applied", reaction=cleared)
+
+
 def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
     """Dispatch one op onto the shared service layer. Caller owns the SyncOp ledger row."""
     if op.entity == "prompt":
@@ -556,6 +680,11 @@ def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
         if op.action not in _FACT_ACTIONS:
             return OpOutcome("rejected", detail="That isn't something we can do to a detail.")
         return _apply_fact_op(session, person_id, op)
+
+    if op.entity == "reaction":
+        if op.action not in _REACTION_ACTIONS:
+            return OpOutcome("rejected", detail="That isn't something we can do to a reaction.")
+        return _apply_reaction_op(session, person_id, op)
 
     if op.action not in _ENTRY_ACTIONS:
         return OpOutcome("rejected", detail="That isn't something we can do to an entry.")
@@ -649,6 +778,9 @@ def push(
             elif op.entity == "fact":
                 known_fact = _visible_fact_or_none(session, person_id, op.entity_id)
                 outcomes.append(OpOutcome("duplicate", fact=known_fact))
+            elif op.entity == "reaction":
+                known_reaction = _visible_reaction_or_none(session, person_id, op)
+                outcomes.append(OpOutcome("duplicate", reaction=known_reaction))
             else:
                 outcomes.append(
                     OpOutcome("duplicate", entry=_visible_or_none(session, person_id, op.entity_id))
