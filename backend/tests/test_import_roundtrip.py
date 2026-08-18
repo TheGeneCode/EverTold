@@ -21,6 +21,7 @@ from factories import (
     make_life_fact,
     make_person,
     make_prompt,
+    make_reaction,
     share_entry,
 )
 from sqlalchemy.orm import Session
@@ -32,9 +33,9 @@ from evertold.export.scope import ExportScope, ScopeKind
 from evertold.export.service import build_archive
 from evertold.importer.apply import apply_plan
 from evertold.importer.people import PersonAction, PersonCandidate, PersonDecision
-from evertold.importer.plan import build_plan
+from evertold.importer.plan import Disposition, build_plan
 from evertold.importer.reader import read_archive
-from evertold.models import GrantRole, Journal, Person, Visibility
+from evertold.models import GrantRole, Journal, Person, Reaction, Visibility
 
 
 def members_of(payload: bytes) -> dict[str, bytes]:
@@ -104,7 +105,8 @@ def _fresh_instance(
 
 def _build_sample_journal(session: Session) -> tuple[str, str]:
     """A journal with one of everything: an entry, a prompt, a life fact, a viewer grant, an
-    audience, and an audience-shared entry — so a roundtrip exercises every collection."""
+    audience, an audience-shared entry, and a reaction on it — so a roundtrip exercises every
+    collection, `reactions.json` included."""
     journaler = make_person(session, name="journaler")
     journal = make_journal(session, journaler)
     make_entry(session, journal, title="First memory", body="Something that happened")
@@ -115,6 +117,7 @@ def _build_sample_journal(session: Session) -> tuple[str, str]:
     audience = make_audience(session, journal, [viewer])
     shared_entry = make_entry(session, journal, visibility=Visibility.custom)
     share_entry(session, shared_entry, audience=audience)
+    make_reaction(session, shared_entry, viewer, emoji="❤️")
     return journaler.id, journal.id
 
 
@@ -218,3 +221,104 @@ def test_same_instance_roundtrip_matches_the_manifest_too(db_session: Session) -
         if key == "generated_at":
             continue
         assert first_manifest[key] == second_manifest[key], key
+
+
+def _rewrite_reaction_label(payload: bytes, reaction_id: str, label: str) -> bytes:
+    """`payload` with one `data/reactions.json` record's `label` hand-edited — everything else
+    byte-for-byte the same zip, so `read_archive`'s member-set/shape checks still pass."""
+    members = members_of(payload)
+    reactions = json.loads(members["data/reactions.json"])
+    for record in reactions:
+        if record["id"] == reaction_id:
+            record["label"] = label
+    members["data/reactions.json"] = json.dumps(reactions).encode("utf-8")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+    return buffer.getvalue()
+
+
+def test_import_restores_reactions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        reactor = make_person(source, name="Jill")
+        reaction = make_reaction(source, entry, reactor, emoji="❤️")
+        reaction_id, reactor_id = reaction.id, reactor.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _import(target, payload)
+
+        restored = target.get(Reaction, reaction_id)
+        assert restored is not None
+        assert restored.emoji == "❤️"
+        # A fresh instance has nobody named "Jill" yet, so the reactor is created rather than
+        # mapped — `_apply_people` writes a created person under the archive's own id verbatim.
+        assert restored.person_id == reactor_id
+
+
+def test_import_ignores_label(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        reactor = make_person(source, name="Jill")
+        reaction = make_reaction(source, entry, reactor, emoji="❤️")
+        reaction_id = reaction.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    tampered = _rewrite_reaction_label(payload, reaction_id, "a hand-edited label")
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _import(target, tampered)
+
+        restored = target.get(Reaction, reaction_id)
+        assert restored is not None
+        assert restored.label == "a heart"
+
+
+def test_import_remaps_a_reactor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        reactor = make_person(source, name="Jill")
+        reaction = make_reaction(source, entry, reactor, emoji="❤️")
+        reaction_id = reaction.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        # Shares the archive reactor's display name but not their id, same setup as
+        # `test_reimporting_an_applied_archive_asks_for_no_further_decisions`.
+        local_jill = make_person(target, name="Jill")
+        _import(target, payload)
+
+        restored = target.get(Reaction, reaction_id)
+        assert restored is not None
+        assert restored.person_id == local_jill.id
+
+
+def test_import_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        reactor = make_person(source, name="Jill")
+        make_reaction(source, entry, reactor, emoji="❤️")
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _import(target, payload)
+        _import(target, payload)
+
+        count = target.execute(sa.select(sa.func.count(Reaction.id))).scalar_one()
+        assert count == 1
+
+        plan = build_plan(target, read_archive(payload))
+        reaction_plans = [record for record in plan.records if record.collection == "reactions"]
+        assert reaction_plans
+        assert all(record.disposition == Disposition.identical for record in reaction_plans)

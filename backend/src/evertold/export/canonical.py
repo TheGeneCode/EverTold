@@ -24,6 +24,7 @@ from evertold.models import (
     LifeFact,
     Person,
     Prompt,
+    Reaction,
 )
 
 JsonValue = str | int | float | bool | None | list[Any] | dict[str, Any]
@@ -141,6 +142,29 @@ def entry_share_record(share: EntryShare) -> Record:
     }
 
 
+def reaction_record(reaction: Reaction) -> Record:
+    """One reaction, including its English `label`.
+
+    `label` is derived, and `entry_record`'s docstring rightly refuses to write derived state
+    into a canonical record. This is the deliberate exception, for the same reason the feature
+    exists at all: an archive is a file a family opens years later with no software, and a bare
+    "❤️" in a JSON column is exactly the puzzle a Journaler is never handed on screen. It is
+    written as documentation and **ignored on import** — `importer/apply.py` rebuilds the row
+    from `emoji` alone — so idempotency is unaffected. Do not add it to any comparison key.
+    """
+    return {
+        "id": reaction.id,
+        "entry_id": reaction.entry_id,
+        "person_id": reaction.person_id,
+        "emoji": reaction.emoji,
+        "label": reaction.label,
+        "rev": reaction.rev,
+        "created_at": iso_utc(reaction.created_at),
+        "updated_at": iso_utc(reaction.updated_at),
+        "deleted_at": iso_utc(reaction.deleted_at),
+    }
+
+
 def prompt_record(prompt: Prompt) -> Record:
     return {
         "id": prompt.id,
@@ -189,5 +213,8 @@ def life_fact_record(fact: LifeFact) -> Record:
 
 
 #: Fields the importer writes for each collection, in the archive's own key order. Phase 6's
-#: "identical" check compares a record against these keys minus the two below.
-CONTENT_EXCLUDED = frozenset({"rev", "updated_at"})
+#: "identical" check compares a record against these keys minus the ones below. `label` is
+#: `reaction_record`'s deliberate derived-state exception (see its docstring): it is written
+#: for a family reading the archive with no software, but recomputed from `emoji` on import, so
+#: comparing it would report every reaction as "changed" the day the curated-name table improves.
+CONTENT_EXCLUDED = frozenset({"rev", "updated_at", "label"})

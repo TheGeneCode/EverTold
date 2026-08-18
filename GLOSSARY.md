@@ -23,6 +23,9 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Trash** — soft-deleted entries, restorable for 30 days. There is no hard delete in v1.
 - **Conflict copy** — when sync detects the same entry edited in two places, the losing
   version is preserved as a flagged copy instead of being overwritten.
+- **Reaction** — An emoji one family member left on one entry. A Journaler is always shown it
+  as a sentence ("Jill sent a heart ❤️"), never as a bare emoji. Not a comment — this app has
+  none.
 
 ## Prompts
 

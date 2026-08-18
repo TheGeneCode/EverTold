@@ -20,6 +20,7 @@ from evertold.export.canonical import (
     life_fact_record,
     person_record,
     prompt_record,
+    reaction_record,
 )
 from evertold.export.manifest import (
     DATA_MEMBERS,
@@ -27,10 +28,15 @@ from evertold.export.manifest import (
     MEMBER_MANIFEST,
     build_manifest,
 )
-from evertold.export.markdown import MarkdownEntry, reading_order_key, render_journal_md
+from evertold.export.markdown import (
+    MarkdownEntry,
+    reaction_lines,
+    reading_order_key,
+    render_journal_md,
+)
 from evertold.export.scope import ExportScope, ScopedRows, resolve
 from evertold.journals.service import NotFoundError
-from evertold.models import EntryStatus, Person
+from evertold.models import EntryStatus, Person, Reaction
 from evertold.models.base import utcnow
 
 #: Non-alphanumeric runs collapse to one hyphen, so `"Ruth / O'Neill \"Nan\""` becomes one
@@ -93,10 +99,20 @@ def _write_scoped_archive(
         "data/entries.json": dump_json([entry_record(e) for e in rows.entries]),
         "data/prompts.json": dump_json([prompt_record(p) for p in rows.prompts]),
         "data/entry_shares.json": dump_json([entry_share_record(s) for s in rows.entry_shares]),
+        "data/reactions.json": dump_json([reaction_record(r) for r in rows.reactions]),
     }
 
+    live_reactions_by_entry: dict[str, list[Reaction]] = {}
+    for reaction in rows.reactions:
+        if reaction.deleted_at is None:
+            live_reactions_by_entry.setdefault(reaction.entry_id, []).append(reaction)
+
     markdown_entries = [
-        MarkdownEntry(entry, rows.questions.get(entry.id))
+        MarkdownEntry(
+            entry,
+            rows.questions.get(entry.id),
+            reactions=reaction_lines(live_reactions_by_entry.get(entry.id, [])),
+        )
         for entry in sorted(rows.entries, key=reading_order_key)
     ]
     journal_md_bytes = render_journal_md(
@@ -122,6 +138,7 @@ def _write_scoped_archive(
         "entries": len(rows.entries),
         "prompts": len(rows.prompts),
         "entry_shares": len(rows.entry_shares),
+        "reactions": len(rows.reactions),
     }
 
     manifest_bytes = dump_json(

@@ -377,10 +377,15 @@ with `just rebuild-index`; the phase-12 restore drill runs it as a matter of cou
 ## Export / import
 
 - **Archive format v1** (`export/manifest.py` `ALL_MEMBERS`): `manifest.json`, `journal.md`,
-  then nine `data/*.json` collections in FK-safe insert order — `journal`, `people`,
+  then ten `data/*.json` collections in FK-safe insert order — `journal`, `people`,
   `grants`, `audiences`, `audience_members`, `life_facts`, `entries`, `prompts`,
-  `entry_shares`. `PRAGMA foreign_keys=ON` (`db.py:25`) makes this order load-bearing on
-  import, so the writer and the reader share one list rather than two that can drift.
+  `entry_shares`, `reactions`. `PRAGMA foreign_keys=ON` (`db.py:25`) makes this order
+  load-bearing on import, so the writer and the reader share one list rather than two that can
+  drift. `reactions.json` carries a derived `label` alongside `emoji` — the one deliberate
+  exception to "no derived state in a canonical record" (`export/canonical.py::reaction_record`),
+  because an archive with no software to run `describe(emoji)` must still let a family read
+  "a heart ❤️" instead of a bare symbol; the importer ignores it and recomputes it on the way
+  back in.
 - **One file per collection, not per record.** `data/entries.json` is a JSON array of every
   entry in scope; only `data/journal.json` is a single object, since a journal is exactly
   one row. Deterministic ordering is expressible once this way, an unpacked archive stays

@@ -52,6 +52,7 @@ from evertold.export.canonical import (
     life_fact_record,
     person_record,
     prompt_record,
+    reaction_record,
 )
 from evertold.export.manifest import DATA_MEMBERS
 from evertold.importer.people import (
@@ -75,6 +76,7 @@ from evertold.models import (
     LifeFact,
     Person,
     Prompt,
+    Reaction,
     ReservoirPrompt,
 )
 from evertold.models.base import Base
@@ -147,6 +149,7 @@ _MEMBER_MODEL: dict[str, type[Base]] = {
     "data/entries.json": Entry,
     "data/prompts.json": Prompt,
     "data/entry_shares.json": EntryShare,
+    "data/reactions.json": Reaction,
 }
 
 #: Data member -> the exporter's own serializer, so "identical" means byte-for-byte identical
@@ -161,6 +164,7 @@ _MEMBER_RECORD_FN: dict[str, Any] = {
     "data/entries.json": entry_record,
     "data/prompts.json": prompt_record,
     "data/entry_shares.json": entry_share_record,
+    "data/reactions.json": reaction_record,
 }
 
 #: Data member -> the `Archive` attribute holding its records.
@@ -174,10 +178,13 @@ _MEMBER_ARCHIVE_ATTR: dict[str, str] = {
     "data/entries.json": "entries",
     "data/prompts.json": "prompts",
     "data/entry_shares.json": "entry_shares",
+    "data/reactions.json": "reactions",
 }
 
-#: The three `SyncMixin` collections: the only ones with a `rev`/`updated_at` to compare.
-_REV_MEMBERS = frozenset({"data/entries.json", "data/prompts.json", "data/life_facts.json"})
+#: The four `SyncMixin` collections: the only ones with a `rev`/`updated_at` to compare.
+_REV_MEMBERS = frozenset(
+    {"data/entries.json", "data/prompts.json", "data/life_facts.json", "data/reactions.json"}
+)
 
 _MEMBER_JOURNAL = "data/journal.json"
 _MEMBER_PEOPLE = "data/people.json"
@@ -194,6 +201,7 @@ _PERSON_REF_FIELDS: dict[str, tuple[str, ...]] = {
     "data/journal.json": ("journaler_person_id",),
     "data/life_facts.json": ("suggested_by_person_id",),
     "data/prompts.json": ("author_person_id",),
+    "data/reactions.json": ("person_id",),
 }
 
 #: Rows whose primary key embeds a person id, so the local lookup has to use the mapped one.

@@ -146,6 +146,7 @@ def _bare_archive(journal: Journal, people: list[dict[str, Any]]) -> Archive:
         entries=[],
         prompts=[],
         entry_shares=[],
+        reactions=[],
     )
 
 
@@ -413,6 +414,7 @@ def test_new_journal_warns_when_journaler_already_has_a_local_journal(
         entries=[],
         prompts=[],
         entry_shares=[],
+        reactions=[],
     )
 
     with caplog.at_level(logging.WARNING, logger="evertold.importer.plan"):

@@ -25,6 +25,7 @@ DATA_MEMBERS: tuple[str, ...] = (
     "data/entries.json",
     "data/prompts.json",
     "data/entry_shares.json",
+    "data/reactions.json",
 )
 
 ALL_MEMBERS: tuple[str, ...] = (MEMBER_MANIFEST, MEMBER_JOURNAL_MD, *DATA_MEMBERS)

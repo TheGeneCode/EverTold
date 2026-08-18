@@ -42,6 +42,7 @@ from evertold.models import (
     LifeFact,
     Person,
     Prompt,
+    Reaction,
     ReservoirPrompt,
 )
 
@@ -400,6 +401,62 @@ def _apply_entries(
     return conflict_copy_ids
 
 
+def _reaction_row(record: dict[str, Any], id_map: dict[str, str]) -> dict[str, Any]:
+    """One archive reaction as a `Reaction` kwargs dict.
+
+    `label` is deliberately dropped: it is documentation written *into* the archive (see
+    `export/canonical.py::reaction_record`) and is recomputed from `emoji` by the model's own
+    property. Reading it back would make the import non-idempotent the day the wording improves.
+    """
+    return {
+        "id": record["id"],
+        "entry_id": record["entry_id"],
+        "person_id": _remap_person(record["person_id"], id_map),
+        "emoji": record["emoji"],
+        "rev": record["rev"],
+        "created_at": _parse_dt(record["created_at"]),
+        "updated_at": _parse_dt(record["updated_at"]),
+        "deleted_at": _parse_dt(record["deleted_at"]),
+    }
+
+
+def _apply_reactions(
+    session: Session,
+    archive: Archive,
+    records_by_key: dict[tuple[str, str], Disposition],
+    id_map: dict[str, str],
+) -> int:
+    """`reaction_id.json` carries `rev`, so it is classified like `entries`/`prompts`/
+    `life_facts` — but a conflict is reported rather than duplicated, same reasoning as a life
+    fact: an emoji is not a memory, so there is no "conflict copy" of one. A reactor who was
+    not imported (skipped, or no decision ever named them) drops the row entirely, mirroring
+    `_apply_entry_shares`: unlike `LifeFact.suggested_by_person_id`, `Reaction.person_id` is
+    NOT NULL, so there is no null-and-keep option here.
+    """
+    dropped = 0
+    for record in archive.reactions:
+        key = key_of("data/reactions.json", record)
+        disposition = records_by_key[("reactions", key)]
+        if disposition == Disposition.identical:
+            continue
+        if disposition == Disposition.conflict:
+            logger.info("Import: reaction %s conflicts locally — kept, archive copy dropped", key)
+            continue
+        local_person_id = _remap_person(record["person_id"], id_map)
+        if local_person_id is None:
+            dropped += 1
+            logger.info("Import: dropped reaction %s — person not imported", key)
+            continue
+        row = _reaction_row(record, id_map)
+        if disposition == Disposition.new:
+            session.execute(sa.insert(Reaction), [row])
+        elif disposition == Disposition.updated:
+            if session.get(Reaction, key) is None:
+                raise ImportApplyError(f"We couldn't find the local reaction {key}.")
+            session.execute(sa.update(Reaction).where(Reaction.id == key).values(**row))
+    return dropped
+
+
 def _apply_prompts(
     session: Session,
     archive: Archive,
@@ -505,6 +562,9 @@ def apply_plan(
         conflict_copy_ids = _apply_entries(session, archive, records_by_key)
         _apply_prompts(session, archive, records_by_key, id_map)
         share_dropped = _apply_entry_shares(session, archive, records_by_key, id_map)
+        # After `_apply_entries` (the FK requires the entry to exist) and after `_apply_people`
+        # (the remapped `person_id` requires the person).
+        reaction_dropped = _apply_reactions(session, archive, records_by_key, id_map)
 
         session.execute(
             text("UPDATE rev_counter SET value = MAX(value, :v) WHERE id = 1"),
@@ -525,7 +585,7 @@ def apply_plan(
         archive.journal_id,
         len(created_person_ids),
         len(conflict_copy_ids),
-        member_dropped + share_dropped,
+        member_dropped + share_dropped + reaction_dropped,
         rev_counter_after,
     )
 
@@ -535,6 +595,6 @@ def apply_plan(
         created_person_ids=created_person_ids,
         restored_grant_person_ids=restored_grant_person_ids,
         skipped_person_ids=sorted(skipped),
-        dropped_references=member_dropped + share_dropped,
+        dropped_references=member_dropped + share_dropped + reaction_dropped,
         rev_counter_after=rev_counter_after,
     )

@@ -32,6 +32,7 @@ from evertold.models import (
     LifeFact,
     Person,
     Prompt,
+    Reaction,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ class ScopedRows:
     audience_members: list[AudienceMember]
     people: list[Person]
     grants: list[Grant]
+    reactions: list[Reaction]
     questions: dict[str, str]
     is_owner: bool
 
@@ -138,6 +140,17 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
             sa.select(EntryShare)
             .where(EntryShare.entry_id.in_(entry_ids_found))
             .order_by(EntryShare.id)
+        ).scalars()
+    )
+
+    # Live and tombstoned: "export must always work" (CLAUDE.md) is unconditional, so a
+    # withdrawn reaction still belongs in the archive's data even though it will not appear in
+    # journal.md's sentences (export/markdown.py handles that filter).
+    reactions = list(
+        session.execute(
+            sa.select(Reaction)
+            .where(Reaction.entry_id.in_(entry_ids_found))
+            .order_by(Reaction.created_at, Reaction.id)
         ).scalars()
     )
 
@@ -224,6 +237,12 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
         for fact in life_facts
         if fact.suggested_by_person_id is not None
     )
+    # Reactors join the people set explicitly. `people` is otherwise built from grants,
+    # audiences and prompt authors — and a family member who reacted and whose grant was later
+    # revoked appears in none of the three, which would leave `reactions.json` naming a
+    # `person_id` that `people.json` does not contain. Same reasoning that already unions
+    # prompt authors.
+    referenced_person_ids.update(reaction.person_id for reaction in reactions)
 
     people = list(
         session.execute(
@@ -247,6 +266,7 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
         audience_members=audience_members,
         people=people,
         grants=grants,
+        reactions=reactions,
         questions=questions,
         is_owner=is_owner,
     )

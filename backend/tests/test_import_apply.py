@@ -24,6 +24,7 @@ from factories import (
     make_life_fact,
     make_person,
     make_prompt,
+    make_reaction,
     make_reservoir_prompt,
     share_entry,
 )
@@ -54,6 +55,7 @@ from evertold.models import (
     Person,
     Prompt,
     PromptSource,
+    Reaction,
     Visibility,
 )
 
@@ -1090,3 +1092,127 @@ def test_switching_an_author_from_mapped_to_skipped_flips_identical_to_conflict(
         prompt_plan = next(r for r in plan2.records if r.collection == "prompts")
         assert prompt_plan.disposition == Disposition.conflict
         assert prompt_plan.reason == "Both versions changed independently."
+
+
+def test_reaction_updated_when_the_archives_rev_is_newer(db_session: Session) -> None:
+    """`_apply_reactions` is modeled on `_apply_life_facts`, not `_apply_entry_shares`'s
+    presence-only handling (handoff deviation #2) — `reactions.json` carries `rev`, so it can
+    classify `updated` exactly like an entry/prompt/life fact. No prior test constructed a
+    genuine `updated` disposition for a reaction; this is the smallest one: bump the archive
+    copy's `rev` (and change something observable) past what's stored locally and confirm the
+    archive's copy actually replaces the local row.
+    """
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal)
+    person = make_person(db_session, name="Jill")
+    reaction = make_reaction(db_session, entry, person, emoji="❤️")
+    reaction_id = reaction.id
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+
+    payload = _edit_member(
+        payload, "data/reactions.json", _set_record_fields(reaction_id, rev=999, emoji="🫂")
+    )
+
+    plan, _result = _apply(db_session, payload)
+
+    db_session.refresh(reaction)
+    assert reaction.emoji == "🫂"
+    assert reaction.rev == 999
+    assert plan.counts()["reactions"]["updated"] == 1
+
+
+def test_reaction_conflict_is_reported_not_duplicated(db_session: Session) -> None:
+    """Flip side of the `updated` test above, and handoff-flagged as entirely untested: a local
+    edit after the archive was captured makes the local row the newer copy, so re-applying that
+    archive must classify `conflict`, leave the local reaction untouched, and — same reasoning
+    as `test_prompt_conflict_is_reported_not_duplicated` — never duplicate it beside the local
+    row (an emoji is not a memory, unlike an entry conflict copy).
+    """
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal)
+    person = make_person(db_session, name="Jill")
+    reaction = make_reaction(db_session, entry, person, emoji="❤️")
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+
+    reaction.emoji = "🚲"  # a local edit after the export captured the archive's copy
+    db_session.commit()
+    local_emoji = reaction.emoji
+
+    plan, _result = _apply(db_session, payload)
+
+    db_session.refresh(reaction)
+    assert reaction.emoji == local_emoji
+    assert plan.counts()["reactions"]["conflict"] == 1
+    reaction_count = db_session.execute(
+        sa.select(sa.func.count()).select_from(Reaction)
+    ).scalar_one()
+    assert reaction_count == 1
+
+
+def test_apply_drops_a_skipped_reactors_reaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sibling of `test_apply_drops_a_skipped_persons_shares` for reactions:
+    `Reaction.person_id` is `NOT NULL`, so a reactor who was not imported drops the whole row
+    rather than nulling a field (`_apply_reactions`'s own docstring)."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        reactor = make_person(source, name="reactor")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        make_reaction(source, entry, reactor)
+        reactor_id = reactor.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        archive = read_archive(payload)
+        plan = build_plan(target, archive)
+        decisions = [
+            PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
+            if d.archive_person_id == reactor_id
+            else d
+            for d in default_decisions(plan.people)
+        ]
+
+        result = apply_plan(target, archive, plan, decisions)
+
+        reaction_count = target.execute(
+            sa.select(sa.func.count()).select_from(Reaction)
+        ).scalar_one()
+        assert reaction_count == 0
+        assert result.dropped_references == 1
+        assert reactor_id in result.skipped_person_ids
+
+
+def test_apply_raises_on_a_reaction_referencing_an_entry_the_archive_never_imported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Handoff-flagged risk #4: `_apply_reactions` has no FK guard of its own, unlike the
+    person-side drop. A malformed/hand-edited archive whose reaction names an `entry_id` that
+    was never imported hits SQLite's own `IntegrityError` rather than a graceful
+    `ImportApplyError`. Pinned here as current (unguarded) behavior — deciding whether that's
+    acceptable, or needs the same treatment as a dangling person reference, is a product call
+    the handoff explicitly left open, not something this test resolves.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal)
+        reactor = make_person(source, name="Jill")
+        reaction = make_reaction(source, entry, reactor)
+        reaction_id = reaction.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    tampered = _edit_member(
+        payload,
+        "data/reactions.json",
+        _set_record_fields(reaction_id, entry_id="not-a-real-entry-id"),
+    )
+
+    with (
+        _fresh_instance(tmp_path, monkeypatch, "target") as target,
+        pytest.raises(sa.exc.IntegrityError),
+    ):
+        _apply(target, tampered)

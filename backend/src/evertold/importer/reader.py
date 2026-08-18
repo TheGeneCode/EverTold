@@ -63,6 +63,7 @@ class Archive:
     entries: list[dict[str, Any]]
     prompts: list[dict[str, Any]]
     entry_shares: list[dict[str, Any]]
+    reactions: list[dict[str, Any]]
 
     @property
     def instance_id(self) -> str:
@@ -211,4 +212,5 @@ def read_archive(payload: bytes) -> Archive:
         entries=parsed["data/entries.json"],
         prompts=parsed["data/prompts.json"],
         entry_shares=parsed["data/entry_shares.json"],
+        reactions=parsed["data/reactions.json"],
     )

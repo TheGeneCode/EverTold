@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from evertold.export.dates import memory_date_words
-from evertold.models import Entry, EntryStatus, Journal
+from evertold.models import Entry, EntryStatus, Journal, Reaction
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,11 @@ class MarkdownEntry:
 
     entry: Entry
     question: str | None
+    #: Pre-rendered "Jill sent a heart ❤️" lines, in the order they should read. Passed in
+    #: rather than derived here for the same reason `question` is: this module runs no queries,
+    #: and resolving `Reaction.person` inside a loop over 400 entries is 400 queries the caller
+    #: cannot see.
+    reactions: tuple[str, ...] = ()
 
 
 def reading_order_key(entry: Entry) -> tuple[int, date, datetime, str]:
@@ -71,6 +76,8 @@ def _entry_section(item: MarkdownEntry) -> str:
     if item.question is not None:
         blocks.append("\n".join(f"> {line}" for line in item.question.split("\n")))
     blocks.append(_strip_trailing_whitespace(entry.body))
+    if item.reactions:
+        blocks.append("\n".join(f"- {line}" for line in item.reactions))
     flags = _flag_lines(entry)
     if flags:
         blocks.append("\n\n".join(flags))
@@ -81,6 +88,44 @@ def _date_words(entry: Entry) -> str:
     return memory_date_words(
         entry.occurred_precision, entry.occurred_start, entry.occurred_end, entry.era_label
     )
+
+
+_UNNAMED_EMOJI = "something"
+_UNKNOWN_REACTOR = "Someone"
+
+
+def reaction_lines(reactions: list[Reaction]) -> tuple[str, ...]:
+    """`reactions` (one entry's **live** reactions) as "Jill sent a heart ❤️ and a hug 🫂"
+    lines, newest reactor first — mirroring `frontend/src/lib/journaler/reactionSentences.ts`
+    so a Journaler reads the same wording on their phone and in the archive they walk away
+    with. A Journaler is never shown a bare emoji: `label` degrades to "something" and a
+    missing display name degrades to "Someone", never to a blank.
+
+    Reads `reaction.person`/`reaction.label` off already-loaded objects — `Reaction.person` is
+    `selectin`-batched at query time (`models/reaction.py`), so this fires no queries of its
+    own and the module docstring's "no queries" promise holds.
+    """
+    by_person: dict[str, list[Reaction]] = {}
+    for reaction in reactions:
+        by_person.setdefault(reaction.person_id, []).append(reaction)
+
+    lines: list[tuple[str, str]] = []
+    for group in by_person.values():
+        ordered = sorted(group, key=lambda r: (r.created_at, r.id))
+        name = ordered[0].person_display_name or _UNKNOWN_REACTOR
+        latest = max(r.created_at for r in ordered)
+        gifts = [f"{r.label or _UNNAMED_EMOJI} {r.emoji}" for r in ordered]
+        lines.append((latest.isoformat(), f"{name} sent {_join_gifts(gifts)}"))
+
+    lines.sort(key=lambda item: item[0], reverse=True)
+    return tuple(text for _, text in lines)
+
+
+def _join_gifts(gifts: list[str]) -> str:
+    """"a heart ❤️", "a heart ❤️ and a hug 🫂", "a heart ❤️, a hug 🫂 and a smile 😊"."""
+    if len(gifts) == 1:
+        return gifts[0]
+    return f"{', '.join(gifts[:-1])} and {gifts[-1]}"
 
 
 def _flag_lines(entry: Entry) -> list[str]:

@@ -56,6 +56,7 @@ def _archive(
         entries=[],
         prompts=[],
         entry_shares=[],
+        reactions=[],
     )
 
 

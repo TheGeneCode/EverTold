@@ -28,7 +28,7 @@ private, offline-tolerant, and extensible (voice, photos, printed books later).
 | Entry input | Typed text only (voice + photos are the top future features) |
 | Elder login | **Steward + claim link** — a tech-comfortable family member sets everything up; the elder taps one link/QR and their device is signed in permanently. No elder-facing passwords, ever. |
 | Privacy | Standing default audience per journal + one-tap per-entry override (private / specific people) |
-| Viewer interaction | Follow-up questions only (attach to an entry, feed the prompt pile). Comments/reactions deferred. |
+| Viewer interaction | Follow-up questions (attach to an entry, feed the prompt pile), plus one-tap emoji reactions — read back to the Journaler as a plain-English sentence, never a bare emoji. Free-text comments remain deferred. |
 | Life facts & personalization | Structured facts about the Journaler (birth year, hometown, spouse, siblings, children) fill question templates through a pure, deterministic engine — **no LLM anywhere**. `{each sibling}` fans one template out into one question per person, previewed by name before anything is queued, and a queued question keeps its frozen text when a fact changes later. Facts are entered by the elder at `/about` or by the Steward; a Viewer may only *suggest* one. |
 | Language | English only |
 | Hosting | Family NAS via Docker Compose + Cloudflare Tunnel; identical compose moves to a VPS if it ever goes public. Hostinger *shared* hosting ruled out (PHP-only). |
@@ -654,6 +654,8 @@ curl -s -b evertold_session=dev-steward-token \
   'http://localhost:8000/api/journals/YOUR_JOURNAL_ID/export' -O -J
 unzip -l evertold-mary-2026-08-04.zip
 # manifest.json, journal.md, then data/*.json in FK-safe load order
+# (journal, people, grants, audiences, audience_members, life_facts, entries, prompts,
+# entry_shares, reactions)
 ```
 
 ### Import API
