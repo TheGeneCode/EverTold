@@ -304,7 +304,7 @@ describe('the viewer reading view', () => {
 		expect(screen.queryByTestId('viewer-entry-sparked')).toBeNull();
 	});
 
-	it('offers one primary action plus the print keepsake, and none of the writer’s controls', async () => {
+	it('offers one primary action plus the print keepsake and the reaction bar, and none of the writer’s controls', async () => {
 		await seedEntry({ title: 'The wedding' });
 
 		mount(ReadingView);
@@ -316,12 +316,19 @@ describe('the viewer reading view', () => {
 		// A Viewer owns none of these, so they must not exist to be mis-tapped.
 		expect(screen.queryByTestId('entry-edit-link')).toBeNull();
 		expect(screen.queryByTestId('entry-trash')).toBeNull();
-		// Asking, printing and saving a keepsake are the only buttons on the screen — the
-		// latter two are `no-print` (invisible on the paper they produce), not absent here;
-		// jsdom does not evaluate `@media print`, so this only pins their existence and order.
+		// Asking is still the *primary* action (§3); the reaction bar's own buttons are quiet
+		// outlined asides that never navigate, printing and saving a keepsake are `no-print`
+		// (invisible on the paper they produce, not absent here — jsdom does not evaluate
+		// `@media print`) — this pins the full, ordered set rather than treating any as absent.
 		expect(screen.queryAllByRole('button')).toEqual([
 			await screen.findByTestId('entry-print'),
 			await screen.findByTestId('entry-export'),
+			await screen.findByTestId('reaction-0'),
+			await screen.findByTestId('reaction-1'),
+			await screen.findByTestId('reaction-2'),
+			await screen.findByTestId('reaction-3'),
+			await screen.findByTestId('reaction-4'),
+			await screen.findByTestId('reaction-more'),
 			ask
 		]);
 		expect(screen.queryByTestId('viewer-followup')).toBeNull();

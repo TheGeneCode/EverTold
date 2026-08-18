@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
+	import ReactionBar from '$lib/components/ReactionBar.svelte';
 	import { downloadArchive, entryExportUrl } from '$lib/api/export';
 	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
@@ -133,7 +134,14 @@
 			{/if}
 		</div>
 
-		{#if canAsk}
+		{#if canAsk && personId}
+			<!-- Under the memory and above Ask. Ask is still the page's one *primary* action (§3);
+				 a reaction is a quiet, instantly reversible aside, so it renders as outlined buttons
+				 rather than a filled block and never navigates. `canAsk` is reused as the gate
+				 because it already means "we know who this reader is and whose journal this is",
+				 which is exactly what reacting needs too. -->
+			<ReactionBar entryId={entry.id} {personId} {writerName} />
+
 			<!-- A disclosure rather than a link: the question is about the story that is on screen,
 				 so leaving the story to ask it would be the app losing the reader's place. -->
 			{#if asking}

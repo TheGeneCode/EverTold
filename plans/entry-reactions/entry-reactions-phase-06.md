@@ -1,5 +1,37 @@
 # Plan: Reactions — Phase 6: What the Journaler sees
 
+## Notes for future plans
+
+- **The `reactions:` strings block already exists** (`frontend/src/lib/strings.ts`, after
+  `viewer:`) with `barLabel`, `send`, `sent`, `more`, `moreHeading`, `otherLabel`,
+  `otherPlaceholder`, `otherSubmit`, `otherInvalid`, `tooMany`, `failed`. Extend it in place
+  rather than adding a second reactions-copy block; none of the existing keys are Viewer-only
+  in spirit, but this phase's own new copy (the "Jill sent a heart and a hug" sentence, the Home
+  section heading) belongs alongside them, not in a new top-level key.
+- **`frontend/src/lib/reactions/palette.ts`'s `DEFAULTS`/`PALETTE` are Viewer-bar-only** — they
+  exist so the reaction bar is right on a first paint with no server round trip. The Journaler
+  side never needs to *choose* an emoji, only *display* one, so it should read `Reaction.label`
+  and `Reaction.emoji` straight off the mirrored row (as this plan's own reference table
+  already says) rather than importing anything from `palette.ts`. Keeping the two label sources
+  in sync (`palette.ts`'s `DEFAULTS[].label` vs. backend `emoji.py`'s `CURATED`) is a phase-5
+  concern only; a Journaler-side sentence has no reason to touch either.
+- **`frontend/src/lib/reactions/emoji.ts`'s `isEmoji` deliberately excludes
+  `\p{Emoji_Component}`** (digits, `#`, `*`) — an earlier version let a stray digit ride
+  alongside a real pictograph ("5❤️" → accepted client-side, silently dropped by the server).
+  If this phase ever needs client-side emoji validation again (it shouldn't — phase 6 is
+  read-only), reuse `isEmoji` rather than writing a second regex; don't reintroduce
+  `Emoji_Component`.
+- **`ReactionBar.svelte`'s two `$effect`s (initial load + `engine.subscribe`) guard against
+  out-of-order async responses with a `refreshToken` counter** — only the latest in-flight
+  `myEmoji` call's result is applied. Any new component in this phase that loads mirror state
+  in more than one `$effect` (e.g. Home's "family has been reading" section reacting to both
+  mount and a sync tick) should use the same pattern rather than assuming responses resolve in
+  the order they were issued.
+- **The known TOCTOU race in `toggleReaction`** (phase 4) and the **non-`&unique` compound
+  Dexie index** (phase 4/5) are both still open and both Viewer-write concerns — phase 6 is
+  read-only on the Journaler side, so neither should block it, but don't build any Journaler-
+  side write path (a "thank you" reply, say) without re-reading those two notes first.
+
 ## Phase Context
 
 Phase 6 of 7. Family can now react and the reactions reach the Journaler's mirror — but the

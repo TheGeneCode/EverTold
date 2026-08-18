@@ -418,6 +418,23 @@ export const strings = {
 		// only needs to name the destination.
 		backToOwn: 'My Journal'
 	},
+	reactions: {
+		// §18: the label teaches what the row is for rather than naming a mechanism.
+		barLabel: (name: string) => `Let ${name} know you read this`,
+		// Each default button's accessible name. A button announced only as "red heart" tells a
+		// screen-reader user nothing about what tapping it does (§8).
+		send: (label: string) => `Send ${label}`,
+		sent: (label: string) => `You sent ${label}. Tap to take it back.`,
+		more: 'Something else…',
+		moreHeading: 'Pick anything you like',
+		otherLabel: 'Or type any emoji',
+		otherPlaceholder: '🌻',
+		otherSubmit: 'Send it',
+		// §13: says plainly what is wrong and what would be right. Never a dialog.
+		otherInvalid: 'That looks like a message. A reaction is one emoji.',
+		tooMany: "That's plenty of reactions for one memory.",
+		failed: 'We could not send that just now. It will go when you are back online.'
+	},
 	search: {
 		title: 'Search — Evertold',
 		heading: 'Find a story',
