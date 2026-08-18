@@ -1,8 +1,26 @@
 # Plan: Reactions — Phase 7: Export & import
 
+## Notes for future plans
+
+- **The Journaler-facing sentence wording ("Jill sent a heart ❤️ and a hug 🫂", null-label →
+  "something", missing name → "Someone") is canonically defined in
+  `frontend/src/lib/reactions/sentences.ts`** (phase 6 as `journaler/reactionSentences.ts`, moved
+  there by phase 8; TypeScript, client-side only —
+  there is no server-side equivalent yet). If this phase's `journal.md` rendering wants the same
+  human sentence rather than a bare `emoji · label` line, re-derive the grouping/join/degrade
+  rules from that module rather than inventing a second wording independently — the two would
+  drift the first time either changes, and the archive is exactly the artifact §13's
+  truth-telling rule and the "Journaler is never shown a bare emoji" design decision (phase 6's
+  own Phase Context) apply hardest to, since it may be the only copy of a memory left.
+- **`HOME_LIMIT` (`reactions/sentences.ts`, currently 3) is a Home-screen display cap only** — it
+  exists so Home's one primary action (Write) stays above the fold, not because older reactions
+  stop mattering. `reactions.json` / `journal.md` must include every live reaction, uncapped —
+  CLAUDE.md's "export must always work: a family must be able to walk away with a complete
+  archive" invariant is unconditional and does not inherit Home's display budget.
+
 ## Phase Context
 
-Phase 7 of 7. Reactions now exist, sync and render. They are not in the archive — so a family
+Phase 7 of 8. Reactions now exist, sync and render. They are not in the archive — so a family
 that walks away walks away without the record of who was moved by which memory, and a
 re-imported archive would silently drop every heart.
 
@@ -10,7 +28,7 @@ This phase adds `data/reactions.json`, renders the sentences into `journal.md`, 
 importer to read them back so the round-trip test stays honest.
 
 Depends only on phase 1 (the model and the service). It can be run last, or slotted in any time
-after phase 1 — it shares no file with phases 3–6.
+after phase 1 — it shares no file with phases 3–6 or 8.
 
 Strategy index: `plans/entry-reactions/strategy-entry-reactions.md`. Sized for one
 `/implement-plan` session; if a limit interrupts the run, just re-run `/implement-plan` — it
@@ -143,7 +161,8 @@ Modify `backend/src/evertold/export/markdown.py`:
 
 3. The caller in `backend/src/evertold/export/service.py` builds those lines. Put the sentence
    assembly in one place — a small helper in `export/markdown.py` or beside the caller — mirroring
-   `frontend/src/lib/journaler/reactionSentences.ts`: group by person, oldest first within a
+   `frontend/src/lib/reactions/sentences.ts` (`journaler/reactionSentences.ts` until phase 8 moves
+   it): group by person, oldest first within a
    person, newest person first, `"{name} sent {label} {emoji}"`, `"something"` for a null label,
    joined with commas and a final "and". Only **live** reactions go into `journal.md`; a
    withdrawn reaction stays in `reactions.json` (the data record) but not in the document a

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
+	import ReactionSentences from '$lib/components/ReactionSentences.svelte';
 	import { downloadArchive, entryExportUrl } from '$lib/api/export';
 	import { entryBadge, entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import type { MirrorEntry } from '$lib/sync/db';
@@ -91,6 +92,8 @@
 		<div data-print="body">
 			<HighlightedBody text={entry.body} query={q} testId="entry-body-read" />
 		</div>
+
+		<ReactionSentences entryId={entry.id} />
 
 		<a
 			class="no-print mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"

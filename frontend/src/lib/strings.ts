@@ -433,7 +433,20 @@ export const strings = {
 		// §13: says plainly what is wrong and what would be right. Never a dialog.
 		otherInvalid: 'That looks like a message. A reaction is one emoji.',
 		tooMany: "That's plenty of reactions for one memory.",
-		failed: 'We could not send that just now. It will go when you are back online.'
+		failed: 'We could not send that just now. It will go when you are back online.',
+		sentence: (name: string, gifts: string) => `${name} sent ${gifts}`,
+		joinLast: (rest: string, last: string) => `${rest} and ${last}`,
+		// A ZWJ sequence has no single Unicode name. "Jack sent something 👨‍👩‍👧" is honest and
+		// readable; "Jack sent 👨‍👩‍👧" is the puzzle this whole module exists to avoid.
+		unnamed: 'something',
+		// A reactor whose name has not synced yet. Never a blank, never an id.
+		someone: 'Someone',
+		// The entry page's heading for the block.
+		entryHeading: 'Your family said',
+		// Home's section. §18: it teaches what the section is rather than reporting a count.
+		homeHeading: 'Your family has been reading',
+		homeAbout: (heading: string) => `about ${heading}`,
+		homeOpen: 'Read it again'
 	},
 	search: {
 		title: 'Search — Evertold',

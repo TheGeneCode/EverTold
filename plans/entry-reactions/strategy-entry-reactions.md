@@ -9,11 +9,14 @@ and it moved me" without inviting a thread, which is exactly the validation an e
 nothing of today — an entry is published, family read it, and as far as the writer can tell
 nothing happened.
 
-Seven phases. Phase 1 puts the record in the database. Phase 2 gives it a REST surface. Phases
+Eight phases. Phase 1 puts the record in the database. Phase 2 gives it a REST surface. Phases
 3 and 4 put reactions on the sync protocol — server half then client half — so the Journaler
 sees them on an offline boot and a Viewer can react in airplane mode. Phase 5 is the Viewer's
 reaction bar. Phase 6 is what the Journaler actually sees, which is the point of the whole
-feature. Phase 7 puts reactions in the archive.
+feature. Phase 7 puts reactions in the archive. Phase 8 was added after the phase-6 manual run:
+it gives the reaction bar a visible pressed state (a tap that shows nothing gets tapped again) and
+puts the same sentences on the Viewer's read page, so a family member can see what everyone else
+already sent and what they themselves sent.
 
 Model tiering convention: see `plans/V2-TIER-1.md` — **Sonnet is the default implementer.**
 Every step carries a `**Model:**` line and `/implement-plan` switches on it.
@@ -88,16 +91,17 @@ frontend/src/lib/
   sync/reactions.ts                # phase 4 (new): toggleReaction + mirror reads
   reactions/emoji.ts               # phase 5 (new): client-side isEmoji
   reactions/palette.ts             # phase 5 (new): the bundled "More…" grid
-  components/ReactionBar.svelte    # phase 5 (new)
-  journaler/reactionSentences.ts   # phase 6 (new): the pure grouping/rendering
-  components/ReactionSentences.svelte  # phase 6 (new)
-  strings.ts                       # phases 5, 6
+  components/ReactionBar.svelte    # phase 5 (new); phase 8: visible pressed state
+  reactions/sentences.ts           # phase 6 (new, as journaler/reactionSentences.ts);
+                                   # phase 8 moves it here and adds second-person wording
+  components/ReactionSentences.svelte  # phase 6 (new); phase 8: heading + youPersonId props
+  strings.ts                       # phases 5, 6, 8
 frontend/src/routes/
-  (viewer)/read/[id]/+page.svelte       # phase 5
+  (viewer)/read/[id]/+page.svelte       # phases 5, 8
   (journaler)/entries/[id]/+page.svelte # phase 6
   (journaler)/home/+page.svelte         # phase 6
 frontend/e2e/
-  reactions.spec.ts                # phase 6
+  reactions.spec.ts                # phases 6, 8
 ```
 
 ## Infrastructure to Reuse
@@ -132,9 +136,11 @@ frontend/e2e/
 | 5 | `entry-reactions-phase-05.md` | The Viewer reacts | `ReactionBar.svelte`: five defaults, a bundled "More…" grid, free emoji entry, on `/read/[id]` | 4 |
 | 6 | `entry-reactions-phase-06.md` | What the Journaler sees | `reactionSentences.ts`, sentences on the entry page, "Your family has been reading" on Home, e2e | 5 |
 | 7 | `entry-reactions-phase-07.md` | Export & import | `data/reactions.json`, `journal.md` lines, importer round-trip | 1 (runnable any time after) |
+| 8 | `entry-reactions-phase-08.md` | Everyone sees the reactions | Visible pressed state on the bar; the same sentences on the Viewer's read page, with the reader's own line pinned and worded "You sent…" | 6 |
 
 Each phase is ≤6 steps and ≤400 new lines. Phases 1–6 are strictly ordered; phase 7 only needs
-phase 1 and can be run last or slotted in early.
+phase 1 and can be run last or slotted in early; phase 8 needs phase 6 and is frontend-only, so it
+and phase 7 share no file and can run in either order.
 
 ## The five defaults
 
