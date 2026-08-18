@@ -53,7 +53,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(5);
+			expect(upgraded.verno).toBe(6);
 			const row = await upgraded.outbox.get(1);
 			expect(row?.person_id).toBe('person-1');
 		} finally {
@@ -141,7 +141,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(5);
+			expect(upgraded.verno).toBe(6);
 			expect(await upgraded.outbox.count()).toBe(0);
 		} finally {
 			upgraded.close();

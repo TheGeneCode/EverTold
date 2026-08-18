@@ -1,5 +1,19 @@
 # Plan: Reactions — Phase 5: The Viewer reacts
 
+## Notes for future plans
+
+- **`toggleReaction` has a known TOCTOU race**: its `reactionFor` read and `putReaction` write
+  are not wrapped in one transaction, so two overlapping calls for the same (entry, person,
+  emoji) triple can each mint a fresh row instead of one flipping the other's. Phase 4's QA
+  pass pinned this as a regression test rather than fixing it (needs a product decision on
+  what "coalesce" means across two truly concurrent intents). Relevant here because this
+  phase wires the bar's tap handler directly to `toggleReaction` — debounce/disable the button
+  while a toggle is in flight, or a fast double-tap on the elder/viewer device reproduces it.
+- **The compound Dexie index `[entry_id+person_id+emoji]` is not `&unique`** client-side (by
+  design — see `db.ts`'s comment), so `reactionFor` can theoretically return either of two
+  live rows for one triple if a pulled server row lands mid-toggle. Don't build UI that
+  assumes `reactionFor`/`entryReactions` can never show a duplicate for the same triple.
+
 ## Phase Context
 
 Phase 5 of 7. Phases 1–4 built the record, the API and both halves of sync; a reaction can be

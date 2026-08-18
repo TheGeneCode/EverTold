@@ -97,9 +97,13 @@ export async function adoptIdentity(db: EvertoldDb, personId: string): Promise<b
 	// No remembered session means nothing stale to inherit; the same person is every ordinary
 	// boot, and wiping there would re-pull the whole journal on every launch.
 	if (cached === null || cached.person_id === personId) return false;
-	await db.transaction('rw', db.entries, db.prompts, db.facts, db.journals, db.meta, async () => {
-		await wipeMirror(db);
-		await db.meta.clear();
-	});
+	await db.transaction(
+		'rw',
+		[db.entries, db.prompts, db.facts, db.reactions, db.journals, db.meta],
+		async () => {
+			await wipeMirror(db);
+			await db.meta.clear();
+		}
+	);
 	return true;
 }

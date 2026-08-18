@@ -3,6 +3,7 @@ import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
 import type { Journal } from '$lib/api/journals';
 import type { Prompt } from '$lib/api/prompts';
+import type { Reaction } from '$lib/api/reactions';
 
 /**
  * A mirrored entry: the wire shape plus derived index columns.
@@ -30,6 +31,15 @@ export interface MirrorFact extends LifeFact {
 }
 
 /**
+ * A mirrored reaction: the wire shape plus the indexable `is_deleted` twin, same reasoning as
+ * `MirrorEntry`. The wire row's `label` ("a heart") is mirrored as-is — it is what the
+ * Journaler's sentence is built from, and it has to be right with no signal.
+ */
+export interface MirrorReaction extends Reaction {
+	is_deleted: 0 | 1;
+}
+
+/**
  * A mirrored journal. Unlike the other three this carries no `is_deleted` twin: journals are
  * never soft-deleted in v1, and they do not sync through `pull` — the boot path writes them
  * from `GET /api/journals` so the feed and the journal switcher have titles and names to
@@ -49,14 +59,15 @@ export type OutboxAction =
 	| 'reorder'
 	| 'answer'
 	| 'retire'
-	| 'confirm';
+	| 'confirm'
+	| 'set';
 
 export interface OutboxOp {
 	/** Autoincrement. Push order, and what makes `update` -> `publish` stay in sequence. */
 	seq?: number;
 	/** The idempotency key the server ledgers in `sync_op`. Stable across every retry. */
 	op_id: string;
-	entity: 'entry' | 'prompt' | 'fact';
+	entity: 'entry' | 'prompt' | 'fact' | 'reaction';
 	entity_id: string;
 	action: OutboxAction;
 	payload: Record<string, unknown>;
@@ -100,6 +111,7 @@ export class EvertoldDb extends Dexie {
 	prompts!: Table<MirrorPrompt, string>;
 	facts!: Table<MirrorFact, string>;
 	journals!: Table<MirrorJournal, string>;
+	reactions!: Table<MirrorReaction, string>;
 
 	constructor(name = 'evertold') {
 		super(name);
@@ -139,6 +151,14 @@ export class EvertoldDb extends Dexie {
 				const personId = (authRow?.value as { person_id?: string } | undefined)?.person_id ?? null;
 				await tx.table('outbox').toCollection().modify({ person_id: personId });
 			});
+		// Additive store, same reasoning as versions 2-4: no upgrade function, earlier versions
+		// left untouched. The compound `[entry_id+person_id+emoji]` index is load-bearing rather
+		// than an optimisation — it is how `toggleReaction` finds the row this person already
+		// holds for a triple, and reusing that row's id across toggles is what lets the outbox
+		// coalesce a tap-untap-tap into one op instead of a queue of alternating intents.
+		this.version(6).stores({
+			reactions: 'id, entry_id, person_id, is_deleted, [entry_id+person_id+emoji]'
+		});
 	}
 }
 
@@ -176,4 +196,12 @@ export function toMirrorFact(fact: LifeFact): MirrorFact {
  */
 export function toMirrorJournal(journal: Journal): MirrorJournal {
 	return { ...journal };
+}
+
+/** Wire row -> mirror row, same reasoning as `toMirrorEntry`. */
+export function toMirrorReaction(reaction: Reaction): MirrorReaction {
+	return {
+		...reaction,
+		is_deleted: reaction.deleted_at === null ? 0 : 1
+	};
 }

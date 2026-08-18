@@ -2,6 +2,7 @@ import { request } from '$lib/api/client';
 import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
 import type { Prompt } from '$lib/api/prompts';
+import type { Reaction } from '$lib/api/reactions';
 import type { OutboxOp } from '$lib/sync/db';
 import type { PullResponse } from '$lib/sync/mirror';
 
@@ -11,11 +12,15 @@ export type OpStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
 export interface OpResult {
 	op_id: string;
 	status: OpStatus;
-	/** Exactly one of `entry`/`prompt`/`fact` is set, matching the op's `entity`. */
+	/**
+	 * Exactly one of `entry`/`prompt`/`fact`/`reaction` is set, matching the op's `entity` —
+	 * except `reaction`, which is also null on an applied `clear` that had nothing to clear.
+	 */
 	entry: Entry | null;
 	conflict_entry: Entry | null;
 	prompt: Prompt | null;
 	fact: LifeFact | null;
+	reaction: Reaction | null;
 	detail: string | null;
 }
 

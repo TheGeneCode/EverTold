@@ -2,6 +2,7 @@ import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
 import type { Journal } from '$lib/api/journals';
 import type { Prompt } from '$lib/api/prompts';
+import type { Reaction } from '$lib/api/reactions';
 import { EvertoldDb } from '$lib/sync/db';
 
 /**
@@ -64,6 +65,23 @@ export function makeFact(overrides: Partial<LifeFact> = {}): LifeFact {
 		updated_at: '2026-01-01T00:00:00Z',
 		deleted_at: null,
 		rev: 1,
+		...overrides
+	};
+}
+
+/** A wire-shaped reaction with sane defaults; override only what the assertion cares about. */
+export function makeReaction(overrides: Partial<Reaction> = {}): Reaction {
+	return {
+		id: 'reaction-1',
+		entry_id: 'entry-1',
+		person_id: 'person-1',
+		person_display_name: 'Mary',
+		emoji: '❤️',
+		label: 'a heart',
+		rev: 1,
+		created_at: '2026-01-01T00:00:00Z',
+		updated_at: '2026-01-01T00:00:00Z',
+		deleted_at: null,
 		...overrides
 	};
 }

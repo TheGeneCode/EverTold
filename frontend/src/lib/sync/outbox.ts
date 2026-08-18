@@ -4,7 +4,7 @@ import { readAuth } from '$lib/sync/session';
 
 export interface EnqueueInput {
 	/** Defaults to `'entry'` so existing callers are untouched. */
-	entity?: 'entry' | 'prompt' | 'fact';
+	entity?: 'entry' | 'prompt' | 'fact' | 'reaction';
 	entity_id: string;
 	action: OutboxAction;
 	payload: Record<string, unknown>;

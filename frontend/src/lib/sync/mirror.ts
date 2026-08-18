@@ -2,6 +2,7 @@ import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
 import type { Journal } from '$lib/api/journals';
 import type { Prompt } from '$lib/api/prompts';
+import type { Reaction } from '$lib/api/reactions';
 import {
 	CURSOR_KEY,
 	type EvertoldDb,
@@ -9,19 +10,23 @@ import {
 	type MirrorFact,
 	type MirrorJournal,
 	type MirrorPrompt,
+	type MirrorReaction,
 	toMirrorEntry,
 	toMirrorFact,
 	toMirrorJournal,
-	toMirrorPrompt
+	toMirrorPrompt,
+	toMirrorReaction
 } from '$lib/sync/db';
 
 export interface PullResponse {
 	entries: Entry[];
 	prompts: Prompt[];
 	facts: LifeFact[];
+	reactions: Reaction[];
 	entry_tombstones: { id: string; rev: number }[];
 	prompt_tombstones: { id: string; rev: number }[];
 	fact_tombstones: { id: string; rev: number }[];
+	reaction_tombstones: { id: string; rev: number }[];
 	new_cursor: number;
 	has_more: boolean;
 }
@@ -50,7 +55,7 @@ export async function readCursor(db: EvertoldDb): Promise<number> {
  * harmless.
  */
 export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<void> {
-	await db.transaction('rw', db.entries, db.prompts, db.facts, db.meta, async () => {
+	await db.transaction('rw', db.entries, db.prompts, db.facts, db.reactions, db.meta, async () => {
 		if (page.new_cursor < (await readCursor(db))) return;
 		if (page.entries.length > 0) {
 			await db.entries.bulkPut(page.entries.map(toMirrorEntry));
@@ -69,6 +74,12 @@ export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<voi
 		}
 		if (page.fact_tombstones.length > 0) {
 			await db.facts.bulkDelete(page.fact_tombstones.map((stone) => stone.id));
+		}
+		if (page.reactions.length > 0) {
+			await db.reactions.bulkPut(page.reactions.map(toMirrorReaction));
+		}
+		if (page.reaction_tombstones.length > 0) {
+			await db.reactions.bulkDelete(page.reaction_tombstones.map((stone) => stone.id));
 		}
 		await db.meta.put({ key: CURSOR_KEY, value: page.new_cursor });
 	});
@@ -90,6 +101,23 @@ export async function putPrompt(db: EvertoldDb, prompt: Prompt): Promise<void> {
 /** Upsert a single fact row the server just confirmed. Same contract as `putEntry`. */
 export async function putFact(db: EvertoldDb, fact: LifeFact): Promise<void> {
 	await db.facts.put(toMirrorFact(fact));
+}
+
+/** Upsert a single reaction row the server just confirmed. Same contract as `putEntry`. */
+export async function putReaction(db: EvertoldDb, reaction: Reaction): Promise<void> {
+	await db.reactions.put(toMirrorReaction(reaction));
+}
+
+/**
+ * Drop one locally-minted reaction row by id.
+ *
+ * Used only by the ack path, and only when the server answered with a *different* id for the
+ * same (entry, person, emoji) triple — another of this person's devices got there first. The
+ * authoritative row is written before this runs, so a reader in between sees one row, never
+ * none.
+ */
+export async function dropReaction(db: EvertoldDb, reactionId: string): Promise<void> {
+	await db.reactions.delete(reactionId);
 }
 
 /**
@@ -298,11 +326,62 @@ export async function listConflicts(db: EvertoldDb, journalId: string): Promise<
  * feed.
  */
 export async function wipeMirror(db: EvertoldDb): Promise<void> {
-	await db.transaction('rw', db.entries, db.prompts, db.facts, db.journals, db.meta, async () => {
-		await db.entries.clear();
-		await db.prompts.clear();
-		await db.facts.clear();
-		await db.journals.clear();
-		await db.meta.delete(CURSOR_KEY);
-	});
+	await db.transaction(
+		'rw',
+		[db.entries, db.prompts, db.facts, db.reactions, db.journals, db.meta],
+		async () => {
+			await db.entries.clear();
+			await db.prompts.clear();
+			await db.facts.clear();
+			await db.reactions.clear();
+			await db.journals.clear();
+			await db.meta.delete(CURSOR_KEY);
+		}
+	);
+}
+
+/** Live reactions on one memory, oldest first — the order the server's `list_for_entry` uses. */
+export async function entryReactions(db: EvertoldDb, entryId: string): Promise<MirrorReaction[]> {
+	const rows = await db.reactions.where('entry_id').equals(entryId).toArray();
+	return rows
+		.filter((row) => row.is_deleted === 0)
+		.sort((a, b) =>
+			a.created_at === b.created_at
+				? a.id.localeCompare(b.id)
+				: a.created_at.localeCompare(b.created_at)
+		);
+}
+
+/**
+ * This person's row for one triple, tombstoned or not.
+ *
+ * Deliberately returns a tombstoned row too: re-reacting must reuse that row's id, both so the
+ * server's UNIQUE index sees a restore rather than a second insert and so the outbox keeps
+ * coalescing onto one op.
+ */
+export function reactionFor(
+	db: EvertoldDb,
+	entryId: string,
+	personId: string,
+	emoji: string
+): Promise<MirrorReaction | undefined> {
+	return db.reactions
+		.where('[entry_id+person_id+emoji]')
+		.equals([entryId, personId, emoji])
+		.first();
+}
+
+/**
+ * Every live reaction the mirror holds, newest first — what the Journaler's Home reads.
+ * Deciding *whose* reactions belong on a screen is the caller's job, not this one's.
+ */
+export async function listAllMirrorReactions(db: EvertoldDb): Promise<MirrorReaction[]> {
+	const rows = await db.reactions.toArray();
+	return rows
+		.filter((row) => row.is_deleted === 0)
+		.sort((a, b) =>
+			a.created_at === b.created_at
+				? b.id.localeCompare(a.id)
+				: b.created_at.localeCompare(a.created_at)
+		);
 }

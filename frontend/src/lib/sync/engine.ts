@@ -1,7 +1,15 @@
 import { ApiError } from '$lib/api/client';
 import { syncPull, syncPush } from '$lib/sync/api';
 import { db as defaultDb, type EvertoldDb, type OutboxOp } from '$lib/sync/db';
-import { applyPull, putEntry, putFact, putPrompt, readCursor } from '$lib/sync/mirror';
+import {
+	applyPull,
+	dropReaction,
+	putEntry,
+	putFact,
+	putPrompt,
+	putReaction,
+	readCursor
+} from '$lib/sync/mirror';
 import { ack, claim, pendingCount, recordFailure } from '$lib/sync/outbox';
 
 export type SyncState = 'idle' | 'syncing' | 'offline';
@@ -102,6 +110,11 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 			outstanding = [];
 			acked = acked || results.length > 0;
 
+			// `ack` has already run by the time this loop executes, and nothing guarantees
+			// `results` stays index-aligned with `batch` downstream — pair them by `op_id`
+			// instead, the way `api/sync.py` pairs `payload.ops` with its outcomes server-side.
+			const opById = new Map(batch.map((op) => [op.op_id, op]));
+
 			for (const result of results) {
 				// The server's row is authoritative the moment it answers; writing it back
 				// now means the chip can flip to "Shared" without waiting for the pull.
@@ -111,6 +124,20 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 				if (result.conflict_entry !== null) await putEntry(db, result.conflict_entry);
 				if (result.prompt !== null) await putPrompt(db, result.prompt);
 				if (result.fact !== null) await putFact(db, result.fact);
+				// A reaction is keyed on (entry, person, emoji) under a UNIQUE index, so the
+				// server may answer with a row this person minted on another device — a
+				// different id for the same intent. Write the authoritative row first, then
+				// drop the local guess: a reader between the two sees one row, never none.
+				// `result.reaction === null` is a real "applied" outcome (a clear with nothing
+				// to clear); the optimistic local tombstone is already the right end state, so
+				// there is nothing to do. Do not "fix" this into an error branch.
+				if (result.reaction !== null) {
+					await putReaction(db, result.reaction);
+					const op = opById.get(result.op_id);
+					if (op !== undefined && result.reaction.id !== op.entity_id) {
+						await dropReaction(db, op.entity_id);
+					}
+				}
 			}
 
 			// Deliberately no "short batch means drained" shortcut: the editor enqueues while

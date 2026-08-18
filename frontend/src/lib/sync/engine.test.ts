@@ -12,7 +12,7 @@ import {
 import { readCursor, type PullResponse } from '$lib/sync/mirror';
 import { enqueue, pendingCount } from '$lib/sync/outbox';
 import { adoptIdentity, rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { freshDb, makeEntry, makePrompt } from '$lib/sync/test-helpers';
+import { freshDb, makeEntry, makePrompt, makeReaction } from '$lib/sync/test-helpers';
 
 // Stubbed at the wire boundary: everything below `syncPull`/`syncPush` is `fetch`, and the
 // engine's whole job is what it does with their answers.
@@ -26,9 +26,11 @@ function page(over: Partial<PullResponse> = {}): PullResponse {
 		entries: [],
 		prompts: [],
 		facts: [],
+		reactions: [],
 		entry_tombstones: [],
 		prompt_tombstones: [],
 		fact_tombstones: [],
+		reaction_tombstones: [],
 		new_cursor: 0,
 		has_more: false,
 		...over
@@ -43,6 +45,7 @@ function result(opId: string, over: Partial<OpResult> = {}): OpResult {
 		conflict_entry: null,
 		prompt: null,
 		fact: null,
+		reaction: null,
 		detail: null
 	};
 	return { ...base, ...over };
@@ -127,6 +130,125 @@ describe('sync engine', () => {
 
 		expect(await pendingCount(db)).toBe(0);
 		expect((await db.prompts.get('prompt-1'))?.state).toBe('skipped');
+	});
+
+	it('writes the acked reaction row', async () => {
+		const opId = (
+			await enqueue(db, {
+				entity: 'reaction',
+				entity_id: 'reaction-1',
+				action: 'set',
+				payload: { entry_id: 'entry-1', emoji: '❤️', on: true }
+			})
+		).op_id;
+		push.mockResolvedValue({
+			results: [
+				result(opId, {
+					reaction: makeReaction({ id: 'reaction-1', label: 'a heart', rev: 4 })
+				})
+			]
+		});
+
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(0);
+		expect(await db.reactions.get('reaction-1')).toMatchObject({ label: 'a heart', rev: 4 });
+	});
+
+	it('reconciles a differing server id for a reaction op', async () => {
+		const opId = (
+			await enqueue(db, {
+				entity: 'reaction',
+				entity_id: 'local-guess',
+				action: 'set',
+				payload: { entry_id: 'entry-1', emoji: '❤️', on: true }
+			})
+		).op_id;
+		await db.reactions.put({
+			...makeReaction({ id: 'local-guess' }),
+			is_deleted: 0
+		});
+		push.mockResolvedValue({
+			results: [result(opId, { reaction: makeReaction({ id: 'server-row' }) })]
+		});
+
+		await engine.syncNow();
+
+		expect(await db.reactions.get('server-row')).toBeDefined();
+		expect(await db.reactions.get('local-guess')).toBeUndefined();
+		expect(await db.reactions.count()).toBe(1);
+	});
+
+	it('tolerates a null reaction result on an applied clear', async () => {
+		const opId = (
+			await enqueue(db, {
+				entity: 'reaction',
+				entity_id: 'reaction-1',
+				action: 'set',
+				payload: { entry_id: 'entry-1', emoji: '❤️', on: false }
+			})
+		).op_id;
+		await db.reactions.put({
+			...makeReaction({ id: 'reaction-1', deleted_at: '2026-01-05T00:00:00Z' }),
+			is_deleted: 1
+		});
+		push.mockResolvedValue({ results: [result(opId, { reaction: null })] });
+
+		await expect(engine.syncNow()).resolves.toBeUndefined();
+
+		expect(await pendingCount(db)).toBe(0);
+		expect((await db.reactions.get('reaction-1'))?.is_deleted).toBe(1);
+	});
+
+	it('a batch mixing a reaction op with a non-reaction op applies both', async () => {
+		const entryOpId = await queueUpdate('entry-1');
+		const reactionOpId = (
+			await enqueue(db, {
+				entity: 'reaction',
+				entity_id: 'reaction-1',
+				action: 'set',
+				payload: { entry_id: 'entry-2', emoji: '❤️', on: true }
+			})
+		).op_id;
+		push.mockResolvedValue({
+			results: [
+				result(entryOpId, { entry: makeEntry({ id: 'entry-1', rev: 5 }) }),
+				result(reactionOpId, { reaction: makeReaction({ id: 'reaction-1', rev: 2 }) })
+			]
+		});
+
+		await engine.syncNow();
+
+		expect(await pendingCount(db)).toBe(0);
+		expect((await db.entries.get('entry-1'))?.rev).toBe(5);
+		expect((await db.reactions.get('reaction-1'))?.rev).toBe(2);
+	});
+
+	/**
+	 * Risk area #2 from the phase-4 handoff: `results` shorter than `batch` — the ack loop's
+	 * `opById` map is built from `batch`, but `ack()` only removes what `results` actually
+	 * names. Pinning what happens today rather than assuming a "partial response" can't occur:
+	 * the answered op is settled, the un-answered one stays queued (still marked claimed from
+	 * this cycle, so it is not immediately re-pushed either) — no crash, no silent data loss,
+	 * but also no forward progress on it within this cycle.
+	 */
+	it('a short results array leaves the unmatched op queued instead of crashing', async () => {
+		const answeredOpId = await queueUpdate('entry-1');
+		await enqueue(db, {
+			entity: 'reaction',
+			entity_id: 'reaction-1',
+			action: 'set',
+			payload: { entry_id: 'entry-2', emoji: '❤️', on: true }
+		});
+		push.mockResolvedValue({
+			results: [result(answeredOpId, { entry: makeEntry({ id: 'entry-1', rev: 5 }) })]
+		});
+
+		await expect(engine.syncNow()).resolves.toBeUndefined();
+
+		expect(await pendingCount(db)).toBe(1);
+		expect((await db.outbox.toArray())[0].entity).toBe('reaction');
+		expect((await db.entries.get('entry-1'))?.rev).toBe(5);
 	});
 
 	it('a rejected op is acked, not retried', async () => {
@@ -448,6 +570,7 @@ describe('sync engine', () => {
 						conflict_entry: null,
 						prompt: null,
 						fact: null,
+						reaction: null,
 						detail: 'not this session'
 					}
 				]
@@ -488,6 +611,7 @@ describe('sync engine', () => {
 						conflict_entry: null,
 						prompt: null,
 						fact: null,
+						reaction: null,
 						detail: null
 					}
 				]
