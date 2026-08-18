@@ -2,6 +2,14 @@
 
 One page. Numbered. Boring on purpose — an update is not the moment for cleverness.
 
+## The three ways an update happens
+
+| Route | Command | When |
+|---|---|---|
+| Scheduled | nothing — `scripts/nas-update.sh` on the NAS schedule | The default. Push to `main`, it lands within the interval. |
+| Push-button from the dev box | `just nas-deploy` (phase 2) | An active testing session where you need *this* commit up *now*. |
+| By hand on the NAS | the numbered steps below | Troubleshooting, or a rollback. |
+
 1. **Before you start** — open `/admin/backups` and confirm both targets are green. If the
    off-site target is stale, fix that first; an update is the worst time to be relying on a
    backup you have not got.
@@ -25,6 +33,7 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
    | `REFUSING TO MIGRATE: no verified pre-migration backup` | 2 | Disk full, or `data/pre-migration` is not writable | Free space or fix permissions, then restart. **Do not** bypass the gate. |
    | `REFUSING TO MIGRATE: the live database is damaged` | 3 | `integrity_check`/`foreign_key_check` failed on the live file | Stop. Restore per `docs/ops/RESTORE-DRILL.md`. A copy is preserved in `data/pre-migration/`. |
    | Alembic error after the backup line | 1 | The migration itself failed | The pre-migration copy is intact; restore it over `data/evertold.db` with the app stopped, then report the migration bug. |
+   | `deploy-status.json` says `"failed"` with `"health check never passed"` | — | The image built but the app never answered `/api/health` | `just prod-logs` — this is almost always a migration gate (rows 1–3 above) or a bad `.env`. The stamp was not advanced, so fixing the cause and re-running the updater completes the deploy. |
 
 8. **Rolling back** — `git checkout <previous-tag> && just prod-rebuild`, and if the schema
    moved, stop the app and copy the matching file out of `data/pre-migration/` back to
@@ -35,3 +44,19 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
    `docker-compose.prod.yml` on purpose. Bump one at a time, and re-run
    `scripts/restore-drill.sh` after a litestream bump specifically, since its on-disk format
    is what the drill depends on.
+10. **Checking whether the last automatic update worked** —
+    `cat /volume1/docker/evertold/deploy-status.json` gives `result`, `detail`,
+    `deployed_commit` and `finished_at` in one line. `result: "failed"` means the stack is
+    still serving `deployed_commit`, and the next scheduled run will retry the build — the
+    stamp is deliberately not advanced on failure. `tail -50 /volume1/docker/evertold/update.log`
+    has the detail.
+11. **Forcing a rebuild** — `rm /volume1/docker/evertold/.deployed_commit` and run
+    `scripts/nas-update.sh`. With no stamp it always rebuilds. Never edit the stamp to a
+    commit that was not actually built.
+12. **A run appears stuck, or every run logs "another auto-update run is already in
+    progress"** — `nas-update.sh` takes a lock directory
+    (`/volume1/docker/evertold/.nas-update.lock`) so two overlapping runs never build
+    concurrently. If the NAS was rebooted or the process was killed mid-run, that directory
+    can be left behind and block every future run. Confirm no `nas-update.sh` process is
+    actually running (`ps | grep nas-update`), then `rmdir /volume1/docker/evertold/.nas-update.lock`
+    and re-run.

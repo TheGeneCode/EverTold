@@ -120,7 +120,22 @@ desktop `rest-server` setup, then run [the restore drill](RESTORE-DRILL.md) at l
 Until that drill has passed, the backups this stack is already taking are unverified
 artifacts, not a safety net.
 
-## 10. Troubleshooting
+## 11. Put the updater on a schedule
+
+1. Confirm the deploy clone can fetch unattended: `cd /volume1/docker/evertold/repo && git fetch origin`
+   must succeed with no prompt. A private repo needs a deploy key at `~/.ssh/id_ed25519` for
+   the user the schedule runs as (root), with the public half added to the repo's Deploy Keys.
+2. Install: `sudo sh scripts/nas-install-schedule.sh --dry-run` to read the block, then without
+   `--dry-run` to install it.
+3. Verify: wait one interval, then `tail /volume1/docker/evertold/update.log` — expect a
+   `=== auto-update finished (no-op) ===` line.
+4. The DSM Task Scheduler alternative, in the same two lines the script prints. Note that a DSM
+   major-version upgrade can rewrite `/etc/crontab`; if updates silently stop, re-run the
+   installer or switch to Task Scheduler.
+5. Optional alerting: set `DEPLOY_ALERT_URL` in the schedule's environment to have failures POST
+   to a webhook. Unset means the feature is off, not broken.
+
+## 12. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
@@ -130,7 +145,7 @@ artifacts, not a safety net.
 | Claim links / QR codes point at `localhost` | `EVERTOLD_PUBLIC_BASE_URL` is unset or still the `.env.example` default |
 | `docker compose up` at step 7 fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN` error | Expected — `docker-compose.prod.yml` refuses to start without the token rather than crash-looping `cloudflared` |
 
-## 10. Deliberately not doing: Cloudflare Access on family paths
+## 13. Deliberately not doing: Cloudflare Access on family paths
 
 Cloudflare Access (an extra login screen at the edge, before the app) was considered and
 rejected for the family-facing routes. A Journaler or Viewer is often an elder on a device

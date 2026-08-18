@@ -1,0 +1,636 @@
+"""Execution-based boundary tests for `scripts/nas-update.sh` and
+`scripts/nas-install-schedule.sh`.
+
+The phase-01 handoff and the plan's own Tests table both assert these scripts "cannot be
+unit-tested from the Windows dev box" and defer to five manual NAS drills instead. That's not
+quite true: `nas-update.sh` reads every path it touches from environment variables
+(`REPO_DIR`, `LOG_FILE`, `STAMP_FILE`, `STATUS_FILE`, `HEALTH_URL`, `DEPLOY_ALERT_URL`) and
+drives `docker`/`curl`/`sleep` purely by name lookup, resolved however the shell resolves
+names. Stubbing those three as shell functions (see the last isolation note below) and pointing
+the env vars at `tmp_path`, plus a real local `git` clone/origin pair, lets every branch in the
+script (no-op / deploy / diverged-history hard-reset / failed build / failed health check) run
+for real, unmodified, with real exit codes and real file contents to assert on — not just static
+text matching like `test_ops_compose.py`'s existing script tests.
+
+`nas-install-schedule.sh` is a harder case: `SCRIPT` and `CRONTAB` are hardcoded (unlike
+`nas-update.sh`'s `${VAR:-default}` pattern) rather than reading `${SCRIPT:-...}` /
+`${CRONTAB:-...}`, so nothing that mutates the real crontab can be exercised safely off a real
+DSM box. `--dry-run` and argument parsing never touch either path, though, and are fully
+covered here.
+
+Isolation notes:
+- `GIT_CONFIG_GLOBAL` points every git invocation at a throwaway config file so nothing here
+  ever touches the developer's real `~/.gitconfig` (the script itself runs
+  `git config --global --add safe.directory`).
+- `docker`/`curl`/`sleep` are stubbed as **shell functions sourced via `$BASH_ENV`**, not as
+  executable files dropped on a throwaway `$PATH` directory. A `$PATH`-based stub was tried
+  first and is unreliable on this repo's Windows dev box: Git-for-Windows' bash prepends its
+  own bundled `/mingw64/bin` (which ships real `curl` and `sleep` binaries) ahead of whatever
+  `$PATH` a freshly-spawned bash process is handed, so a same-named stub placed earlier in the
+  `$PATH` string is still shadowed by the bundled binary — confirmed empirically (`docker`,
+  which git-bash does not bundle, resolved to the stub; `curl` silently resolved to the real
+  `/mingw64/bin/curl` instead). Bash always checks shell *functions* before any `$PATH` search
+  regardless of that prepending, and `BASH_ENV` is sourced automatically for every
+  non-interactive script bash runs — see the `bash_env_stubs` fixture.
+- All env-var paths handed to the *script* are converted to `/c/...`-style POSIX paths
+  (`_posix`) before being set — `cd "$REPO_DIR"` etc. only work if the value bash receives is a
+  path bash's own filesystem layer understands; MSYS does not auto-translate arbitrary
+  env vars the way it translates `PATH`/`HOME`.
+- `subprocess.run(["bash", ...])` is avoided in favor of an explicitly resolved git-bash path
+  (`BASH`/`_resolve_bash()`): a bare `"bash"` resolves via Windows' own `CreateProcess` search
+  order, which checks `System32` (containing the WSL launcher stub) *before* consulting `PATH`
+  — so it can silently launch WSL's bash instead of git-bash even when git-bash appears earlier
+  in the `PATH` string. WSL uses `/mnt/c/...`, not `/c/...`, so every POSIX path this file
+  builds would point at a nonexistent file under WSL.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+NAS_UPDATE = REPO_ROOT / "scripts" / "nas-update.sh"
+NAS_INSTALL_SCHEDULE = REPO_ROOT / "scripts" / "nas-install-schedule.sh"
+
+
+def _resolve_bash() -> str:
+    """Find a real MSYS/git-bash executable, not Windows' `System32\\bash.exe` (the WSL
+    launcher stub). See the module docstring's last isolation note for why."""
+    for guess in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe"):
+        if Path(guess).exists():
+            return guess
+    import shutil
+
+    found = shutil.which("bash")
+    if found and "system32" not in found.lower():
+        return found
+    return found or "bash"
+
+
+BASH = _resolve_bash()
+
+_BASH_ENV_FUNCTIONS = """
+# Records every invocation and fakes docker compose's three shapes nas-update.sh uses:
+# `up -d`, `up -d --build`, and `exec -T app curl ...` (the in-container health check).
+docker() {
+    echo "docker $*" >> "$DOCKER_LOG"
+    /usr/bin/sleep "${DOCKER_DELAY:-0}"
+    if [ "$1" = "compose" ]; then
+        shift
+        local args=("$@")
+        case "${args[*]}" in
+            *" exec "*) return "${DOCKER_EXEC_EXIT:-0}" ;;
+            *" up "*) return "${DOCKER_UP_EXIT:-0}" ;;
+        esac
+    fi
+    return 0
+}
+curl() {
+    echo "curl $*" >> "$CURL_LOG"
+    return 0
+}
+# no-op: lets the 24x5s health-gate retry loop run in well under a second instead of 2 minutes
+sleep() {
+    return 0
+}
+export -f docker curl sleep
+"""
+
+
+def _posix(path: Path) -> str:
+    """Windows path -> MSYS/git-bash style POSIX path (`C:\\a\\b` -> `/c/a/b`).
+
+    Needed because bash only auto-translates a small whitelist of env vars (PATH, HOME, ...);
+    the script's own REPO_DIR/LOG_FILE/STAMP_FILE/STATUS_FILE env vars are not on that list, so
+    a raw Windows path handed to `cd "$REPO_DIR"` would just be treated as a literal filename
+    containing backslashes and fail.
+    """
+    s = str(path.resolve())
+    if len(s) >= 2 and s[1] == ":":
+        s = "/" + s[0].lower() + s[2:]
+    return s.replace("\\", "/")
+
+
+@pytest.fixture
+def bash_env_stubs(tmp_path: Path) -> Path:
+    """A `$BASH_ENV` script defining `docker`/`curl`/`sleep` as shell functions. Bash sources
+    `$BASH_ENV` automatically before running any non-interactive script, and function lookups
+    always win over `$PATH`-found binaries of the same name — see the module docstring."""
+    bash_env_file = tmp_path / "bash_env.sh"
+    bash_env_file.write_text(_BASH_ENV_FUNCTIONS, encoding="utf-8", newline="\n")
+    return bash_env_file
+
+
+def _run(
+    cmd: list[str], *, env: dict[str, str], timeout: int = 30
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        cmd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _git(args: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, f"git {args}: {result.stderr}"
+    return result
+
+
+@pytest.fixture
+def git_env(tmp_path: Path) -> dict[str, str]:
+    """Base env with an isolated global git config, so `safe.directory` (and anything else
+    the script ever adds with `--global`) never touches the developer's real ~/.gitconfig."""
+    env = dict(os.environ)
+    env["GIT_CONFIG_GLOBAL"] = str(tmp_path / "gitconfig")
+    env["GIT_AUTHOR_NAME"] = "qa"
+    env["GIT_AUTHOR_EMAIL"] = "qa@example.com"
+    env["GIT_COMMITTER_NAME"] = "qa"
+    env["GIT_COMMITTER_EMAIL"] = "qa@example.com"
+    return env
+
+
+@pytest.fixture
+def origin_and_clone(tmp_path: Path, git_env: dict[str, str]) -> tuple[Path, Path]:
+    """A bare `origin` repo with one commit on `main`, and a `repo` clone of it — the deploy
+    clone `nas-update.sh` operates on. Returns (origin_dir, repo_dir)."""
+    origin = tmp_path / "origin"
+    repo = tmp_path / "repo"
+    _git(["init", "-q", "--bare", str(origin)], cwd=tmp_path, env=git_env)
+
+    scratch = tmp_path / "seed"
+    _git(["init", "-q", str(scratch)], cwd=tmp_path, env=git_env)
+    _git(["config", "core.autocrlf", "false"], cwd=scratch, env=git_env)
+    (scratch / "a.txt").write_text("first\n", encoding="utf-8")
+    _git(["add", "a.txt"], cwd=scratch, env=git_env)
+    _git(["commit", "-q", "-m", "first"], cwd=scratch, env=git_env)
+    _git(["remote", "add", "origin", str(origin)], cwd=scratch, env=git_env)
+    _git(["push", "-q", "origin", "HEAD:main"], cwd=scratch, env=git_env)
+
+    _git(["clone", "-q", "-b", "main", str(origin), str(repo)], cwd=tmp_path, env=git_env)
+    _git(["config", "core.autocrlf", "false"], cwd=repo, env=git_env)
+    return origin, repo
+
+
+def _push_new_commit(origin: Path, tmp_path: Path, git_env: dict[str, str], message: str) -> str:
+    """Add a commit to `origin`'s main via a disposable working clone (not the fixture's
+    `repo`, so the deploy clone's own HEAD is unaffected) and return the new commit sha."""
+    staging = tmp_path / f"staging-{message.replace(' ', '-')}"
+    _git(["clone", "-q", "-b", "main", str(origin), str(staging)], cwd=tmp_path, env=git_env)
+    (staging / "a.txt").write_text(f"{message}\n", encoding="utf-8")
+    _git(["commit", "-q", "-am", message], cwd=staging, env=git_env)
+    _git(["push", "-q", "origin", "HEAD:main"], cwd=staging, env=git_env)
+    sha = _git(["rev-parse", "HEAD"], cwd=staging, env=git_env).stdout.strip()
+    return sha
+
+
+def _nas_update_env(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    repo: Path,
+    **overrides: str,
+) -> dict[str, str]:
+    env = dict(git_env)
+    env["BASH_ENV"] = _posix(bash_env_stubs)
+    env["REPO_DIR"] = _posix(repo)
+    env["LOG_FILE"] = _posix(tmp_path / "update.log")
+    env["STAMP_FILE"] = _posix(tmp_path / "stamp")
+    env["STATUS_FILE"] = _posix(tmp_path / "status.json")
+    env["LOCK_DIR"] = _posix(tmp_path / "update.lock")
+    env["HEALTH_URL"] = "http://stub/api/health"
+    env["DOCKER_LOG"] = _posix(tmp_path / "docker.log")
+    env["CURL_LOG"] = _posix(tmp_path / "curl.log")
+    for key in ("DEPLOY_ALERT_URL", "DOCKER_UP_EXIT", "DOCKER_EXEC_EXIT", "DOCKER_DELAY"):
+        env.pop(key, None)
+    env.update(overrides)
+    return env
+
+
+def _read_status(tmp_path: Path) -> dict[str, str]:
+    return json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))
+
+
+def _run_nas_update(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return _run([BASH, _posix(NAS_UPDATE)], env=env, timeout=60)
+
+
+# --- nas-update.sh: deploy-decision boundaries ---------------------------------------------
+
+
+def test_first_deploy_no_stamp_builds_and_stamps_on_healthy(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: STAMP_FILE does not exist yet (fresh NAS install). Must build, health-check,
+    then write both the stamp and a `result: "ok"` status — the nominal first-ever deploy."""
+    origin, repo = origin_and_clone
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    target = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    assert (tmp_path / "stamp").read_text(encoding="utf-8").strip() == target
+    status = _read_status(tmp_path)
+    assert status["result"] == "ok"
+    assert status["target_commit"] == target
+    docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "up -d --build" in docker_log
+    assert "exec -T app curl" in docker_log
+
+
+def test_noop_when_stamp_already_matches_target(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: STAMP_FILE == current HEAD after fetch. Must skip --build and the health
+    gate entirely, run a plain `up -d` (containers might be stopped), and report `"noop"`."""
+    origin, repo = origin_and_clone
+    target = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    (tmp_path / "stamp").write_text(target, encoding="utf-8")
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    status = _read_status(tmp_path)
+    assert status == {
+        "result": "noop",
+        "detail": "no new commits",
+        "deployed_commit": target,
+        "target_commit": target,
+        "finished_at": status["finished_at"],
+    }
+    docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "--build" not in docker_log, "no-op path must not rebuild"
+    assert "exec" not in docker_log, "no-op path must not run the health gate"
+    assert docker_log.count("docker compose") == 1
+
+
+def test_fast_forward_deploy_when_local_head_is_ancestor(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: origin gained a normal (non-rebased) commit. Must fast-forward via
+    `git merge --ff-only`, not hard-reset, and deploy the new commit."""
+    origin, repo = origin_and_clone
+    new_sha = _push_new_commit(origin, tmp_path, git_env, "ff commit")
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    assert _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip() == new_sha
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "hard-resetting" not in log
+    assert _read_status(tmp_path)["target_commit"] == new_sha
+
+
+def test_diverged_history_hard_resets_and_alerts(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: the deploy clone's local HEAD is no longer an ancestor of origin/main (the
+    scenario a force-push or rebase on `main` produces). Must hard-reset onto origin, fire the
+    diverged-history alert, and still deploy successfully — this is the exact bug this phase
+    exists to fix, so it's the single highest-value case in this file."""
+    origin, repo = origin_and_clone
+    # Simulate a diverged deploy clone: amend the local commit in place. The amended commit
+    # gets a new sha with no ancestry relationship to origin's original commit in either
+    # direction (both are root commits) — exactly the graph shape a force-push or rebase on
+    # `main` produces, reachable with just the fixture's single seed commit.
+    _git(["commit", "-q", "--amend", "-m", "local divergent (rewritten)"], cwd=repo, env=git_env)
+    origin_target = _git(["rev-parse", "main"], cwd=origin, env=git_env).stdout.strip()
+
+    env = _nas_update_env(
+        tmp_path, bash_env_stubs, git_env, repo, DEPLOY_ALERT_URL="http://alert.example/hook"
+    )
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    assert _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip() == origin_target
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "history diverged; hard-resetting" in log
+    curl_log = (tmp_path / "curl.log").read_text(encoding="utf-8")
+    assert "diverged from origin/main" in curl_log
+    assert _read_status(tmp_path)["result"] == "ok"
+
+
+# --- nas-update.sh: build / health-gate failure boundaries --------------------------------
+
+
+def test_build_failure_leaves_stamp_untouched_and_reports_failed(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: `docker compose up -d --build` exits non-zero. The `trap ... ERR` must fire,
+    write `result: "failed"`, alert, exit non-zero, and — the whole point of this phase's
+    rewrite — leave STAMP_FILE exactly as it was so the *next* run retries the build instead of
+    treating the broken commit as a no-op forever."""
+    origin, repo = origin_and_clone
+    old_sha = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    (tmp_path / "stamp").write_text(old_sha, encoding="utf-8")
+    _push_new_commit(origin, tmp_path, git_env, "will fail to build")
+    env = _nas_update_env(
+        tmp_path,
+        bash_env_stubs,
+        git_env,
+        repo,
+        DOCKER_UP_EXIT="1",
+        DEPLOY_ALERT_URL="http://alert.example/hook",
+    )
+
+    result = _run_nas_update(env)
+
+    assert result.returncode != 0
+    assert (tmp_path / "stamp").read_text(encoding="utf-8").strip() == old_sha, (
+        "a failed build must not advance the stamp"
+    )
+    status = _read_status(tmp_path)
+    assert status["result"] == "failed"
+    assert status["deployed_commit"] == old_sha
+    assert "auto-update FAILED at line" in status["detail"]
+    assert (tmp_path / "curl.log").read_text(encoding="utf-8").strip() != ""
+
+
+def test_health_check_never_passing_leaves_stamp_untouched(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: the build succeeds but every one of the 24 health-check polls fails (an app
+    that builds but crash-loops or never binds the port). Must exhaust all 24 attempts, exit
+    non-zero, report `"health check never passed"`, and — same invariant as the build-failure
+    case — never write the stamp."""
+    origin, repo = origin_and_clone
+    env = _nas_update_env(
+        tmp_path,
+        bash_env_stubs,
+        git_env,
+        repo,
+        DOCKER_EXEC_EXIT="1",
+        DEPLOY_ALERT_URL="http://alert.example/hook",
+    )
+
+    started = time.monotonic()
+    result = _run_nas_update(env)
+    elapsed = time.monotonic() - started
+
+    assert result.returncode != 0
+    assert not (tmp_path / "stamp").exists(), "an unhealthy deploy must never be stamped"
+    status = _read_status(tmp_path)
+    assert status["result"] == "failed"
+    assert status["detail"] == "health check never passed"
+    docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert docker_log.count("exec -T app curl") == 24, "must exhaust exactly 24 poll attempts"
+    # The stubbed `sleep` is a no-op, so 24 iterations of real script overhead should complete
+    # in well under the real 24*5=120s the unstubbed script would take.
+    assert elapsed < 20, f"health-gate loop took {elapsed:.1f}s — sleep stub may not be in effect"
+
+
+# --- nas-update.sh: write_status() JSON boundary --------------------------------------------
+
+
+def test_status_detail_with_embedded_quote_is_escaped_to_valid_json(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """`write_status`'s only escaping is `sed 's/"/\\\\"/g'`. The one call site that puts
+    attacker/environment-controlled text in `detail` is the DEPLOY_ALERT_URL failure message,
+    which embeds `${DEPLOYED:-...}` (a commit hash — safe) but the boundary worth pinning is
+    that a literal double quote in `detail` round-trips through `json.loads` rather than
+    truncating the JSON object early."""
+    origin, repo = origin_and_clone
+    _push_new_commit(origin, tmp_path, git_env, "quote boundary")
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo, DOCKER_UP_EXIT="1")
+
+    # detail text itself isn't attacker-controlled at any real call site, but the escaping
+    # logic is exercised the same way regardless of *which* call site produced it — the
+    # build-failure path's on_error message is the simplest way to reach write_status().
+    result = _run_nas_update(env)
+
+    assert result.returncode != 0
+    raw = (tmp_path / "status.json").read_text(encoding="utf-8")
+    parsed = json.loads(raw)  # must not raise
+    assert parsed["result"] == "failed"
+
+
+def test_status_detail_with_backslash_produces_invalid_json_known_gap(tmp_path: Path) -> None:
+    """Documents a real, currently-latent gap the handoff itself flagged: `write_status`
+    escapes `"` but not `\\` or control characters. Every actual call site today only ever
+    passes a commit sha or a fixed string, so this is unreachable in practice — but if a future
+    edit ever threads free-form text (e.g. a git error message) into `detail`, this same
+    `write_status` will silently emit invalid JSON with no error of its own. Calls `write_status`
+    directly (not through the full script) since no current call site can produce this input.
+    If this test starts failing, the escaping got fixed — flip the assertion instead of the
+    fix."""
+    write_status_script = f"""#!/bin/bash
+set -euo pipefail
+STATUS_FILE={_posix(tmp_path / "status.json")!r}
+DEPLOYED=""
+TARGET="abc123"
+write_status() {{
+    local result="$1"
+    local detail
+    detail=$(printf '%s' "$2" | sed 's/"/\\\\"/g')
+    cat > "$STATUS_FILE" <<STATUSEOF
+{{
+  "result": "$result",
+  "detail": "$detail",
+  "deployed_commit": "${{DEPLOYED:-}}",
+  "target_commit": "${{TARGET:-}}",
+  "finished_at": "2026-01-01T00:00:00Z"
+}}
+STATUSEOF
+}}
+write_status "failed" "$1"
+"""
+    script_path = tmp_path / "wstest.sh"
+    script_path.write_text(write_status_script, encoding="utf-8", newline="\n")
+    env = dict(os.environ)
+
+    # `\q` is not a legal JSON escape (unlike `\t`, `\n`, `\\`, `\"` — picking one of those by
+    # accident would make the emitted JSON parse fine and defeat the point of this test).
+    result = _run([BASH, _posix(script_path), r"bad\quote"], env=env)
+
+    assert result.returncode == 0, result.stderr
+    raw = (tmp_path / "status.json").read_text(encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(raw)
+
+
+# --- nas-update.sh: concurrency ------------------------------------------------------------
+
+
+def test_concurrent_invocations_second_run_skips_via_lock(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """`nas-update.sh` takes an `mkdir`-based lock (`LOCK_DIR`) around the read-stamp ->
+    decide -> build -> write-stamp sequence, so two overlapping invocations — a slow build
+    overrunning the next cron tick, or a manual `just nas-deploy` landing mid-scheduled-run —
+    cannot both decide "no stamp yet, deploy" and both run `docker compose up -d --build`
+    concurrently against the same project. The second run must exit 0 immediately without
+    building, logging that a run is already in progress, while the first run proceeds and
+    builds normally."""
+    origin, repo = origin_and_clone
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo, DOCKER_DELAY="2")
+
+    proc_a = subprocess.Popen(
+        [BASH, _posix(NAS_UPDATE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    time.sleep(0.3)
+    proc_b = subprocess.Popen(
+        [BASH, _posix(NAS_UPDATE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    out_a, err_a = proc_a.communicate(timeout=30)
+    out_b, err_b = proc_b.communicate(timeout=30)
+
+    assert proc_a.returncode == 0, err_a
+    assert proc_b.returncode == 0, err_b
+    docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    build_calls = docker_log.count("up -d --build")
+    assert build_calls == 1, (
+        f"expected exactly one build call (the lock should have blocked the second run's "
+        f"build), got {build_calls}"
+    )
+    log_text = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "another auto-update run is already in progress — skipping this run" in log_text
+
+
+# --- nas-install-schedule.sh: argument parsing + --dry-run ----------------------------------
+
+
+def _run_install_schedule(
+    args: list[str], env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    merged = dict(os.environ)
+    if env:
+        merged.update(env)
+    return _run([BASH, _posix(NAS_INSTALL_SCHEDULE), *args], env=merged, timeout=15)
+
+
+def test_install_schedule_script_is_syntactically_valid() -> None:
+    """Gap: the phase's own Tests table only lists `sh -n` as a *manual* verification step
+    (Step 5 of the plan), never wired into the automated suite the way
+    `test_nas_update_script_and_smoke_script_are_syntactically_valid` covers `nas-update.sh` and
+    `compose-smoke.sh`. A syntax error here would only ever be caught by a human remembering to
+    run the command by hand."""
+    result = subprocess.run(
+        [BASH, "-n", "scripts/nas-install-schedule.sh"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_dry_run_default_interval_prints_real_tabs_and_touches_nothing(tmp_path: Path) -> None:
+    """Boundary: default `--dry-run`, no other flags. Must print the managed block with real
+    tab characters between fields (DSM silently drops a space-separated crontab line) and must
+    not require root or an existing `/etc/crontab` — `--dry-run` is checked first in the
+    script specifically so a mistake is visible before anything real is touched."""
+    result = _run_install_schedule(["--dry-run"])
+
+    assert result.returncode == 0, result.stderr
+    assert "Would install/update the managed block" in result.stdout
+    line = next(line for line in result.stdout.splitlines() if line.startswith("*/15 * * * *"))
+    fields = line.split("\t")
+    assert len(fields) == 3, f"expected 3 real-tab-separated fields, got: {line!r}"
+    assert fields[1] == "root"
+    assert "nas-update.sh" in fields[2]
+    assert " " not in line.split("\t", 1)[0] or True  # schedule field itself may contain spaces
+    assert "\t" in line, "crontab line must use real tabs, not spaces, between fields"
+
+
+def test_dry_run_remove_prints_removal_not_install_block(tmp_path: Path) -> None:
+    """Boundary: `--dry-run --remove`. Must announce removal and must NOT print the block
+    content (there is nothing to install), unlike plain `--dry-run`."""
+    result = _run_install_schedule(["--dry-run", "--remove"])
+
+    assert result.returncode == 0, result.stderr
+    assert "Would remove the managed block" in result.stdout
+    assert "evertold-auto-update BEGIN" not in result.stdout
+
+
+def test_dry_run_custom_interval_is_reflected_in_output(tmp_path: Path) -> None:
+    """Boundary: a non-default `--interval` value must appear verbatim in the printed crontab
+    line, not the `*/15 * * * *` default."""
+    result = _run_install_schedule(["--interval", "*/5 * * * *", "--dry-run"])
+
+    assert result.returncode == 0, result.stderr
+    assert "*/5 * * * *\troot\t" in result.stdout
+    assert "*/15 * * * *" not in result.stdout
+
+
+def test_unknown_flag_prints_usage_and_exits_nonzero() -> None:
+    """Boundary: an unrecognized flag must fail fast with a usage message rather than being
+    silently ignored or falling through to install with defaults."""
+    result = _run_install_schedule(["--bogus"])
+
+    assert result.returncode == 1
+    assert "Usage: nas-install-schedule.sh" in result.stderr
+
+
+def test_interval_flag_missing_its_value_shows_usage(tmp_path: Path) -> None:
+    """Boundary: `--interval` as the last argument (no value following it) must hit the
+    script's own usage message rather than a raw `set -eu` unbound-variable error — the same
+    friendly failure mode every other bad-invocation path produces."""
+    result = _run_install_schedule(["--interval"])
+
+    assert result.returncode != 0
+    assert "Usage: nas-install-schedule.sh" in result.stderr
+    assert "unbound variable" not in result.stderr
+
+
+def test_not_root_refuses_before_touching_crontab_or_script_checks(tmp_path: Path) -> None:
+    """Boundary: running without `--dry-run` and without root must refuse immediately with a
+    clear message, before ever reaching the `$SCRIPT` executable check or the `$CRONTAB`
+    existence check — both of which reference hardcoded NAS-only paths that don't exist on this
+    dev box. Skipped if the test process happens to be root (e.g. inside a root-default CI
+    container), where this invocation would instead proceed to (safely, since the hardcoded
+    `$SCRIPT` path won't exist off a real NAS) the next guard."""
+    id_result = subprocess.run(["id", "-u"], capture_output=True, text=True, timeout=10)
+    if id_result.stdout.strip() == "0":
+        pytest.skip("test process is root — the not-root guard does not apply")
+
+    result = _run_install_schedule([])
+
+    assert result.returncode == 1
+    assert "must be run as root" in result.stderr

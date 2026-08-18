@@ -291,6 +291,52 @@ def test_nas_update_script_and_smoke_script_are_syntactically_valid() -> None:
         assert result.returncode == 0, f"{script}: {result.stderr}"
 
 
+def test_nas_update_uses_explicit_compose_files() -> None:
+    """`scripts/nas-update.sh` must always drive compose through the explicit `-f` pair — a
+    bare `docker compose up` auto-merges `docker-compose.override.yml` and publishes port
+    8081 on the NAS's LAN address, quietly undoing tunnel-only (the same invariant
+    `test_prod_compose_with_token_set_publishes_no_port` guards on the compose-file side)."""
+    content = (REPO_ROOT / "scripts" / "nas-update.sh").read_text(encoding="utf-8")
+
+    assert "-f docker-compose.yml" in content
+    assert "-f docker-compose.prod.yml" in content
+    # Check actual invocations, not the `log "docker compose up --build..."` message lines —
+    # every real `up -d` call must go through $COMPOSE (which carries the -f pair), never a
+    # bare `docker compose`.
+    for line in content.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#") or stripped.startswith("log "):
+            continue
+        if "up -d" in stripped:
+            assert stripped.startswith("$COMPOSE"), (
+                f"compose invocation does not go through $COMPOSE (no -f pair): {line!r}"
+            )
+
+
+def test_nas_update_stamps_only_after_build() -> None:
+    """The deploy stamp (`$STAMP_FILE`) must only be written after both the build and the
+    health gate succeed — writing it any earlier would let a failed or unhealthy deploy be
+    reported as the last-known-good commit, and the next run would wrongly no-op instead of
+    retrying."""
+    lines = (REPO_ROOT / "scripts" / "nas-update.sh").read_text(encoding="utf-8").splitlines()
+
+    stamp_line = 'echo "$TARGET" > "$STAMP_FILE"'
+    build_idx = next(i for i, line in enumerate(lines) if "up -d --build" in line)
+    health_gate_idx = next(i for i, line in enumerate(lines) if "health check never passed" in line)
+    stamp_write_idx = next(i for i, line in enumerate(lines) if line.strip() == stamp_line)
+
+    assert stamp_write_idx > build_idx, "stamp is written before the build line"
+    assert stamp_write_idx > health_gate_idx, "stamp is written before the health-gate block"
+
+
+def test_nas_update_has_no_crlf() -> None:
+    """A CRLF checkout is the classic `bad interpreter: /bin/bash^M` failure on DSM — this
+    repo's dev box is Windows, so the LF-only guarantee has to come from `.gitattributes`
+    (`*.sh text eol=lf`), not from the checkout tool being trusted blindly."""
+    content = (REPO_ROOT / "scripts" / "nas-update.sh").read_bytes()
+    assert b"\r\n" not in content
+
+
 def test_env_example_defines_cloudflare_token_exactly_once() -> None:
     """Regression for a deliberate decision recorded in the phase-01 handoff: the new
     production section must not duplicate `EVERTOLD_PUBLIC_BASE_URL` /
