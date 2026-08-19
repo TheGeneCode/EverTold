@@ -18,7 +18,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-_SCRIPTS = ("scripts/sync-env-to-nas.ps1", "scripts/nas-deploy.ps1")
+_SCRIPTS = ("scripts/sync-env-to-nas.ps1", "scripts/nas-deploy.ps1", "scripts/nas-checkpoint.ps1")
 
 
 def test_deploy_scripts_exist() -> None:
@@ -67,6 +67,65 @@ def test_justfile_exposes_nas_recipes() -> None:
         assert re.search(rf"^{re.escape(recipe)}\b.*:", content, re.MULTILINE), (
             f"justfile is missing the `{recipe}` recipe"
         )
+
+
+def test_justfile_exposes_nas_ckpt_recipes() -> None:
+    content = (REPO_ROOT / "justfile").read_text(encoding="utf-8")
+    for recipe in ("ckpt-nas-list", "ckpt-nas-save", "ckpt-nas-restore", "ckpt-push", "ckpt-pull"):
+        assert re.search(rf"^{re.escape(recipe)}\b.*:", content, re.MULTILINE), (
+            f"justfile is missing the `{recipe}` recipe"
+        )
+
+
+# --- nas-checkpoint.ps1 content invariants ---------------------------------------------
+#
+# `test_deploy_scripts_parse` (parametrized over _SCRIPTS, which now includes
+# scripts/nas-checkpoint.ps1) already covers "0 parse errors; skipped when powershell is
+# absent" -- the plan's Phase 5 test table row for that check. These pin the invariants
+# that are specific to this script's content rather than shared with the deploy scripts.
+
+_NAS_CHECKPOINT_PATH = REPO_ROOT / "scripts" / "nas-checkpoint.ps1"
+
+
+def test_nas_checkpoint_uses_explicit_compose_files() -> None:
+    """Every compose invocation must name both compose files explicitly -- the same
+    tunnel-only invariant phase 1 guards for nas-deploy.ps1. The command is built as
+    `${DockerBin} compose ...` (DockerBin is a parameter, not a literal `docker`), so this
+    matches on the word `compose` following the variable expansion rather than the literal
+    string `docker compose`."""
+    content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
+    invocations = re.findall(r"\}\s*compose\b.*", content)
+    assert invocations, "expected at least one compose invocation"
+    for line in invocations:
+        assert "-f docker-compose.yml -f docker-compose.prod.yml" in line, (
+            f"compose invocation missing the explicit -f pair: {line!r}"
+        )
+
+
+def test_nas_checkpoint_exec_uses_dash_T() -> None:
+    content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
+    exec_lines = [line for line in content.splitlines() if "compose" in line and " exec " in line]
+    assert exec_lines, "expected at least one compose exec invocation"
+    for line in exec_lines:
+        assert " -T " in line, f"a scripted ssh channel has no TTY: {line!r}"
+
+
+def test_nas_checkpoint_restarts_app_in_finally() -> None:
+    content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
+    finally_index = content.index("finally {")
+    start_index = content.index("start app", finally_index)
+    assert start_index > finally_index, "the app must be restarted inside a finally block"
+    assert start_index - finally_index < 500, (
+        "the start-app call is too far from the finally block that should contain it"
+    )
+
+
+def test_nas_checkpoint_has_no_crlf_dependency() -> None:
+    content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
+    assert "<<" not in content, (
+        "a bash/sh heredoc sent over ssh would carry CRLF from a Windows-edited file into "
+        "the remote shell"
+    )
 
 
 # --- dotenv-line regex boundaries -----------------------------------------------------

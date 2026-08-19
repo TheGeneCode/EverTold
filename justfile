@@ -128,6 +128,35 @@ ckpt-delete name:
 ckpt-show name:
     cd backend && uv run python -m evertold.checkpoint show {{name}}
 
+# --- Checkpoints on the NAS -------------------------------------------------------------
+# Same checkpoints, on the family NAS. Operations run inside the app container; the files
+# live in <repo>/data/checkpoints on the NAS host. See docs/ops/CHECKPOINTS.md.
+
+# List the checkpoints saved on the NAS.
+ckpt-nas-list *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-checkpoint.ps1 -Action list "$@"
+
+# Snapshot the NAS instance's current state under a name. Safe while the app is running.
+# `-Name "$@"` (not {{args}}) so `-Note "two words"` reaches nas-checkpoint.ps1 as one
+# argument -- {{args}} splices unquoted and the shell would re-split it (see justfile's
+# `positional-arguments` note above). `name` supplies $1; -Name binds it and the rest of
+# "$@" (e.g. -Note/-Overwrite) is parsed by nas-checkpoint.ps1 itself.
+ckpt-nas-save name *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-checkpoint.ps1 -Action save -Name "$@"
+
+# Revert the NAS instance to a named checkpoint. STOPS the app container for the duration and
+# starts it again afterwards, even if the restore fails. Prompts unless -Force.
+ckpt-nas-restore name *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-checkpoint.ps1 -Action restore -Name "$@"
+
+# Copy a local checkpoint up to the NAS (verifies the digest after transfer).
+ckpt-push name *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-checkpoint.ps1 -Action push -Name "$@"
+
+# Copy a NAS checkpoint down to the dev box, to reproduce a tester's state locally.
+ckpt-pull name *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-checkpoint.ps1 -Action pull -Name "$@"
+
 # Frontend unit tests
 test-web:
     cd frontend && npm run test:unit -- --run
