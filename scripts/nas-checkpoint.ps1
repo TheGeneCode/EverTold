@@ -113,7 +113,16 @@ function Invoke-Nas([string]$Cmd) {
 }
 
 function Invoke-Ckpt([string]$CkptArgs) {
-    Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml exec -T app python -m evertold.checkpoint $CkptArgs"
+    # `uv run --no-sync` is required: the image installs the project into /app/.venv, so the
+    # container's bare /usr/local/bin/python cannot import evertold at all. Same reason
+    # scripts/entrypoint.sh starts uvicorn through uv.
+    try {
+        Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml exec -T app uv run --no-sync python -m evertold.checkpoint $CkptArgs"
+    } catch {
+        # A 'No module named evertold.checkpoint' above this line means the running image was
+        # built before the checkpoint feature landed -- a stale deployment, not a broken script.
+        throw "$_`n`nIf the error above says 'No module named evertold.checkpoint', the NAS is running an image built before the checkpoint feature. Run 'just nas-deploy' and retry."
+    }
 }
 
 function Format-RemoteNote([string]$Text) {
@@ -171,7 +180,7 @@ switch ($Action) {
             # this throwaway container exists only to run one command. --force is correct
             # here -- the confirmation above is the guard, the lock probe is meaningless in a
             # throwaway container, and the pre-restore auto-checkpoint still happens regardless.
-            Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --entrypoint '' app python -m evertold.checkpoint restore $Name --force"
+            Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --entrypoint '' app uv run --no-sync python -m evertold.checkpoint restore $Name --force"
         } finally {
             # Restart in the finally so a failed restore never leaves the family's instance
             # down -- this is the actual fix, not belt-and-braces on top of the lock probe.

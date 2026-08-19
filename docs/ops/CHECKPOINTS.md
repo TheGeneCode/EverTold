@@ -54,7 +54,12 @@ just ckpt-restore bug-repro                         # debug against it locally
 just ckpt-nas-restore baseline                      # give testers a clean slate again
 ```
 
-**One-time setup:** `just ckpt-nas-list` works immediately, but `ckpt-nas-restore` needs the
+**Deploy first.** Every command in this section runs the checkpoint CLI *inside the app
+container*, so the NAS must be running an image built from a commit that has the checkpoint
+package. Against an older image the CLI fails with `No module named evertold.checkpoint`;
+`just nas-deploy` is the fix, not anything about the command you typed.
+
+**One-time setup:** once the NAS is on current code `just ckpt-nas-list` works, but `ckpt-nas-restore` needs the
 NAS instance marked disposable once, the same `.testing-instance` marker as the local
 workflow (§5):
 
@@ -63,8 +68,8 @@ powershell -File scripts/nas-checkpoint.ps1 -Action enable -Force
 ```
 
 **This must be removed before any real family's data is on the instance.** Either run the
-CLI's `disable` in the container (`docker compose ... exec -T app python -m evertold.checkpoint
-disable`) or delete the marker file directly on the NAS host: `rm <repo>/data/.testing-instance`.
+CLI's `disable` in the container (`docker compose ... exec -T app uv run --no-sync python -m
+evertold.checkpoint disable`) or delete the marker file directly on the NAS host: `rm <repo>/data/.testing-instance`.
 
 **What a NAS restore costs.** The app container is stopped for the length of the restore
 (seconds), and anyone using the app at that moment sees an error -- a retry afterward works.
@@ -79,8 +84,12 @@ from inside the NAS repo checkout:
 
 ```
 cd <repo> && sudo -n /usr/local/bin/docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-    exec -T app python -m evertold.checkpoint <command> [args...]
+    exec -T app uv run --no-sync python -m evertold.checkpoint <command> [args...]
 ```
+
+(`uv run --no-sync` is required: the image installs the project into `/app/.venv` with
+`uv sync`, so the container's bare `/usr/local/bin/python` cannot import `evertold` --
+the same reason `scripts/entrypoint.sh` starts uvicorn through `uv run`.)
 
 (`restore` additionally needs the container stopped first and started again after -- see
 `scripts/nas-checkpoint.ps1`'s `restore` branch for the exact sequence if doing this by hand.)

@@ -706,3 +706,19 @@ def test_nas_update_supports_force() -> None:
     assert '[ "$FORCE" -ne 1 ] && [ "$TARGET" = "$DEPLOYED" ]' in content, (
         "--force must bypass the already-deployed short-circuit"
     )
+
+
+def test_nas_checkpoint_runs_python_through_uv() -> None:
+    """The image installs the project into /app/.venv via `uv sync`, so the container's bare
+    `/usr/local/bin/python` cannot import `evertold` (ModuleNotFoundError). Every in-container
+    checkpoint invocation must go through `uv run --no-sync`, the same way
+    `scripts/entrypoint.sh` starts uvicorn."""
+    content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
+    module_lines = [
+        line for line in content.splitlines() if "compose" in line and "evertold.checkpoint" in line
+    ]
+    assert module_lines, "expected at least one in-container checkpoint invocation"
+    for line in module_lines:
+        assert "uv run --no-sync python -m evertold.checkpoint" in line, (
+            f"the container's system python has no evertold package: {line!r}"
+        )
