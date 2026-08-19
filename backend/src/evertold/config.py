@@ -13,6 +13,11 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     static_dir: Path | None = None
+    # Where named test-state checkpoints live. Defaults to a `checkpoints/` directory inside
+    # data_dir, which puts it on the same volume as the database it snapshots (so the final
+    # rename is atomic), inside the NAS bind mount (so scp can reach it without entering the
+    # container), and already inside .gitignore's `data/`.
+    checkpoint_dir: Path | None = None
     session_cookie_name: str = "evertold_session"
     # The only hard-delete path for entries. Off in v1; nothing schedules it.
     purge_enabled: bool = False
@@ -154,6 +159,12 @@ class Settings(BaseSettings):
     def dev_mailbox_dir(self) -> Path:
         return self.data_dir / "dev-mail"
 
+    @property
+    def checkpoint_root(self) -> Path:
+        if self.checkpoint_dir is not None:
+            return self.checkpoint_dir
+        return self.data_dir / "checkpoints"
+
     def session_window(self, *, is_steward: bool) -> timedelta:
         """How long a session stays live past its last_seen_at."""
         days = self.steward_session_ttl_days if is_steward else self.session_ttl_days
@@ -166,6 +177,18 @@ class Settings(BaseSettings):
 
         Without this, an empty env var would mount the SPA catch-all against the
         backend's own working directory and serve the source tree.
+        """
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("checkpoint_dir", mode="before")
+    @classmethod
+    def _blank_checkpoint_dir_is_unset(cls, value: Any) -> Any:
+        """Treat `EVERTOLD_CHECKPOINT_DIR=""` as unset rather than as `Path(".")`.
+
+        Without this, an empty env var would point checkpoints at the backend's own
+        working directory and snapshot the source tree.
         """
         if isinstance(value, str) and not value.strip():
             return None

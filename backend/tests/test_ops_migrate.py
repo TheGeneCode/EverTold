@@ -15,10 +15,11 @@ from evertold.config import get_settings
 from evertold.migrations import alembic_config
 from evertold.models import Entry, Journal, Person
 from evertold.models.base import new_id
-from evertold.ops.migrate import _current_revision, main
+from evertold.ops.migrate import main
 from evertold.ops.prebackup import (
     PreBackupError,
     backup_filename,
+    current_revision,
     integrity_check,
     make_backup,
     prune,
@@ -58,7 +59,7 @@ def test_fresh_install_migrates_without_a_backup(data_dir: Path) -> None:
     assert result == 0
     db_path = data_dir / "evertold.db"
     assert db_path.exists()
-    assert _current_revision(db_path) == _head_revision()
+    assert current_revision(db_path) == _head_revision()
     pre_dir = data_dir / "pre-migration"
     assert not pre_dir.exists() or list(pre_dir.iterdir()) == []
 
@@ -111,7 +112,7 @@ def test_migration_refused_when_backup_dir_is_unwritable(
     migrated_data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db_path = migrated_data_dir / "evertold.db"
-    before = _current_revision(db_path)
+    before = current_revision(db_path)
     original_mkdir = pathlib.Path.mkdir
 
     def fake_mkdir(self: pathlib.Path, *args: object, **kwargs: object) -> None:
@@ -124,14 +125,14 @@ def test_migration_refused_when_backup_dir_is_unwritable(
     result = main()
 
     assert result == 2
-    assert _current_revision(db_path) == before
+    assert current_revision(db_path) == before
 
 
 def test_migration_refused_when_the_copy_fails_verification(
     migrated_data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db_path = migrated_data_dir / "evertold.db"
-    before = _current_revision(db_path)
+    before = current_revision(db_path)
     # Patches only prebackup's own module-level name, which is what `make_backup` resolves
     # at call time. `migrate.py`'s `integrity_check` is a separate binding (from-import copies
     # the reference at import time), so the source check above it still runs for real.
@@ -142,7 +143,7 @@ def test_migration_refused_when_the_copy_fails_verification(
     result = main()
 
     assert result == 2
-    assert _current_revision(db_path) == before
+    assert current_revision(db_path) == before
     copies = list((migrated_data_dir / "pre-migration").glob("*.db"))
     assert len(copies) == 1
 
@@ -346,7 +347,7 @@ def test_current_revision_is_none_before_first_migration(tmp_path: Path) -> None
     conn.commit()
     conn.close()
 
-    assert _current_revision(db_path) is None
+    assert current_revision(db_path) is None
 
 
 def test_current_revision_is_none_when_alembic_version_table_is_empty(tmp_path: Path) -> None:
@@ -359,7 +360,7 @@ def test_current_revision_is_none_when_alembic_version_table_is_empty(tmp_path: 
     conn.commit()
     conn.close()
 
-    assert _current_revision(db_path) is None
+    assert current_revision(db_path) is None
 
 
 def test_make_backup_raises_pre_backup_error_when_verification_fails(

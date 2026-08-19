@@ -58,6 +58,21 @@ def integrity_check(db_path: Path) -> tuple[bool, str]:
             connection.close()
 
 
+def current_revision(db_path: Path) -> str | None:
+    try:
+        connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
+        return row[0] if row else None
+    except sqlite3.DatabaseError:
+        # No alembic_version table: never migrated. Not an error.
+        return None
+    finally:
+        connection.close()
+
+
 def backup_filename(revision: str | None, *, now: datetime | None = None) -> str:
     """`<utc-timestamp>-<revision>.db`. Timestamp first so a lexical sort is a chronological
     sort, which is what makes pruning a simple `sorted()[:-keep]`."""

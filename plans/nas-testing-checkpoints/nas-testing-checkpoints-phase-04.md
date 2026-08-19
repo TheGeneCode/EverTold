@@ -1,3 +1,35 @@
+## Notes for future plans (from Phase 3)
+
+- Public API is exactly: `save(name, *, note=None, overwrite=False)`,
+  `restore(name, *, force=False, migrate=True)`, `delete(name) -> Path`,
+  `list_checkpoints(*, include_internal=False) -> list[CheckpointMeta]`,
+  `enable_testing_instance()/disable_testing_instance()/is_testing_instance()`,
+  `checkpoint_root()/checkpoint_path(name)`. Exceptions: `CheckpointError`,
+  `CheckpointCorruptError`, `CheckpointExistsError`, `CheckpointNotFoundError`,
+  `InvalidCheckpointNameError`, `RefusedToRestoreError` — all importable from
+  `evertold.checkpoint`. `restore`'s schema-revision guard is never bypassed by `--force`;
+  only the `.testing-instance` marker guard is. The CLI's `--force` flag should say so in
+  `--help`, not just let the exception message explain it after the fact.
+- A checkpoint directory is not always exactly `{db.sqlite, meta.json}`: the very first
+  read-only open of a snapshot (which `save` itself performs, for the integrity check) leaves
+  behind an empty `db.sqlite-wal` / `db.sqlite-shm` sidecar, because `.backup()` copies the WAL
+  journal-mode flag from the live db's header. Harmless (0 bytes, ignored by sha256/restore),
+  but the restic exclude list and any doc describing checkpoint contents should exclude the
+  whole `checkpoints/` directory rather than name specific files.
+- Known, deliberately-unfixed limitation: `save(name, overwrite=False)` has a TOCTOU race under
+  concurrent callers — two simultaneous `save()`s with the same new name can both pass the
+  existence check before either finishes its (slow) snapshot, so neither raises
+  `CheckpointExistsError`. No data loss (the loser's checkpoint survives renamed aside as
+  `_replaced-*`), but the "refuses to clobber" contract only holds for sequential callers.
+  Worth a one-line callout in the runbook if the CLI could plausibly be invoked twice at once
+  (e.g. two `just` recipes racing), otherwise not worth a design change at this size.
+- `alembic/env.py::run_migrations_online()` had a real pre-existing bug (fixed in Phase 3, not
+  a Phase 3 addition): it never called `connectable.dispose()`, which leaked a pooled
+  connection and, on Windows specifically, kept an OS-level lock on the `-wal` file alive for
+  the rest of the process. Fixed with `try/finally: connectable.dispose()`. Not expected to
+  affect this phase, but if any future Windows-dev-machine flakiness involves a file staying
+  locked after a migration, check for the same leak pattern elsewhere before assuming it's new.
+
 # Plan: NAS Testing Loop & State Checkpoints — Phase 4: Checkpoint CLI, recipes and docs
 
 ## Phase Context

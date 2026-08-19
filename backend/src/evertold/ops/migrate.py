@@ -15,31 +15,20 @@ evidence. The refusal comes from the copy failing verification.
 """
 
 import logging
-import sqlite3
 import sys
-from pathlib import Path
 
 from evertold.config import get_settings
 from evertold.logging_config import configure_logging
 from evertold.migrations import upgrade_to_head
-from evertold.ops.prebackup import PreBackupError, integrity_check, make_backup, prune
+from evertold.ops.prebackup import (
+    PreBackupError,
+    current_revision,
+    integrity_check,
+    make_backup,
+    prune,
+)
 
 logger = logging.getLogger(__name__)
-
-
-def _current_revision(db_path: Path) -> str | None:
-    try:
-        connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    except sqlite3.Error:
-        return None
-    try:
-        row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
-        return row[0] if row else None
-    except sqlite3.DatabaseError:
-        # No alembic_version table: never migrated. Not an error.
-        return None
-    finally:
-        connection.close()
 
 
 def main() -> int:
@@ -59,7 +48,7 @@ def main() -> int:
         # Reported loudly, but we still take the copy below — that copy is the evidence.
         logger.error("The live database failed its integrity check: %s", detail)
 
-    revision = _current_revision(db_path)
+    revision = current_revision(db_path)
     dest_dir = settings.data_dir / settings.pre_migration_dirname
     try:
         backup = make_backup(db_path, dest_dir, revision=revision)

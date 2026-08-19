@@ -63,14 +63,18 @@ def run_migrations_online() -> None:
 
     """
     # build_engine() creates the data dir and attaches the WAL/foreign-keys pragma
-    # listener, so migrations run under the same connection settings as the app.
+    # listener, so migrations run under the same connection settings as the app. Disposed in
+    # a finally: an undisposed engine keeps a pooled connection (and, on Windows, an OS-level
+    # lock on the `-wal` file) alive for the rest of the process, long past this function.
     connectable = build_engine()
+    try:
+        with connectable.connect() as connection:
+            context.configure(connection=connection, target_metadata=target_metadata)
 
-    with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
-
-        with context.begin_transaction():
-            context.run_migrations()
+            with context.begin_transaction():
+                context.run_migrations()
+    finally:
+        connectable.dispose()
 
 
 if context.is_offline_mode():
