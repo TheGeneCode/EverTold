@@ -1,0 +1,417 @@
+"""Guards for the nas-testing-checkpoints Phase 2 dev-box deploy toolkit.
+
+`scripts/sync-env-to-nas.ps1` and `scripts/nas-deploy.ps1` run unattended, or close to
+it — a syntax error is only discovered when a deploy is needed most. These tests parse
+both scripts with PowerShell's own parser (no execution, no NAS connection required), and
+pin the no-hardcoded-secrets and justfile-recipe invariants the plan calls out.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+_SCRIPTS = ("scripts/sync-env-to-nas.ps1", "scripts/nas-deploy.ps1")
+
+
+def test_deploy_scripts_exist() -> None:
+    for script in _SCRIPTS:
+        assert (REPO_ROOT / script).is_file(), f"{script} does not exist"
+
+
+@pytest.mark.skipif(
+    shutil.which("powershell") is None,
+    reason="powershell not available in this environment",
+)
+@pytest.mark.parametrize("script", _SCRIPTS)
+def test_deploy_scripts_parse(script: str) -> None:
+    path = REPO_ROOT / script
+    parser = "[System.Management.Automation.Language.Parser]"
+    command = (
+        f"$errs = $null; {parser}::ParseFile('{path}', [ref]$null, [ref]$errs); exit $errs.Count"
+    )
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", command],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"{script} failed to parse ({result.returncode} error(s)): {result.stdout}{result.stderr}"
+    )
+
+
+def test_nas_deploy_does_not_hardcode_secrets() -> None:
+    """Connection defaults (host, port, user) are fine; a literal credential is not."""
+    pattern = re.compile(r"(?i)(token|password|secret)\s*=\s*[\"'][^\"']{8,}")
+    for script in _SCRIPTS:
+        content = (REPO_ROOT / script).read_text(encoding="utf-8")
+        for line in content.splitlines():
+            assert not pattern.search(line), f"{script}: possible hardcoded secret: {line!r}"
+
+
+def test_justfile_exposes_nas_recipes() -> None:
+    content = (REPO_ROOT / "justfile").read_text(encoding="utf-8")
+    for recipe in ("nas-deploy", "nas-env", "nas-logs"):
+        # Recipes take `*args`, so the definition line is `nas-deploy *args:`, not a bare
+        # `nas-deploy:` — match the recipe name at line start up to its trailing colon.
+        assert re.search(rf"^{re.escape(recipe)}\b.*:", content, re.MULTILINE), (
+            f"justfile is missing the `{recipe}` recipe"
+        )
+
+
+# --- dotenv-line regex boundaries -----------------------------------------------------
+#
+# `sync-env-to-nas.ps1` parses the repo-root .env with
+# `^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$` (after skipping comment lines separately). The
+# script has no parameter to point it at a synthetic .env, and the real repo-root .env
+# holds live secrets, so exercising the parser end-to-end against edge-case content would
+# mean overwriting a secrets file — not worth the risk. .NET regex semantics for this
+# ASCII-only pattern (character classes, `\s`, greedy `.*`, anchors) are identical to
+# Python's `re`, so the pattern itself is pinned directly instead.
+_DOTENV_LINE_PATTERN = re.compile(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$")
+
+
+@pytest.mark.parametrize(
+    ("line", "expect_match", "expected_key", "expected_value_trimmed"),
+    [
+        # key present, no value at all (a fresh `cp .env.example .env` nobody filled in)
+        ("FOO=", True, "FOO", ""),
+        # value itself contains `=` (e.g. a base64 blob) -- greedy `.*` must keep it whole
+        ("FOO=bar=baz", True, "FOO", "bar=baz"),
+        # leading whitespace before the key
+        ("  FOO=bar", True, "FOO", "bar"),
+        # whitespace-only line -- must not match (no key, no `=`)
+        ("   ", False, None, None),
+        # empty line
+        ("", False, None, None),
+        # key with a hyphen: not in [A-Za-z0-9_], so the anchored match fails outright and
+        # the whole line is silently dropped from $values with no warning -- a real, if
+        # minor, gap: a hyphenated key in .env is treated as if it were never there.
+        ("FOO-BAR=baz", False, None, None),
+        # key with a leading digit: the char class allows it even though POSIX env-var
+        # convention forbids a leading digit -- pinning that this parser is permissive here.
+        ("1FOO=bar", True, "1FOO", "bar"),
+        # lowercase key
+        ("database_url=sqlite:///x", True, "database_url", "sqlite:///x"),
+        # value with only whitespace -- matches, and `.Trim()` (applied by the script after
+        # capture) reduces it to empty, same as the no-value case.
+        ("FOO=   ", True, "FOO", ""),
+    ],
+)
+def test_dotenv_line_pattern_boundaries(
+    line: str, expect_match: bool, expected_key: str | None, expected_value_trimmed: str | None
+) -> None:
+    m = _DOTENV_LINE_PATTERN.match(line)
+    if not expect_match:
+        assert m is None, f"expected no match for {line!r}, got {m.groups() if m else None}"
+        return
+    assert m is not None, f"expected a match for {line!r}"
+    assert m.group(1) == expected_key
+    assert m.group(2).strip() == expected_value_trimmed
+
+
+def test_dotenv_line_pattern_trailing_cr_is_stripped_by_trim() -> None:
+    """A stray trailing `\\r` (mixed line endings) would be captured into group 2 by the
+    regex itself (`$` only anchors before `\\n`, not before a lone `\\r`), but the script
+    always calls `.Trim()` on the captured value afterward, and `.Trim()` strips `\\r` as
+    whitespace -- so this boundary resolves safely once the full pipeline (regex + Trim)
+    is considered, not the regex alone."""
+    m = _DOTENV_LINE_PATTERN.match("FOO=bar\r")
+    assert m is not None
+    assert m.group(2) == "bar\r"  # regex alone keeps the stray CR
+    assert m.group(2).strip() == "bar"  # .Trim() in the script removes it
+
+
+def test_secrets_regex_does_not_flag_known_safe_script_lines() -> None:
+    """Pins the boundary the handoff called out: the no-hardcoded-secrets regex
+    (`(?i)(token|password|secret)\\s*=\\s*["'][^"']{8,}`) must not false-positive on the
+    scripts' own non-secret identifiers, independent of whatever the current file content
+    happens to be -- this survives a future edit that changes those lines."""
+    pattern = re.compile(r"(?i)(token|password|secret)\s*=\s*[\"'][^\"']{8,}")
+    safe_lines = [
+        "[string]$KeyPath = $(if ($env:EVERTOLD_NAS_KEY)  { $env:EVERTOLD_NAS_KEY } "
+        'else { "$HOME\\.ssh\\nas_ed25519" })',
+        '    $authOpts += @("-i", $KeyPath, "-o", "IdentitiesOnly=yes")',
+        "# holds the Cloudflare tunnel token, which is the entire ingress",
+    ]
+    for line in safe_lines:
+        assert not pattern.search(line), f"false positive on safe line: {line!r}"
+
+    unsafe_line = '$Token = "abcdefgh12345678"'
+    assert pattern.search(unsafe_line), "regex failed to catch an actual literal-looking secret"
+
+
+# --- nas-deploy.ps1 runtime boundaries (fake `ssh`, no NAS ever touched) ---------------
+#
+# The existing tests above only parse/grep the scripts statically. The handoff's
+# "highest-risk areas" call out the status-parsing switch and the switch-combination
+# interactions as needing actual boundary tests. Both require *running* nas-deploy.ps1
+# without a real NAS: a fake `ssh` shim on PATH (a .cmd wrapper delegating to a small
+# fake-ssh.ps1) intercepts every `& ssh ...` call, replies based on which remote command
+# was requested, and logs every invocation so tests can assert what did/didn't happen.
+# Every test here passes -SkipEnv so the real sync-env-to-nas.ps1 (and its scp call) never
+# runs -- these tests never touch the developer's real .env either.
+
+_HAS_POWERSHELL = shutil.which("powershell") is not None
+_NAS_DEPLOY = REPO_ROOT / "scripts" / "nas-deploy.ps1"
+
+_FAKE_SSH_PS1 = r"""
+$cmdText = $args[$args.Count - 1]
+if ($env:FAKE_SSH_LOG) { Add-Content -Path $env:FAKE_SSH_LOG -Value $cmdText }
+
+if ($cmdText -match 'deploy-status\.json') {
+    if ($env:FAKE_STATUS_JSON) { Write-Output $env:FAKE_STATUS_JSON }
+    exit 0
+}
+if ($cmdText -match 'curl.*health') {
+    if ($env:FAKE_HEALTH_JSON) {
+        Write-Output $env:FAKE_HEALTH_JSON
+    } else {
+        Write-Output '{"journal_mode":"wal","schema_revision":1}'
+    }
+    exit 0
+}
+if ($cmdText -match 'nas-update\.sh') {
+    $exitCode = 0
+    if ($env:FAKE_UPDATE_EXIT) { $exitCode = [int]$env:FAKE_UPDATE_EXIT }
+    exit $exitCode
+}
+exit 0
+"""
+
+_SSH_CMD_SHIM = (
+    '@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0fake-ssh.ps1" %*\r\n'
+)
+
+
+@pytest.fixture(scope="module")
+def fake_ssh_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A directory containing a fake `ssh` resolvable on PATH. Built once per module: the
+    shim's behavior is entirely driven by env vars set per-test, so the files themselves
+    never need to change between tests."""
+    bin_dir = tmp_path_factory.mktemp("fake-ssh-bin")
+    (bin_dir / "fake-ssh.ps1").write_text(_FAKE_SSH_PS1, encoding="utf-8")
+    (bin_dir / "ssh.cmd").write_text(_SSH_CMD_SHIM, encoding="utf-8")
+    return bin_dir
+
+
+def _run_nas_deploy(
+    args: list[str],
+    fake_ssh_bin: Path,
+    tmp_path: Path,
+    *,
+    status_json: str | None = None,
+    health_json: str | None = None,
+    update_exit: str | None = None,
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    ssh_log = tmp_path / "ssh.log"
+    env = dict(os.environ)
+    env["PATH"] = f"{fake_ssh_bin}{os.pathsep}{env.get('PATH', '')}"
+    env["FAKE_SSH_LOG"] = str(ssh_log)
+    for key, value in (
+        ("FAKE_STATUS_JSON", status_json),
+        ("FAKE_HEALTH_JSON", health_json),
+        ("FAKE_UPDATE_EXIT", update_exit),
+    ):
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(_NAS_DEPLOY),
+            *args,
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return result, ssh_log
+
+
+pytestmark_nas_deploy = pytest.mark.skipif(
+    not _HAS_POWERSHELL, reason="powershell not available in this environment"
+)
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_skipdeploy_and_logsonly_together_throws(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    result, _ = _run_nas_deploy(["-SkipDeploy", "-LogsOnly"], fake_ssh_bin, tmp_path)
+    assert result.returncode != 0
+    assert "mutually exclusive" in result.stderr
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_logsonly_ignores_force(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    """`-LogsOnly` returns before `$Force` is ever acted on, so `-LogsOnly -Force` still
+    drops the stamp-clear (the combination isn't rejected outright, unlike
+    `-SkipDeploy -LogsOnly`) -- but it now warns rather than staying silent about it."""
+    result, ssh_log = _run_nas_deploy(["-SkipEnv", "-LogsOnly", "-Force"], fake_ssh_bin, tmp_path)
+    assert result.returncode == 0
+    calls = ssh_log.read_text(encoding="utf-8").splitlines()
+    assert len(calls) == 1, f"expected exactly one ssh call (the log tail), got {calls}"
+    assert "logs -f" in calls[0]
+    assert ".deployed_commit" not in calls[0]
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_skipenv_and_skipdeploy_together_touches_no_network(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """`-SkipEnv -SkipDeploy` is a real "does nothing" combination the plan's Step 3 flagged
+    as worth rejecting; it is not currently guarded. Pinning that it is at least *inert*
+    (zero ssh/scp calls) rather than doing something unexpected."""
+    result, ssh_log = _run_nas_deploy(["-SkipEnv", "-SkipDeploy"], fake_ssh_bin, tmp_path)
+    assert result.returncode == 0
+    assert not ssh_log.exists(), (
+        "no ssh call should happen when env sync and deploy are both skipped"
+    )
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_status_ok_reports_target_commit(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+    )
+    assert result.returncode == 0
+    assert "[ok] Deployed abc1234" in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_status_noop_reports_success(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"noop","target_commit":"deadbee0000"}',
+    )
+    assert result.returncode == 0
+    assert "Already up to date" in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_status_falls_back_to_deployed_commit_when_target_absent(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","deployed_commit":"deadbee0000"}',
+    )
+    assert result.returncode == 0
+    assert "[ok] Deployed deadbee" in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_status_sha_shorter_than_seven_chars_does_not_crash(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """`.Substring(0, [Math]::Min(7, $shaField.Length))` -- boundary on a sha shorter than
+    the truncation length (e.g. a malformed/truncated commit field)."""
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"], fake_ssh_bin, tmp_path, status_json='{"result":"ok","target_commit":"ab"}'
+    )
+    assert result.returncode == 0
+    assert "[ok] Deployed ab" in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_status_failed_exits_nonzero_even_with_zero_ssh_exit_code(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """The core "assertion that `just nas-deploy` can never report success over a stale
+    image" the plan calls out: `result: "failed"` must exit 1 even though the ssh process
+    that ran the updater itself exited 0 (the updater's failure is reported via the status
+    file, not the ssh exit code)."""
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"failed","detail":"health check never passed"}',
+    )
+    assert result.returncode != 0
+    assert "[ERR] Deploy failed" in result.stdout
+    # the failed branch must short-circuit before the independent health re-check
+    assert "Checking health" not in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_status_unrecognized_result_fails_closed(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """An unrecognized `result` value (a typo, or a future field this client predates) means
+    the status contract itself is broken -- the health check that follows only proves the
+    container is alive, not that it's running the right commit, so this must fail closed
+    rather than fall through to a health-check-only "success"."""
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"], fake_ssh_bin, tmp_path, status_json='{"result":"bogus"}'
+    )
+    assert result.returncode != 0
+    assert "Unrecognized deploy-status.json result 'bogus'" in result.stdout
+    assert "Checking health" not in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_missing_status_file_with_zero_ssh_exit_fails_closed(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """`cat deploy-status.json` returning nothing (file never written -- e.g. nas-update.sh
+    crashed after acquiring its lock but before `write_status` ran) combined with a zero ssh
+    exit code must still fail: a stale-but-healthy container answers the health check just as
+    happily as a freshly-deployed one, so an unconfirmed status can never read as success --
+    exactly what the plan's Step 3 says this tooling exists to prevent."""
+    result, _ = _run_nas_deploy(["-SkipEnv"], fake_ssh_bin, tmp_path, status_json=None)
+    assert result.returncode != 0
+    assert "deploy-status.json unreadable" in result.stdout
+    assert "Checking health" not in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_malformed_status_json_fails_closed(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    """Same as the missing-file case, reached via the `ConvertFrom-Json` catch branch
+    instead: truncated/corrupt JSON (e.g. a write that raced or was cut off mid-flush) must
+    also fail closed rather than fall through to the health check."""
+    result, _ = _run_nas_deploy(["-SkipEnv"], fake_ssh_bin, tmp_path, status_json="{not valid json")
+    assert result.returncode != 0
+    assert "Could not parse deploy-status.json" in result.stdout
+    assert "Checking health" not in result.stdout
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_missing_status_with_nonzero_ssh_exit_does_fail(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """Companion/sanity case: when the status file is unreadable *and* the ssh exit code
+    was nonzero, the script fails fast the same way it now does for a zero exit code --
+    an unreadable status is always a failure, regardless of the ssh exit code."""
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"], fake_ssh_bin, tmp_path, status_json=None, update_exit="1"
+    )
+    assert result.returncode != 0
+    assert "deploy-status.json unreadable" in result.stdout
+    assert "Checking health" not in result.stdout

@@ -7,7 +7,7 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
 | Route | Command | When |
 |---|---|---|
 | Scheduled | nothing — `scripts/nas-update.sh` on the NAS schedule | The default. Push to `main`, it lands within the interval. |
-| Push-button from the dev box | `just nas-deploy` (phase 2) | An active testing session where you need *this* commit up *now*. |
+| Push-button from the dev box | [`just nas-deploy`](#push-button-from-the-dev-box) | An active testing session where you need *this* commit up *now*. |
 | By hand on the NAS | the numbered steps below | Troubleshooting, or a rollback. |
 
 1. **Before you start** — open `/admin/backups` and confirm both targets are green. If the
@@ -63,3 +63,32 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
     can be left behind and block every future run. Confirm no `nas-update.sh` process is
     actually running (`ps | grep nas-update`), then `rmdir /volume1/docker/evertold/.nas-update.lock`
     and re-run.
+
+## Push-button from the dev box
+
+One-time setup, on the NAS:
+
+1. Generate a dedicated key on the dev box (do this once):
+   `ssh-keygen -t ed25519 -f ~/.ssh/nas_ed25519 -C "evertold-nas-deploy"` (empty passphrase —
+   this key only ever runs non-interactively from `nas-deploy.ps1`).
+2. Append the **public** half (`nas_ed25519.pub`) to `~/.ssh/authorized_keys` on the NAS
+   for the account `EVERTOLD_NAS_USER` names.
+3. `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys` on the NAS — DSM silently falls
+   back to a password prompt on loose permissions instead of refusing outright, so this is
+   easy to miss.
+4. Fill in the `EVERTOLD_NAS_*` block in your dev-box `.env` (see `.env.example`) if the
+   defaults there don't match your NAS.
+
+Then, from the repo root on the dev box:
+
+| Command | What it does |
+|---|---|
+| `just nas-env` | Copy `.env` to the NAS checkout and chmod it 600. Run after changing any secret. |
+| `just nas-env -DryRun` | Show what `nas-env` would copy, without touching the NAS. |
+| `just nas-deploy` | Sync `.env`, run `nas-update.sh` over ssh, wait for `/api/health`, and report the outcome from `deploy-status.json`. Exits non-zero on a failed deploy. |
+| `just nas-deploy -Force` | Same, but clears the deploy stamp first so the updater rebuilds even with no new commits. |
+| `just nas-deploy -Logs` | Same, then tails the stack's logs afterward (Ctrl-C to stop). |
+| `just nas-logs` | Tail the stack's logs directly, skipping sync and deploy. |
+
+`nas-deploy` warns (but does not block) if your local `HEAD` differs from `origin/main` or
+the working tree is dirty — the NAS always deploys `origin/main`, never your working tree.

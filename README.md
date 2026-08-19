@@ -83,6 +83,10 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just revision "message"` | Create a new migration revision |
 | `just rebuild-index` | Rebuild the full-text search index from `entry` (run after restoring from backup) |
 | `just smoke` | Build the image, start compose, assert `/api/health` reports WAL, tear down (needs Docker) |
+| `just prod-up` / `just prod-rebuild` / `just prod-down` / `just prod-logs` | Bring up / rebuild / stop / tail the production (tunnel-only) stack |
+| `just nas-env` | Copy the local `.env` to the NAS checkout and chmod it 600. See [`docs/ops/UPDATE.md`](docs/ops/UPDATE.md#push-button-from-the-dev-box). |
+| `just nas-deploy` | Push-button deploy: sync `.env`, run the NAS updater over ssh, wait for health, report the real outcome |
+| `just nas-logs` | Tail the NAS stack's logs from the dev box, without ssh'ing in by hand |
 | `just demo` | One-command demo environment — seed, start both servers, open the browser signed in. See [Demo environment](#demo-environment). |
 | `just demo-seed` | Re-seed the demo data without touching running servers |
 | `just demo-stop` | Stop the servers `just demo` started |

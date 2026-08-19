@@ -1,5 +1,22 @@
 # Plan: NAS Testing Loop & State Checkpoints — Phase 5: Checkpoint transport to and from the NAS
 
+## Notes for future plans (from phase 2)
+
+- **Any new or edited `.ps1` file must stay pure ASCII** (no em dash, no `§`, no smart
+  quotes). Windows PowerShell 5.1's `[Parser]::ParseFile()` has no BOM to detect encoding
+  from on a plain-ASCII-looking file (matching the existing `scripts/demo.ps1` convention,
+  which also carries no BOM), and misreads UTF-8 multibyte sequences as cp1252 — this
+  silently corrupts the token stream into a bogus "Missing closing '}'" parse error that
+  only surfaces via `test_deploy_scripts_parse`-style syntax tests, not at a glance. Use
+  `--` for an em dash, spell out words instead of `§`/curly quotes.
+- **`nas-deploy.ps1` fails closed on an unconfirmed outcome**, not just an explicit
+  `"failed"` result: an unreadable/malformed status file or an unrecognized status value
+  now exits 1 rather than falling through to "the health check passed so it's probably
+  fine" — a live-but-stale container answers a liveness check identically to a freshly
+  deployed one, so liveness alone can never stand in for confirmation. Phase 5's own
+  transfer-verification path (digest-mismatch refusal on a truncated `db.sqlite`) should
+  hold to the same principle: an unconfirmed/ambiguous result is a failure, not a warning.
+
 ## Phase Context
 
 Phase 5 of 5. Phase 2 established the ssh/scp channel to the NAS and its connection parameters;

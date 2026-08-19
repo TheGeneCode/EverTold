@@ -167,6 +167,22 @@ prod-logs:
 prod-down:
     docker compose -f docker-compose.yml -f docker-compose.prod.yml down
 
+# Copy the local .env to the NAS checkout (and chmod 600 it — /volume1/docker is
+# world-readable on DSM and that file holds the tunnel token). Run this after changing any
+# secret; `nas-deploy` does it for you. Args pass through: `just nas-env -DryRun`
+nas-env *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 -SkipDeploy {{args}}
+
+# Push-button deploy: sync .env, run the NAS updater over ssh, then report the real outcome
+# from deploy-status.json and a live health check. Exits non-zero on a failed deploy, so this
+# is safe to chain. `just nas-deploy -Force` clears the deploy stamp and rebuilds regardless.
+nas-deploy *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 {{args}}
+
+# Tail the NAS stack's logs from here, without ssh'ing in by hand. Ctrl-C to stop.
+nas-logs *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 -SkipEnv -LogsOnly {{args}}
+
 # Validate that both compose profiles parse and resolve (catches a bad override or a
 # missing required env var before it reaches the NAS). Not part of `check` — the Windows
 # dev box has Docker but `check` must stay runnable without it.
