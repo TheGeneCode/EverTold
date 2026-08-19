@@ -79,6 +79,15 @@ still try to sync afterward, into a database that may no longer expect it -- tha
 flagged conflict copy, not data loss. That is the system working as designed, and it is the
 reason to announce a restore rather than surprise people with one.
 
+**How a NAS restore reports its outcome.** After restarting the container, `ckpt-nas-restore`
+polls `/api/health` inside the container until the app answers -- up to 2 minutes, the same
+budget `scripts/nas-update.sh` allows a fresh deploy, because `compose start` returns before
+uvicorn has bound the port and the entrypoint still runs the migration gate first. It prints
+`journal_mode` and `schema_revision` on success. If health never confirms, the command exits
+non-zero and names the log to read: the restore is unverified, not quietly fine. Shorten the
+wait with `EVERTOLD_NAS_HEALTH_ATTEMPTS` / `EVERTOLD_NAS_HEALTH_DELAY` if you would rather see
+the failure sooner. The container is left running either way.
+
 **The no-`just` fallback**, for when the dev box is not to hand -- run this directly over ssh,
 from inside the NAS repo checkout:
 

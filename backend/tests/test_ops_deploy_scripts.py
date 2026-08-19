@@ -722,3 +722,68 @@ def test_nas_checkpoint_runs_python_through_uv() -> None:
         assert "uv run --no-sync python -m evertold.checkpoint" in line, (
             f"the container's system python has no evertold package: {line!r}"
         )
+
+
+def test_nas_checkpoint_hands_scp_forward_slash_local_paths() -> None:
+    r"""scp derives the remote filename from the source argument's basename, and Git for
+    Windows' MSYS OpenSSH splits that basename on '/' only. `just` runs its recipes through
+    Git Bash's sh, which puts Git's `usr\bin` ahead of `System32\OpenSSH` on the PATH
+    PowerShell inherits, so a backslashed local path pushed to a directory destination lands
+    on the NAS as a single file literally named `C:\Users\...\db.sqlite` -- scp reports a
+    clean 100% transfer and the checkpoint is unreadable. Every local path handed to scp must
+    be slash-normalized so both OpenSSH builds resolve the same basename."""
+    content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
+    assert "function ConvertTo-ScpPath" in content, (
+        "the slash-normalizing helper scp's basename derivation depends on is gone"
+    )
+    scp_lines = [line.strip() for line in content.splitlines() if line.strip().startswith("& scp ")]
+    assert scp_lines, "expected at least one scp invocation"
+    for line in scp_lines:
+        for local_arg in re.findall(r"\$local[A-Za-z]*", line):
+            assert f"ConvertTo-ScpPath {local_arg}" in line, (
+                f"{local_arg} reaches scp as a raw Windows path in: {line!r}"
+            )
+
+
+def test_nas_checkpoint_polls_health_after_restarting_the_app() -> None:
+    """`compose start app` returns when the container process exists, not when uvicorn is
+    listening -- scripts/entrypoint.sh still runs the migration gate first, which is why
+    docker-compose.yml grants a 30s start_period and scripts/nas-update.sh polls its probe 24
+    times. A single probe fired the instant `start` returns loses that race and reports a
+    healthy restore as a failed one. The restore path must poll, and must treat an
+    unconfirmed health check as a failure rather than a warning."""
+    content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
+    assert "function Wait-AppHealth" in content, "the polling health helper is gone"
+    wait_body = content[content.index("function Wait-AppHealth") :]
+    wait_body = wait_body[: wait_body.index("\nfunction ")]
+    assert "Start-Sleep" in wait_body and "for (" in wait_body, (
+        "Wait-AppHealth must retry the probe, not fire it once"
+    )
+    restore_body = content[content.index('"restore" {') : content.index('"push" {')]
+    assert "Wait-AppHealth" in restore_body, (
+        "the restore path must poll for health after restarting the app"
+    )
+    assert "urlopen" not in restore_body, (
+        "the restore path must probe through Wait-AppHealth, not inline a single-shot probe"
+    )
+    assert "exit 1" in restore_body, (
+        "an unverified restore must fail closed, the way nas-deploy.ps1 does for an "
+        "unreadable deploy-status.json"
+    )
+
+
+@pytest.mark.parametrize(
+    "script", ("scripts/nas-checkpoint.ps1", "scripts/nas-deploy.ps1", "scripts/nas-update.sh")
+)
+def test_in_container_health_probes_use_the_loopback_address(script: str) -> None:
+    """`localhost` resolves ::1 before 127.0.0.1, and the app container has no IPv6 address,
+    so `socket.create_connection` re-raises the *first* attempt's error: every probe failure
+    -- including a plain "uvicorn is not listening yet" -- surfaces as `OSError: [Errno 99]
+    Cannot assign requested address` for an address the app never binds (entrypoint.sh binds
+    0.0.0.0:8000). docker-compose.yml's healthcheck already probes the literal loopback
+    address; the ssh-side probes must agree so their errors name the real failure."""
+    content = (REPO_ROOT / script).read_text(encoding="utf-8")
+    assert "http://localhost:8000/api/health" not in content, (
+        "an in-container probe of localhost reports ::1's error, masking the real one"
+    )
+    assert "http://127.0.0.1:8000/api/health" in content, f"{script} lost its health probe"

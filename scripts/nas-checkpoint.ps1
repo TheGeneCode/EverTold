@@ -41,7 +41,12 @@ param(
     # Not part of the "five connection params" above -- these are the docker-privilege
     # params nas-deploy.ps1 also carries, needed here for the same reason (see .DESCRIPTION).
     [string]$DockerBin = $(if ($env:EVERTOLD_NAS_DOCKER) { $env:EVERTOLD_NAS_DOCKER } else { "/usr/local/bin/docker" }),
-    [switch]$NoSudo
+    [switch]$NoSudo,
+    # How long restore waits for the restarted app to answer /api/health. The default budget
+    # (24 x 5s = 2 minutes) matches the gate in scripts/nas-update.sh; the env vars exist so a
+    # test harness -- or an operator who would rather see the failure now -- can shorten it.
+    [int]$HealthAttempts = $(if ($env:EVERTOLD_NAS_HEALTH_ATTEMPTS) { [int]$env:EVERTOLD_NAS_HEALTH_ATTEMPTS } else { 24 }),
+    [int]$HealthDelaySeconds = $(if ($env:EVERTOLD_NAS_HEALTH_DELAY) { [int]$env:EVERTOLD_NAS_HEALTH_DELAY } else { 5 })
 )
 $ErrorActionPreference = "Stop"
 
@@ -125,6 +130,67 @@ function Invoke-Ckpt([string]$CkptArgs) {
     }
 }
 
+function ConvertTo-ScpPath([string]$Path) {
+    # scp derives the remote filename from the source argument's basename, and which
+    # OpenSSH build `scp` resolves to decides how that basename is found. Windows OpenSSH
+    # (C:\Windows\System32\OpenSSH) splits on '\' as well as '/', but Git for Windows'
+    # MSYS build (C:\Program Files\Git\usr\bin) splits on '/' only -- so a backslashed
+    # source arrives on the NAS as one file literally named 'C:\Users\...\db.sqlite',
+    # with scp still reporting a clean 100% transfer. `just` runs its recipes through Git
+    # Bash's sh, which puts Git's usr\bin ahead of System32\OpenSSH on the PATH PowerShell
+    # inherits, so the build in play depends on how this script was launched. Handing scp
+    # forward slashes makes both builds agree; both accept the drive letter unchanged.
+    return $Path.Replace('\', '/')
+}
+
+function Invoke-NasCapture([string]$Cmd) {
+    # Invoke-Nas's quieter sibling: the caller decides what a non-zero exit means, and
+    # nothing is echoed on the way past. The '2>&1' runs in the NAS's own shell, not
+    # PowerShell's -- Windows PowerShell 5.1 turns a native command's redirected stderr into
+    # NativeCommandError records, which would make a merely-not-ready-yet probe look fatal.
+    $out = & ssh @sshOpts "${User}@${NasHost}" "$Cmd 2>&1"
+    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = ($out -join "`n") }
+}
+
+function Wait-AppHealth([int]$Attempts = $HealthAttempts, [int]$DelaySeconds = $HealthDelaySeconds) {
+    # Poll, never probe once. `compose start app` returns when the container process exists,
+    # not when uvicorn is listening, and scripts/entrypoint.sh still runs the migration gate
+    # before binding the port -- docker-compose.yml allows the app a 30s start_period for
+    # exactly that reason, and scripts/nas-update.sh polls this same probe 24 times. A single
+    # shot fired the moment `start` returns loses that race every time.
+    #
+    # 127.0.0.1, not localhost: 'localhost' resolves ::1 first, and when the container has no
+    # IPv6 address urllib's create_connection re-raises the *first* address's failure -- so a
+    # plain "not listening yet" surfaces as a baffling 'OSError: [Errno 99] Cannot assign
+    # requested address' for an address the app was never going to answer on. The compose
+    # healthcheck already probes the loopback address literally.
+    $probe = "python -c 'import sys, urllib.request; sys.stdout.write(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())' http://127.0.0.1:8000/api/health"
+    $probeCmd = "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml exec -T app $probe"
+    $last = "no probe output"
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        $result = Invoke-NasCapture $probeCmd
+        if ($result.ExitCode -eq 0) {
+            $health = $null
+            try {
+                $health = $result.Output | ConvertFrom-Json
+            } catch {
+                $last = "probe replied with unparseable JSON: $($result.Output)"
+            }
+            # journal_mode/schema_revision live under `database` (HealthReport ->
+            # DatabaseHealth in backend/src/evertold/api/health.py). `$null | ConvertFrom-Json`
+            # yields $null without throwing, so an empty reply must not read as healthy.
+            if ($health -and $health.database) {
+                return $health
+            }
+            if ($health) { $last = "health check returned no database section: $($result.Output)" }
+        } else {
+            $last = $result.Output
+        }
+        if ($attempt -lt $Attempts) { Start-Sleep -Seconds $DelaySeconds }
+    }
+    throw "the app did not answer /api/health within $($Attempts * $DelaySeconds)s. Last probe output:`n$last"
+}
+
 function Format-RemoteNote([string]$Text) {
     $escaped = $Text -replace "'", "'\''"
     return "'$escaped'"
@@ -175,6 +241,7 @@ switch ($Action) {
 
         Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml stop app" | Out-Null
 
+        $healthVerified = $false
         try {
             # --entrypoint '' bypasses scripts/entrypoint.sh (the migration gate + uvicorn):
             # this throwaway container exists only to run one command. --force is correct
@@ -186,20 +253,26 @@ switch ($Action) {
             # down -- this is the actual fix, not belt-and-braces on top of the lock probe.
             Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml start app" | Out-Null
 
-            Write-Host "Checking health..." -ForegroundColor Cyan
+            Write-Host "Waiting for the app to answer /api/health (up to $($HealthAttempts * $HealthDelaySeconds)s)..." -ForegroundColor Cyan
             try {
-                $healthProbe = "python -c 'import sys, urllib.request; sys.stdout.write(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())' http://localhost:8000/api/health"
-                $healthRaw = Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml exec -T app $healthProbe"
-                $health = ($healthRaw -join "") | ConvertFrom-Json
-                if ($health.database) {
-                    Write-Host "  journal_mode:    $($health.database.journal_mode)" -ForegroundColor Green
-                    Write-Host "  schema_revision: $($health.database.schema_revision)" -ForegroundColor Green
-                } else {
-                    Write-Warning "Health check returned no database section: $healthRaw"
-                }
+                $health = Wait-AppHealth
+                Write-Host "  journal_mode:    $($health.database.journal_mode)" -ForegroundColor Green
+                Write-Host "  schema_revision: $($health.database.schema_revision)" -ForegroundColor Green
+                $healthVerified = $true
             } catch {
-                Write-Warning "The app restarted but the health check failed: $_"
+                Write-Host "[ERR] The app container was restarted but never became healthy: $_" -ForegroundColor Red
             }
+        }
+
+        # Outside the finally on purpose: this line is only reached when the restore itself
+        # succeeded, because a failed restore has already propagated its own error out of the
+        # try/finally. An unverified health check is a failure, not a warning -- the restored
+        # state has not been shown to serve, and a restore whose outcome is unconfirmed must
+        # not exit 0 (the same fail-closed rule nas-deploy.ps1 applies to deploy-status.json).
+        if (-not $healthVerified) {
+            Write-Host "[ERR] Restore of '$Name' could not be verified. The container is running; read its log with:" -ForegroundColor Red
+            Write-Host "      ssh -p $Port ${User}@${NasHost} 'cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail 50 app'" -ForegroundColor Red
+            exit 1
         }
     }
 
@@ -223,7 +296,7 @@ switch ($Action) {
 
         Invoke-Nas "mkdir -p '$RemoteCheckpoints/$Name'" | Out-Null
 
-        & scp @scpOpts $localDb $localMeta "${User}@${NasHost}:$RemoteCheckpoints/$Name/"
+        & scp @scpOpts (ConvertTo-ScpPath $localDb) (ConvertTo-ScpPath $localMeta) "${User}@${NasHost}:$RemoteCheckpoints/$Name/"
         if ($LASTEXITCODE -ne 0) {
             throw "scp failed (exit $LASTEXITCODE) while pushing '$Name' to the NAS."
         }
@@ -268,7 +341,7 @@ switch ($Action) {
         # file (it truncates) -- this only ever targets a directory path.
         New-Item -ItemType Directory -Force $localDir | Out-Null
 
-        & scp @scpOpts "${User}@${NasHost}:$RemoteCheckpoints/$Name/db.sqlite" "${User}@${NasHost}:$RemoteCheckpoints/$Name/meta.json" "$localDir\"
+        & scp @scpOpts "${User}@${NasHost}:$RemoteCheckpoints/$Name/db.sqlite" "${User}@${NasHost}:$RemoteCheckpoints/$Name/meta.json" "$(ConvertTo-ScpPath $localDir)/"
         if ($LASTEXITCODE -ne 0) {
             throw "scp failed (exit $LASTEXITCODE) while pulling '$Name' from the NAS."
         }

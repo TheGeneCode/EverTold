@@ -220,7 +220,12 @@ Write-Host "Checking health..." -ForegroundColor Cyan
 # what docker-compose.yml's own healthcheck uses, and what nas-update.sh's health gate uses.
 # The single quotes are for the *remote* shell -- ssh hands this whole string to bash on the
 # NAS -- so the snippet itself must contain none of its own.
-$healthProbe = "python -c 'import sys, urllib.request; sys.stdout.write(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())' http://localhost:8000/api/health"
+# 127.0.0.1, not localhost: 'localhost' resolves ::1 first, and when the container has no
+# IPv6 address urllib's create_connection re-raises the *first* address's failure -- turning
+# any probe failure into a misleading 'Errno 99 Cannot assign requested address' for an
+# address the app never binds. docker-compose.yml's own healthcheck probes the literal
+# loopback address for the same reason.
+$healthProbe = "python -c 'import sys, urllib.request; sys.stdout.write(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())' http://127.0.0.1:8000/api/health"
 $healthRaw = Invoke-Nas "$composeCmd exec -T app $healthProbe"
 try {
     $health = $healthRaw | ConvertFrom-Json

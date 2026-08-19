@@ -26,7 +26,10 @@ STATUS_FILE="${STATUS_FILE:-/volume1/docker/evertold/deploy-status.json}"
 # future runs until it is removed by hand (`rmdir $LOCK_DIR`) — see docs/ops/UPDATE.md.
 LOCK_DIR="${LOCK_DIR:-/volume1/docker/evertold/.nas-update.lock}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
-HEALTH_URL="${HEALTH_URL:-http://localhost:8000/api/health}"
+# 127.0.0.1, not localhost: "localhost" resolves ::1 first, and with no IPv6 address in the
+# container urllib re-raises the *first* address's error, so every probe failure reads as
+# "Errno 99 Cannot assign requested address" instead of naming the real one.
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8000/api/health}"
 # Unset means the feature is off, not broken (same convention as ops/backup/uptime-ping.sh).
 DEPLOY_ALERT_URL="${DEPLOY_ALERT_URL:-}"
 

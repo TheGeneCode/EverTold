@@ -93,6 +93,16 @@ if ($cmdText -match ' start app') {
 }
 if ($cmdText -match 'api/health') {
     if ($env:FAKE_HEALTH_EXIT) { exit ([int]$env:FAKE_HEALTH_EXIT) }
+    # Fail the first N probes, then answer -- the "uvicorn has not bound the port yet" shape
+    # the restore path must poll through. The count comes from the call log this shim has
+    # already written, so no extra state file is needed.
+    if ($env:FAKE_HEALTH_FAIL_FIRST -and $env:FAKE_SSH_LOG) {
+        $prior = @(Get-Content $env:FAKE_SSH_LOG | Where-Object { $_ -match 'api/health' }).Count
+        if ($prior -le [int]$env:FAKE_HEALTH_FAIL_FIRST) {
+            [Console]::Error.WriteLine("URLError: [Errno 99] Cannot assign requested address")
+            exit 1
+        }
+    }
     if ($env:FAKE_HEALTH_JSON) {
         Write-Output $env:FAKE_HEALTH_JSON
     } else {
@@ -203,6 +213,11 @@ def _run_nas_checkpoint(
     # untestable and could leak a real checkpoint dir into an assertion -- always start clean.
     for key in ("EVERTOLD_CHECKPOINT_DIR", "EVERTOLD_DATA_DIR"):
         env.pop(key, None)
+    # restore polls /api/health for 2 minutes by default (see Wait-AppHealth); a failure-path
+    # test would otherwise spend that whole budget sleeping and blow the subprocess timeout
+    # below. Individual tests override these when the poll cadence is what they assert on.
+    env["EVERTOLD_NAS_HEALTH_ATTEMPTS"] = "3"
+    env["EVERTOLD_NAS_HEALTH_DELAY"] = "0"
     for key, value in (fake_env or {}).items():
         if value is None:
             env.pop(key, None)
@@ -871,3 +886,64 @@ def test_restore_health_check_prints_journal_mode_and_schema_revision(
     assert result.returncode == 0, result.stdout + result.stderr
     assert "journal_mode:    wal" in result.stdout
     assert "schema_revision: f1d74718b35f" in result.stdout
+
+
+def test_restore_polls_health_until_the_app_is_listening(
+    scratch_repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    """`compose start app` returns when the container process exists, not when uvicorn has
+    bound the port -- the entrypoint still runs the migration gate first. A single probe fired
+    the instant `start` returns therefore reports a perfectly good restore as a failure. The
+    first two probes here fail exactly the way a not-yet-listening app does; the restore must
+    keep polling and end green."""
+    ssh_log = tmp_path / "ssh.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "restore", "-Name", "foo", "-Force"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"FAKE_HEALTH_FAIL_FIRST": "2", "FAKE_SSH_LOG": str(ssh_log)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    probes = [c for c in _log_lines(ssh_log) if "api/health" in c]
+    assert len(probes) == 3, f"expected the probe to be retried, got {len(probes)}: {probes}"
+    assert "journal_mode:    wal" in result.stdout
+
+
+def test_restore_exits_non_zero_when_health_never_confirms(
+    scratch_repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    """A restore whose outcome cannot be confirmed is a failure, not a warning: the restored
+    state has not been shown to serve. Reporting exit 0 with a warning is the same
+    "unconfirmed reads as success" trap nas-deploy.ps1 fails closed on for an unreadable
+    deploy-status.json. The app must still be running afterwards."""
+    ssh_log = tmp_path / "ssh.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "restore", "-Name", "foo", "-Force"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"FAKE_HEALTH_EXIT": "1", "FAKE_SSH_LOG": str(ssh_log)},
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    calls = _log_lines(ssh_log)
+    assert any(" start app" in c for c in calls), "the app must be restarted regardless"
+    assert "could not be verified" in result.stdout
+
+
+def test_restore_health_probe_targets_the_loopback_address(
+    scratch_repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    """`localhost` resolves ::1 first and the container has no IPv6 address, so urllib's
+    `create_connection` re-raises the *first* attempt's error: every probe failure reads as
+    `[Errno 99] Cannot assign requested address` for an address uvicorn never binds
+    (entrypoint.sh binds 0.0.0.0). Probing 127.0.0.1 makes a failure name its real cause."""
+    ssh_log = tmp_path / "ssh.log"
+    _run_nas_checkpoint(
+        ["-Action", "restore", "-Name", "foo", "-Force"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"FAKE_SSH_LOG": str(ssh_log)},
+    )
+    probes = [c for c in _log_lines(ssh_log) if "api/health" in c]
+    assert probes, "the restore path made no health probe at all"
+    for probe in probes:
+        assert "http://127.0.0.1:8000/api/health" in probe, probe
