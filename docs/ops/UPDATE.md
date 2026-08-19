@@ -36,7 +36,7 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
    | `REFUSING TO MIGRATE: no verified pre-migration backup` | 2 | Disk full, or `data/pre-migration` is not writable | Free space or fix permissions, then restart. **Do not** bypass the gate. |
    | `REFUSING TO MIGRATE: the live database is damaged` | 3 | `integrity_check`/`foreign_key_check` failed on the live file | Stop. Restore per `docs/ops/RESTORE-DRILL.md`. A copy is preserved in `data/pre-migration/`. |
    | Alembic error after the backup line | 1 | The migration itself failed | The pre-migration copy is intact; restore it over `data/evertold.db` with the app stopped, then report the migration bug. |
-   | `deploy-status.json` says `"failed"` with `"health check never passed"` | — | The image built but the app never answered `/api/health` | `just prod-logs` — this is almost always a migration gate (rows 1–3 above) or a bad `.env`. The stamp was not advanced, so fixing the cause and re-running the updater completes the deploy. |
+   | `deploy-status.json` says `"failed"` with `"health check never passed"` | — | The image built but the app never answered `/api/health` | `just prod-logs` — this is almost always a migration gate (rows 1–3 above) or a bad `.env`. The updater also logs `last probe output:` right after this line; if that shows the probe itself failing (e.g. a binary the image does not ship) rather than an HTTP error, the app may well be fine and the gate is what is broken. The stamp was not advanced, so fixing the cause and re-running the updater completes the deploy. |
 
 8. **Rolling back** — `git checkout <previous-tag> && just prod-rebuild`, and if the schema
    moved, stop the app and copy the matching file out of `data/pre-migration/` back to

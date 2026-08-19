@@ -77,7 +77,14 @@ BASH = _resolve_bash()
 
 _BASH_ENV_FUNCTIONS = """
 # Records every invocation and fakes docker compose's three shapes nas-update.sh uses:
-# `up -d`, `up -d --build`, and `exec -T app curl ...` (the in-container health check).
+# `up -d`, `up -d --build`, and `exec -T app <probe> ...` (the in-container health check).
+#
+# The exec branch models the app *image's toolset*, not merely docker's own exit code: the
+# probe binary is resolved inside the container, so one the image does not ship exits 127
+# however healthy the app is. Stubbing exec as a bare exit code is what let a `curl` probe
+# ship against an image that has no curl (2026-08-18: every poll died 127, the gate failed a
+# deploy whose container compose had already marked healthy). APP_IMAGE_TOOLS defaults to
+# what Dockerfile stage 2 actually provides -- python, no curl.
 docker() {
     echo "docker $*" >> "$DOCKER_LOG"
     /usr/bin/sleep "${DOCKER_DELAY:-0}"
@@ -85,7 +92,19 @@ docker() {
         shift
         local args=("$@")
         case "${args[*]}" in
-            *" exec "*) return "${DOCKER_EXEC_EXIT:-0}" ;;
+            *" exec "*)
+                local probe=""
+                local i=0
+                while [ $i -lt ${#args[@]} ]; do
+                    if [ "${args[$i]}" = "app" ]; then probe="${args[$((i + 1))]}"; break; fi
+                    i=$((i + 1))
+                done
+                case " ${APP_IMAGE_TOOLS:-python sh} " in
+                    *" $probe "*) return "${DOCKER_EXEC_EXIT:-0}" ;;
+                esac
+                echo "OCI runtime exec failed: exec: $probe: executable file not found in PATH" >&2
+                return 127
+                ;;
             *" up "*) return "${DOCKER_UP_EXIT:-0}" ;;
         esac
     fi
@@ -227,7 +246,13 @@ def _nas_update_env(
     env["HEALTH_URL"] = "http://stub/api/health"
     env["DOCKER_LOG"] = _posix(tmp_path / "docker.log")
     env["CURL_LOG"] = _posix(tmp_path / "curl.log")
-    for key in ("DEPLOY_ALERT_URL", "DOCKER_UP_EXIT", "DOCKER_EXEC_EXIT", "DOCKER_DELAY"):
+    for key in (
+        "DEPLOY_ALERT_URL",
+        "DOCKER_UP_EXIT",
+        "DOCKER_EXEC_EXIT",
+        "DOCKER_DELAY",
+        "APP_IMAGE_TOOLS",
+    ):
         env.pop(key, None)
     env.update(overrides)
     return env
@@ -265,7 +290,7 @@ def test_first_deploy_no_stamp_builds_and_stamps_on_healthy(
     assert status["target_commit"] == target
     docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
     assert "up -d --build" in docker_log
-    assert "exec -T app curl" in docker_log
+    assert "exec -T app python" in docker_log
 
 
 def test_noop_when_stamp_already_matches_target(
@@ -451,10 +476,58 @@ def test_health_check_never_passing_leaves_stamp_untouched(
     assert status["result"] == "failed"
     assert status["detail"] == "health check never passed"
     docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
-    assert docker_log.count("exec -T app curl") == 24, "must exhaust exactly 24 poll attempts"
+    assert docker_log.count("exec -T app python") == 24, "must exhaust exactly 24 poll attempts"
     # The stubbed `sleep` is a no-op, so 24 iterations of real script overhead should complete
     # in well under the real 24*5=120s the unstubbed script would take.
     assert elapsed < 20, f"health-gate loop took {elapsed:.1f}s — sleep stub may not be in effect"
+
+
+def test_health_gate_probes_with_a_tool_the_app_image_actually_ships(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Regression (2026-08-18 production incident): the gate probed with `curl`, which the app
+    image does not contain — Dockerfile stage 2 is `uv:python3.13-bookworm-slim` with no
+    apt-install layer, which is precisely why docker-compose.yml's own healthcheck uses
+    python's urllib. Every poll exited 127 "not found" behind a `>/dev/null 2>&1`, so a healthy
+    deploy was reported failed and left unstamped. The invariant: the probe must run a binary
+    the image ships, so a healthy app passes the gate."""
+    origin, repo = origin_and_clone
+    # The real image's toolset: python, a shell, and no curl.
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo, APP_IMAGE_TOOLS="python sh")
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    assert _read_status(tmp_path)["result"] == "ok"
+    target = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    assert (tmp_path / "stamp").read_text(encoding="utf-8").strip() == target
+    docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "exec -T app curl" not in docker_log, "the app image has no curl — probe must not use it"
+
+
+def test_failed_health_gate_logs_the_probe_output(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """A probe that cannot run at all (binary missing from the image) must not fail silently:
+    discarding its stderr is what made the 2026-08-18 incident read as "the app never became
+    healthy" rather than "the health check itself is broken". The gate still fails closed —
+    only the diagnosis is now in the log."""
+    origin, repo = origin_and_clone
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo, APP_IMAGE_TOOLS="sh")
+
+    result = _run_nas_update(env)
+
+    assert result.returncode != 0
+    assert not (tmp_path / "stamp").exists()
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "last probe output:" in log
+    assert "executable file not found" in log
 
 
 # --- nas-update.sh: write_status() JSON boundary --------------------------------------------

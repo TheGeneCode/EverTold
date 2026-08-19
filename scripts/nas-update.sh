@@ -178,12 +178,24 @@ $COMPOSE up -d --build 2>&1 | tee -a "$LOG_FILE"
 # Health gate before stamping. A container that built but will not serve is a failed
 # deploy, and the next run must retry it — so the stamp is only written after this passes.
 #
-# /api/health is not published to the LAN under the prod profile, so curl runs inside the
-# container ($HEALTH_URL is the in-container URL) rather than against the host.
+# /api/health is not published to the LAN under the prod profile, so the probe runs inside
+# the container ($HEALTH_URL is the in-container URL) rather than against the host. Probing
+# the public hostname instead would test the tunnel, DNS and Cloudflare as well, and could
+# not tell "the app is broken" apart from "the tunnel is" — the wrong signal for a gate
+# whose job is deciding whether this build may be stamped.
+#
+# python, not curl: the app image is Debian slim + uv with nothing apt-installed, so it has
+# no curl at all — which is exactly why docker-compose.yml's own healthcheck probes with
+# urllib. A curl probe exits 127 ("not found") on every single poll, the redirect below
+# hides the message, and the gate then fails a deploy whose container compose has already
+# marked healthy (2026-08-18 incident).
+HEALTH_PROBE=(python -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5).read()' "$HEALTH_URL")
+
 log "waiting for health check at $HEALTH_URL (in-container)..."
 healthy=0
+probe_out=""
 for _ in $(seq 1 24); do
-    if $COMPOSE exec -T app curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1; then
+    if probe_out=$($COMPOSE exec -T app "${HEALTH_PROBE[@]}" 2>&1); then
         healthy=1
         break
     fi
@@ -192,6 +204,9 @@ done
 
 if [ "$healthy" -ne 1 ]; then
     log "!!! health check never passed after deploying $TARGET — stamp left at '${DEPLOYED:-none}'; next run retries the build"
+    # Without this the only symptom of a broken probe (rather than a broken app) is silence,
+    # which is how a missing `curl` cost two hours of NAS debugging.
+    log "    last probe output: $(printf '%s' "${probe_out:-(none)}" | tr -s '[:space:]' ' ' | cut -c1-300)"
     write_status failed "health check never passed"
     alert "Evertold deploy of $TARGET built but never became healthy; stack still running ${DEPLOYED:-an unknown commit}"
     exit 1

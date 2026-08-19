@@ -215,15 +215,29 @@ if ($null -eq $status) {
 }
 
 Write-Host "Checking health..." -ForegroundColor Cyan
-$healthRaw = Invoke-Nas "$composeCmd exec -T app curl -fsS --max-time 5 http://localhost:8000/api/health"
+# python, not curl: the app image is Debian slim + uv with nothing apt-installed and has no
+# curl, so a curl probe exits 127 "not found" against a perfectly healthy container. urllib is
+# what docker-compose.yml's own healthcheck uses, and what nas-update.sh's health gate uses.
+# The single quotes are for the *remote* shell -- ssh hands this whole string to bash on the
+# NAS -- so the snippet itself must contain none of its own.
+$healthProbe = "python -c 'import sys, urllib.request; sys.stdout.write(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())' http://localhost:8000/api/health"
+$healthRaw = Invoke-Nas "$composeCmd exec -T app $healthProbe"
 try {
     $health = $healthRaw | ConvertFrom-Json
-    Write-Host "  journal_mode:    $($health.journal_mode)" -ForegroundColor Green
-    Write-Host "  schema_revision: $($health.schema_revision)" -ForegroundColor Green
 } catch {
     Write-Host "[ERR] Health check did not return parseable JSON: $healthRaw" -ForegroundColor Red
     exit 1
 }
+# journal_mode/schema_revision live under `database` (HealthReport -> DatabaseHealth in
+# backend/src/evertold/api/health.py), not at the top level. Checked rather than interpolated
+# blindly: `$null | ConvertFrom-Json` yields $null without throwing, so an empty reply would
+# otherwise print two blank lines and exit 0 -- a silent pass for a health check that never ran.
+if (-not $health.database) {
+    Write-Host "[ERR] Health check returned no database section: $healthRaw" -ForegroundColor Red
+    exit 1
+}
+Write-Host "  journal_mode:    $($health.database.journal_mode)" -ForegroundColor Green
+Write-Host "  schema_revision: $($health.database.schema_revision)" -ForegroundColor Green
 
 if ($Logs) {
     Write-Host "Tailing logs (Ctrl-C to stop)..." -ForegroundColor Cyan

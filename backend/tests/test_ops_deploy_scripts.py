@@ -181,11 +181,21 @@ if ($cmdText -match 'deploy-status\.json') {
     if ($env:FAKE_STATUS_JSON) { Write-Output $env:FAKE_STATUS_JSON }
     exit 0
 }
-if ($cmdText -match 'curl.*health') {
+# Matched on the endpoint, not on the probe binary: the probe is deliberately not curl (the
+# app image ships none), and pinning the stub to one tool is how the previous `curl` probe
+# went unnoticed here -- the call simply fell through to the catch-all and returned nothing.
+if ($cmdText -match 'exec -T app .*api/health') {
+    # Windows drops an env var set to "", so a probe that produces *no* output -- the shape a
+    # broken probe takes -- needs its own sentinel rather than an empty FAKE_HEALTH_JSON.
+    if ($env:FAKE_HEALTH_JSON -eq '__EMPTY__') {
+        exit 0
+    }
     if ($env:FAKE_HEALTH_JSON) {
         Write-Output $env:FAKE_HEALTH_JSON
     } else {
-        Write-Output '{"journal_mode":"wal","schema_revision":1}'
+        # The real /api/health payload shape (api/health.py: HealthReport -> DatabaseHealth).
+        $db = '{"connected":true,"journal_mode":"wal","schema_revision":"f1d74718b35f"}'
+        Write-Output ('{"status":"ok","version":"0.1.0","database":' + $db + '}')
     }
     exit 0
 }
@@ -462,6 +472,57 @@ def test_nas_deploy_runs_every_remote_docker_command_under_sudo(
     assert docker_calls, "expected the health-check compose call to be logged"
     for call in docker_calls:
         assert call.startswith("sudo -n "), f"remote docker command runs unprivileged: {call!r}"
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_health_probe_uses_a_tool_the_app_image_ships(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """Sibling of the nas-update.sh gate (2026-08-18 incident): the app image is
+    `uv:python3.13-bookworm-slim` with no apt-install layer, so it has no curl -- an
+    in-container `curl` probe exits 127 against a perfectly healthy app. The probe must use
+    python's urllib (what docker-compose.yml's healthcheck uses) and its output must reach
+    the operator as parsed health JSON."""
+    result, ssh_log = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+        health_json=(
+            '{"status":"ok","version":"0.1.0","database":'
+            '{"connected":true,"journal_mode":"wal","schema_revision":"f1d74718b35f"}}'
+        ),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    # Read from the real payload shape: journal_mode/schema_revision are nested under
+    # `database` (api/health.py's HealthReport), so a top-level read prints blanks.
+    assert "journal_mode:    wal" in result.stdout
+    assert "schema_revision: f1d74718b35f" in result.stdout
+    probes = [c for c in _ssh_calls(ssh_log) if "api/health" in c]
+    assert probes, "expected an in-container health probe"
+    for probe in probes:
+        assert " curl " not in probe, f"app image has no curl: {probe!r}"
+        assert "python -c" in probe, f"health probe must use python's urllib: {probe!r}"
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_fails_when_the_health_probe_returns_nothing(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """A probe that produces no output at all (the shape a broken probe takes -- a missing
+    binary writes only to stderr) must fail closed. `$null | ConvertFrom-Json` returns $null
+    without throwing, so the parse-error branch alone would let it through as a success."""
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+        health_json="__EMPTY__",
+    )
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "[ERR]" in result.stdout
 
 
 @pytestmark_nas_deploy
