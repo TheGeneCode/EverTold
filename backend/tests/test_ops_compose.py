@@ -683,6 +683,14 @@ def test_dockerfile_backup_chmod_covers_every_shipped_script() -> None:
             )
 
 
+def test_restic_excludes_checkpoints() -> None:
+    """Test-state checkpoints (`nas-testing-checkpoints` phase 4) live under `/data/checkpoints`
+    and must never ride into off-site backup storage -- they are a testing tool, disposable and
+    locally-reproducible, not a memory. See `docs/ops/CHECKPOINTS.md` §6."""
+    content = (REPO_ROOT / "ops" / "backup" / "restic-backup.sh").read_text(encoding="utf-8")
+    assert "--exclude '/data/checkpoints'" in content
+
+
 def test_env_example_backup_keys_have_no_inline_comments_and_appear_once() -> None:
     """Same two house rules as the existing CLOUDFLARE_TUNNEL_TOKEN tests
     (`CLAUDE.md`: no inline `#` comments on dotenv keys; comment goes on the line above),

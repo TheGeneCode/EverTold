@@ -2,12 +2,18 @@
 .SYNOPSIS
   Stand up a complete local Evertold demo: fresh database, seeded family, both servers,
   browser signed in.
+
+.DESCRIPTION
+  `-NoSeed` starts the servers against whatever is already in the database instead of
+  wiping and re-seeding it. That is the way back in after `just ckpt-restore` (or any
+  hand-built state you want to keep): a plain run would re-seed over the restored data.
 #>
 [CmdletBinding()]
 param(
     [string]$Persona = "marjorie",
     [int]$Bulk = 0,
     [switch]$NoBrowser,
+    [switch]$NoSeed,
     [switch]$Force,
     [switch]$Stop
 )
@@ -57,16 +63,34 @@ New-Item -ItemType Directory -Force $DemoDir | Out-Null
 # Replace any previous run rather than fighting it for port 8000.
 Stop-DemoServers
 
-$seedArgs = @("run", "python", "-m", "evertold.demo_seed", "--json", $Manifest, "--base-url", $WebUrl)
-if ($Force) { $seedArgs += "--force" }
-if ($Bulk -gt 0) { $seedArgs += @("--bulk", "$Bulk") }
-Push-Location (Join-Path $RepoRoot "backend")
-try {
-    & uv @seedArgs
-    if ($LASTEXITCODE -ne 0) { throw "Seeding failed (exit $LASTEXITCODE)." }
+if ($NoSeed) {
+    # Resume mode: the database on disk *is* the fixture, so refuse rather than boot the API
+    # against a schema-less file — an unmigrated database only shows up later as degraded
+    # health, which is a confusing way to learn the state you meant to keep isn't there.
+    $dataDir = if ($env:EVERTOLD_DATA_DIR) { $env:EVERTOLD_DATA_DIR } else { Join-Path $RepoRoot "backend\data" }
+    $dbPath = Join-Path $dataDir "evertold.db"
+    if (-not (Test-Path $dbPath)) {
+        Write-Host "No database at $dbPath - nothing to resume. Run 'just demo' first."
+        exit 1
+    }
+    if (-not (Test-Path $Manifest)) {
+        Write-Host "No persona manifest at $Manifest - run 'just demo' once to create it."
+        exit 1
+    }
+    Write-Host "Resuming with the existing database (no re-seed)."
 }
-finally {
-    Pop-Location
+else {
+    $seedArgs = @("run", "python", "-m", "evertold.demo_seed", "--json", $Manifest, "--base-url", $WebUrl)
+    if ($Force) { $seedArgs += "--force" }
+    if ($Bulk -gt 0) { $seedArgs += @("--bulk", "$Bulk") }
+    Push-Location (Join-Path $RepoRoot "backend")
+    try {
+        & uv @seedArgs
+        if ($LASTEXITCODE -ne 0) { throw "Seeding failed (exit $LASTEXITCODE)." }
+    }
+    finally {
+        Pop-Location
+    }
 }
 
 $apiCmd = "cd '$RepoRoot\backend'; " +
@@ -92,7 +116,12 @@ if (-not $webReady) {
 
 $data = Get-Content $Manifest -Raw | ConvertFrom-Json
 
-if (-not $NoBrowser) {
+if (-not $NoBrowser -and $NoSeed) {
+    # Claim links are single-use and the first run already burned them. A resumed database
+    # still carries its device sessions, so the browser lands signed in on the app root.
+    Start-Process $WebUrl
+}
+elseif (-not $NoBrowser) {
     if ($Persona -eq "steward") {
         $target = $data.steward.login_url
     } else {
@@ -110,6 +139,22 @@ if (-not $NoBrowser) {
 Write-Host ""
 Write-Host "Demo environment ready."
 Write-Host ""
+
+if ($NoSeed) {
+    # Everything below the seeder's report describes the *seeded* fixture, which a resumed
+    # database has since moved on from - print only what still holds.
+    Write-Host "  Resumed the existing database. Counts and claim links below are from the"
+    Write-Host "  last seed and no longer describe this state."
+    Write-Host ""
+    Write-Host "  Steward login   $($data.steward.login_url)"
+    Write-Host "                  `"$($data.steward.display_name)`" / $($data.steward.password)"
+    Write-Host ""
+    Write-Host "  Signed-in devices survive, so open $WebUrl and you are already in."
+    Write-Host ""
+    Write-Host "Stop both servers with: just demo-stop"
+    return
+}
+
 if ($data.counts) {
     $bulkNote = ""
     if ($data.counts.bulk_entries) { $bulkNote = " + $($data.counts.bulk_entries) bulk entries" }

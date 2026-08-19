@@ -89,7 +89,9 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just nas-logs` | Tail the NAS stack's logs from the dev box, without ssh'ing in by hand |
 | `just demo` | One-command demo environment — seed, start both servers, open the browser signed in. See [Demo environment](#demo-environment). |
 | `just demo-seed` | Re-seed the demo data without touching running servers |
+| `just demo-resume` | Start the servers against the database that is already there — no wipe, no re-seed (use after `just ckpt-restore`) |
 | `just demo-stop` | Stop the servers `just demo` started |
+| `just ckpt-enable` / `just ckpt-save` / `just ckpt-restore` / `just ckpt-list` / `just ckpt-delete` / `just ckpt-show` | Named test-state snapshots. See [Test-state checkpoints](#test-state-checkpoints). |
 | `just check` | Pre-commit gate: lint + tests, both stacks (extended in later phases) |
 
 `just check` is the pre-commit gate — run it before every commit; it must be green with zero
@@ -113,8 +115,15 @@ just demo -Persona ruth            # sign in as a different persona
 just demo -Persona steward         # sign in at the Steward login screen
 just demo -Bulk 200 -NoBrowser     # add 200 filler entries for paging/search testing, skip the browser
 just demo -Force                   # reset even if the existing db has no .demo-seed marker
+just demo-resume                   # relaunch WITHOUT re-seeding, keeping the current database
 just demo-stop                     # stop both servers
 ```
+
+Every `just demo` run starts from a fresh fixture — step 1 wipes whatever was there. To come
+back to a state you built by hand or restored from a checkpoint, use `just demo-resume`
+(`scripts/demo.ps1 -NoSeed`): same two servers, same browser, but the database on disk is left
+exactly as it is. It refuses if there is no database yet, since there would be nothing to
+resume.
 
 The seeded cast:
 
@@ -137,6 +146,26 @@ Each claim link is single-use — re-run `just demo` for fresh ones. One browser
 session, so open a second persona in a private window rather than a second tab.
 
 For search/paging volume without restarting the servers: `just demo-seed -- --bulk 200`.
+
+### Test-state checkpoints
+
+A checkpoint is a verified snapshot of one whole local instance — including device sessions —
+that you can freeze, break, and revert to. Unlike `just demo-seed`, a restore leaves every
+signed-in device still signed in, so a test cycle never re-claims:
+
+```powershell
+just ckpt-enable                                # once: mark this instance as disposable
+# ...build a family through the app...
+just ckpt-save alpha-1 --note "before the invite flow"
+# ...run the test that dirties everything...
+just demo-stop                                  # restore needs the database closed
+just ckpt-restore alpha-1                       # back to alpha-1, undoable, devices still signed in
+just demo-resume                                # back into the app WITHOUT re-seeding over it
+```
+
+See [`docs/ops/CHECKPOINTS.md`](docs/ops/CHECKPOINTS.md) for the full workflow, safety
+guarantees, and schema-drift behavior. This is a testing tool, not a backup — backups are
+[`docs/ops/BACKUPS.md`](docs/ops/BACKUPS.md).
 
 ### Configuration
 

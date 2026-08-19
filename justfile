@@ -1,5 +1,11 @@
 set windows-shell := ["sh", "-c"]
 
+# Recipe arguments reach the shell as real positional parameters, so variadic recipes can
+# forward them with `"$@"`. Interpolating `{{args}}` instead would splice them into the
+# command line as unquoted text for the shell to re-split, turning
+# `just ckpt-save alpha-1 --note "manual smoke"` into two arguments and an argparse error.
+set positional-arguments := true
+
 # List available recipes
 default:
     @just --list
@@ -70,16 +76,57 @@ dev-web-lan:
 # every password and claim link it prints is public by construction.
 # Args pass straight through: `just demo -Persona ruth -Bulk 200`
 demo *args:
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1 {{args}}
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1 "$@"
 
 # Re-seed only: wipe and rebuild the demo data without touching running servers. Useful
 # when a test run has dirtied the data but the dev servers are still fine.
 demo-seed *args:
-    cd backend && uv run python -m evertold.demo_seed --json ../.demo/personas.json --base-url http://localhost:5173 {{args}}
+    cd backend && uv run python -m evertold.demo_seed --json ../.demo/personas.json --base-url http://localhost:5173 "$@"
+
+# Start the servers against the database that is already there — no wipe, no re-seed. This
+# is how you get back into the app after `just ckpt-restore` (or any hand-built state worth
+# keeping): a plain `just demo` would re-seed straight over it. Sessions survive, so the
+# browser opens already signed in; the claim links from the first seed are spent.
+demo-resume *args:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1 -NoSeed "$@"
 
 # Stop the servers `just demo` started.
 demo-stop:
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1 -Stop
+
+# --- Test-state checkpoints -------------------------------------------------------------
+# A checkpoint is a verified snapshot of the WHOLE local instance: people, journals, entries,
+# facts, audiences AND device sessions — so after `ckpt-restore` every persona is still signed
+# in on every device. Build state through the app, freeze it, break it, revert. Not a backup:
+# `docs/ops/BACKUPS.md` owns backups. See docs/ops/CHECKPOINTS.md.
+
+# Mark this instance as disposable so `ckpt-restore` will overwrite it without --force.
+# NEVER run this against a real family's database.
+ckpt-enable:
+    cd backend && uv run python -m evertold.checkpoint enable
+
+# Save the current state under a name: `just ckpt-save alpha-1 --note "before the invite flow"`
+ckpt-save name *args:
+    cd backend && uv run python -m evertold.checkpoint save "$@"
+
+# Revert to a named checkpoint. Always auto-saves the current state first (as _pre-restore-*),
+# so this is undoable. Stop `just demo` first — the API must not hold the database open — and
+# come back with `just demo-resume`, never `just demo` (which re-seeds over the restore).
+ckpt-restore name *args:
+    cd backend && uv run python -m evertold.checkpoint restore "$@"
+
+# List saved checkpoints, newest first. `just ckpt-list --all` also shows the internal
+# _pre-restore-* auto-saves, which is where an accidental restore is undone from.
+ckpt-list *args:
+    cd backend && uv run python -m evertold.checkpoint list "$@"
+
+# Retire a checkpoint. Renames it aside rather than deleting; pruned automatically later.
+ckpt-delete name:
+    cd backend && uv run python -m evertold.checkpoint delete {{name}}
+
+# One named checkpoint's metadata as JSON.
+ckpt-show name:
+    cd backend && uv run python -m evertold.checkpoint show {{name}}
 
 # Frontend unit tests
 test-web:
@@ -171,17 +218,17 @@ prod-down:
 # world-readable on DSM and that file holds the tunnel token). Run this after changing any
 # secret; `nas-deploy` does it for you. Args pass through: `just nas-env -DryRun`
 nas-env *args:
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 -SkipDeploy {{args}}
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 -SkipDeploy "$@"
 
 # Push-button deploy: sync .env, run the NAS updater over ssh, then report the real outcome
 # from deploy-status.json and a live health check. Exits non-zero on a failed deploy, so this
 # is safe to chain. `just nas-deploy -Force` rebuilds even when the commit is already deployed.
 nas-deploy *args:
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 {{args}}
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 "$@"
 
 # Tail the NAS stack's logs from here, without ssh'ing in by hand. Ctrl-C to stop.
 nas-logs *args:
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 -SkipEnv -LogsOnly {{args}}
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 -SkipEnv -LogsOnly "$@"
 
 # Validate that both compose profiles parse and resolve (catches a bad override or a
 # missing required env var before it reaches the NAS). Not part of `check` — the Windows

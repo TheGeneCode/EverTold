@@ -1,5 +1,41 @@
 # Plan: NAS Testing Loop & State Checkpoints — Phase 5: Checkpoint transport to and from the NAS
 
+## Notes for future plans (from phase 4)
+
+- **The CLI's exit codes and output are the contract to script against**: `python -m
+  evertold.checkpoint {save,restore,list,delete,enable,disable,show}` returns `0`/`1` and
+  every expected refusal prints a plain-English message to stderr (never a traceback) —
+  phase 5's transfer scripts can `set -e`/check `$LASTEXITCode` on it directly. `list --json`
+  and `show` both serialize through the same `evertold.checkpoint.meta.to_json` call, so their
+  field set is identical: `name`, `created_at`, `schema_revision`, `sha256`, `db_bytes`,
+  `counts`, `note`, `source_host`, `git_commit`, `format_version`.
+- **The restore lock-probe is local-process-only and cannot see a containerized app**: phase 4's
+  `_probe_database_unlocked` (in `checkpoint/__main__.py`) opens a `BEGIN EXCLUSIVE` against the
+  db file in the *same* process/host as the CLI. On the NAS this only ever detects another
+  process on that same host with the file open — it has no way to know the app container is up
+  unless it's stopped there too. This phase's own plan text already anticipates this ("with the
+  app container stopped around every restore, which is the one thing the local probe cannot do
+  for itself") — confirmed correct by phase 4's implementation, not just phase 5's assumption.
+- **A failure during the actual file swap now surfaces as `RefusedToRestoreError`, not a raw
+  `OSError`**: `checkpoint/store.py::restore()`'s WAL/SHM-unlink-then-swap block is wrapped in
+  `try/except OSError`, converted to a `CheckpointError` subclass whose message names the
+  `_pre-restore-*` auto-checkpoint if one was taken first (found during phase 4 QA — an idle
+  reader holding the db file open on Windows could crash past the probe's own check with an
+  unhandled traceback; fixed so the CLI's single `except CheckpointError` wrapper still catches
+  it cleanly). Phase 5's transfer/verification path should expect this same failure shape
+  (clean stderr message, exit 1) rather than needing its own OS-error handling.
+- **The CLI's reported `_pre-restore-*` undo name is a best-effort lookup, not a captured
+  return value**: `_cmd_restore` finds it by listing checkpoints newest-first *after* the
+  restore completes, because `checkpoint.restore()` doesn't return the name it generated
+  internally. If phase 5 parses this name out of CLI stdout to reference it later (e.g. to pull
+  it down as an undo fixture), be aware it can misreport in the edge case where `restore()`
+  skipped its own auto-save entirely (no prior db file) and an older `_pre-restore-*` from a
+  previous restore is still on disk.
+- **Checkpoint files live at `<EVERTOLD_CHECKPOINT_DIR or data_dir>/checkpoints/<name>/
+  {db.sqlite,meta.json}`** and are excluded from the restic off-site backup on purpose
+  (`ops/backup/restic-backup.sh`) — phase 5's NAS-side transport is the only path a checkpoint
+  ever leaves the host it was taken on.
+
 ## Notes for future plans (from phase 2)
 
 - **Any new or edited `.ps1` file must stay pure ASCII** (no em dash, no `§`, no smart

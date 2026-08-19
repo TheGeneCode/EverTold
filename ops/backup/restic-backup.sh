@@ -53,12 +53,16 @@ export RESTIC_PASSWORD_FILE=/run/secrets/restic-password
 # init is idempotent-by-failure: a repo that already exists exits non-zero, which is fine.
 restic snapshots >/dev/null 2>&1 || restic init || fail "could not open or create the repository"
 
+# Off-site backup storage is for memories. pre-migration copies and checkpoints are both
+# locally-reproducible operational artifacts, and paying to replicate a test fixture offsite
+# forever is the kind of quiet cost that is never noticed until the bill.
 restic backup /data /backup/litestream \
     --tag evertold \
     --exclude '/data/backup-status' \
     --exclude '/data/logs' \
     --exclude '/data/dev-mail' \
     --exclude '/data/pre-migration' \
+    --exclude '/data/checkpoints' \
     || fail "restic backup returned non-zero"
 
 # Retention. `forget` marks snapshots unreachable, `--prune` reclaims the space. The window

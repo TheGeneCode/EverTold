@@ -5,7 +5,6 @@ import shutil
 import sqlite3
 import tempfile
 import threading
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -45,23 +44,6 @@ from evertold.config import get_settings
 from evertold.migrations import alembic_config, upgrade_to_head
 from evertold.models.people import DeviceSession, Person
 from evertold.ops.prebackup import current_revision
-
-
-@pytest.fixture
-def instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A migrated, isolated instance: EVERTOLD_DATA_DIR under tmp_path.
-
-    Settings cache cleared, engine reset both before and after so no test leaks
-    an open handle onto tmp_path.
-    """
-    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
-    get_settings.cache_clear()
-    db.reset_engine()
-    (tmp_path / "data").mkdir(parents=True)
-    upgrade_to_head()
-    yield tmp_path / "data"
-    db.reset_engine()
-    get_settings.cache_clear()
 
 
 def test_validate_name_accepts_typical_names() -> None:
@@ -822,9 +804,7 @@ def test_prune_internal_isolates_prefixes_independently(
     assert len(removed) == 1
     assert removed[0].name.startswith(AUTO_RESTORE_PREFIX)
 
-    remaining_pre_restore = [
-        d for d in root.iterdir() if d.name.startswith(AUTO_RESTORE_PREFIX)
-    ]
+    remaining_pre_restore = [d for d in root.iterdir() if d.name.startswith(AUTO_RESTORE_PREFIX)]
     remaining_replaced = [d for d in root.iterdir() if d.name.startswith(REPLACED_PREFIX)]
     assert len(remaining_pre_restore) == 5
     assert len(remaining_replaced) == 4  # below its own keep threshold, untouched

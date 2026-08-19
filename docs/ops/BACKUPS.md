@@ -8,6 +8,10 @@ This document *produces* backups. It does not prove they restore — that's
 [the restore drill](RESTORE-DRILL.md). Until that drill has run green at least once, treat
 these as unverified artifacts.
 
+**Not to be confused with [test-state checkpoints](CHECKPOINTS.md)**: those are local, manual,
+disposable snapshots for testing, deliberately excluded from this backup. Conflating the two
+is the one misunderstanding that could get a family's data overwritten.
+
 ## 1. The three layers and what each survives
 
 | Layer | Survives | Does NOT survive |

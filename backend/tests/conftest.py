@@ -150,3 +150,20 @@ def spa_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     monkeypatch.setenv("EVERTOLD_STATIC_DIR", str(build_fake_spa(tmp_path / "static")))
     with _app_client() as test_client:
         yield test_client
+
+
+@pytest.fixture
+def instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A migrated, isolated instance: EVERTOLD_DATA_DIR under tmp_path.
+
+    Settings cache cleared, engine reset both before and after so no test leaks an open
+    handle onto tmp_path. Shared by the checkpoint store and CLI test modules.
+    """
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    db.reset_engine()
+    (tmp_path / "data").mkdir(parents=True)
+    upgrade_to_head()
+    yield tmp_path / "data"
+    db.reset_engine()
+    get_settings.cache_clear()

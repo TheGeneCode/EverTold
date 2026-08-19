@@ -2,6 +2,9 @@
 
 One page. Numbered. Boring on purpose — an update is not the moment for cleverness.
 
+Not what you're after if you're looking to snapshot and revert local test state for a testing
+session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS.md) instead.
+
 ## The three ways an update happens
 
 | Route | Command | When |

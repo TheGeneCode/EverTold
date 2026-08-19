@@ -313,17 +313,30 @@ def restore(name: str, *, force: bool = False, migrate: bool = True) -> Checkpoi
 
     db.reset_engine()
 
-    # A stale -wal beside a freshly-swapped db.sqlite is a WAL from a different database;
-    # SQLite may try to recover it into the new file. Remove before the swap as well as after.
-    for suffix in ("-wal", "-shm"):
-        db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
+    try:
+        # A stale -wal beside a freshly-swapped db.sqlite is a WAL from a different database;
+        # SQLite may try to recover it into the new file. Remove before the swap as well as
+        # after. On Windows, a connection elsewhere that still has the db file open in WAL
+        # mode (an idle reader that never closed, not just a writer -- the probe only checks
+        # for the latter) can hold the -wal/-shm sidecars open too, so this file swap is a
+        # second place a real OS-level lock can be hit, past the probe's own check.
+        for suffix in ("-wal", "-shm"):
+            db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
 
-    restoring = db_path.with_name(db_path.name + ".restoring")
-    shutil.copy2(snapshot, restoring)
-    restoring.replace(db_path)
+        restoring = db_path.with_name(db_path.name + ".restoring")
+        shutil.copy2(snapshot, restoring)
+        restoring.replace(db_path)
 
-    for suffix in ("-wal", "-shm"):
-        db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
+        for suffix in ("-wal", "-shm"):
+            db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
+    except OSError as exc:
+        undo = ""
+        if auto_name:
+            undo = f" The pre-restore state was auto-saved as {auto_name!r} if you need it."
+        raise RefusedToRestoreError(
+            f"Could not complete the restore of {name!r}: {exc}. Something else likely still "
+            f"has the database file open -- stop it first (`just demo-stop`) and try again.{undo}"
+        ) from exc
 
     # A database just restored from a checkpoint is a testing instance by definition, so a
     # subsequent restore does not need --force.
