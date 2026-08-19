@@ -30,9 +30,40 @@ HEALTH_URL="${HEALTH_URL:-http://localhost:8000/api/health}"
 # Unset means the feature is off, not broken (same convention as ops/backup/uptime-ping.sh).
 DEPLOY_ALERT_URL="${DEPLOY_ALERT_URL:-}"
 
+# DSM's /var/run/docker.sock is `srw-rw---- root root` and DSM ships no `docker` group an
+# account could join, so only root can talk to the daemon. Rather than require this whole
+# script to run as root, only the docker calls are elevated -- so the one privilege this
+# deployment needs is a single sudoers line naming the docker binary (docs/ops/UPDATE.md),
+# not "run this file from a git clone as root". Under the root schedule `id -u` is 0 and
+# sudo is skipped entirely, so both routes end up making the same docker calls.
+# Absolute path: a NOPASSWD sudoers rule matches a command path, and sudo's secure_path
+# does not include Synology's package directories.
+DOCKER_BIN="${DOCKER_BIN:-$(command -v docker 2>/dev/null || echo docker)}"
+# Overridable with the same `${VAR-default}` shape as every path above (no colon, so an
+# explicitly empty DOCKER_SUDO= disables elevation): on a host where this account reaches
+# the socket directly -- a Linux VPS with the user in the docker group -- there may be no
+# sudo at all.
+if [ "$(id -u)" -eq 0 ]; then
+    DOCKER_SUDO="${DOCKER_SUDO-}"
+else
+    DOCKER_SUDO="${DOCKER_SUDO-sudo -n}"
+fi
+DOCKER="${DOCKER_SUDO:+$DOCKER_SUDO }$DOCKER_BIN"
+
 # Explicit -f pair. A bare `docker compose` would auto-merge docker-compose.override.yml
 # and publish port 8081 on the NAS's LAN address, quietly undoing tunnel-only.
-COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+COMPOSE="$DOCKER compose -f docker-compose.yml -f docker-compose.prod.yml"
+
+# `--force` rebuilds even when the stamp already matches origin. It lives here rather than
+# in the caller so that `just nas-deploy -Force` needs no second remote command to unlink a
+# stamp file that may well be root-owned from an earlier scheduled run.
+FORCE=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --force) FORCE=1; shift ;;
+        *) echo "usage: nas-update.sh [--force]" >&2; exit 2 ;;
+    esac
+done
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG_FILE"; }
 
@@ -76,6 +107,27 @@ trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
 
 log "=== auto-update started ==="
 
+# Probe the daemon once, before anything else, because the alternative is a wall of Go
+# socket text attributed to whichever compose line happened to run first -- naming neither
+# the cause nor the cure. Both routes into this script have reached the daemon-unreachable
+# state before (a Task Scheduler entry under a normal DSM account, and `just nas-deploy`
+# over ssh), so it says which one is wrong in words.
+if ! $DOCKER info >/dev/null 2>&1; then
+    if ! command -v "$DOCKER_BIN" >/dev/null 2>&1; then
+        REASON="docker is not on PATH for $(id -un)"
+    elif [ "$(id -u)" -eq 0 ]; then
+        REASON="cannot reach the Docker daemon as root -- is Container Manager running?"
+    else
+        REASON="cannot reach the Docker daemon as $(id -un) -- /var/run/docker.sock is root-only on DSM and passwordless sudo for docker is not set up"
+    fi
+    log "!!! $REASON"
+    log "    fix: add a sudoers rule for the docker binary (docs/ops/UPDATE.md), or run this"
+    log "    script as root: sudo sh $REPO_DIR/scripts/nas-update.sh"
+    write_status failed "$REASON"
+    alert "Evertold auto-update could not reach the Docker daemon: $REASON"
+    exit 1
+fi
+
 cd "$REPO_DIR"
 
 log "marking repo as safe directory..."
@@ -104,7 +156,11 @@ if [ -f "$STAMP_FILE" ]; then
     DEPLOYED=$(cat "$STAMP_FILE")
 fi
 
-if [ "$TARGET" = "$DEPLOYED" ]; then
+if [ "$FORCE" -eq 1 ] && [ "$TARGET" = "$DEPLOYED" ]; then
+    log "--force: rebuilding $TARGET even though it is already the deployed commit"
+fi
+
+if [ "$FORCE" -ne 1 ] && [ "$TARGET" = "$DEPLOYED" ]; then
     log "images already built from $TARGET — ensuring containers are running (no rebuild)"
     $COMPOSE up -d 2>&1 | tee -a "$LOG_FILE"
     write_status noop "no new commits"

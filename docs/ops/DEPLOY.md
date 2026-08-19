@@ -128,7 +128,10 @@ artifacts, not a safety net.
 2. Install: `sudo sh scripts/nas-install-schedule.sh --dry-run` to read the block, then without
    `--dry-run` to install it.
 3. Verify: wait one interval, then `tail /volume1/docker/evertold/update.log` — expect a
-   `=== auto-update finished (no-op) ===` line.
+   `=== auto-update finished (no-op) ===` line. `cannot reach the Docker daemon as <user>`
+   there means the entry runs as an account that cannot reach DSM's root-only docker socket:
+   either run it as root, or give that account the sudoers rule in
+   [UPDATE.md](UPDATE.md#push-button-from-the-dev-box).
 4. The DSM Task Scheduler alternative, in the same two lines the script prints. Note that a DSM
    major-version upgrade can rewrite `/etc/crontab`; if updates silently stop, re-run the
    installer or switch to Task Scheduler.
@@ -144,6 +147,7 @@ artifacts, not a safety net.
 | DNS resolves but the connection times out | Hostname exists in DNS but isn't routed to this tunnel — recheck step 5 |
 | Claim links / QR codes point at `localhost` | `EVERTOLD_PUBLIC_BASE_URL` is unset or still the `.env.example` default |
 | `docker compose up` at step 7 fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN` error | Expected — `docker-compose.prod.yml` refuses to start without the token rather than crash-looping `cloudflared` |
+| `permission denied … /var/run/docker.sock`, or `cannot reach the Docker daemon as <user>` in `update.log` | The account running `nas-update.sh` cannot reach DSM's root-only docker socket — run it as root (step 11) or add the docker sudoers rule in [UPDATE.md](UPDATE.md#push-button-from-the-dev-box) |
 | `Error response from daemon: NanoCPUs can not be set…` | A CPU *quota* (`cpus:`) has come back into `docker-compose.prod.yml`. DSM's kernel has no CFS bandwidth control, so any container carrying one fails to create. Use `cpu_shares` weights; `just prod-profile-check` catches this before a deploy |
 
 ## 13. Deliberately not doing: Cloudflare Access on family paths

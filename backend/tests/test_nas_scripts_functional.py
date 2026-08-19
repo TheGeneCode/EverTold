@@ -91,6 +91,15 @@ docker() {
     fi
     return 0
 }
+# nas-update.sh elevates its docker calls (`sudo -n docker ...`) because DSM's socket is
+# root-only. Stubbing sudo as a pass-through keeps the default, real-world code path under
+# test -- rather than switching the script to its unelevated branch and never exercising it.
+sudo() {
+    # Deliberately not logged: DOCKER_LOG is asserted on by call *count*, and a `sudo docker
+    # compose up --build` line would double every one of them.
+    while [ "$1" = "-n" ]; do shift; done
+    "$@"
+}
 curl() {
     echo "curl $*" >> "$CURL_LOG"
     return 0
@@ -99,7 +108,7 @@ curl() {
 sleep() {
     return 0
 }
-export -f docker curl sleep
+export -f docker sudo curl sleep
 """
 
 

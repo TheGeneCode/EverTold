@@ -175,7 +175,7 @@ nas-env *args:
 
 # Push-button deploy: sync .env, run the NAS updater over ssh, then report the real outcome
 # from deploy-status.json and a live health check. Exits non-zero on a failed deploy, so this
-# is safe to chain. `just nas-deploy -Force` clears the deploy stamp and rebuilds regardless.
+# is safe to chain. `just nas-deploy -Force` rebuilds even when the commit is already deployed.
 nas-deploy *args:
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/nas-deploy.ps1 {{args}}
 

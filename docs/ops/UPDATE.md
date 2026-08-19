@@ -76,7 +76,27 @@ One-time setup, on the NAS:
 3. `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys` on the NAS — DSM silently falls
    back to a password prompt on loose permissions instead of refusing outright, so this is
    easy to miss.
-4. Fill in the `EVERTOLD_NAS_*` block in your dev-box `.env` (see `.env.example`) if the
+4. **Grant passwordless sudo for the docker binary.** DSM's `/var/run/docker.sock` is
+   `srw-rw---- root root` and DSM ships no `docker` group to join, so only root can talk to
+   the daemon. Without this rule every deploy dies with
+   `permission denied … /var/run/docker.sock`. On the NAS:
+
+   ```bash
+   sudo tee /etc/sudoers.d/evertold >/dev/null <<'EOF'
+   Gene ALL=(root) NOPASSWD: /usr/local/bin/docker, /var/packages/ContainerManager/target/usr/bin/docker
+   EOF
+   sudo chmod 440 /etc/sudoers.d/evertold
+   sudo visudo -cf /etc/sudoers.d/evertold   # must print "parsed OK"
+   ```
+
+   Replace `Gene` with your `EVERTOLD_NAS_USER`. Both paths are listed because
+   `/usr/local/bin/docker` is a symlink DSM recreates on Container Manager updates. Only the
+   docker binary is elevated — `nas-update.sh` itself runs as your normal account and sudo's
+   its own docker calls, so nothing grants root to a script inside a git clone that
+   hard-resets from `origin/main`. `nas-deploy.ps1` checks this rule before deploying and
+   prints the block above if it is missing; `-NoSudo` (or `EVERTOLD_NAS_SUDO=0`) skips sudo
+   entirely for a host where the ssh account can reach the socket directly.
+5. Fill in the `EVERTOLD_NAS_*` block in your dev-box `.env` (see `.env.example`) if the
    defaults there don't match your NAS.
 
 Then, from the repo root on the dev box:
@@ -86,9 +106,15 @@ Then, from the repo root on the dev box:
 | `just nas-env` | Copy `.env` to the NAS checkout and chmod it 600. Run after changing any secret. |
 | `just nas-env -DryRun` | Show what `nas-env` would copy, without touching the NAS. |
 | `just nas-deploy` | Sync `.env`, run `nas-update.sh` over ssh, wait for `/api/health`, and report the outcome from `deploy-status.json`. Exits non-zero on a failed deploy. |
-| `just nas-deploy -Force` | Same, but clears the deploy stamp first so the updater rebuilds even with no new commits. |
+| `just nas-deploy -Force` | Same, but rebuilds even when `origin/main` is already the deployed commit. |
 | `just nas-deploy -Logs` | Same, then tails the stack's logs afterward (Ctrl-C to stop). |
 | `just nas-logs` | Tail the stack's logs directly, skipping sync and deploy. |
 
 `nas-deploy` warns (but does not block) if your local `HEAD` differs from `origin/main` or
 the working tree is dirty — the NAS always deploys `origin/main`, never your working tree.
+
+If a run stops with `Passwordless sudo for docker is not working`, step 4 above has not been
+done (or the sudoers rule does not match this `EVERTOLD_NAS_USER` / `EVERTOLD_NAS_REPO` /
+`EVERTOLD_NAS_DOCKER`). If `update.log` instead says `cannot reach the Docker daemon as
+<user>`, the same rule is missing for whichever account the *scheduled* route runs as (or
+that route runs as root and Container Manager itself is down).

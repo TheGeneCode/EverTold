@@ -8,8 +8,13 @@
     real outcome rather than a silent exit code. Trusts the status file over the ssh exit
     code: a zero exit with result "failed" still exits 1 here.
 
-    Connection settings (-NasHost, -Port, -User, -KeyPath, -RepoDir) default from
-    EVERTOLD_NAS_* environment variables, or from the same hardcoded fallbacks as
+    Remote docker commands run under `sudo -n`, and nas-update.sh elevates its own docker
+    calls the same way: DSM's /var/run/docker.sock is root-only. See docs/ops/UPDATE.md for
+    the one-time sudoers rule, or pass -NoSudo where the ssh account reaches the socket
+    directly.
+
+    Connection settings (-NasHost, -Port, -User, -KeyPath, -RepoDir, -DockerBin) default
+    from EVERTOLD_NAS_* environment variables, or from the same hardcoded fallbacks as
     sync-env-to-nas.ps1, so the NAS host/port/key never has to be typed or committed.
 
 .EXAMPLE
@@ -18,7 +23,7 @@
 
 .EXAMPLE
     .\scripts\nas-deploy.ps1 -Force -Logs
-        Clear the deploy stamp so the updater always rebuilds, then tail the stack's logs
+        Rebuild even when the deployed commit is unchanged, then tail the stack's logs
         after a successful deploy (Ctrl-C to stop).
 
 .EXAMPLE
@@ -32,12 +37,17 @@ param(
     [string]$User    = $(if ($env:EVERTOLD_NAS_USER) { $env:EVERTOLD_NAS_USER } else { "Gene" }),
     [string]$KeyPath = $(if ($env:EVERTOLD_NAS_KEY)  { $env:EVERTOLD_NAS_KEY }  else { "$HOME\.ssh\nas_ed25519" }),
     [string]$RepoDir = $(if ($env:EVERTOLD_NAS_REPO) { $env:EVERTOLD_NAS_REPO } else { "/volume1/docker/evertold/repo" }),
+    # Absolute path on purpose: `ssh host "cmd"` runs a non-login shell, and DSM does not
+    # put Container Manager's bin directory on that PATH -- a bare `docker` is not found.
+    # It is also what a sudoers rule can match exactly.
+    [string]$DockerBin = $(if ($env:EVERTOLD_NAS_DOCKER) { $env:EVERTOLD_NAS_DOCKER } else { "/usr/local/bin/docker" }),
     [switch]$SkipEnv,      # do not sync .env first
-    [switch]$Force,        # clear the deploy stamp so the updater always rebuilds
+    [switch]$Force,        # rebuild even when origin/$Branch is already the deployed commit
     [switch]$Logs,         # tail the stack's logs after a successful deploy
     [switch]$SkipDeploy,   # sync .env and stop (what `just nas-env` runs)
     [switch]$LogsOnly,     # skip sync and update, go straight to the log tail
     [switch]$DryRun,       # forwarded to sync-env-to-nas.ps1; only meaningful with -SkipDeploy
+    [switch]$NoSudo,       # run the remote docker/updater commands directly, without `sudo -n`
     [string]$Branch = "main"
 )
 
@@ -59,17 +69,51 @@ function Invoke-Nas([string]$Cmd) {
     & ssh @sshOpts "${User}@${NasHost}" $Cmd
 }
 
-$composeCmd = "docker compose -f $RepoDir/docker-compose.yml -f $RepoDir/docker-compose.prod.yml"
+# DSM's /var/run/docker.sock is `srw-rw---- root root` and DSM ships no `docker` group an
+# account could join, so only root can talk to the daemon: without this prefix every
+# compose call below dies with "permission denied ... /var/run/docker.sock". nas-update.sh
+# elevates its own docker calls the same way, so a single sudoers rule naming the docker
+# binary covers both. -NoSudo (or EVERTOLD_NAS_SUDO=0) is the escape hatch for a host whose
+# ssh account reaches the socket directly, e.g. a Linux VPS with the user in docker group.
+$useSudo = -not $NoSudo
+if ($env:EVERTOLD_NAS_SUDO -eq "0") { $useSudo = $false }
+$sudo = if ($useSudo) { "sudo -n " } else { "" }
+
+$composeCmd = "$sudo$DockerBin compose -f $RepoDir/docker-compose.yml -f $RepoDir/docker-compose.prod.yml"
 # nas-update.sh's status/stamp/log files live one directory up from the repo checkout
 # (e.g. /volume1/docker/evertold/deploy-status.json next to .../evertold/repo). String
 # split, not Split-Path -- RepoDir is a NAS Unix path and Split-Path's separator handling
 # is unreliable for '/'-only paths on Windows PowerShell.
 $NasAppDir = $RepoDir.Substring(0, $RepoDir.LastIndexOf('/'))
 
+# Checked once, before anything is deployed, because the failure it catches is otherwise
+# reported as a compose error deep in update.log -- which reads like a broken build rather
+# than a missing permission.
+function Assert-NasSudo {
+    if (-not $useSudo) { return }
+    & ssh @sshOpts "${User}@${NasHost}" "sudo -n $DockerBin version --format '{{.Server.Version}}'" > $null 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw @"
+Passwordless sudo for docker is not working on $NasHost as '$User' (sudo -n exit $LASTEXITCODE).
+DSM's docker socket is root-only, so this deploy path needs one sudoers rule. On the NAS:
+
+  sudo tee /etc/sudoers.d/evertold >/dev/null <<'EOF'
+  $User ALL=(root) NOPASSWD: /usr/local/bin/docker, /var/packages/ContainerManager/target/usr/bin/docker
+  EOF
+  sudo chmod 440 /etc/sudoers.d/evertold
+  sudo visudo -cf /etc/sudoers.d/evertold
+
+If this account can already reach /var/run/docker.sock directly, re-run with -NoSudo
+(or set EVERTOLD_NAS_SUDO=0). See docs/ops/UPDATE.md, "Push-button from the dev box".
+"@
+    }
+}
+
 if ($LogsOnly) {
     if ($Force) {
-        Write-Warning "-Force has no effect with -LogsOnly -- it only clears the deploy stamp, and -LogsOnly never runs the updater."
+        Write-Warning "-Force has no effect with -LogsOnly -- it only reaches the updater, and -LogsOnly never runs it."
     }
+    Assert-NasSudo
     Write-Host "Tailing $NasHost logs (Ctrl-C to stop)..." -ForegroundColor Cyan
     Invoke-Nas "cd $RepoDir && $composeCmd logs -f --tail 100"
     return
@@ -107,13 +151,19 @@ if ($SkipDeploy) {
     return
 }
 
+# -Force is passed through to the updater instead of unlinking the stamp from here: the
+# stamp is root-owned whenever the scheduled (root) route wrote it last, so `rm` over ssh
+# as this account is not reliably allowed to remove it.
+$forceArg = ""
 if ($Force) {
-    Write-Host "Clearing deploy stamp -- next run always rebuilds." -ForegroundColor Yellow
-    Invoke-Nas "rm -f $NasAppDir/.deployed_commit" | Out-Null
+    Write-Host "Forcing a rebuild -- the deploy stamp will be ignored." -ForegroundColor Yellow
+    $forceArg = " --force"
 }
 
+Assert-NasSudo
+
 Write-Host "Running the NAS updater..." -ForegroundColor Cyan
-Invoke-Nas "sh $RepoDir/scripts/nas-update.sh 2>&1"
+Invoke-Nas "/bin/sh $RepoDir/scripts/nas-update.sh$forceArg 2>&1"
 $updateExit = $LASTEXITCODE
 
 # Trust the status file over the exit code: a zero exit with result "failed" must still

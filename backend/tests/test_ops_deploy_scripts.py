@@ -169,6 +169,14 @@ _FAKE_SSH_PS1 = r"""
 $cmdText = $args[$args.Count - 1]
 if ($env:FAKE_SSH_LOG) { Add-Content -Path $env:FAKE_SSH_LOG -Value $cmdText }
 
+# The sudo preflight (`sudo -n <docker> version ...`) runs before anything else and gates
+# the whole deploy, so it is matched first -- its text would otherwise fall through to the
+# catch-all `exit 0` and always look permitted.
+if ($cmdText -match 'docker version') {
+    $exitCode = 0
+    if ($env:FAKE_SUDO_EXIT) { $exitCode = [int]$env:FAKE_SUDO_EXIT }
+    exit $exitCode
+}
 if ($cmdText -match 'deploy-status\.json') {
     if ($env:FAKE_STATUS_JSON) { Write-Output $env:FAKE_STATUS_JSON }
     exit 0
@@ -213,6 +221,7 @@ def _run_nas_deploy(
     status_json: str | None = None,
     health_json: str | None = None,
     update_exit: str | None = None,
+    sudo_exit: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     ssh_log = tmp_path / "ssh.log"
     env = dict(os.environ)
@@ -222,6 +231,7 @@ def _run_nas_deploy(
         ("FAKE_STATUS_JSON", status_json),
         ("FAKE_HEALTH_JSON", health_json),
         ("FAKE_UPDATE_EXIT", update_exit),
+        ("FAKE_SUDO_EXIT", sudo_exit),
     ):
         if value is None:
             env.pop(key, None)
@@ -270,9 +280,9 @@ def test_nas_deploy_logsonly_ignores_force(fake_ssh_bin: Path, tmp_path: Path) -
     result, ssh_log = _run_nas_deploy(["-SkipEnv", "-LogsOnly", "-Force"], fake_ssh_bin, tmp_path)
     assert result.returncode == 0
     calls = ssh_log.read_text(encoding="utf-8").splitlines()
-    assert len(calls) == 1, f"expected exactly one ssh call (the log tail), got {calls}"
-    assert "logs -f" in calls[0]
-    assert ".deployed_commit" not in calls[0]
+    assert any("logs -f" in c for c in calls), f"expected the log tail to run, got {calls}"
+    assert not any("nas-update.sh" in c for c in calls), f"the updater must not run: {calls}"
+    assert not any(".deployed_commit" in c for c in calls), f"the stamp must be untouched: {calls}"
 
 
 @pytestmark_nas_deploy
@@ -415,3 +425,164 @@ def test_nas_deploy_missing_status_with_nonzero_ssh_exit_does_fail(
     assert result.returncode != 0
     assert "deploy-status.json unreadable" in result.stdout
     assert "Checking health" not in result.stdout
+
+
+# --- privilege: DSM's docker socket is root-only --------------------------------------
+#
+# /var/run/docker.sock on DSM is `srw-rw---- root root` and DSM ships no `docker` group an
+# account could join, so every remote docker call -- and nas-update.sh itself, which is
+# nothing but docker calls -- has to run as root or the deploy dies with
+# "permission denied ... /var/run/docker.sock". These pin that the ssh commands actually
+# carry the privilege, since nothing else in the suite can reach a real NAS to notice.
+
+
+def _ssh_calls(ssh_log: Path) -> list[str]:
+    return ssh_log.read_text(encoding="utf-8").splitlines() if ssh_log.exists() else []
+
+
+def _docker_calls(ssh_log: Path) -> list[str]:
+    """Remote commands that talk to the daemon. Matched on `compose` rather than `docker`:
+    the NAS paths themselves contain `/volume1/docker/...`, so every `cat`/`tail` call would
+    otherwise match too."""
+    return [c for c in _ssh_calls(ssh_log) if " compose " in c]
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_runs_every_remote_docker_command_under_sudo(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    result, ssh_log = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+    )
+    assert result.returncode == 0
+    docker_calls = _docker_calls(ssh_log)
+    assert docker_calls, "expected the health-check compose call to be logged"
+    for call in docker_calls:
+        assert call.startswith("sudo -n "), f"remote docker command runs unprivileged: {call!r}"
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_calls_docker_by_absolute_path(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    """A non-login ssh shell on DSM has no /usr/local/bin on PATH, so a bare `docker` is
+    "command not found" -- the absolute path is what makes the remote call resolve at all
+    (and what a sudoers rule can match)."""
+    _, ssh_log = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+    )
+    docker_calls = _docker_calls(ssh_log)
+    assert docker_calls
+    for call in docker_calls:
+        assert "/usr/local/bin/docker" in call, f"docker invoked via PATH lookup: {call!r}"
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_nosudo_drops_the_sudo_prefix(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    """-NoSudo is the escape hatch for a host whose ssh account reaches the socket directly
+    (a plain Linux VPS with the user in the docker group), and it must also skip the sudo
+    preflight -- otherwise the escape hatch is gated on the thing it exists to bypass."""
+    result, ssh_log = _run_nas_deploy(
+        ["-SkipEnv", "-NoSudo"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+        sudo_exit="1",
+    )
+    assert result.returncode == 0
+    for call in _docker_calls(ssh_log):
+        assert not call.startswith("sudo"), f"-NoSudo still used sudo: {call!r}"
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_aborts_before_deploying_when_sudo_is_not_permitted(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """Without the sudoers rule the deploy cannot possibly succeed, so it must stop up front
+    with the rule to add -- not part-run and surface a raw socket error from inside
+    update.log, which reads like a broken build rather than a missing permission."""
+    result, ssh_log = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+        sudo_exit="1",
+    )
+    assert result.returncode != 0
+    assert "NOPASSWD" in result.stderr
+    assert not any("nas-update.sh" in c for c in _ssh_calls(ssh_log)), (
+        "the updater must not run when sudo is not permitted"
+    )
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_force_is_passed_to_the_updater_not_an_unlink(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """The deploy stamp is root-owned once the updater runs as root, so -Force asks the
+    updater to ignore it rather than deleting it over ssh -- which would need a second,
+    far broader sudoers rule (`rm` as root) to work at all."""
+    result, ssh_log = _run_nas_deploy(
+        ["-SkipEnv", "-Force"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+    )
+    assert result.returncode == 0
+    calls = ssh_log.read_text(encoding="utf-8").splitlines()
+    assert not any("rm -f" in c for c in calls), "-Force must not unlink the stamp over ssh"
+    updater = [c for c in calls if "nas-update.sh" in c]
+    assert updater and all("--force" in c for c in updater), (
+        f"-Force must reach the updater as --force: {updater}"
+    )
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_runs_the_updater_unprivileged(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    """nas-update.sh elevates its own docker calls, so the deploy needs no sudoers rule for
+    the script itself -- which would hand root to whatever `origin/main` last pushed into
+    the deploy clone."""
+    _, ssh_log = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+    )
+    updater = [c for c in _ssh_calls(ssh_log) if "nas-update.sh" in c]
+    assert updater, "the updater should have run"
+    for call in updater:
+        assert not call.startswith("sudo"), f"the updater must not need root itself: {call!r}"
+
+
+def test_nas_update_elevates_only_its_docker_calls() -> None:
+    """The privilege boundary this deployment depends on: root for the docker binary,
+    nothing else. `id -u` 0 (the scheduled route) skips sudo entirely so both routes issue
+    the same commands."""
+    content = (REPO_ROOT / "scripts" / "nas-update.sh").read_text(encoding="utf-8")
+    assert 'DOCKER_SUDO="${DOCKER_SUDO-sudo -n}"' in content, "docker calls must be elevated"
+    assert 'DOCKER_SUDO="${DOCKER_SUDO-}"' in content, "running as root must skip sudo"
+    assert 'if [ "$(id -u)" -eq 0 ]; then' in content
+    assert 'COMPOSE="$DOCKER compose' in content, "compose calls must go through $DOCKER"
+
+
+def test_nas_update_preflights_the_docker_daemon() -> None:
+    """nas-update.sh is reached by two routes (the root schedule and `just nas-deploy`), and
+    both have reached the daemon unprivileged before. It must name that cause itself rather
+    than let the first compose call fail with a wall of Go socket text."""
+    content = (REPO_ROOT / "scripts" / "nas-update.sh").read_text(encoding="utf-8")
+    assert "$DOCKER info" in content, "nas-update.sh has no Docker daemon preflight"
+    assert "root-only on DSM" in content, "the preflight must name the cause in plain words"
+    # The preflight has to run before the first compose call, or it explains nothing.
+    assert content.index("$DOCKER info") < content.index("$COMPOSE up")
+
+
+def test_nas_update_supports_force() -> None:
+    content = (REPO_ROOT / "scripts" / "nas-update.sh").read_text(encoding="utf-8")
+    assert "--force) FORCE=1" in content
+    assert '[ "$FORCE" -ne 1 ] && [ "$TARGET" = "$DEPLOYED" ]' in content, (
+        "--force must bypass the already-deployed short-circuit"
+    )
