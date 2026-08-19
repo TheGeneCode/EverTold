@@ -147,7 +147,7 @@ drill target="restic":
 
 # The Docker-host half of the gate: compose profiles, the compose smoke test, and a restore
 # drill. Not part of `check`, which must stay runnable on a machine without Docker.
-check-ops: compose-check smoke
+check-ops: compose-check prod-profile-check smoke
     bash scripts/restore-drill.sh --from restic
 
 # Bring up the production stack (app + cloudflared, tunnel-only). The explicit -f pair
@@ -170,9 +170,18 @@ prod-down:
 # Validate that both compose profiles parse and resolve (catches a bad override or a
 # missing required env var before it reaches the NAS). Not part of `check` — the Windows
 # dev box has Docker but `check` must stay runnable without it.
+#
+# Schema-level only: a setting can be perfectly valid here and still be refused by the
+# daemon at container-create time. `prod-profile-check` is the one that catches that.
 compose-check:
     docker compose config -q
     docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+
+# Create (never start) the production containers on this host, with stub images, then tear
+# them down — so a setting this kernel does not support fails on a throwaway project instead
+# of half-way through a real deploy. See the header of scripts/prod-profile-check.sh.
+prod-profile-check:
+    bash scripts/prod-profile-check.sh
 
 # Dependency vulnerability audit, both stacks. Advisory-database-backed, so it needs network
 # access and its result can change without any code changing — which is the point.

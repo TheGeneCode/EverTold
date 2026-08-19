@@ -144,6 +144,7 @@ artifacts, not a safety net.
 | DNS resolves but the connection times out | Hostname exists in DNS but isn't routed to this tunnel — recheck step 5 |
 | Claim links / QR codes point at `localhost` | `EVERTOLD_PUBLIC_BASE_URL` is unset or still the `.env.example` default |
 | `docker compose up` at step 7 fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN` error | Expected — `docker-compose.prod.yml` refuses to start without the token rather than crash-looping `cloudflared` |
+| `Error response from daemon: NanoCPUs can not be set…` | A CPU *quota* (`cpus:`) has come back into `docker-compose.prod.yml`. DSM's kernel has no CFS bandwidth control, so any container carrying one fails to create. Use `cpu_shares` weights; `just prod-profile-check` catches this before a deploy |
 
 ## 13. Deliberately not doing: Cloudflare Access on family paths
 

@@ -17,9 +17,12 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
 3. **Update** — `just prod-rebuild` (or let `scripts/nas-update.sh` do it on its schedule).
    Note that migrations run automatically inside the container and are gated. Periodically
    (not every update — it's slow and destructive to its own scratch data, never to `./data`)
-   run `just check-ops` on the Docker host: it validates both compose profiles, runs the
-   compose smoke test, and runs a full restic restore drill, so drift in `ops/` gets caught
-   before it matters.
+   run `just check-ops` on the Docker host: it validates both compose profiles, creates the
+   production containers to prove this host accepts their settings, runs the compose smoke
+   test, and runs a full restic restore drill, so drift in `ops/` gets caught before it
+   matters. Run it on the NAS itself at least once after any change to
+   `docker-compose.prod.yml` — DSM's kernel supports fewer container settings than a normal
+   Linux host, and only a create on that host can prove the difference.
 4. **Watch it come up** — `just prod-logs`. Expect `Pre-migration backup written to …`, then
    `Migration complete`, then uvicorn's startup line.
 5. **Verify health** — `curl -fsS https://<hostname>/api/health` shows `"journal_mode":"wal"`

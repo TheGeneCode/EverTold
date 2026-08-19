@@ -16,6 +16,14 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+    # CPU containment is a share weight, not a quota. `deploy.resources.limits.cpus` is applied
+    # by Compose as the container's NanoCPUs, and Synology DSM's kernel ships without CFS
+    # bandwidth control in the cpu cgroup, so the daemon rejects *every* create/recreate with
+    # "NanoCPUs can not be set" — a hard quota is simply not deployable on the NAS. Shares need
+    # only the cpu cgroup itself, so this one file still comes up unchanged on a VPS. Weights are
+    # relative and only bite under contention, which is the case that mattered anyway: when the
+    # NAS is busy the app outranks the backup job, which outranks the two sidecars.
+    cpu_shares: 1024
     deploy:
       resources:
         limits:
@@ -23,7 +31,6 @@ services:
           # SQLite at family scale sits well under 300 MB; the headroom is for an export
           # or import archive being built in memory.
           memory: 1g
-          cpus: "1.5"
         reservations:
           memory: 256m
 
@@ -47,11 +54,11 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    cpu_shares: 256
     deploy:
       resources:
         limits:
           memory: 128m
-          cpus: "0.25"
 
   litestream:
     image: litestream/litestream:0.5.0
@@ -75,11 +82,11 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    cpu_shares: 256
     deploy:
       resources:
         limits:
           memory: 128m
-          cpus: "0.25"
 
   backup:
     build:
@@ -109,9 +116,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    cpu_shares: 512
     deploy:
       resources:
         limits:
           # restic's deduplicator is the memory-hungriest thing in the stack.
           memory: 512m
-          cpus: "0.5"

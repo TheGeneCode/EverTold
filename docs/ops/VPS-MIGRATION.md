@@ -30,6 +30,12 @@ from scratch. Follow these steps in order.
 
    The tunnel will not be reachable yet — that's expected until step 5.
 
+   CPU containment in `docker-compose.prod.yml` is expressed as `cpu_shares` weights rather
+   than hard `cpus:` quotas, because Synology DSM's kernel cannot create a container that
+   carries a quota. A normal Linux VPS can, so if this box is shared with other workloads
+   and you want hard ceilings, adding `cpus:` back is safe **on the VPS only** — it would
+   break every deploy the moment the stack moved back to the NAS.
+
 5. **Re-point the tunnel.** Two options:
    - **Reuse the same tunnel (default, simplest).** Install the `cloudflared` connector on
      the VPS using the same `CLOUDFLARE_TUNNEL_TOKEN`. The Public Hostname route is
