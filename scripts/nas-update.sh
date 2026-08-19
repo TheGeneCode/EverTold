@@ -1,6 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
+# `ssh host "command"` (what nas-deploy.ps1 and the cron schedule both use) runs bash
+# non-interactively and non-login, so it sources neither ~/.bashrc nor /etc/profile — any
+# PATH addition Package Center made for Container Manager / Docker only applies to an
+# interactive shell. Prepend the common Synology locations so this script finds `docker`
+# the same way whether it's run by hand, over ssh, or from cron. Harmless if a given path
+# doesn't exist on this DSM version — bash just skips it during lookup.
+export PATH="/usr/local/bin:/var/packages/ContainerManager/target/usr/bin:/var/packages/Docker/target/usr/local/bin:$PATH"
+
 REPO_DIR="${REPO_DIR:-/volume1/docker/evertold/repo}"
 LOG_FILE="${LOG_FILE:-/volume1/docker/evertold/update.log}"
 # Commit whose images are actually built and running. Written ONLY after a fully successful
@@ -73,21 +81,23 @@ cd "$REPO_DIR"
 log "marking repo as safe directory..."
 git config --global --add safe.directory "$REPO_DIR" 2>&1 | tee -a "$LOG_FILE"
 
-# This clone is a deploy artifact, never a source of truth. `git pull --ff-only` aborts
-# forever once the deploy branch is rebased or force-pushed: the local HEAD stops being an
-# ancestor of origin, every run says "Not possible to fast-forward", and the stack keeps
-# serving the last-built image. Fetch, fast-forward when we legitimately can, hard-reset
-# onto origin when we cannot.
+# This clone is a deploy artifact, never a source of truth, so it always hard-resets onto
+# origin rather than `git merge --ff-only`. Two independent failure modes both stranded a
+# real deploy this way before this became unconditional: `--ff-only` aborts forever once the
+# deploy branch is rebased or force-pushed (local HEAD stops being an ancestor of origin), and
+# separately it aborts on ANY local modification to a tracked file — even one with no bearing
+# on history at all (a stray `chmod +x` from manual troubleshooting was enough) — with "Your
+# local changes ... would be overwritten by merge". A hard reset is immune to both, and
+# nothing in this clone is ever meant to survive past the commit it was built from anyway.
 log "git fetch origin..."
 git fetch origin 2>&1 | tee -a "$LOG_FILE"
 
-if git merge-base --is-ancestor HEAD "origin/$DEPLOY_BRANCH"; then
-    git merge --ff-only "origin/$DEPLOY_BRANCH" 2>&1 | tee -a "$LOG_FILE"
-else
-    log "HEAD $(git rev-parse --short HEAD) is not an ancestor of origin/$DEPLOY_BRANCH — history diverged; hard-resetting the deploy clone"
+if ! git merge-base --is-ancestor HEAD "origin/$DEPLOY_BRANCH"; then
+    log "HEAD $(git rev-parse --short HEAD) is not an ancestor of origin/$DEPLOY_BRANCH — history diverged"
     alert "Evertold deploy clone had diverged from origin/$DEPLOY_BRANCH (force-push or rebase) and was hard-reset"
-    git reset --hard "origin/$DEPLOY_BRANCH" 2>&1 | tee -a "$LOG_FILE"
 fi
+log "hard-resetting the deploy clone to origin/$DEPLOY_BRANCH..."
+git reset --hard "origin/$DEPLOY_BRANCH" 2>&1 | tee -a "$LOG_FILE"
 
 TARGET=$(git rev-parse HEAD)
 if [ -f "$STAMP_FILE" ]; then

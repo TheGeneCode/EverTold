@@ -306,8 +306,37 @@ def test_fast_forward_deploy_when_local_head_is_ancestor(
     assert result.returncode == 0, result.stderr
     assert _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip() == new_sha
     log = (tmp_path / "update.log").read_text(encoding="utf-8")
-    assert "hard-resetting" not in log
+    assert "history diverged" not in log
     assert _read_status(tmp_path)["target_commit"] == new_sha
+
+
+def test_local_modification_to_a_tracked_file_does_not_block_deploy(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Reproduces a real production incident (2026-08-18): a stray uncommitted change to a
+    tracked file in the deploy clone (e.g. an exec-bit flip from a manual `chmod` while
+    troubleshooting) made `git merge --ff-only` abort with "Your local changes ... would be
+    overwritten by merge" on *every subsequent run*, permanently stranding the deploy even
+    though HEAD was a normal ancestor of origin (no history divergence at all). The deploy
+    clone is documented as disposable, never a source of truth — any local drift, not just
+    divergent history, must never block a sync."""
+    origin, repo = origin_and_clone
+    new_sha = _push_new_commit(origin, tmp_path, git_env, "ff commit")
+    # Local drift on a tracked file with no matching commit — same shape as an out-of-band
+    # `chmod +x` or a manual edit, and reproducible cross-platform via content instead of
+    # a permission bit (which git tracks inconsistently across filesystems).
+    (repo / "a.txt").write_text("locally modified, never committed\n", encoding="utf-8")
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    assert _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip() == new_sha
+    assert (repo / "a.txt").read_text(encoding="utf-8") != "locally modified, never committed\n"
+    assert _read_status(tmp_path)["result"] == "ok"
 
 
 def test_diverged_history_hard_resets_and_alerts(
@@ -337,7 +366,8 @@ def test_diverged_history_hard_resets_and_alerts(
     assert result.returncode == 0, result.stderr
     assert _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip() == origin_target
     log = (tmp_path / "update.log").read_text(encoding="utf-8")
-    assert "history diverged; hard-resetting" in log
+    assert "history diverged" in log
+    assert "hard-resetting the deploy clone" in log
     curl_log = (tmp_path / "curl.log").read_text(encoding="utf-8")
     assert "diverged from origin/main" in curl_log
     assert _read_status(tmp_path)["result"] == "ok"
