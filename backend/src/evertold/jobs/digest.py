@@ -51,11 +51,18 @@ def run_digest_tick(session: Session, *, now: datetime | None = None) -> int:
     until_utc = until_local.astimezone(UTC)
 
     # Also skips a person with no `Grant` rows — they can read nobody's journal, so `assemble`
-    # would return empty anyway and this query saves the work.
+    # would return empty anyway and this query saves the work. And skips a removed person:
+    # `mail/prefs.py::may_send` would refuse the send regardless, but removal keeps their grants
+    # (that is what makes Restore an undo), so without this clause every weekly sweep would
+    # assemble a digest for them and enqueue a job that only dies at the worker.
     candidates = list(
         session.execute(
             sa.select(Person)
-            .where(Person.email.is_not(None), Person.notify_digest.is_(True))
+            .where(
+                Person.email.is_not(None),
+                Person.notify_digest.is_(True),
+                Person.removed_at.is_(None),
+            )
             .where(sa.exists().where(Grant.person_id == Person.id))
         ).scalars()
     )

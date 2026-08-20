@@ -125,11 +125,16 @@ def help_contact(session: Session) -> tuple[str, str | None]:
 
     One helper for both surfaces: the API's `/auth/help-contact` and the claim page read it,
     and `mail/context.py` puts it in every email footer.
+
+    Removed Stewards are skipped: `remove_person` keeps `is_steward` True so Restore is a true
+    undo, so the footer would otherwise print the name and number of somebody who can no longer
+    answer. A family with no live Steward falls back to `NO_STEWARD_NAME`, which is what that
+    constant is for.
     """
     steward = (
         session.execute(
             sa.select(Person)
-            .where(Person.is_steward.is_(True))
+            .where(Person.is_steward.is_(True), Person.removed_at.is_(None))
             .order_by(Person.created_at.asc())
             .limit(1)
         )
@@ -541,8 +546,18 @@ def _require_audiences_of(
     return audiences
 
 
-def list_people(session: Session) -> Sequence[Person]:
-    return session.execute(sa.select(Person).order_by(Person.created_at.asc())).scalars().all()
+def list_people(session: Session, *, include_removed: bool = False) -> Sequence[Person]:
+    """Everyone in the family, oldest first. Removed people are excluded by default.
+
+    `include_removed` is what the admin people list's "Removed" disclosure reads, so the Steward
+    has one function and one ordering for both halves of that screen rather than a second query
+    that could drift out of step with this one. Every other caller wants the default: a removed
+    person must not appear in a picker, a roster, or a count.
+    """
+    query = sa.select(Person).order_by(Person.created_at.asc())
+    if not include_removed:
+        query = query.where(Person.removed_at.is_(None))
+    return session.execute(query).scalars().all()
 
 
 def person_journals(session: Session, person_id: str) -> list[PersonJournal]:
@@ -721,9 +736,19 @@ def list_audiences(session: Session, journal_id: str) -> Sequence[Audience]:
 
 
 def audience_member_ids(session: Session, audience_id: str) -> Sequence[str]:
+    """Who is in this group, as far as anybody is shown. Removed people are left out.
+
+    Paired with `set_audience_members`, which is replace-all: if this read hid a removed member
+    but that write took its `person_ids` as the whole truth, the Steward's next save of *any*
+    change to this group would delete a membership nobody chose to remove — and `restore_person`
+    would then hand the person back their grant but not their group. The two functions are one
+    decision; do not change either alone.
+    """
     return (
         session.execute(
-            sa.select(AudienceMember.person_id).where(AudienceMember.audience_id == audience_id)
+            sa.select(AudienceMember.person_id)
+            .join(Person, Person.id == AudienceMember.person_id)
+            .where(AudienceMember.audience_id == audience_id, Person.removed_at.is_(None))
         )
         .scalars()
         .all()
@@ -788,14 +813,23 @@ def delete_audience(session: Session, *, audience_id: str) -> None:
 def set_audience_members(
     session: Session, *, audience_id: str, person_ids: Sequence[str]
 ) -> Audience:
-    """Replace-all membership. Every person must already hold a grant on this journal."""
+    """Replace-all membership. Every person must already hold a grant on this journal.
+
+    Removed people are outside this call entirely — see `audience_member_ids`.
+    """
     audience = get_audience(session, audience_id)
     _require_grants_on(session, journal_id=audience.journal_id, person_ids=person_ids)
 
+    # Only rows for people who are NOT removed. A removed member's row is invisible to
+    # `audience_member_ids`, so it is absent from the `person_ids` this replace-all receives —
+    # and treating that absence as "take them out of the group" would destroy a membership the
+    # Steward never saw, let alone chose to change. Their row simply is not this call's business.
     current = {
         member.person_id: member
         for member in session.execute(
-            sa.select(AudienceMember).where(AudienceMember.audience_id == audience_id)
+            sa.select(AudienceMember)
+            .join(Person, Person.id == AudienceMember.person_id)
+            .where(AudienceMember.audience_id == audience_id, Person.removed_at.is_(None))
         ).scalars()
     }
     wanted = set(person_ids)

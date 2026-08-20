@@ -61,7 +61,16 @@ def run_cadence_tick(session: Session, *, now: datetime | None = None) -> int:
     now = now or utcnow()
     offered_count = 0
     journals = list(
-        session.execute(sa.select(Journal).where(Journal.cadence != Cadence.off)).scalars()
+        session.execute(
+            sa.select(Journal).where(
+                Journal.cadence != Cadence.off,
+                # `remove_person` already forces `cadence = off` when it retires a journal, so
+                # this is belt-and-braces — but a tick that offered a question at a journal
+                # whose writer was removed would queue a prompt nobody can answer and, with an
+                # address still on file, mail about it.
+                Journal.retired_at.is_(None),
+            )
+        ).scalars()
     )
     for journal in journals:
         try:

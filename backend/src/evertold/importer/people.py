@@ -70,10 +70,16 @@ def folded_name(display_name: str) -> str:
 def match_people(session: Session, archive: Archive) -> list[PersonCandidate]:
     """Candidate matches for every person in `archive`, against this instance's people.
 
-    Name matching case-folds and strips (`"  ruth "` matches `"Ruth"`), and counts every
-    local person — there is no soft-delete on `person`, so every row is a live candidate.
+    Name matching case-folds and strips (`"  ruth "` matches `"Ruth"`), and counts every local
+    person who has not been **removed** (`person.removed_at`, FUTURE-IDEAS item 9). A removed
+    person is not a match candidate: an import that silently re-attached an archive's records to
+    somebody the Steward took out of the family would resurrect them by the back door, and the
+    Steward reviewing the import plan has no way to see that is what a "matched" row means.
+    An archive person whose only local twin is removed therefore reads as new.
     """
-    local_people = list(session.execute(sa.select(Person)).scalars())
+    local_people = list(
+        session.execute(sa.select(Person).where(Person.removed_at.is_(None))).scalars()
+    )
     local_by_id = {person.id: person for person in local_people}
     name_groups: dict[str, list[Person]] = {}
     for person in local_people:

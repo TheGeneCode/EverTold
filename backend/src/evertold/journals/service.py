@@ -115,7 +115,22 @@ def _require_writable_entry(session: Session, person_id: str, entry_id: str) -> 
 
 
 def list_journals(session: Session, person_id: str) -> list[Journal]:
-    """Journals the person writes or has been granted access to."""
+    """Journals the person writes or has been granted access to, excluding retired ones.
+
+    Retirement's whole effect lives here. `GET /api/journals` is what the Viewer's header
+    switcher, `session.ts::landingRouteFor` and the journal mirror all read, and
+    `sync/mirror.ts::putJournals` **replaces** that mirror rather than merging into it — so
+    dropping a retired journal from this list prunes it from the client cache, and
+    `viewer/feed.ts::feedItems` then drops its entries because their journal is no longer
+    cached. One clause, and the journal is gone from every Viewer's app.
+
+    Deliberately NOT extended to `journals/visibility.py::visible_entry_filter`,
+    `sync/service.py::pull` or `export/scope.py`. That predicate is the single place entry
+    visibility is decided (pinned by `tests/test_visibility_property.py`), and export must always
+    work — a family walking away with their archive is a v1 invariant. A deep-linked entry in a
+    retired journal therefore still reads, which is the honest answer: the memories are still
+    there, the journal has simply stopped being one of this family's live journals.
+    """
     has_grant = (
         sa.select(Grant.journal_id)
         .where(Grant.journal_id == Journal.id, Grant.person_id == person_id)
@@ -123,7 +138,10 @@ def list_journals(session: Session, person_id: str) -> list[Journal]:
     )
     journals = session.execute(
         sa.select(Journal)
-        .where(sa.or_(Journal.journaler_person_id == person_id, has_grant))
+        .where(
+            sa.or_(Journal.journaler_person_id == person_id, has_grant),
+            Journal.retired_at.is_(None),
+        )
         .order_by(Journal.created_at)
     ).scalars()
     return list(journals)
@@ -149,12 +167,21 @@ def list_journal_readers(session: Session, person_id: str, journal_id: str) -> l
     Only `viewer` grants: the Steward holds a grant to administer the journal, not to read
     it, and offering them as a share target in the elder's picker would misrepresent what
     the Steward is for.
+
+    Removed people are left out too. This list is the elder's own share picker
+    (`EntryEditor`'s visibility control) — offering a name the Steward removed would invite the
+    Journaler to share a memory with somebody who can never open it, and the elder has no way
+    to know that.
     """
     _require_journaler(session, person_id, journal_id)
     readers = session.execute(
         sa.select(Person)
         .join(Grant, Grant.person_id == Person.id)
-        .where(Grant.journal_id == journal_id, Grant.role == GrantRole.viewer)
+        .where(
+            Grant.journal_id == journal_id,
+            Grant.role == GrantRole.viewer,
+            Person.removed_at.is_(None),
+        )
         .order_by(Person.display_name)
     ).scalars()
     return list(readers)
