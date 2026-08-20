@@ -72,6 +72,14 @@ def resolve_current_person(request: Request, db: Session) -> CurrentPerson | Non
         logger.error("Device session %s references a missing person", device_session.id)
         return None
 
+    if person.removed_at is not None:
+        # The chokepoint for `people/service.py::remove_person`. Removal revokes every session
+        # too, so this is belt-and-braces — but it is the check that makes removal a *boundary*
+        # rather than a list filter: any session that survives a race, a restore of an old
+        # database, or a future code path that forgets to revoke, stops here.
+        logger.info("Rejected a session for removed person %s", person.id)
+        return None
+
     if is_expired(device_session, is_steward=person.is_steward):
         logger.info("Rejected an expired session %s", device_session.id)
         return None

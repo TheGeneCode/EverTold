@@ -17,7 +17,7 @@ from alembic import command
 from evertold import db
 from evertold.config import get_settings
 from evertold.models import Base, Entry, Journal, Person, Prompt, PromptSource, PromptState
-from evertold.models.base import new_id
+from evertold.models.base import new_id, utcnow
 from evertold.sync.revision import soft_delete
 
 
@@ -133,6 +133,39 @@ def test_downgrade_then_upgrade_round_trips(migrated_engine: sa.Engine) -> None:
     assert set(sa.inspect(engine).get_table_names()) >= EXPECTED_TABLES
     with engine.connect() as conn:
         assert conn.execute(sa.text("SELECT value FROM rev_counter WHERE id = 1")).scalar_one() == 0
+
+
+def test_removed_at_and_retired_at_do_not_survive_a_single_migration_round_trip(
+    migrated_engine: sa.Engine,
+) -> None:
+    """`e5b1c93a72d4`'s own docstring says its `downgrade` drops `person.removed_at` and
+    `journal.retired_at` and "loses only the removal state itself" — confirm that is actually
+    what happens rather than trusting the docstring. A plain nullable column with no server
+    default should come back NULL once dropped and recreated, but this is exactly the kind
+    of migration where a copied-forward SQLite batch-alter or a stale connection could
+    silently let a value survive."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan", removed_at=utcnow())
+        session.add(person)
+        session.flush()
+        journal = Journal(journaler_person_id=person.id, title="J", retired_at=utcnow())
+        session.add(journal)
+        session.commit()
+        person_id, journal_id = person.id, journal.id
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "-1")
+    db.reset_engine()
+    command.upgrade(cfg, "head")
+
+    with db.session_scope() as session:
+        person = session.get(Person, person_id)
+        journal = session.get(Journal, journal_id)
+        assert person is not None
+        assert journal is not None
+        assert person.removed_at is None
+        assert journal.retired_at is None
 
 
 def test_downgrade_then_upgrade_round_trips_with_real_rows(migrated_engine: sa.Engine) -> None:

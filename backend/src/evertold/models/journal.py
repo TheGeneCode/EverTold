@@ -45,6 +45,14 @@ class Journal(Base):
     )
     cadence_n: Mapped[int | None] = mapped_column()
     timezone: Mapped[str] = mapped_column(String, nullable=False, default="UTC")
+    # Retired because the person who writes it was removed (`people/service.py::remove_person`).
+    # A listing state, never an access gate: `GET /api/journals` drops a retired journal, which
+    # prunes it from the client mirror (`sync/mirror.ts::putJournals` replaces rather than
+    # merges) and so out of the feed — but `journals/visibility.py::visible_entry_filter` is
+    # untouched, because that predicate is the one place entry visibility is decided and it is
+    # pinned by `tests/test_visibility_property.py`. Entries, shares and export are unaffected:
+    # a family must always be able to walk away with the whole archive.
+    retired_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     # Real FK, so no primaryjoin needed. Read-only: people are administered through
     # `people/service.py`, never through a journal.

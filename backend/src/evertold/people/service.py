@@ -18,17 +18,23 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.auth.links import _invalidate_unused
 from evertold.auth.passwords import hash_password
+from evertold.auth.sessions import revoke_session
 from evertold.models import (
     Audience,
     AudienceMember,
+    Cadence,
     DeviceSession,
+    Entry,
     EntryShare,
     Grant,
     GrantRole,
     Journal,
+    LinkPurpose,
     Person,
 )
+from evertold.models.base import utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +65,10 @@ class AlreadyWritesError(Exception):
     """Refusing to give somebody a second journal of their own."""
 
 
+class SelfRemovalError(Exception):
+    """Refusing to remove the Steward making the request — it would sign them out mid-action."""
+
+
 #: What the help footer says when a family has no Steward at all — unreachable in practice
 #: (bootstrap makes one), but every screen and every email still needs something kind to print.
 NO_STEWARD_NAME = "the person who set this up"
@@ -79,6 +89,31 @@ class PersonJournal:
 
     journal: Journal
     relation: Literal["writes", "reads"]
+
+
+@dataclass(frozen=True)
+class RemovalImpact:
+    """What removing this person would actually do, for the Steward to read before they tap.
+
+    Computed, never stored. `blocked` is the reason removal would be refused, or None — the
+    admin screen reads it to disable the control *and* explain why, rather than offering a
+    button whose only outcome is a 409.
+    """
+
+    person_id: str
+    display_name: str
+    #: The journal they write, which removal would retire. None for somebody who only reads.
+    writes_journal_id: str | None
+    writes_journal_title: str | None
+    #: Memories in that journal that are not in the trash. The number the warning quotes.
+    entry_count: int
+    #: How many *other* people would lose sight of that journal when it retires.
+    reader_count: int
+    #: How many journals this person would stop being able to read.
+    reads_count: int
+    #: Live device sessions that would be signed out.
+    device_count: int
+    blocked: Literal["last_steward", "self"] | None
 
 
 def help_contact(session: Session) -> tuple[str, str | None]:
@@ -232,9 +267,7 @@ def create_steward_with_journal(
     return person, journal
 
 
-def give_journal(
-    session: Session, *, person_id: str, journal_title: str | None = None
-) -> Journal:
+def give_journal(session: Session, *, person_id: str, journal_title: str | None = None) -> Journal:
     """The admin action: a journal for somebody who already exists. Commits.
 
     Refuses a second journal (`AlreadyWritesError`). One person writing two journals is
@@ -383,6 +416,107 @@ def revoke_viewer(session: Session, *, journal_id: str, person_id: str) -> None:
     logger.info("Revoked person %s's grant on journal %s", person_id, journal_id)
 
 
+def remove_person(session: Session, *, person_id: str, actor_person_id: str) -> Person:
+    """Remove somebody from the family. Reversible by `restore_person`. Commits.
+
+    **Deletes nothing.** Not one row. `Grant`, `AudienceMember` and `EntryShare` rows all stay
+    exactly where they are, for the reason `revoke_viewer` already gives for shares: they are
+    somebody's recorded decision, they are inert once nothing can authenticate as this person,
+    and throwing them away would make Restore a re-setup rather than an undo. Entries the
+    person wrote are untouched — memories are sacred, and that is the whole point of retiring
+    the journal instead of deleting it.
+
+    What it does do, in order:
+
+    * Stamps `person.removed_at`. This is the switch. `auth/deps.py::resolve_current_person`
+      refuses a removed person, so every authenticated route stops for them at once, and
+      `mail/prefs.py::may_send` refuses them, so every kind of email stops too.
+    * Revokes every live `DeviceSession`. Belt-and-braces on top of the auth check — a
+      lingering live row would be a lie in the Steward's device list.
+    * Burns every unused claim and invite link, so a link already texted to the wrong person
+      cannot mint a session that `resolve_current_person` would then have to catch.
+    * If they write a journal: stamps `journal.retired_at` and forces `cadence = Cadence.off`.
+      Retirement drops the journal out of `journals/service.py::list_journals`, which prunes it
+      from every Viewer's mirror and feed; cadence-off stops the scheduler queueing questions
+      at a journal nobody can answer. `visible_entry_filter` is deliberately NOT consulted or
+      changed — see `models/journal.py::Journal.retired_at`.
+
+    Idempotent: removing an already-removed person leaves `removed_at` where it is (a second
+    stamp would misreport when access actually ended) and re-runs the rest harmlessly.
+
+    Refuses two cases, both via `_removal_block` so the screen's warning and this 409 agree:
+    the caller themself (`SelfRemovalError`) and the last live Steward (`LastStewardError`).
+    """
+    person = get_person(session, person_id)
+    block = _removal_block(session, person=person, actor_person_id=actor_person_id)
+    if block == "self":
+        raise SelfRemovalError("You can't remove yourself.")
+    if block == "last_steward":
+        raise LastStewardError("There has to be at least one helper.")
+
+    if person.removed_at is None:
+        person.removed_at = utcnow()
+
+    for device in list_devices(session, person_id):
+        # revoke_session commits per call and is idempotent; re-revoking does not move
+        # `revoked_at`.
+        revoke_session(session, device)
+
+    for purpose in (LinkPurpose.claim, LinkPurpose.invite):
+        _invalidate_unused(session, person_id=person_id, purpose=purpose)
+
+    written = (
+        session.execute(sa.select(Journal).where(Journal.journaler_person_id == person_id))
+        .scalars()
+        .first()
+    )
+    if written is not None:
+        if written.retired_at is None:
+            written.retired_at = utcnow()
+        written.cadence = Cadence.off
+
+    session.commit()
+    logger.info(
+        "Removed person %s from the family%s",
+        person_id,
+        f" and retired journal {written.id}" if written is not None else "",
+    )
+    return person
+
+
+def restore_person(session: Session, *, person_id: str) -> Person:
+    """Put a removed person back. Commits. A no-op on somebody who is not removed.
+
+    A true undo, because removal deleted nothing: clearing `removed_at` restores every grant
+    and every group membership exactly as they were, and un-retiring their journal puts it back
+    in every Viewer's switcher and feed on the next boot.
+
+    Two things deliberately do NOT come back:
+
+    * **Sessions.** Every device has to claim a fresh link. Restoring a revoked session would
+      re-arm a cookie on a phone that may be the reason the person was removed.
+    * **Cadence.** The journal comes back with `cadence` still `off`, so a Steward chooses a
+      schedule deliberately rather than an elder being surprised by a question on a journal
+      that was retired last month.
+    """
+    person = get_person(session, person_id)
+    if person.removed_at is None:
+        return person
+    person.removed_at = None
+
+    written = (
+        session.execute(sa.select(Journal).where(Journal.journaler_person_id == person_id))
+        .scalars()
+        .first()
+    )
+    if written is not None:
+        written.retired_at = None
+
+    session.commit()
+    logger.info("Restored person %s to the family", person_id)
+    return person
+
+
 def _require_audiences_of(
     session: Session, *, journal_id: str, audience_ids: Sequence[str]
 ) -> Sequence[Audience]:
@@ -469,6 +603,76 @@ def person_roles(person: Person, journals: Sequence[PersonJournal]) -> list[str]
     return roles
 
 
+def removal_impact(session: Session, *, person_id: str, actor_person_id: str) -> RemovalImpact:
+    """Everything the Steward's warning needs, in one call. Read-only — commits nothing.
+
+    `actor_person_id` is the Steward making the request, so `blocked` can name self-removal
+    before the button is ever offered. Kept a separate read rather than folded into
+    `AdminPersonOut`: the people *list* renders one row per person and must not run four extra
+    counting queries per row for a control only the person's own page shows.
+    """
+    person = get_person(session, person_id)
+    journals = person_journals(session, person_id)
+    written = next((entry for entry in journals if entry.relation == "writes"), None)
+
+    entry_count = 0
+    reader_count = 0
+    if written is not None:
+        entry_count = session.execute(
+            sa.select(sa.func.count(Entry.id)).where(
+                Entry.journal_id == written.journal.id, Entry.deleted_at.is_(None)
+            )
+        ).scalar_one()
+        reader_count = session.execute(
+            sa.select(sa.func.count(Grant.person_id)).where(
+                Grant.journal_id == written.journal.id, Grant.role == GrantRole.viewer
+            )
+        ).scalar_one()
+
+    return RemovalImpact(
+        person_id=person.id,
+        display_name=person.display_name,
+        writes_journal_id=written.journal.id if written else None,
+        writes_journal_title=written.journal.title if written else None,
+        entry_count=entry_count,
+        reader_count=reader_count,
+        reads_count=sum(1 for entry in journals if entry.relation == "reads"),
+        device_count=sum(
+            1 for device in list_devices(session, person_id) if device.revoked_at is None
+        ),
+        blocked=_removal_block(session, person=person, actor_person_id=actor_person_id),
+    )
+
+
+def _removal_block(
+    session: Session, *, person: Person, actor_person_id: str
+) -> Literal["last_steward", "self"] | None:
+    """Why removal would be refused, or None. The single source both `removal_impact` and
+    `remove_person` read, so the screen's explanation and the route's 409 can never disagree."""
+    if person.id == actor_person_id:
+        return "self"
+    if person.is_steward and _live_steward_count(session, excluding_person_id=person.id) == 0:
+        return "last_steward"
+    return None
+
+
+def _live_steward_count(session: Session, *, excluding_person_id: str) -> int:
+    """Stewards who are not removed, ignoring one person.
+
+    `removed_at`, not just `is_steward`: a removed Steward keeps `is_steward` True so
+    `restore_person` is a true undo, which means counting rows alone would happily leave a
+    family with a Steward who cannot sign in — locked out permanently, which is the exact
+    thing `LastStewardError` exists to prevent.
+    """
+    return session.execute(
+        sa.select(sa.func.count(Person.id)).where(
+            Person.is_steward.is_(True),
+            Person.removed_at.is_(None),
+            Person.id != excluding_person_id,
+        )
+    ).scalar_one()
+
+
 def set_default_surface(session: Session, *, person_id: str, surface: str | None) -> Person:
     """Record which app this person opens first. `None` clears it back to "work it out".
 
@@ -548,13 +752,11 @@ def audience_shared_entry_count(session: Session, audience_id: str) -> int:
     Surfaced to the Steward before a delete, since those shares are removed along with the
     audience — the one consequence deleting a group has on an entry's visibility.
     """
-    return (
-        session.execute(
-            sa.select(sa.func.count(sa.distinct(EntryShare.entry_id))).where(
-                EntryShare.audience_id == audience_id
-            )
-        ).scalar_one()
-    )
+    return session.execute(
+        sa.select(sa.func.count(sa.distinct(EntryShare.entry_id))).where(
+            EntryShare.audience_id == audience_id
+        )
+    ).scalar_one()
 
 
 def delete_audience(session: Session, *, audience_id: str) -> None:

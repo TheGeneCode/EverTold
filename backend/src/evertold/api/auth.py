@@ -146,6 +146,12 @@ def login(
         select(Person).where(
             Person.display_name == payload.display_name,
             Person.is_steward.is_(True),
+            # A removed Steward keeps `password_hash` and `is_steward` so `restore_person` is a
+            # true undo — which means this query is the only thing stopping them signing back
+            # in. Filtered here rather than after the fetch so the unknown-name and
+            # removed-person branches stay indistinguishable, and the dummy-hash timing
+            # equalisation below still holds.
+            Person.removed_at.is_(None),
         )
     ).scalar_one_or_none()
 
@@ -272,6 +278,18 @@ def claim(
         )
 
     person = people_service.get_person(db, token.person_id)
+    if person.removed_at is not None:
+        # `remove_person` burns every unused link, so a live token for a removed person should
+        # be unreachable — but `redeem_link` has already stamped `used_at` by the time we get
+        # here, and minting a session for somebody the Steward removed is the one outcome this
+        # route must never produce. Answered as "unusable", the same kind copy an expired link
+        # gets: there is nothing an elder holding the wrong link can act on in the difference.
+        logger.warning("Refused a claim for removed person %s", person.id)
+        return JSONResponse(
+            status_code=400,
+            content=ClaimUnusableOut(steward_name=_steward_name(db)).model_dump(),
+        )
+
     journal = _journal_for_claim(db, token, person)
 
     if token.purpose is LinkPurpose.invite and journal is not None:

@@ -7,6 +7,9 @@ Two rules:
   `notifications/service.py` is built on.
 * **A person with no address is not a special case.** `may_send` returns False for them, so no
   caller anywhere has to remember to check, and the app stays fully usable with zero addresses.
+* **A removed person is not a special case either.** `may_send` returns False for them, so a
+  queued nudge or digest dies quietly at send time rather than needing every producer to
+  remember.
 """
 
 import logging
@@ -42,6 +45,12 @@ def may_send(person: Person | None, kind: str) -> bool:
     Steward asked for it by hand, one recipient at a time, and there is nothing to opt out of.
     """
     if person is None or not person.email:
+        return False
+    if person.removed_at is not None:
+        # Every producer calls this, and `mail/worker.py::build_message` re-checks it at send
+        # time as the authoritative gate — so one clause here stops all four kinds, including
+        # jobs that were already queued when the Steward removed them. `link` mail has no
+        # toggle (`TOGGLE_BY_KIND` has no entry for it) and would otherwise sail through.
         return False
     column = TOGGLE_BY_KIND.get(kind)
     if column is None:
