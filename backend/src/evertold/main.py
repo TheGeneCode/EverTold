@@ -36,6 +36,7 @@ from evertold.people.service import (
     LastStewardError,
     PersonNotFoundError,
     SelfGrantError,
+    SelfRemovalError,
     UnknownSurfaceError,
 )
 from evertold.prompts.reservoir import load_reservoir
@@ -64,6 +65,7 @@ _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     (PersonNotFoundError, 404, "We couldn't find that person."),
     (InvalidAudienceError, 400, "That group doesn't belong to this journal."),
     (LastStewardError, 409, "There has to be at least one helper."),
+    (SelfRemovalError, 409, "You can't remove yourself."),
     (SelfGrantError, 409, "They already write this journal."),
     (UnknownSurfaceError, 400, "We don't know that screen."),
     (

@@ -467,6 +467,9 @@ _GUARDED_CALLS = [
     ("post", "/api/admin/journals/x/prompts", {"text": "A question?"}),
     ("patch", "/api/admin/prompts/x", {"position": 0}),
     ("post", "/api/admin/prompts/x/retire", None),
+    ("get", f"{_PEOPLE}/x/removal-impact", None),
+    ("delete", f"{_PEOPLE}/x", None),
+    ("post", f"{_PEOPLE}/x/restore", None),
 ]
 
 

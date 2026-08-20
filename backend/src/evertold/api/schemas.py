@@ -153,6 +153,11 @@ class PersonJournalOut(BaseModel):
     journal_title: str
     journaler_display_name: str
     relation: Literal["writes", "reads"]
+    # True when this journal was retired because its writer was removed
+    # (`people/service.py::remove_person`). It has left every Viewer's switcher and feed, but its
+    # entries, shares and export are untouched — so the Steward's screen must still offer the
+    # export link, labelled honestly.
+    retired: bool = False
 
 
 class AdminPersonOut(BaseModel):
@@ -170,6 +175,12 @@ class AdminPersonOut(BaseModel):
     journals: list[PersonJournalOut]
     # Which app they open first, or null for "work it out from what they hold".
     default_surface: Literal["admin", "journal", "feed"] | None
+    # When a Steward removed this person from the family, or null. A removed person cannot sign
+    # in (`auth/deps.py::resolve_current_person`) and receives no mail (`mail/prefs.py::may_send`),
+    # but every grant and group membership they held is preserved, so `POST
+    # /admin/people/{id}/restore` is a true undo. Only `GET /admin/people?include_removed=true`
+    # ever returns a person with this set.
+    removed_at: datetime | None = None
     # --- primary-relationship fields, kept for callers not yet reading `roles`/`journals` ---
     # The *primary* role, by the historical steward-first cascade. Kept because the Steward's
     # people list sorts and links off it; describe a person with `roles`, not with this.
@@ -186,6 +197,33 @@ class AdminPersonOut(BaseModel):
     digest: bool
     answered: bool
     asked: bool
+
+
+class RemovalImpactOut(BaseModel):
+    """What removing this person would do, for the Steward to read *before* they tap.
+
+    Its own request, not fields on `AdminPersonOut`: the people list renders one row per person
+    and would otherwise run four counting queries per row for a control only the person's own
+    page shows. Mirrors `people/service.py::RemovalImpact` field for field.
+    """
+
+    person_id: str
+    display_name: str
+    # The journal they write, which removal would retire. Null for somebody who only reads.
+    writes_journal_id: str | None
+    writes_journal_title: str | None
+    # Memories in that journal not in the trash — the number the warning quotes, and the reason
+    # the screen offers an export link before the remove button.
+    entry_count: int
+    # How many other people would lose sight of that journal when it retires.
+    reader_count: int
+    # How many journals this person would stop being able to read.
+    reads_count: int
+    # Live device sessions that would be signed out.
+    device_count: int
+    # Why removal would be refused, or null. The screen disables the control *and* explains why,
+    # rather than offering a button whose only outcome is a 409.
+    blocked: Literal["last_steward", "self"] | None
 
 
 class PersonGrantOut(BaseModel):

@@ -10,11 +10,12 @@ the opposite of the entry rules, where invisibility must look like nonexistence.
 
 import io
 import logging
+from dataclasses import asdict
 from datetime import timedelta
 from typing import Annotated
 
 import segno
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from evertold.api.schemas import (
@@ -54,6 +55,7 @@ from evertold.api.schemas import (
     PromptPreviewOut,
     PromptReorderIn,
     QrIn,
+    RemovalImpactOut,
     SurfaceUpdate,
 )
 from evertold.auth.deps import StewardDep, get_current_steward
@@ -173,10 +175,12 @@ def _admin_person_out(db: Session, person: Person) -> AdminPersonOut:
                 journal_title=entry.journal.title,
                 journaler_display_name=entry.journal.journaler_display_name,
                 relation=entry.relation,
+                retired=entry.journal.retired_at is not None,
             )
             for entry in journals
         ],
         default_surface=person.default_surface,
+        removed_at=person.removed_at,
         role="steward" if person.is_steward else ("journaler" if written else "viewer"),
         journal_id=(
             written.journal.id if written else (journals[0].journal.id if journals else None)
@@ -228,8 +232,20 @@ def _email_job_out(db: Session, job: EmailJob) -> EmailJobOut:
 
 
 @router.get("/people")
-def list_people(db: DbDep) -> list[AdminPersonOut]:
-    return [_admin_person_out(db, person) for person in service.list_people(db)]
+def list_people(
+    db: DbDep,
+    include_removed: Annotated[bool, Query()] = False,
+) -> list[AdminPersonOut]:
+    """The family. Removed people only when asked for by name.
+
+    Default-false so no existing caller starts seeing removed rows: the people list fetches once
+    with `include_removed=true` and splits the result itself, which is one request rather than
+    two and cannot show a person in both halves.
+    """
+    return [
+        _admin_person_out(db, person)
+        for person in service.list_people(db, include_removed=include_removed)
+    ]
 
 
 @router.post("/people/journaler", status_code=status.HTTP_201_CREATED)
@@ -282,6 +298,52 @@ def give_person_journal(
     issued = issue_link(db, person=person, purpose=LinkPurpose.claim, created_by=current.person)
     logger.info("Steward %s gave person %s a journal", current.person.id, person_id)
     return NewPersonOut(person=_admin_person_out(db, person), link=_issued_link_out(issued))
+
+
+@router.get("/people/{person_id}/removal-impact")
+def person_removal_impact(person_id: str, current: StewardDep, db: DbDep) -> RemovalImpactOut:
+    """What removing this person would do. Read-only — changes nothing.
+
+    Read by the admin person page on load so its warnings are on screen *before* the control is,
+    per UX-PRINCIPLES §7: no modal confirmation, so the explanation has to arrive with the button.
+    `blocked` comes from the same helper `remove_person` raises on, so the sentence the Steward
+    reads and the 409 they would have got cannot disagree.
+    """
+    impact = service.removal_impact(
+        db, person_id=person_id, actor_person_id=current.person.id
+    )
+    return RemovalImpactOut(**asdict(impact))
+
+
+@router.delete("/people/{person_id}")
+def remove_person(person_id: str, current: StewardDep, db: DbDep) -> AdminPersonOut:
+    """Remove somebody from the family. Reversible, and deletes nothing.
+
+    200 with the person rather than 204, following `revoke_person_journal`: the Steward's screen
+    re-renders from this response, so a removal that races another tab leaves both showing the
+    truth — and the response is the only place the caller learns `removed_at`.
+
+    409s come from the service via `main.py::_ERROR_MAP`: `LastStewardError` for the last live
+    helper, `SelfRemovalError` for the caller themself.
+    """
+    service.remove_person(db, person_id=person_id, actor_person_id=current.person.id)
+    person = service.get_person(db, person_id)
+    logger.info("Steward %s removed person %s from the family", current.person.id, person_id)
+    return _admin_person_out(db, person)
+
+
+@router.post("/people/{person_id}/restore")
+def restore_person(person_id: str, current: StewardDep, db: DbDep) -> AdminPersonOut:
+    """Put a removed person back. Idempotent on somebody who is not removed.
+
+    A true undo: removal deleted nothing, so this returns their journals and their groups exactly
+    as they were. Their devices stay signed out and a retired journal comes back with its cadence
+    still `off` — both deliberate, see `people/service.py::restore_person`.
+    """
+    service.restore_person(db, person_id=person_id)
+    person = service.get_person(db, person_id)
+    logger.info("Steward %s restored person %s to the family", current.person.id, person_id)
+    return _admin_person_out(db, person)
 
 
 @router.get("/people/{person_id}/grants")

@@ -1,5 +1,26 @@
 # Plan: Remove mistakenly-added people — Phase 4: Admin UI + docs
 
+## Notes for future plans (from phase 3)
+
+- `RemovalImpactOut.blocked == "last_steward"` cannot occur for any real, signed-in Steward
+  viewing anyone else's page: the viewing Steward is themselves live, and always counts toward
+  `people/service.py::_live_steward_count(excluding target)`, so that count can never reach zero
+  for a distinct target. It only fires for a Steward viewing *their own* page — where `"self"` is
+  checked first and always wins instead. **Reason:** `_removal_block` compares the acting
+  identity by value, not by re-validated liveness; a genuinely authenticated actor always counts.
+  **How to apply:** don't spend UI-design effort trying to hand-reproduce a `"last_steward"`
+  warning while testing by hand — it's unreachable through the app. Render it for type-safety
+  and defense-in-depth (e.g. a person page loaded just as a second Steward removes themself
+  elsewhere), but expect it to be effectively dead in manual/e2e testing; the two admin backend
+  tests that exercise it (`test_admin_remove_person.py::test_delete_last_steward_is_409`,
+  `::test_removal_impact_blocked_last_steward`) reach it only via a FastAPI dependency override.
+- The four routes and their exact shapes, confirmed working end-to-end: `DELETE
+  /api/admin/people/{id}` and `POST /api/admin/people/{id}/restore` both return the full
+  `AdminPersonOut` (200, not 204); `GET /api/admin/people/{id}/removal-impact` returns
+  `RemovalImpactOut`; `GET /api/admin/people?include_removed=true` returns every person.
+  `AdminPersonOut.removed_at` and `PersonJournalOut.retired` are both present and populated as
+  described in this phase's own "Critical Reference Files" table above.
+
 ## Phase Context
 
 Phase 4 of 4. Phases 1–3 built the removal core, closed every read path, and put four endpoints

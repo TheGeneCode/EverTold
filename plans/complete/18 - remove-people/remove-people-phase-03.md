@@ -270,12 +270,199 @@ cd c:/Users/localuser/dev/evertold/backend && uv run pytest -x -q -n auto
 cd c:/Users/localuser/dev/evertold/backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
 ```
 
-Manual smoke test of the four routes against a running dev backend (`just dev-api`), signed in as
-the Steward:
+## Manual smoke test
+
+Exercises the four routes against a running dev backend. Every request is a signed-in Steward:
+the `/admin` router carries `dependencies=[Depends(get_current_steward)]`, so an unauthenticated
+call answers `401 {"detail":"Not signed in"}` — which is exactly what you get if you skip Step 2
+below, or run the curls without `-b cookies.txt`.
+
+Run every command from **one** shell in `c:/Users/localuser/dev/evertold`, so `cookies.txt` lands in
+one place and stays findable. Nothing here needs a browser, and nobody needs to be "signed in"
+anywhere else — `cookies.txt` *is* the whole session.
+
+### Step 1 — Start the backend
 
 ```
-curl -b cookies.txt http://localhost:8000/api/admin/people/<id>/removal-impact
-curl -b cookies.txt -X DELETE http://localhost:8000/api/admin/people/<id>
-curl -b cookies.txt "http://localhost:8000/api/admin/people?include_removed=true"
-curl -b cookies.txt -X POST http://localhost:8000/api/admin/people/<id>/restore
+just dev-api
 ```
+
+Leave it running and open a second shell for everything below. It serves on
+`http://localhost:8000`, against `backend/data/evertold.db`.
+
+Two things about that database, both of which bite before any route does:
+
+- **A brand-new one has no tables.** `just dev-api` does not migrate. If Step 2 answers
+  `500 Internal Server Error` and the API log says `no such table: person`, run `just migrate`
+  and retry.
+- **It is your real local dev data.** The smoke removes and restores a person. Removal is a soft
+  delete and Step 8 puts them back, so that part is safe — but Steps 4–5 create a throwaway
+  Journaler and Viewer that will sit in your people list afterwards. To leave the dev database
+  untouched, run the whole smoke against a scratch one instead:
+
+  ```
+  cd backend
+  EVERTOLD_DATA_DIR=/tmp/evertold-smoke uv run alembic upgrade head
+  EVERTOLD_DATA_DIR=/tmp/evertold-smoke EVERTOLD_PUBLIC_BASE_URL=http://localhost:5173 \
+    uv run uvicorn evertold.main:app --port 8000
+  ```
+
+### Step 2 — Sign in as the Steward and keep the cookie
+
+This is the step the `curl -b cookies.txt` lines assume has already happened. `-c cookies.txt`
+**writes** the jar; `-b cookies.txt` **reads** it. The session lives in an `HttpOnly` cookie named
+`evertold_session`, so this is the only way to get one onto the command line.
+
+First ask the instance which case you are in:
+
+```
+curl -s http://localhost:8000/api/auth/status
+```
+
+**`{"setup_complete":false,...}`** — empty database, so create the first Steward. The name and
+password are yours to pick; they are only ever used by this smoke:
+
+```
+curl -s -c cookies.txt -X POST http://localhost:8000/api/auth/bootstrap \
+  -H "Content-Type: application/json" \
+  -d '{"display_name":"Sam","password":"correct-horse-battery"}'
+```
+
+**`{"setup_complete":true,...}`** — a Steward already exists, so log in instead;
+`POST /api/auth/bootstrap` is permanently `409` once one does. On a database seeded by
+`just demo` the credentials are `Demo Steward` / `demo-password` (`.demo/personas.json`):
+
+```
+curl -s -c cookies.txt -X POST http://localhost:8000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"display_name":"Demo Steward","password":"demo-password"}'
+```
+
+Either way you get the Steward's `PersonOut` back. Confirm the jar works before going further —
+if this line prints your name, every `-b cookies.txt` below will work:
+
+```
+curl -s -b cookies.txt http://localhost:8000/api/auth/me
+```
+
+> **Two ways this still says `not signed in`.** (1) The jar was never written — `-c` missing from
+> the sign-in call, or you signed in from a different working directory. (2) You signed in against
+> `localhost` and then called `127.0.0.1`, or the reverse: cookies are keyed by host, so the jar
+> holds a `localhost` cookie that curl correctly refuses to send to `127.0.0.1`. Pick one spelling
+> and use it throughout. The `Secure` flag on the cookie is *not* the problem — curl treats
+> `localhost` and `127.0.0.1` as secure contexts and replays it over plain http.
+
+### Step 3 — Learn the ids
+
+`<id>` in every route below is a **`person.id`** — the `id` field of an `AdminPersonOut`, a uuid7
+like `01a01f46-95d8-74ef-862f-826755e19ea8`. Never a journal id, a grant id, or a display name.
+
+```
+curl -s -b cookies.txt http://localhost:8000/api/admin/people
+```
+
+That returns one object per person; read `id` next to the `display_name` you mean. If the JSON is
+too dense to scan (`jq` is not installed on this machine), pipe it through Python:
+
+```
+curl -s -b cookies.txt http://localhost:8000/api/admin/people \
+  | python -c "import sys,json;[print(p['id'],p['display_name'],p['roles']) for p in json.load(sys.stdin)]"
+```
+
+Your own Steward id also comes from `GET /api/auth/me` — worth writing down, because Step 7 needs
+it.
+
+### Step 4 — Make a Journaler to remove
+
+Skip Steps 4–5 if you would rather use people who already exist; just take their ids from Step 3.
+Note the two ids in the response: `person.id` (call it `ROSE`) and `person.journals[0].journal_id`
+(call it `JOURNAL`).
+
+```
+curl -s -b cookies.txt -X POST http://localhost:8000/api/admin/people/journaler \
+  -H "Content-Type: application/json" \
+  -d '{"display_name":"Grandma Rose"}'
+```
+
+### Step 5 — Give her a reader, so the impact numbers are not all zero
+
+Substitute the `JOURNAL` id from Step 4:
+
+```
+curl -s -b cookies.txt -X POST http://localhost:8000/api/admin/people/viewer \
+  -H "Content-Type: application/json" \
+  -d '{"display_name":"Kate","journal_id":"<JOURNAL>"}'
+```
+
+### Step 6 — Read the impact (changes nothing)
+
+```
+curl -s -b cookies.txt http://localhost:8000/api/admin/people/<ROSE>/removal-impact
+```
+
+Expect `writes_journal_id` set to `JOURNAL`, `reader_count` 1 (Kate), `entry_count` 0 unless she
+has written, and `blocked` null:
+
+```json
+{"person_id":"<ROSE>","display_name":"Grandma Rose","writes_journal_id":"<JOURNAL>",
+ "writes_journal_title":"Grandma Rose's journal","entry_count":0,"reader_count":1,
+ "reads_count":0,"device_count":0,"blocked":null}
+```
+
+Re-run it against **your own** Steward id from Step 3 and `blocked` becomes `"self"` — the field
+Phase 4's UI reads to disable the control and explain why, rather than offering a button whose
+only outcome is a 409.
+
+### Step 7 — Remove her, and check the three consequences
+
+```
+curl -s -b cookies.txt -X DELETE http://localhost:8000/api/admin/people/<ROSE>
+```
+
+200 with her full `AdminPersonOut`, not 204. In that body: `removed_at` is now a timestamp, and
+her `journals[0].retired` has flipped to `true` — the journal retired with her and has left every
+Viewer's switcher. Her `roles` and `journals` still describe everything she held; removal deleted
+nothing.
+
+She is now absent from the default list and present only when asked for by name:
+
+```
+curl -s -b cookies.txt http://localhost:8000/api/admin/people
+curl -s -b cookies.txt "http://localhost:8000/api/admin/people?include_removed=true"
+```
+
+Quote that second URL — an unquoted `?` or `&` is a shell metacharacter. In the
+`include_removed=true` output, note that **Kate**'s row also shows `retired: true` on the journal
+she reads, while her own `removed_at` stays `null`: she was not removed, the journal she reads was
+retired.
+
+The two refusals, both 409 carrying the copy the Steward's screen shows:
+
+```
+curl -s -b cookies.txt -X DELETE http://localhost:8000/api/admin/people/<YOUR-OWN-STEWARD-ID>
+# {"detail":"You can't remove yourself."}
+```
+
+`LastStewardError` ("There has to be at least one helper.") needs a second Steward to ask on
+behalf of the last one, which the command line cannot set up cheaply — it is covered by
+`test_delete_last_steward_is_409` instead.
+
+An unknown id is a 404 on every one of these routes:
+
+```
+curl -s -b cookies.txt http://localhost:8000/api/admin/people/00000000-0000-0000-0000-000000000000/removal-impact
+# {"detail":"We couldn't find that person."}
+```
+
+### Step 8 — Put her back
+
+```
+curl -s -b cookies.txt -X POST http://localhost:8000/api/admin/people/<ROSE>/restore
+```
+
+200, `removed_at` back to `null`, and `journals[0].retired` back to `false` — on Kate's row too.
+Her grants and group memberships return exactly as they were, because none of them were ever
+deleted. Running it a second time, or on somebody who was never removed, is a quiet 200.
+
+Her devices stay signed out and a restored journal comes back with its cadence still `off`; both
+are deliberate (`people/service.py::restore_person`).
