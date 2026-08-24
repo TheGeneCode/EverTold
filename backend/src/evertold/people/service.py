@@ -293,12 +293,19 @@ def give_journal(session: Session, *, person_id: str, journal_title: str | None 
         display_name=person.display_name,
         journal_title=journal_title,
     )
-    if person.is_steward and person.default_surface is None:
-        # Without this, `landingRouteFor`'s Steward-first cascade (session.ts) sends them
-        # straight back to /admin the moment they claim this journal's link — greeted as a
-        # writer (api/auth.py::claim's role fix) but landed as an administrator, the same
-        # mismatch this phase exists to remove. Only when nothing was already chosen: a
-        # Steward who picked a surface before writing anywhere keeps that choice.
+    if person.default_surface is None:
+        # Landing surface, chosen once at promotion so the family can *see* it in the admin
+        # picker rather than inheriting an invisible cascade.
+        #
+        # For a Steward it is load-bearing: without it `landingRouteFor`'s Steward-first
+        # cascade (frontend/src/lib/session.ts) sends them straight back to /admin the moment
+        # they claim this journal's link — greeted as a writer, landed as an administrator.
+        # For everybody else the cascade already answers "/home", so this changes no
+        # destination; it changes the surface picker from "Work it out for them" to "Their own
+        # journal", which is a choice a family can then change.
+        #
+        # Only when nothing was already chosen: somebody who picked a surface before writing
+        # anywhere keeps that choice.
         person.default_surface = "journal"
     session.commit()
     logger.info("Gave person %s a journal of their own: %s", person_id, journal.id)
@@ -703,6 +710,28 @@ def set_default_surface(session: Session, *, person_id: str, surface: str | None
     session.commit()
     logger.info("Person %s now opens %s first", person_id, surface or "whatever fits")
     return person
+
+
+def has_live_device(session: Session, person_id: str) -> bool:
+    """Whether this person can already open Evertold on a device of their own.
+
+    "Live" is `revoked_at IS NULL` and nothing else — deliberately **not** also
+    `sessions.py::is_expired`. An elder's session window is long and `last_seen_at` moves on
+    every request, so a session that has merely gone quiet is still the phone in their hand;
+    counting it as gone would hand the Steward a one-time link nobody needs.
+    `removal_impact`'s `device_count` counts exactly this way, and the two must not drift.
+    """
+    return (
+        session.execute(
+            sa.select(DeviceSession.id)
+            .where(
+                DeviceSession.person_id == person_id,
+                DeviceSession.revoked_at.is_(None),
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
 
 
 def list_devices(session: Session, person_id: str) -> Sequence[DeviceSession]:

@@ -204,8 +204,18 @@ export const strings = {
 		grantRevokeExplain:
 			"They'll stop seeing this journal straight away. Nothing anyone wrote is deleted, and you can give it back later.",
 		giveJournalHeading: 'A journal of their own',
-		giveJournalExplain: (name: string) =>
+		giveJournalExplainSteward: (name: string) =>
 			`${name} looks after everyone else here. They can also keep a journal of their own.`,
+		giveJournalExplainReader: (name: string) =>
+			`${name} reads other people's journals here. They can start one of their own too.`,
+		giveJournalExplainNobody: (name: string) =>
+			`${name} isn't reading or writing anything here yet. Give them a journal to start one.`,
+		giveJournalHasDevice: (name: string) =>
+			`${name} already opens Evertold on a device of their own, so there's nothing for you to send. Their journal will be waiting the next time they open it.`,
+		giveJournalNeedsDevice: (name: string) =>
+			`${name} hasn't opened Evertold on a device yet, so this comes with a link to get them started.`,
+		giveJournalDone: (name: string) =>
+			`Done — ${name} has a journal of their own. It'll be there the next time they open Evertold.`,
 		giveJournal: 'Give them a journal',
 		giveJournalWorking: 'Setting it up…',
 		giveJournalHas: (name: string) => `${name} already has a journal.`,

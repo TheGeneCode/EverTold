@@ -63,6 +63,12 @@ export interface NewPerson {
 	link: IssuedLink;
 }
 
+/** Mirrors `GivenJournalOut`. Its `link` is null when the person is already signed in somewhere. */
+export interface GivenJournal {
+	person: AdminPerson;
+	link: IssuedLink | null;
+}
+
 /** Mirrors `DeviceOut`. */
 export interface AdminDevice {
 	id: string;
@@ -147,13 +153,14 @@ export function listPersonGrants(personId: string, fetchFn?: typeof fetch): Prom
 }
 
 /**
- * Give somebody who already exists a journal of their own — the Steward who also writes.
+ * Give somebody who already exists a journal of their own — the Steward who also writes, or a
+ * Viewer starting one after years of reading.
  *
- * Returns the same `NewPerson` shape the two create flows return, one-time link included, so
- * the caller can hand it to `holdIssued` exactly as `routes/admin/+page.svelte` does.
+ * `link` is null when the person already has a live device session: there is nothing to send,
+ * and the journal reaches them through the app they already hold.
  */
-export function giveJournal(personId: string, journalTitle?: string): Promise<NewPerson> {
-	return request<NewPerson>(`/admin/people/${personId}/journal`, {
+export function giveJournal(personId: string, journalTitle?: string): Promise<GivenJournal> {
+	return request<GivenJournal>(`/admin/people/${personId}/journal`, {
 		method: 'POST',
 		body: journalTitle ? { journal_title: journalTitle } : {}
 	});

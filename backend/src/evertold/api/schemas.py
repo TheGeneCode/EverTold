@@ -269,6 +269,22 @@ class NewPersonOut(BaseModel):
     link: IssuedLinkOut
 
 
+class GivenJournalOut(BaseModel):
+    """The promotion response: a person who now writes, and a link only if one is needed.
+
+    Deliberately *not* `NewPersonOut` with a nullable `link`. The two create flows always mint
+    a link and `routes/admin/+page.svelte::created` hands it straight to
+    `holdIssued(personId, link)`, which has no null branch — loosening the shared shape would
+    push an impossible check into two screens. Promotion is the only caller that can honestly
+    answer "nobody needs one".
+    """
+
+    person: AdminPersonOut
+    #: `None` when the person already has a live device session: they are signed in somewhere
+    #: already, and their new journal will simply be there the next time they open the app.
+    link: IssuedLinkOut | None = None
+
+
 class LinkOut(BaseModel):
     id: str
     purpose: LinkPurpose

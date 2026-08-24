@@ -34,6 +34,7 @@ from evertold.api.schemas import (
     FanoutComposeIn,
     FanoutComposeOut,
     GiveJournalIn,
+    GivenJournalOut,
     GrantCreateIn,
     IssuedLinkOut,
     JournalOut,
@@ -286,22 +287,35 @@ def create_viewer(payload: NewViewerIn, current: StewardDep, db: DbDep) -> NewPe
 @router.post("/people/{person_id}/journal", status_code=status.HTTP_201_CREATED)
 def give_person_journal(
     person_id: str, payload: GiveJournalIn, current: StewardDep, db: DbDep
-) -> NewPersonOut:
+) -> GivenJournalOut:
     """Give somebody who already exists a journal of their own.
 
     `POST /people/journaler` always makes a **new** `Person`, so there was no way to create a
-    journal *for* the Steward — `FUTURE-IDEAS.md` item 1's first scenario, and the reason a
-    Steward who wanted to write had to be invented twice as two people.
+    journal *for* somebody already here — a Steward who also writes, or the Viewer of
+    `FUTURE-IDEAS.md` item 1 who starts a journal after years of reading one.
 
-    Issues a fresh **claim** link along with it, like `create_journaler` does: a journal
-    nobody has a link to is a journal nobody can open, and re-issuing later is the same
-    action anyway.
+    A claim link comes with it **only when nobody is signed in as this person anywhere**. For
+    somebody who already has Evertold on their phone the link is a live credential with no job:
+    their journal reaches them through the app they already hold, and sending the link instead
+    mints a second device session on the same phone (see `api/auth.py::claim`).
     """
     person = service.get_person(db, person_id)
     service.give_journal(db, person_id=person.id, journal_title=payload.journal_title)
-    issued = issue_link(db, person=person, purpose=LinkPurpose.claim, created_by=current.person)
-    logger.info("Steward %s gave person %s a journal", current.person.id, person_id)
-    return NewPersonOut(person=_admin_person_out(db, person), link=_issued_link_out(issued))
+    issued = (
+        None
+        if service.has_live_device(db, person.id)
+        else issue_link(db, person=person, purpose=LinkPurpose.claim, created_by=current.person)
+    )
+    logger.info(
+        "Steward %s gave person %s a journal (link issued: %s)",
+        current.person.id,
+        person_id,
+        issued is not None,
+    )
+    return GivenJournalOut(
+        person=_admin_person_out(db, person),
+        link=_issued_link_out(issued) if issued is not None else None,
+    )
 
 
 @router.get("/people/{person_id}/removal-impact")

@@ -3,16 +3,18 @@ their own — the Steward who also writes.
 """
 
 import threading
+from datetime import timedelta
 
 import pytest
 import sqlalchemy as sa
-from factories import login_as, make_journal, make_person, steward_client
+from factories import login_as, make_grant, make_journal, make_link, make_person, steward_client
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from evertold import db as db_module
-from evertold.models import Audience, Journal
+from evertold.models import Audience, DeviceSession, Journal, LinkToken
+from evertold.models.base import utcnow
 from evertold.people import service as people_service
 
 _PEOPLE = "/api/admin/people"
@@ -40,13 +42,116 @@ def test_give_journal_creates_journal_and_starter_audience(
     assert journal.default_audience_id == audience.id
 
 
-def test_give_journal_issues_a_claim_link(client: TestClient, app_db: Session) -> None:
+def test_give_journal_issues_a_claim_link_when_nobody_is_signed_in(
+    client: TestClient, app_db: Session
+) -> None:
+    """Somebody who has never opened Evertold needs a way in, so the promotion mints one."""
+    steward_client(client)
+    grandma = make_person(app_db, name="Grandma")
+
+    body = _give_journal(client, grandma.id).json()
+
+    assert body["link"]["purpose"] == "claim"
+    assert body["link"]["url"]
+
+
+def test_give_journal_issues_no_link_for_somebody_already_signed_in(
+    client: TestClient, app_db: Session
+) -> None:
+    """The signed-in Steward promoting themself is the clearest case: they are holding the
+    device this link would sign in."""
     steward = steward_client(client)
 
     body = _give_journal(client, steward["id"]).json()
 
+    assert body["link"] is None
+
+
+def test_give_journal_issues_a_link_when_every_device_is_revoked(
+    client: TestClient, app_db: Session
+) -> None:
+    """`has_live_device` is `revoked_at IS NULL` and nothing else. A revoked session is not a
+    way in — the phone it signed in has been cut off — so the promotion must still mint a link,
+    or this person is handed a journal they have no means of reaching."""
+    steward_client(client)
+    grandma = make_person(app_db, name="Grandma")
+    app_db.add(
+        DeviceSession(
+            person_id=grandma.id,
+            token_hash="revoked-device-hash",
+            label="old phone",
+            revoked_at=utcnow(),
+        )
+    )
+    app_db.commit()
+
+    body = _give_journal(client, grandma.id).json()
+
+    assert body["link"] is not None
     assert body["link"]["purpose"] == "claim"
-    assert body["link"]["url"]
+
+
+def test_give_journal_issues_no_link_when_a_live_device_sits_among_revoked_ones(
+    client: TestClient, app_db: Session
+) -> None:
+    """`has_live_device` is `EXISTS`-shaped, not `ALL`-shaped: one live row anywhere in the
+    person's device history is enough. Two revoked "old phones" plus one live device must still
+    read as reachable, so no link is minted."""
+    steward_client(client)
+    grandma = make_person(app_db, name="Grandma")
+    app_db.add_all(
+        [
+            DeviceSession(
+                person_id=grandma.id,
+                token_hash="revoked-1",
+                label="old phone",
+                revoked_at=utcnow(),
+            ),
+            DeviceSession(
+                person_id=grandma.id,
+                token_hash="revoked-2",
+                label="older phone",
+                revoked_at=utcnow(),
+            ),
+            DeviceSession(
+                person_id=grandma.id,
+                token_hash="live",
+                label="current phone",
+                revoked_at=None,
+            ),
+        ]
+    )
+    app_db.commit()
+
+    body = _give_journal(client, grandma.id).json()
+
+    assert body["link"] is None
+
+
+def test_give_journal_issues_no_link_for_a_device_thats_merely_gone_quiet(
+    client: TestClient, app_db: Session
+) -> None:
+    """The boundary the docstring calls out by name: `has_live_device` checks `revoked_at`
+    only, deliberately not `sessions.py::is_expired`. A device whose `last_seen_at` is a year
+    stale — well past any session window, `is_expired` would say gone — but never revoked must
+    still count as live, or a Steward gets handed a needless one-time link for a person who can
+    already open the app on the device sitting in their hand."""
+    steward_client(client)
+    grandma = make_person(app_db, name="Grandma")
+    app_db.add(
+        DeviceSession(
+            person_id=grandma.id,
+            token_hash="stale-not-revoked",
+            label="quiet phone",
+            last_seen_at=utcnow() - timedelta(days=400),
+            revoked_at=None,
+        )
+    )
+    app_db.commit()
+
+    body = _give_journal(client, grandma.id).json()
+
+    assert body["link"] is None
 
 
 def test_give_journal_titles_it_after_them(client: TestClient, app_db: Session) -> None:
@@ -215,7 +320,8 @@ def test_give_journal_accepts_a_unicode_title(client: TestClient, app_db: Sessio
     response = _give_journal(client, steward["id"], journal_title=title)
 
     assert response.status_code == 201
-    assert response.json()["link"]["url"]
+    # No link assertion here: this Steward is signed in, so `link` is now null by design.
+    # Link issuance has its own two tests above; this one is about the title surviving intact.
     journal = app_db.execute(
         select(Journal).where(Journal.journaler_person_id == steward["id"])
     ).scalar_one()
@@ -241,18 +347,92 @@ def test_give_journal_empty_string_person_id_does_not_crash(
 # --- default_surface guard scope ----------------------------------------------------------
 
 
-def test_give_journal_does_not_set_default_surface_for_a_non_steward(
+def test_give_journal_sets_a_promoted_readers_landing_surface_to_their_journal(
     client: TestClient, app_db: Session
 ) -> None:
-    """The `default_surface = "journal"` side effect is guarded by `person.is_steward` —
-    confirms a plain (non-Steward) person given a journal is left with `default_surface`
-    untouched, the way a future Viewer-promoted-to-Journaler (phase 4) should be."""
+    """The `is_steward` guard on `give_journal`'s `default_surface` side effect is gone. The
+    destination is unchanged — `landingRouteFor`'s cascade already answers "/home" for anyone
+    with a journal — but the admin surface picker now reads "Their own journal" rather than
+    "Work it out for them", so the family can see the choice and change it."""
     steward_client(client)
+    grandpa = make_person(app_db, name="Grandpa")
+    journal = make_journal(app_db, grandpa)
     grandma = make_person(app_db, name="Grandma")
+    make_grant(app_db, journal, grandma)
 
     body = _give_journal(client, grandma.id).json()
 
-    assert body["person"]["default_surface"] is None
+    assert body["person"]["default_surface"] == "journal"
+
+
+def test_give_journal_keeps_an_existing_surface_choice_on_promotion(
+    client: TestClient, app_db: Session
+) -> None:
+    """The other half of the guard stays: `default_surface is None`. Somebody who was already
+    given a landing surface — here a reader pinned to the family feed — keeps it when they are
+    promoted. Widening the guard must not start overwriting choices a family already made."""
+    steward_client(client)
+    grandpa = make_person(app_db, name="Grandpa")
+    journal = make_journal(app_db, grandpa)
+    grandma = make_person(app_db, name="Grandma")
+    make_grant(app_db, journal, grandma)
+    grandma.default_surface = "feed"
+    app_db.commit()
+
+    body = _give_journal(client, grandma.id).json()
+
+    assert body["person"]["default_surface"] == "feed"
+
+
+def test_promoted_reader_holds_both_roles(client: TestClient, app_db: Session) -> None:
+    """The Viewer of `FUTURE-IDEAS.md` item 1, starting a journal after years of reading one.
+    Promotion adds a role rather than replacing one: they still read Grandpa's journal, and now
+    write their own."""
+    steward_client(client)
+    grandpa = make_person(app_db, name="Grandpa")
+    journal = make_journal(app_db, grandpa)
+    grandma = make_person(app_db, name="Grandma")
+    make_grant(app_db, journal, grandma)
+
+    body = _give_journal(client, grandma.id).json()
+
+    assert body["person"]["roles"] == ["journaler", "viewer"]
+    journals = body["person"]["journals"]
+    # Order is not asserted: `journals` comes back in whatever order the query produces (here
+    # the older grant first, then the journal just created), and nothing downstream depends on
+    # it — `readJournals`/`writtenJournalId` both filter by `relation`.
+    assert sorted(entry["relation"] for entry in journals) == ["reads", "writes"]
+    writes = next(entry for entry in journals if entry["relation"] == "writes")
+    assert writes["journaler_display_name"] == "Grandma"
+
+
+# --- the outstanding link a failed promotion must not burn -----------------------------------
+
+
+def test_give_journal_does_not_burn_the_link_when_promotion_fails(
+    client: TestClient, app_db: Session
+) -> None:
+    """`give_journal` runs *before* `issue_link`, so a refusal never reaches the minting step —
+    and `issue_link` burns (`used_at`) every outstanding unused link of the same purpose on its
+    way in. Were the order reversed, a Steward who tapped "Give them a journal" by mistake would
+    silently invalidate the claim link they had already sent this person."""
+    steward_client(client)
+    grandma = make_person(app_db, name="Grandma")
+    make_journal(app_db, grandma)
+    outstanding, _raw = make_link(app_db, grandma)
+    # Read the id out before the request: after `expire_all` a deleted row would raise on
+    # attribute access rather than failing the assertion below cleanly.
+    outstanding_id = outstanding.id
+
+    response = _give_journal(client, grandma.id)
+
+    assert response.status_code == 409
+    app_db.expire_all()
+    links = (
+        app_db.execute(select(LinkToken).where(LinkToken.person_id == grandma.id)).scalars().all()
+    )
+    assert [link.id for link in links] == [outstanding_id]
+    assert links[0].used_at is None
 
 
 # --- race condition ------------------------------------------------------------------------

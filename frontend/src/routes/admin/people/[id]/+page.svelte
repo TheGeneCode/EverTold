@@ -34,6 +34,7 @@
 	import { patchPersonContact, sendLinkByEmail } from '$lib/api/adminEmail';
 	import { takeIssued } from '$lib/admin/issued.svelte';
 	import { grantableJournals } from '$lib/admin/grants';
+	import { promotionDelivery, promotionExplain } from '$lib/admin/promotion';
 	import {
 		exportFirstJournalId,
 		isRemoved,
@@ -62,6 +63,8 @@
 	let qr = $state<string | null>(null);
 	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
 	let makingJournal = $state(false);
+	/** Set when a promotion produced no link, so the screen confirms instead of going silent. */
+	let promotedName = $state<string | null>(null);
 	let working = $state(false);
 	let revoking = $state('');
 	let impact = $state<RemovalImpact | null>(null);
@@ -217,6 +220,9 @@
 		try {
 			const result = await giveJournal(personId);
 			person = result.person;
+			// `showIssued(null)` clears any stale link and its QR, which is exactly right here:
+			// the person is signed in already and there is nothing to show.
+			promotedName = result.link === null ? result.person.display_name : null;
 			showIssued(result.link);
 			await refresh();
 		} catch (caught) {
@@ -362,10 +368,24 @@
 		</p>
 	{/if}
 
+	{#if promotedName}
+		<p
+			class="rounded-xl border-2 border-neutral-800 bg-neutral-100 p-4 text-lg"
+			data-testid="give-journal-done"
+		>
+			{strings.admin.giveJournalDone(promotedName)}
+		</p>
+	{/if}
+
 	{#if person && !writesAJournal}
 		<section class="flex flex-col gap-4">
 			<h2 class="text-xl font-semibold">{strings.admin.giveJournalHeading}</h2>
-			<p class="text-neutral-700">{strings.admin.giveJournalExplain(person.display_name)}</p>
+			<p class="text-neutral-700" data-testid="give-journal-explain">
+				{promotionExplain(person)}
+			</p>
+			<p class="text-neutral-700" data-testid="give-journal-delivery">
+				{promotionDelivery(person, devices)}
+			</p>
 			<button
 				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 text-lg disabled:opacity-60"
 				onclick={makeJournal}
