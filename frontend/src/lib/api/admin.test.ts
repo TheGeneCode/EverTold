@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	createJournaler,
 	createViewer,
+	fetchRemovalImpact,
 	grantJournal,
 	issueLink,
 	listAudiences,
@@ -10,6 +11,8 @@ import {
 	listPeople,
 	listPersonGrants,
 	qrUrl,
+	removePerson,
+	restorePerson,
 	revokeDevice,
 	revokeJournal
 } from '$lib/api/admin';
@@ -41,7 +44,7 @@ describe('api/admin — each wrapper hits the right path, method, and body', () 
 	it('listPeople GETs /admin/people with no body', async () => {
 		const spy = vi.fn(async () => new Response('[]', { status: 200 }));
 
-		await listPeople(spy as unknown as typeof fetch);
+		await listPeople(false, spy as unknown as typeof fetch);
 
 		expect(spy).toHaveBeenCalledWith(
 			'/api/admin/people',
@@ -52,7 +55,18 @@ describe('api/admin — each wrapper hits the right path, method, and body', () 
 	it('listPeople resolves an empty array unchanged', async () => {
 		const spy = vi.fn(async () => new Response('[]', { status: 200 }));
 
-		await expect(listPeople(spy as unknown as typeof fetch)).resolves.toEqual([]);
+		await expect(listPeople(false, spy as unknown as typeof fetch)).resolves.toEqual([]);
+	});
+
+	it('listPeople(true) GETs /admin/people?include_removed=true', async () => {
+		const spy = vi.fn(async () => new Response('[]', { status: 200 }));
+
+		await listPeople(true, spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/people?include_removed=true',
+			expect.objectContaining({ method: 'GET' })
+		);
 	});
 
 	it('createJournaler POSTs /admin/people/journaler with the given display_name', async () => {
@@ -182,6 +196,37 @@ describe('api/admin — each wrapper hits the right path, method, and body', () 
 		expect(spy).toHaveBeenCalledWith(
 			'/api/admin/people/p1/grants/journal-9',
 			expect.objectContaining({ method: 'DELETE', body: undefined })
+		);
+	});
+
+	it('fetchRemovalImpact GETs /admin/people/{id}/removal-impact with no body', async () => {
+		const spy = vi.fn(async () => new Response('{}', { status: 200 }));
+
+		await fetchRemovalImpact('p1', spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/people/p1/removal-impact',
+			expect.objectContaining({ method: 'GET', body: undefined })
+		);
+	});
+
+	it('removePerson DELETEs /admin/people/{id} with no body and resolves the returned person', async () => {
+		const spy = stubFetch(200, { id: 'p1', removed_at: '2026-08-20T00:00:00Z' });
+
+		await expect(removePerson('p1')).resolves.toMatchObject({ removed_at: '2026-08-20T00:00:00Z' });
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/people/p1',
+			expect.objectContaining({ method: 'DELETE', body: undefined })
+		);
+	});
+
+	it('restorePerson POSTs /admin/people/{id}/restore with no body and resolves the returned person', async () => {
+		const spy = stubFetch(200, { id: 'p1', removed_at: null });
+
+		await expect(restorePerson('p1')).resolves.toMatchObject({ removed_at: null });
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/people/p1/restore',
+			expect.objectContaining({ method: 'POST', body: undefined })
 		);
 	});
 

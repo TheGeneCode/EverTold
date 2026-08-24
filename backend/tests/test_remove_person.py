@@ -504,16 +504,12 @@ def test_removed_steward_who_writes_fails_all_three_auth_chokepoints(
 
     assert client.get(_ME).status_code == 200  # sanity: session live before removal
 
-    people_service.remove_person(
-        app_db, person_id=steward["id"], actor_person_id=second_steward.id
-    )
+    people_service.remove_person(app_db, person_id=steward["id"], actor_person_id=second_steward.id)
 
     # 1. The cookie session already on `client`.
     assert client.get(_ME).status_code == 401
     # 2. A fresh password login.
-    login_response = client.post(
-        _LOGIN, json={"display_name": "Sam", "password": STEWARD_PASSWORD}
-    )
+    login_response = client.post(_LOGIN, json={"display_name": "Sam", "password": STEWARD_PASSWORD})
     assert login_response.status_code == 401
     # 3. The claim link — burned by `remove_person` itself, so this also confirms that
     #    belt-and-braces step ran; `test_removed_person_cannot_claim_a_link` isolates the

@@ -135,6 +135,8 @@ Then a manual pass on a seeded local instance (`just seed` / `just dev`):
 5. Add a Journaler, write two entries as them, then open their admin page: the remove section
    names the entry count, links to that journal's export page, and says the journal will stop.
    Remove them → a Viewer of that journal sees it gone from their switcher and feed;
-   `GET /api/admin/journals/{id}/export` still returns a complete archive.
+   `GET /api/journals/{id}/export` still returns a complete archive. (Export is deliberately
+   *not* under `/admin` — `api/export.py` mounts one unprefixed route that a Journaler,
+   Steward and Viewer all call, differing only in what `visible_entry_filter` lets in.)
 6. Try to remove the only Steward → 409 with "There has to be at least one helper."; try to
    remove yourself → 409 with the self-removal copy.

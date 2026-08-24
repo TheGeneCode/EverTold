@@ -339,7 +339,7 @@ produces these results.
 | `test_cadence_tick_skips_a_retired_journal` | journal with `cadence = Cadence.weekly` whose writer is then removed, plus a live journal also due | `run_cadence_tick` offers a prompt on the live journal only; the retired journal has no offered prompt |
 | `test_digest_tick_skips_a_removed_recipient` | removed person with an email, `notify_digest=True`, a grant and a shared entry in the window | no `EmailJob` of kind digest exists for them after the tick |
 | `test_match_people_skips_a_removed_local_person` | archive naming "Ruth"; a local removed "Ruth" and no live one | the candidate for that archive row is classified as new, not matched to the removed Ruth |
-| `test_export_still_works_on_a_retired_journal` (route, uses `client`) | journaler with 2 entries, removed by a second steward; the steward `GET /api/admin/journals/{id}/export` | 200, and the zip's `entries.json` contains both entries — the export invariant survives retirement |
+| `test_export_still_works_on_a_retired_journal` (route, uses `client`) | journaler with 2 entries, removed by a second steward; the steward `GET /api/journals/{id}/export` | 200, and the zip's `entries.json` contains both entries — the export invariant survives retirement |
 | `test_retired_journal_entry_still_reads_for_a_viewer` (route, uses `client`) | viewer granted on a journal whose writer is removed | `GET /api/entries/{entry_id}` is 200 — retirement is a listing state, not an access gate; this test is the pin on that decision |
 | `test_visibility_property` (existing, `tests/test_visibility_property.py`) | no change | must still pass — proof `visible_entry_filter` was not touched |
 

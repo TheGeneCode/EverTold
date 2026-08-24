@@ -198,9 +198,7 @@ def list_for(
         *_answered_views(session, person_id, unread_only=unread_only),
         *_asked_views(session, person_id, unread_only=unread_only),
     ]
-    views.sort(
-        key=lambda view: (view.notification.created_at, view.notification.id), reverse=True
-    )
+    views.sort(key=lambda view: (view.notification.created_at, view.notification.id), reverse=True)
     return views
 
 
@@ -240,9 +238,7 @@ def _answered_views(
     ]
 
 
-def _asked_views(
-    session: Session, person_id: str, *, unread_only: bool
-) -> list[NotificationView]:
+def _asked_views(session: Session, person_id: str, *, unread_only: bool) -> list[NotificationView]:
     """Questions still waiting for this person, whose journal it still is.
 
     The `journaler_person_id == person_id` leg is the permission check: it is what makes the

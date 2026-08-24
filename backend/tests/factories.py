@@ -207,9 +207,7 @@ def make_life_fact(
     return fact
 
 
-def make_reaction(
-    session: Session, entry: Entry, person: Person, *, emoji: str = "❤️"
-) -> Reaction:
+def make_reaction(session: Session, entry: Entry, person: Person, *, emoji: str = "❤️") -> Reaction:
     """One live reaction. `emoji` defaults to the curated heart so `.label` is never None."""
     reaction = Reaction(entry_id=entry.id, person_id=person.id, emoji=emoji)
     session.add(reaction)

@@ -225,8 +225,7 @@ def test_revoke_keeps_membership_of_other_journals(client: TestClient, app_db: S
     assert {g["journal_id"] for g in response.json()} == {journal_b_id}
     assert app_db.get(Grant, {"journal_id": journal_b_id, "person_id": viewer.id}) is not None
     assert (
-        app_db.get(AudienceMember, {"audience_id": family_b_id, "person_id": viewer.id})
-        is not None
+        app_db.get(AudienceMember, {"audience_id": family_b_id, "person_id": viewer.id}) is not None
     )
 
 
@@ -234,14 +233,10 @@ def test_revoke_keeps_entry_shares(client: TestClient, app_db: Session) -> None:
     steward_client(client)
     grandma = _create_journaler(client, "Grandma")
     journal = app_db.get(Journal, grandma["person"]["journal_id"])
-    entry = make_entry(
-        app_db, journal, status=EntryStatus.published, visibility=Visibility.custom
-    )
+    entry = make_entry(app_db, journal, status=EntryStatus.published, visibility=Visibility.custom)
     viewer = make_person(app_db, name="V")
     share = share_entry(app_db, entry, person=viewer)
-    assert (
-        client.post(_grants_url(viewer.id), json={"journal_id": journal.id}).status_code == 201
-    )
+    assert client.post(_grants_url(viewer.id), json={"journal_id": journal.id}).status_code == 201
 
     response = client.delete(f"{_grants_url(viewer.id)}/{journal.id}")
 
@@ -273,9 +268,7 @@ def test_revoke_ends_reads(client: TestClient, app_db: Session) -> None:
         app_db, journal, status=EntryStatus.published, visibility=Visibility.standing
     )
     viewer = make_person(app_db, name="V")
-    assert (
-        client.post(_grants_url(viewer.id), json={"journal_id": journal.id}).status_code == 201
-    )
+    assert client.post(_grants_url(viewer.id), json={"journal_id": journal.id}).status_code == 201
 
     login_as(client, app_db, viewer)
     assert any(j["id"] == journal.id for j in client.get("/api/journals").json())
@@ -317,8 +310,7 @@ def test_grant_falls_back_to_first_audience_when_no_default_set(
 
     assert response.status_code == 201
     assert (
-        app_db.get(AudienceMember, {"audience_id": audience.id, "person_id": viewer.id})
-        is not None
+        app_db.get(AudienceMember, {"audience_id": audience.id, "person_id": viewer.id}) is not None
     )
 
 
@@ -373,12 +365,9 @@ def test_grant_repeated_with_different_audiences_is_additive_not_replace(
     )
 
     assert response.status_code == 201
+    assert app_db.get(AudienceMember, {"audience_id": close_id, "person_id": viewer.id}) is not None
     assert (
-        app_db.get(AudienceMember, {"audience_id": close_id, "person_id": viewer.id}) is not None
-    )
-    assert (
-        app_db.get(AudienceMember, {"audience_id": family_id, "person_id": viewer.id})
-        is not None
+        app_db.get(AudienceMember, {"audience_id": family_id, "person_id": viewer.id}) is not None
     )
 
 
@@ -423,9 +412,7 @@ def test_grant_list_empty_for_person_with_no_grants(client: TestClient, app_db: 
     assert response.json() == []
 
 
-def test_grant_list_skips_dangling_journal_without_500(
-    client: TestClient, app_db: Session
-) -> None:
+def test_grant_list_skips_dangling_journal_without_500(client: TestClient, app_db: Session) -> None:
     """`_person_grants` deliberately drops (rather than 500s on) a `Grant` whose journal row
     is gone. `Grant.journal_id` is a real FK enforced under `PRAGMA foreign_keys=ON`, so no
     normal write can leave a dangling reference — bypass the constraint for one delete to
@@ -450,6 +437,125 @@ def test_grant_list_skips_dangling_journal_without_500(
 
     assert response.status_code == 200
     assert [g["journal_id"] for g in response.json()] == [journal_b_id]
+
+
+def test_grant_list_excludes_retired_journal(client: TestClient, app_db: Session) -> None:
+    """Removing the journaler retires their journal (`Journal.retired_at`), and the viewer's
+    own journal list already drops retired journals (`journals/service.py::person_journals`).
+    The Steward's grant list for that same viewer must agree, or the admin screen keeps
+    showing access the viewer no longer has."""
+    steward_client(client)
+    a = _create_journaler(client, "Grandma")
+    journal_a_id = a["person"]["journal_id"]
+    journaler_id = a["person"]["id"]
+    viewer = make_person(app_db, name="V")
+    assert client.post(_grants_url(viewer.id), json={"journal_id": journal_a_id}).status_code == 201
+
+    assert client.delete(f"{_PEOPLE}/{journaler_id}").status_code == 200
+
+    response = client.get(_grants_url(viewer.id))
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_grant_list_reappears_after_restore(client: TestClient, app_db: Session) -> None:
+    """`restore_person` clears `journal.retired_at` (`people/service.py::restore_person`).
+    The grant was never touched by removal — only hidden by `_person_grants`'s new filter —
+    so un-retiring the journal must make it visible again with no re-grant needed."""
+    steward_client(client)
+    a = _create_journaler(client, "Grandma")
+    journal_a_id = a["person"]["journal_id"]
+    journaler_id = a["person"]["id"]
+    viewer = make_person(app_db, name="V")
+    assert client.post(_grants_url(viewer.id), json={"journal_id": journal_a_id}).status_code == 201
+    assert client.delete(f"{_PEOPLE}/{journaler_id}").status_code == 200
+    assert client.get(_grants_url(viewer.id)).json() == []
+
+    response = client.post(f"{_PEOPLE}/{journaler_id}/restore")
+
+    assert response.status_code == 200
+    listed = client.get(_grants_url(viewer.id))
+    assert [g["journal_id"] for g in listed.json()] == [journal_a_id]
+    assert app_db.get(Journal, journal_a_id).retired_at is None
+
+
+def test_grant_list_mixed_retired_and_live_shows_only_live(
+    client: TestClient, app_db: Session
+) -> None:
+    """A person granted access to two journals, one later retired via its journaler's
+    removal: the list must drop exactly the retired one and keep the live one, not just
+    prove the all-retired case `test_grant_list_excludes_retired_journal` already covers."""
+    steward_client(client)
+    a = _create_journaler(client, "Grandma")
+    b = _create_journaler(client, "Grandpa")
+    journal_a_id = a["person"]["journal_id"]
+    journaler_a_id = a["person"]["id"]
+    journal_b_id = b["person"]["journal_id"]
+    viewer = make_person(app_db, name="V")
+    assert client.post(_grants_url(viewer.id), json={"journal_id": journal_a_id}).status_code == 201
+    assert client.post(_grants_url(viewer.id), json={"journal_id": journal_b_id}).status_code == 201
+
+    assert client.delete(f"{_PEOPLE}/{journaler_a_id}").status_code == 200
+
+    response = client.get(_grants_url(viewer.id))
+
+    assert response.status_code == 200
+    assert [g["journal_id"] for g in response.json()] == [journal_b_id]
+    # The retired journal's Grant row is untouched by removal — only hidden from the list.
+    assert app_db.get(Grant, {"journal_id": journal_a_id, "person_id": viewer.id}) is not None
+
+
+def test_grant_to_retired_journal_creates_row_but_response_omits_it(
+    client: TestClient, app_db: Session
+) -> None:
+    """`grant_person_journal` builds its response from the same `_person_grants` helper as
+    the list route, but nothing stops the grant itself from being created against an already
+    -retired journal: `people/service.py::get_journal` and `grant_viewer` never check
+    `retired_at`. So a Steward who (re)grants a viewer onto a retired journal gets a 201 whose
+    body silently does not include what was just created — pinning that surprising asymmetry
+    between "the write succeeded" and "the response shows it", now that POST shares the list
+    route's filtered response body."""
+    steward_client(client)
+    a = _create_journaler(client, "Grandma")
+    journal_a_id = a["person"]["journal_id"]
+    journaler_a_id = a["person"]["id"]
+    assert client.delete(f"{_PEOPLE}/{journaler_a_id}").status_code == 200
+    assert app_db.get(Journal, journal_a_id).retired_at is not None
+    viewer = make_person(app_db, name="V")
+
+    response = client.post(_grants_url(viewer.id), json={"journal_id": journal_a_id})
+
+    assert response.status_code == 201
+    assert journal_a_id not in {g["journal_id"] for g in response.json()}
+    assert app_db.get(Grant, {"journal_id": journal_a_id, "person_id": viewer.id}) is not None
+
+
+def test_revoke_on_retired_journal_still_deletes_the_grant(
+    client: TestClient, app_db: Session
+) -> None:
+    """Revoke must keep working on a retired journal's grant even though `_person_grants`
+    already hides it from the list — `revoke_viewer` looks the journal up directly and never
+    checks `retired_at`, so a Steward cleaning up stale grants is not blocked by the same
+    filter that hides them from view."""
+    steward_client(client)
+    a = _create_journaler(client, "Grandma")
+    journal_a_id = a["person"]["journal_id"]
+    journaler_a_id = a["person"]["id"]
+    family_id = client.get(f"/api/admin/journals/{journal_a_id}/audiences").json()[0]["id"]
+    viewer = make_person(app_db, name="V")
+    assert client.post(_grants_url(viewer.id), json={"journal_id": journal_a_id}).status_code == 201
+    assert client.delete(f"{_PEOPLE}/{journaler_a_id}").status_code == 200
+    assert app_db.get(Grant, {"journal_id": journal_a_id, "person_id": viewer.id}) is not None
+
+    response = client.delete(f"{_grants_url(viewer.id)}/{journal_a_id}")
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert app_db.get(Grant, {"journal_id": journal_a_id, "person_id": viewer.id}) is None
+    assert (
+        app_db.get(AudienceMember, {"audience_id": family_id, "person_id": viewer.id}) is None
+    )
 
 
 def test_revoke_unknown_journal_is_404(client: TestClient, app_db: Session) -> None:

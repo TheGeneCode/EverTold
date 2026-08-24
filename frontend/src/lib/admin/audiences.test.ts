@@ -26,6 +26,7 @@ function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 		asked: true,
 		journals: [],
 		default_surface: null,
+		removed_at: null,
 		...overrides
 	};
 }

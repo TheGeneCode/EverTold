@@ -1,3 +1,4 @@
+import { isRemoved } from '$lib/admin/removal';
 import { writtenJournalId } from '$lib/admin/people';
 import type { AdminPerson, PersonGrant } from '$lib/api/admin';
 
@@ -25,6 +26,9 @@ export interface GrantableJournal {
  * * **People with no journal of their own.** `writtenJournalId`, not `role === 'journaler'` —
  *   a Steward who also writes has a `role` of "steward" and their journal was silently
  *   vanishing from every other person's picker.
+ * * **People who are no longer in the family.** A removed person's journal is retired: it has
+ *   left every Viewer's app, so offering it as something to grant would put a reader on a journal
+ *   they cannot see.
  */
 export function grantableJournals(
 	people: AdminPerson[],
@@ -44,7 +48,10 @@ export function grantableJournals(
 		}))
 		.filter(
 			({ candidate, written }) =>
-				written !== null && candidate.id !== person?.id && !held.has(written)
+				written !== null &&
+				candidate.id !== person?.id &&
+				!held.has(written) &&
+				!isRemoved(candidate)
 		)
 		.map(({ candidate, written }) => ({
 			journal_id: written as string,

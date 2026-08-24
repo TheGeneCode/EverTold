@@ -122,7 +122,7 @@ def reaction_lines(reactions: list[Reaction]) -> tuple[str, ...]:
 
 
 def _join_gifts(gifts: list[str]) -> str:
-    """"a heart ❤️", "a heart ❤️ and a hug 🫂", "a heart ❤️, a hug 🫂 and a smile 😊"."""
+    """ "a heart ❤️", "a heart ❤️ and a hug 🫂", "a heart ❤️, a hug 🫂 and a smile 😊"."""
     if len(gifts) == 1:
         return gifts[0]
     return f"{', '.join(gifts[:-1])} and {gifts[-1]}"

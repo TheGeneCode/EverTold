@@ -22,7 +22,8 @@ function makePerson(overrides: Partial<AdminPerson> = {}): AdminPerson {
 						journal_id: journalId,
 						journal_title: `${displayName}'s journal`,
 						journaler_display_name: displayName,
-						relation: 'writes'
+						relation: 'writes',
+						retired: false
 					}
 				]
 			: []);
@@ -42,6 +43,7 @@ function makePerson(overrides: Partial<AdminPerson> = {}): AdminPerson {
 		asked: true,
 		journals,
 		default_surface: null,
+		removed_at: null,
 		...overrides
 	};
 }
@@ -141,7 +143,8 @@ describe('grantableJournals', () => {
 					journal_id: 'journal-s',
 					journal_title: "Sam's journal",
 					journaler_display_name: 'Sam',
-					relation: 'writes'
+					relation: 'writes',
+					retired: false
 				}
 			]
 		});
@@ -155,6 +158,25 @@ describe('grantableJournals', () => {
 		const result = grantableJournals([stewardWriter], person, []);
 
 		expect(result).toEqual([{ journal_id: 'journal-s', journaler_display_name: 'Sam' }]);
+	});
+
+	it("excludes a removed person's journal", () => {
+		const removedJournaler = makePerson({
+			id: 'r',
+			display_name: 'Removed',
+			journal_id: 'journal-r',
+			removed_at: '2026-01-01T00:00:00Z'
+		});
+		const person = makePerson({
+			id: 'p',
+			display_name: 'Person',
+			role: 'viewer',
+			journal_id: null
+		});
+
+		const result = grantableJournals([removedJournaler], person, []);
+
+		expect(result).toEqual([]);
 	});
 
 	it("still excludes a Viewer's invitation", () => {

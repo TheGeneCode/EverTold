@@ -373,9 +373,7 @@ def test_delete_audience_removes_its_membership_rows(client: TestClient, app_db:
     assert app_db.get(Audience, audience["id"]) is None
     assert app_db.get(AudienceMember, member_key) is None
     assert (
-        app_db.execute(
-            select(AudienceMember).where(AudienceMember.audience_id == audience["id"])
-        )
+        app_db.execute(select(AudienceMember).where(AudienceMember.audience_id == audience["id"]))
         .scalars()
         .all()
         == []
@@ -402,9 +400,7 @@ def test_delete_audience_reports_its_shared_entry_count(
     assert grandkids["shared_entry_count"] == 1
 
 
-def test_delete_audience_refuses_the_journals_default(
-    client: TestClient, app_db: Session
-) -> None:
+def test_delete_audience_refuses_the_journals_default(client: TestClient, app_db: Session) -> None:
     steward_client(client)
     grandma = _create_grandma(client)
     journal_id = grandma["person"]["journal_id"]
@@ -543,9 +539,7 @@ def test_reissue_link_targeting_the_stewards_own_person_id_is_not_refused(
     assert response.status_code == 201
 
     fresh = TestClient(client.app, base_url="https://testserver")
-    claimed = fresh.post(
-        "/api/auth/claim", json={"token": response.json()["url"].split("#")[-1]}
-    )
+    claimed = fresh.post("/api/auth/claim", json={"token": response.json()["url"].split("#")[-1]})
 
     assert claimed.status_code == 200
     assert claimed.json()["role"] == "steward"

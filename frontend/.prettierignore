@@ -14,3 +14,6 @@ bun.lockb
 
 # graphify generated knowledge graph (git-ignored; Prettier 3 does not read .gitignore)
 graphify-out/
+
+# pytest cache artifact (git-ignored; Prettier 3 does not read .gitignore)
+.pytest_cache/

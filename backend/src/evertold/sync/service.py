@@ -184,9 +184,7 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     # which is a different id set. Asking twice would be a second copy of the same security
     # decision — and the set is already bounded by `limit`, which is what makes a single
     # `IN (...)` the cheap option.
-    checked_entry_ids = {row.id for row in page_entries} | {
-        row.entry_id for row in page_reactions
-    }
+    checked_entry_ids = {row.id for row in page_entries} | {row.entry_id for row in page_reactions}
     visible_ids = set(
         session.execute(
             sa.select(Entry.id).where(
@@ -214,9 +212,7 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     # by this person. A revoked grant therefore withdraws the reactions along with the entry,
     # by the same mechanism and with no second rule to keep in step.
     live_reactions = [
-        row
-        for row in page_reactions
-        if row.deleted_at is None and row.entry_id in visible_ids
+        row for row in page_reactions if row.deleted_at is None and row.entry_id in visible_ids
     ]
     reaction_tombstones = [
         Tombstone(row.id, row.rev)

@@ -75,9 +75,7 @@ def _rows_for(session: Session, person_id: str) -> list[Notification]:
 # --- Delivery ---------------------------------------------------------------------------
 
 
-def test_viewer_question_notifies_the_journaler(
-    client: TestClient, app_db: Session
-) -> None:
+def test_viewer_question_notifies_the_journaler(client: TestClient, app_db: Session) -> None:
     """A viewer's question creates an asked notification for the journal's writer."""
     journaler = make_person(app_db, name="Journaler")
     viewer = make_person(app_db, name="Viewer")
@@ -203,9 +201,7 @@ def test_asked_appears_in_list_for_the_journaler(client: TestClient, app_db: Ses
     make_audience(app_db, journal, [viewer], name="family", default=True)
     make_grant(app_db, journal, viewer, role=GrantRole.viewer)
 
-    prompts_service.compose_question(
-        app_db, viewer.id, journal.id, text="What was your first job?"
-    )
+    prompts_service.compose_question(app_db, viewer.id, journal.id, text="What was your first job?")
     login_as(client, app_db, journaler)
 
     response = client.get("/api/notifications")
@@ -353,9 +349,7 @@ def test_unread_count_includes_asked(db_session: Session) -> None:
 
     assert notifications_service.unread_count(db_session, journaler.id) == 1
 
-    prompts_service.answer_prompt(
-        db_session, journaler.id, journal.id, prompt.id, "fake-entry-id"
-    )
+    prompts_service.answer_prompt(db_session, journaler.id, journal.id, prompt.id, "fake-entry-id")
 
     assert notifications_service.unread_count(db_session, journaler.id) == 0
 
@@ -403,12 +397,16 @@ def test_both_kinds_merge_newest_first(db_session: Session) -> None:
     ruth_prompt = prompts_service.compose_question(
         db_session, fam.ruth.id, fam.journal_a.id, text="Tell me a story."
     )
-    asked_rows = db_session.execute(
-        select(Notification).where(
-            Notification.person_id == fam.mary.id,
-            Notification.kind == notifications_service.KIND_ASKED,
+    asked_rows = (
+        db_session.execute(
+            select(Notification).where(
+                Notification.person_id == fam.mary.id,
+                Notification.kind == notifications_service.KIND_ASKED,
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(asked_rows) == 1
     asked_notification = asked_rows[0]
 
@@ -425,12 +423,16 @@ def test_both_kinds_merge_newest_first(db_session: Session) -> None:
     entry.answered_prompt_id = mary_prompt.id
     db_session.commit()
     journals_service.publish_entry(db_session, fam.ruth.id, entry.id)
-    answered_rows = db_session.execute(
-        select(Notification).where(
-            Notification.person_id == fam.mary.id,
-            Notification.kind == notifications_service.KIND_ANSWERED,
+    answered_rows = (
+        db_session.execute(
+            select(Notification).where(
+                Notification.person_id == fam.mary.id,
+                Notification.kind == notifications_service.KIND_ANSWERED,
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(answered_rows) == 1
     answered_notification = answered_rows[0]
 

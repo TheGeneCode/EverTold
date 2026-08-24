@@ -7,6 +7,8 @@ export interface PersonJournal {
 	journal_title: string;
 	journaler_display_name: string;
 	relation: 'writes' | 'reads';
+	/** Retired because its writer was removed. Gone from every Viewer's app; entries and export intact. */
+	retired: boolean;
 }
 
 /** Mirrors `AdminPersonOut` in backend/src/evertold/api/schemas.py. */
@@ -32,6 +34,9 @@ export interface AdminPerson {
 	journals: PersonJournal[];
 	/** Which app they open first, or null for "work it out". */
 	default_surface: 'admin' | 'journal' | 'feed' | null;
+	/** When a Steward took them out of the family, or null. Only `listPeople(true)` returns
+	 *  anyone with this set. */
+	removed_at: string | null;
 }
 
 /** Mirrors `LinkOut`. Deliberately carries NO token and NO url. */
@@ -86,8 +91,39 @@ export interface PersonGrant {
 	journaler_person_id: string;
 }
 
-export function listPeople(fetchFn?: typeof fetch): Promise<AdminPerson[]> {
-	return request<AdminPerson[]>('/admin/people', { fetchFn });
+/** Mirrors `RemovalImpactOut`. What removing this person would do — read before the control. */
+export interface RemovalImpact {
+	person_id: string;
+	display_name: string;
+	writes_journal_id: string | null;
+	writes_journal_title: string | null;
+	entry_count: number;
+	reader_count: number;
+	reads_count: number;
+	device_count: number;
+	blocked: 'last_steward' | 'self' | null;
+}
+
+export function listPeople(includeRemoved = false, fetchFn?: typeof fetch): Promise<AdminPerson[]> {
+	const query = includeRemoved ? '?include_removed=true' : '';
+	return request<AdminPerson[]>(`/admin/people${query}`, { fetchFn });
+}
+
+export function fetchRemovalImpact(
+	personId: string,
+	fetchFn?: typeof fetch
+): Promise<RemovalImpact> {
+	return request<RemovalImpact>(`/admin/people/${personId}/removal-impact`, { fetchFn });
+}
+
+/** Take somebody out of the family. Reversible — deletes nothing. Returns them with
+ *  `removed_at` set, so the caller re-renders from the response rather than guessing. */
+export function removePerson(personId: string): Promise<AdminPerson> {
+	return request<AdminPerson>(`/admin/people/${personId}`, { method: 'DELETE' });
+}
+
+export function restorePerson(personId: string): Promise<AdminPerson> {
+	return request<AdminPerson>(`/admin/people/${personId}/restore`, { method: 'POST' });
 }
 
 export function createJournaler(input: {

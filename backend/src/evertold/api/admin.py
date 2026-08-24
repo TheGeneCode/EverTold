@@ -144,6 +144,10 @@ def _person_grants(db: Session, person_id: str) -> list[PersonGrantOut]:
         # A dangling grant is unreachable under the FK, but a 500 on the Steward's people
         # screen is a worse failure than one missing row.
         if (journal := journals.get(grant.journal_id)) is not None
+        # Retiring a journal (removing its journaler) already drops it from the viewer's own
+        # journal list — journals/service.py::person_journals filters the same column — so the
+        # Steward's grant list must agree, or it keeps showing access the viewer no longer has.
+        and journal.retired_at is None
     ]
 
 
@@ -309,9 +313,7 @@ def person_removal_impact(person_id: str, current: StewardDep, db: DbDep) -> Rem
     `blocked` comes from the same helper `remove_person` raises on, so the sentence the Steward
     reads and the 409 they would have got cannot disagree.
     """
-    impact = service.removal_impact(
-        db, person_id=person_id, actor_person_id=current.person.id
-    )
+    impact = service.removal_impact(db, person_id=person_id, actor_person_id=current.person.id)
     return RemovalImpactOut(**asdict(impact))
 
 
@@ -388,9 +390,7 @@ def grant_person_journal(
         )
         audience_ids = [default.id] if default is not None else []
 
-    service.grant_viewer(
-        db, journal_id=journal.id, person_id=person.id, audience_ids=audience_ids
-    )
+    service.grant_viewer(db, journal_id=journal.id, person_id=person.id, audience_ids=audience_ids)
     db.commit()
     logger.info(
         "Steward %s granted person %s access to journal %s",
@@ -638,9 +638,7 @@ def patch_person_surface(
     `model_fields_set` so that omitting a field leaves it alone, and `default_surface`'s
     `null` is a *meaningful* value ("clear it"), which that idiom cannot express.
     """
-    person = service.set_default_surface(
-        db, person_id=person_id, surface=payload.default_surface
-    )
+    person = service.set_default_surface(db, person_id=person_id, surface=payload.default_surface)
     logger.info(
         "Steward %s set person %s's landing surface to %s",
         current.person.id,

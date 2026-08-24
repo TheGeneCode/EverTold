@@ -12,6 +12,9 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Steward** — the tech-comfortable family member who runs the instance: creates accounts,
   sends claim/invite links, manages devices, fixes problems. Admin role. A Steward is
   usually also a Viewer.
+- **Removed** — a person a Steward took out of the family: cannot sign in, receives no mail,
+  named on no list, every grant and group membership preserved so Restore is a true undo;
+  `person.removed_at`.
 
 ## Journal objects
 
@@ -26,6 +29,8 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Reaction** — An emoji one family member left on one entry. A Journaler is always shown it
   as a sentence ("Jill sent a heart ❤️"), never as a bare emoji. Not a comment — this app has
   none.
+- **Retired** — a journal whose writer was removed: no cadence, absent from every Viewer's
+  listing and feed, entries/shares/export untouched; `journal.retired_at`.
 
 ## Prompts
 

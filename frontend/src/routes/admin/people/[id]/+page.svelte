@@ -10,6 +10,7 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import {
+		fetchRemovalImpact,
 		giveJournal,
 		grantJournal,
 		issueLink,
@@ -18,6 +19,8 @@
 		listPeople,
 		listPersonGrants,
 		qrUrl,
+		removePerson,
+		restorePerson,
 		revokeDevice,
 		revokeJournal,
 		setDefaultSurface,
@@ -25,16 +28,22 @@
 		type AdminLink,
 		type AdminPerson,
 		type IssuedLink,
-		type PersonGrant
+		type PersonGrant,
+		type RemovalImpact
 	} from '$lib/api/admin';
 	import { patchPersonContact, sendLinkByEmail } from '$lib/api/adminEmail';
 	import { takeIssued } from '$lib/admin/issued.svelte';
 	import { grantableJournals } from '$lib/admin/grants';
 	import {
+		exportFirstJournalId,
+		isRemoved,
+		removalBlockedReason,
+		removalWarnings
+	} from '$lib/admin/removal';
+	import {
 		deviceStatusLabel,
 		linkStatusLabel,
 		readJournals,
-		roleLabel,
 		writtenJournalId
 	} from '$lib/admin/people';
 	import { strings } from '$lib/strings';
@@ -55,6 +64,9 @@
 	let makingJournal = $state(false);
 	let working = $state(false);
 	let revoking = $state('');
+	let impact = $state<RemovalImpact | null>(null);
+	let removingPerson = $state(false);
+	let restoringPerson = $state(false);
 	let sendingEmail = $state(false);
 	let emailedTo = $state('');
 	let error = $state('');
@@ -71,17 +83,24 @@
 
 	async function refresh() {
 		try {
-			const [allPeople, personLinks, personDevices, personGrants] = await Promise.all([
-				listPeople(),
-				listLinks(personId),
-				listDevices(personId),
-				listPersonGrants(personId)
-			]);
+			const [allPeople, personLinks, personDevices, personGrants, personImpact] = await Promise.all(
+				[
+					// `true`: once this person is removed they are gone from the default listing, and
+					// this page finds itself in that array. Without it the screen blanks the instant
+					// the removal succeeds — the Steward's own action making the page look broken.
+					listPeople(true),
+					listLinks(personId),
+					listDevices(personId),
+					listPersonGrants(personId),
+					fetchRemovalImpact(personId)
+				]
+			);
 			people = allPeople;
 			person = allPeople.find((candidate) => candidate.id === personId) ?? null;
 			links = personLinks;
 			devices = personDevices;
 			grants = personGrants;
+			impact = personImpact;
 		} catch (caught) {
 			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
 		}
@@ -101,6 +120,14 @@
 	const writes = $derived(writtenJournalId(person));
 
 	const writesAJournal = $derived(writes !== null);
+
+	const removed = $derived(person !== null && isRemoved(person));
+
+	const warnings = $derived(removalWarnings(impact));
+
+	const blockedReason = $derived(removalBlockedReason(impact));
+
+	const exportFirst = $derived(exportFirstJournalId(impact));
 
 	async function chooseSurface(surface: 'admin' | 'journal' | 'feed' | null) {
 		error = '';
@@ -136,6 +163,36 @@
 			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
 		} finally {
 			revokingGrant = '';
+		}
+	}
+
+	async function takeOutOfFamily() {
+		if (removingPerson || blockedReason !== null) return;
+		removingPerson = true;
+		error = '';
+		try {
+			person = await removePerson(personId);
+			// Counts and grants change with the removal (their journal is now retired), so the
+			// whole page is re-read rather than patched — the same shape `addGrant` uses.
+			await refresh();
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			removingPerson = false;
+		}
+	}
+
+	async function putBackInFamily() {
+		if (restoringPerson) return;
+		restoringPerson = true;
+		error = '';
+		try {
+			person = await restorePerson(personId);
+			await refresh();
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			restoringPerson = false;
 		}
 	}
 
@@ -262,7 +319,6 @@
 	{:else}
 		<header class="flex flex-col gap-1">
 			<h1 class="text-2xl font-semibold" data-testid="person-name">{person.display_name}</h1>
-			<p class="text-neutral-700">{roleLabel(person)}</p>
 			<!-- Only somebody who writes has a pile to curate; a journal they were invited to
 				 *read* has no admin surface of its own. -->
 			{#if writes}
@@ -293,6 +349,17 @@
 				{/if}
 			</ul>
 		</header>
+	{/if}
+
+	<!-- Before anything else on the page: somebody opening a removed person's screen is told
+		 why every control below behaves the way it does. -->
+	{#if removed && person}
+		<p
+			class="rounded-xl border-2 border-neutral-800 bg-neutral-100 p-4 text-lg"
+			data-testid="person-removed-banner"
+		>
+			{strings.admin.personRemovedBanner(person.display_name)}
+		</p>
 	{/if}
 
 	{#if person && !writesAJournal}
@@ -579,6 +646,78 @@
 					</li>
 				{/each}
 			</ul>
+		{/if}
+	</section>
+
+	<section class="flex flex-col gap-4">
+		<h2 class="text-xl font-semibold">
+			{removed ? strings.admin.removedHeading : strings.admin.removeHeading}
+		</h2>
+
+		{#if removed && person}
+			<p>{strings.admin.removedExplain}</p>
+			<p class="text-neutral-700">{strings.admin.restoreNote}</p>
+			<button
+				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
+				onclick={putBackInFamily}
+				disabled={restoringPerson}
+				data-testid="person-restore"
+			>
+				{restoringPerson
+					? strings.admin.restoreWorking
+					: strings.admin.restoreButton(person.display_name)}
+			</button>
+		{:else if person}
+			<p>{strings.admin.removeExplain(person.display_name)}</p>
+
+			{#if blockedReason}
+				<p class="text-lg" data-testid="person-remove-blocked">{blockedReason}</p>
+			{:else}
+				<!-- A plain disclosure, like every other control on this screen. The warnings live
+					 INSIDE it, above the button: §7 forbids modal confirmations, so the only place
+					 the consequences can be read is next to the thing that causes them. -->
+				<details class="rounded-xl border border-neutral-300 p-4">
+					<summary
+						class="flex min-h-touch items-center text-lg font-semibold"
+						data-testid="person-remove-disclose"
+					>
+						{strings.admin.removeDisclose}
+					</summary>
+
+					{#if warnings.length > 0}
+						<div class="mt-4 flex flex-col gap-2 rounded-xl border-2 border-neutral-800 p-4">
+							<h3 class="text-lg font-semibold">{strings.admin.removeWritesHeading}</h3>
+							<ul class="flex flex-col gap-2" data-testid="person-remove-warnings">
+								{#each warnings as warning (warning)}
+									<li>{warning}</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+
+					{#if exportFirst}
+						<p class="mt-4">{strings.admin.removeExportFirst}</p>
+						<a
+							class="mt-2 flex min-h-touch items-center underline"
+							href={resolve('/admin/journals/[id]/export', { id: exportFirst })}
+							data-testid="person-remove-export"
+						>
+							{strings.admin.removeExportAction}
+						</a>
+					{/if}
+
+					<button
+						class="mt-4 min-h-touch-lg w-full rounded-xl border-2 border-neutral-800 text-lg disabled:opacity-60"
+						onclick={takeOutOfFamily}
+						disabled={removingPerson}
+						data-testid="person-remove"
+					>
+						{removingPerson
+							? strings.admin.removeWorking
+							: strings.admin.removeButton(person.display_name)}
+					</button>
+				</details>
+			{/if}
 		{/if}
 	</section>
 </main>

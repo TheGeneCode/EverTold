@@ -84,9 +84,7 @@ def test_asked_and_nudge_coexist_for_one_prompt(mailbox: Path, db_session: Sessi
     """A family question that the cadence later offers produces two distinct jobs — prefixed
     `asked:`/`nudge:` rather than sharing one key, so neither suppresses the other."""
     mary, ruth, journal = _family(db_session)
-    prompt = make_prompt(
-        db_session, journal, author_person_id=ruth.id, state=PromptState.pile
-    )
+    prompt = make_prompt(db_session, journal, author_person_id=ruth.id, state=PromptState.pile)
     notifications_service.record_question(db_session, prompt)
 
     prompt.state = PromptState.offered
@@ -118,9 +116,7 @@ def test_enqueue_asked_when_the_journaler_person_row_is_gone(
     assert _jobs(db_session) == []
 
 
-def test_concurrent_enqueue_asked_collapses_to_one_job(
-    mailbox: Path, db_session: Session
-) -> None:
+def test_concurrent_enqueue_asked_collapses_to_one_job(mailbox: Path, db_session: Session) -> None:
     """Two threads racing to enqueue the same prompt's `asked` mail (e.g. a doubled-up
     request handler, or a retried sync push landing on `record_question` twice) must not each
     insert a row -- mirrors `test_mail_producers.py::
@@ -235,9 +231,7 @@ def test_context_suppresses_a_soft_deleted_question_even_while_still_offered(
     or OR'd instead of both applied, `state in _ASKED_WAITING_STATES` alone would let this
     one through."""
     mary, ruth, journal = _family(db_session)
-    prompt = make_prompt(
-        db_session, journal, author_person_id=ruth.id, state=PromptState.offered
-    )
+    prompt = make_prompt(db_session, journal, author_person_id=ruth.id, state=PromptState.offered)
     prompt.deleted_at = utcnow()
     db_session.commit()
 

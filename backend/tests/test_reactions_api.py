@@ -375,9 +375,7 @@ def test_react_to_nonexistent_entry_id_is_404(client: TestClient, app_db: Sessio
     assert response.status_code == 404
 
 
-def test_get_reactions_for_nonexistent_entry_id_is_404(
-    client: TestClient, app_db: Session
-) -> None:
+def test_get_reactions_for_nonexistent_entry_id_is_404(client: TestClient, app_db: Session) -> None:
     fam = _family(app_db)
     login_as(client, app_db, fam.ruth)
 

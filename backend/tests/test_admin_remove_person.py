@@ -76,9 +76,7 @@ def test_delete_person_hides_them_from_the_default_list(
     assert viewer.id in {p["id"] for p in full_list}
 
 
-def test_delete_journaler_marks_their_journal_retired(
-    client: TestClient, app_db: Session
-) -> None:
+def test_delete_journaler_marks_their_journal_retired(client: TestClient, app_db: Session) -> None:
     steward_client(client)
     journaler = make_person(app_db, name="J")
     journal = make_journal(app_db, journaler)

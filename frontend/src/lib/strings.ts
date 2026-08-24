@@ -215,7 +215,53 @@ export const strings = {
 		surfaceAuto: 'Work it out for them',
 		surfaceAdmin: 'Looking after the family',
 		surfaceJournal: 'Their own journal',
-		surfaceFeed: "Their family's stories"
+		surfaceFeed: "Their family's stories",
+		removeHeading: 'Take them out of the family',
+		removeExplain: (name: string) =>
+			`${name} will stop being able to open Evertold, and their name comes off every list. Nothing anyone wrote is deleted, and you can put them back.`,
+		removeButton: (name: string) => `Take ${name} out of the family`,
+		removeWorking: 'Taking them out…',
+		removeDisclose: 'Take them out of the family',
+		// Shown when the person writes a journal — the heavy case. Deliberately three separate
+		// sentences the Steward reads one at a time, not one long paragraph.
+		removeWritesHeading: 'Read this first',
+		removeWritesJournal: (name: string, title: string) =>
+			`${name} writes ${title}. That journal will stop: no more questions will be sent, and it will disappear from everyone's Evertold.`,
+		removeWritesEntries: (count: number, name: string) =>
+			count === 1
+				? `${name} has written 1 memory. It is not deleted — but nobody in the family will see it any more.`
+				: `${name} has written ${count} memories. They are not deleted — but nobody in the family will see them any more.`,
+		removeWritesNoEntries: (name: string) =>
+			`${name} hasn't written anything yet, so there are no memories to lose.`,
+		removeWritesReaders: (count: number) =>
+			count === 1
+				? '1 person reads this journal. It will vanish from their Evertold.'
+				: `${count} people read this journal. It will vanish from their Evertold.`,
+		removeExportFirst:
+			'If you might want these memories one day, save a copy of the journal before you take them out. You can still do it afterwards — but do it now and you cannot forget.',
+		removeExportAction: 'Save a copy of this journal first',
+		removeReads: (count: number) =>
+			count === 1
+				? "They'll stop being able to read 1 journal."
+				: `They'll stop being able to read ${count} journals.`,
+		removeDevices: (count: number) =>
+			count === 1
+				? "Their 1 device will be signed out. It won't be signed back in when you put them back — they'll need a new link."
+				: `Their ${count} devices will be signed out. They won't be signed back in when you put them back — they'll need new links.`,
+		removeBlockedSelf: "You can't take yourself out of the family.",
+		removeBlockedLastSteward:
+			'There has to be at least one person looking after the family, and right now that is only you.',
+		// The removed half of the people list, and the way back.
+		removedHeading: 'People you took out',
+		removedExplain:
+			'They cannot open Evertold and their name is off every list. Everything they were part of is still here, so putting them back gives them the same journals and the same groups.',
+		removedOn: (date: string) => `Taken out on ${date}`,
+		removedNone: 'Nobody.',
+		restoreButton: (name: string) => `Put ${name} back`,
+		restoreWorking: 'Putting them back…',
+		restoreNote:
+			'Their devices stay signed out, so send them a new link. If they write a journal, it comes back with its questions switched off — choose a schedule when you are ready.',
+		personRemovedBanner: (name: string) => `${name} is not part of the family right now.`
 	},
 	// Written for the Steward standing next to the elder, so every line is an instruction to
 	// give rather than one to follow.

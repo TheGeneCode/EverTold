@@ -336,10 +336,13 @@ gets the usual `401`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/admin/people` | Everyone, with role, journal, device count, newest link state |
+| `GET` | `/api/admin/people` | Everyone, with role, journal, device count, newest link state. `?include_removed=true` also returns removed people |
 | `POST` | `/api/admin/people/journaler` | Create a Journaler + their journal + a "Family" audience, and issue a claim link |
 | `POST` | `/api/admin/people/viewer` | Create a Viewer with a grant and audience membership, and issue an invite link |
 | `POST` | `/api/admin/people/{id}/journal` | Give somebody who already exists a journal of their own (`409` if they already write one), and issue a claim link |
+| `GET` | `/api/admin/people/{id}/removal-impact` | What removing this person would do: their written journal (if any), entry/reader/read/device counts, and whether removal is blocked |
+| `DELETE` | `/api/admin/people/{id}` | Take them out of the family — soft delete, reversible. Refuses (`409`) removing yourself or the last Steward |
+| `POST` | `/api/admin/people/{id}/restore` | Put a removed person back; their journal (if any) un-retires with cadence off |
 | `GET` | `/api/admin/people/{id}/links` | Link history — state only, **never** a token or URL |
 | `POST` | `/api/admin/people/{id}/links` | Re-issue a link (invalidates prior unused ones) |
 | `GET` | `/api/admin/people/{id}/devices` | Devices, including revoked ones |
@@ -793,8 +796,8 @@ The Steward does everything from the browser; no one else sees these pages.
 | `/setup` | First run only. Names the Steward and sets their password, then signs them in. Once an instance is set up this route is gone — `/` sends a signed-out visitor to `/login`. |
 | `/login` | Steward password sign-in. The only login screen in the product. |
 | `/join` | Where a claim link lands. Never redirected away from, in any auth state. |
-| `/admin` | Everyone in the family: role, journal, device count, link state. Add a Journaler or a Viewer from here. |
-| `/admin/people/[id]` | One person: issue or re-issue their link, and see or revoke their devices. |
+| `/admin` | Everyone in the family: role, journal, device count, link state. Add a Journaler or a Viewer from here. Removed people are tucked in a "People you took out" disclosure at the foot of the page. |
+| `/admin/people/[id]` | One person: issue or re-issue their link, see or revoke their devices, and take them out of the family (or put them back if already removed). |
 | `/admin/audiences` | Groups, and who sees new stories by default. |
 | `/admin/journals/[id]/prompts` | One journal's questions and cadence: the whole pile in every state, a box to add your own, up/down and Retire on the ones the family wrote, and how often to ask. Reached from that person's page. |
 | `/admin/journals/[id]/facts` | One journal's life details, and the inbox for a Viewer's suggestions. Confirm or Decline a suggestion; add, change, or remove the confirmed ones. Also reached from that person's page. |

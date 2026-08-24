@@ -33,6 +33,7 @@ function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 		asked: true,
 		journals: [],
 		default_surface: null,
+		removed_at: null,
 		...overrides
 	};
 }
@@ -43,6 +44,7 @@ function journal(overrides: Partial<PersonJournal> = {}): PersonJournal {
 		journal_title: "Grandma's journal",
 		journaler_display_name: 'Grandma',
 		relation: 'writes',
+		retired: false,
 		...overrides
 	};
 }

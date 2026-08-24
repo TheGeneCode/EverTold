@@ -10,7 +10,14 @@
 		type AdminPerson
 	} from '$lib/api/admin';
 	import { holdIssued } from '$lib/admin/issued.svelte';
-	import { personLinkSummary, roleLabel, sortPeople, writtenJournalId } from '$lib/admin/people';
+	import {
+		personLinkSummary,
+		roleLabel,
+		sortPeople,
+		writtenJournalId,
+		formatDate
+	} from '$lib/admin/people';
+	import { livePeople, removedPeople } from '$lib/admin/removal';
 	import { strings } from '$lib/strings';
 
 	let people = $state<AdminPerson[] | null>(null);
@@ -21,8 +28,11 @@
 	let viewerName = $state('');
 	let viewerJournalId = $state('');
 
+	const live = $derived(livePeople(people ?? []));
+	const removed = $derived(removedPeople(people ?? []));
+
 	const journalers = $derived(
-		(people ?? [])
+		livePeople(people ?? [])
 			.map((person) => ({ person, journal_id: writtenJournalId(person) }))
 			.filter((row) => row.journal_id !== null)
 	);
@@ -33,7 +43,9 @@
 
 	async function refresh() {
 		try {
-			people = sortPeople(await listPeople());
+			// One fetch including removed people, split below: two requests could disagree and
+			// show somebody in both halves.
+			people = sortPeople(await listPeople(true));
 		} catch (caught) {
 			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
 		}
@@ -93,11 +105,11 @@
 
 	{#if people === null}
 		<p>{strings.admin.loading}</p>
-	{:else if people.length === 0}
+	{:else if live.length === 0}
 		<p data-testid="admin-people">{strings.admin.noPeople}</p>
 	{:else}
 		<ul class="flex flex-col gap-3" data-testid="admin-people">
-			{#each people as person (person.id)}
+			{#each live as person (person.id)}
 				<li class="flex flex-col gap-1">
 					<!-- The whole row is one target: no icon-only buttons, labels are words. -->
 					<a
@@ -244,4 +256,32 @@
 	>
 		{strings.importArchive.title}
 	</a>
+
+	{#if removed.length > 0}
+		<details class="rounded-xl border border-neutral-300 p-4">
+			<summary
+				class="flex min-h-touch items-center text-lg font-semibold"
+				data-testid="admin-removed-people"
+			>
+				{strings.admin.removedHeading}
+			</summary>
+			<p class="mt-4">{strings.admin.removedExplain}</p>
+			<ul class="mt-4 flex flex-col gap-3">
+				{#each removed as person (person.id)}
+					<li>
+						<a
+							class="flex min-h-touch-lg flex-col justify-center rounded-xl border border-neutral-300 p-4"
+							href={resolve('/admin/people/[id]', { id: person.id })}
+							data-testid="admin-removed-person-row"
+						>
+							<span class="text-lg font-semibold">{person.display_name}</span>
+							<span class="text-neutral-700">
+								{person.removed_at ? strings.admin.removedOn(formatDate(person.removed_at)) : ''}
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</details>
+	{/if}
 </main>

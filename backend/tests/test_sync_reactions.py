@@ -750,9 +750,9 @@ def test_push_set_with_entity_id_colliding_an_unrelated_reactions_row_is_rejecte
     )
 
     assert result["status"] == "rejected"
-    rows = app_db.execute(
-        select(Reaction).where(Reaction.entry_id == owned.entry.id)
-    ).scalars().all()
+    rows = (
+        app_db.execute(select(Reaction).where(Reaction.entry_id == owned.entry.id)).scalars().all()
+    )
     assert [row.emoji for row in rows] == ["❤️"]
 
 

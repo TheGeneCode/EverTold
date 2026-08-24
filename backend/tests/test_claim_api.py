@@ -324,9 +324,7 @@ def test_claim_greets_a_bare_steward_as_a_steward(client: TestClient, app_db: Se
     assert response.json()["role"] == "steward"
 
 
-def test_claim_greets_an_ordinary_journaler_unchanged(
-    client: TestClient, app_db: Session
-) -> None:
+def test_claim_greets_an_ordinary_journaler_unchanged(client: TestClient, app_db: Session) -> None:
     make_person(app_db, name="Sam", steward=True)
     grandma = make_person(app_db, name="Grandma")
     make_journal(app_db, grandma)
@@ -357,9 +355,7 @@ def test_claim_greets_an_invite_as_a_viewer(client: TestClient, app_db: Session)
     assert response.json()["role"] == "viewer"
 
 
-def test_claim_journal_title_for_a_steward_who_writes(
-    client: TestClient, app_db: Session
-) -> None:
+def test_claim_journal_title_for_a_steward_who_writes(client: TestClient, app_db: Session) -> None:
     steward = make_person(app_db, name="Sam", steward=True)
     make_journal(app_db, steward, title="Sam's journal")
     _, raw = make_link(app_db, steward, purpose=LinkPurpose.claim, created_by=steward)
