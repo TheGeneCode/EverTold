@@ -31,6 +31,7 @@
 	} = $props();
 
 	let dialog = $state<HTMLDialogElement | null>(null);
+	let toggleButton = $state<HTMLButtonElement | null>(null);
 	let open = $state(false);
 	// "The writer is picking individuals", which is not the same as "the entry is already
 	// custom". Entering the picking state must not publish anything, so the checkbox list is
@@ -147,6 +148,7 @@
 
 <div class="mt-4">
 	<button
+		bind:this={toggleButton}
 		type="button"
 		class="min-h-touch w-full rounded-xl border border-neutral-400 px-4"
 		onclick={onToggle}
@@ -157,15 +159,18 @@
 	</button>
 
 	<!-- One level deeper (§22): the full picker is denser, but it is never the first thing
-		 the writer meets. -->
-	<button
-		type="button"
-		class="mt-2 inline-flex min-h-touch items-center underline"
-		onclick={openPicker}
-		data-testid="visibility-choose"
-	>
-		{strings.publish.chooseWho}
-	</button>
+		 the writer meets. Hidden once `visibility === 'custom'` — the toggle above already
+		 reads `chooseWho` and opens the same picker then, so this link would just duplicate it. -->
+	{#if visibility !== 'custom'}
+		<button
+			type="button"
+			class="mt-2 inline-flex min-h-touch items-center underline"
+			onclick={openPicker}
+			data-testid="visibility-choose"
+		>
+			{strings.publish.chooseWho}
+		</button>
+	{/if}
 
 	{#if error}
 		<p class="mt-2 text-neutral-700" role="status" data-testid="visibility-error">{error}</p>
@@ -177,7 +182,17 @@
 
 <dialog
 	bind:this={dialog}
-	onclose={() => (open = false)}
+	onclose={() => {
+		open = false;
+		// The dialog can be opened from either the toggle or the "one level deeper" link
+		// (line ~163), and that link is hidden the moment `choose()` moves visibility to
+		// `custom` while the dialog is still open — so the browser's own restore-focus-to-
+		// invoker step can find nothing there to restore to and silently drops focus to
+		// <body> (confirmed: Escape-closing after picking custom via the link leaves
+		// `document.activeElement` as `<body>`). The toggle is the one control that always
+		// exists, so send focus there explicitly rather than trust native restoration.
+		toggleButton?.focus();
+	}}
 	aria-labelledby="visibility-dialog-title"
 	class="m-0 mt-auto w-full max-w-2xl rounded-t-2xl p-0 backdrop:bg-black/40 sm:mx-auto sm:mb-auto sm:rounded-2xl"
 	data-testid="visibility-dialog"

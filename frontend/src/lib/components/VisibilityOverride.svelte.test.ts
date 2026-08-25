@@ -2,6 +2,7 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import VisibilityOverride from '$lib/components/VisibilityOverride.svelte';
 import type { Entry } from '$lib/api/entries';
+import { strings } from '$lib/strings';
 
 /**
  * The picker cannot generally pre-tick an already-`custom` entry's shares (the entry API
@@ -53,7 +54,7 @@ describe('VisibilityOverride initial share pre-tick', () => {
 			}
 		});
 
-		await fireEvent.click(screen.getByTestId('visibility-choose'));
+		await fireEvent.click(screen.getByTestId('visibility-toggle'));
 
 		await screen.findAllByTestId('visibility-person');
 		const boxes = screen.getAllByTestId('visibility-person') as HTMLInputElement[];
@@ -74,7 +75,7 @@ describe('VisibilityOverride initial share pre-tick', () => {
 			}
 		});
 
-		await fireEvent.click(screen.getByTestId('visibility-choose'));
+		await fireEvent.click(screen.getByTestId('visibility-toggle'));
 		await screen.findAllByTestId('visibility-person');
 		const boxes = screen.getAllByTestId('visibility-person') as HTMLInputElement[];
 
@@ -97,7 +98,7 @@ describe('VisibilityOverride initial share pre-tick', () => {
 
 		// First open: the asker id has not arrived yet, so nobody gets pre-ticked, but the
 		// guard is not spent — there was nothing to seed.
-		await fireEvent.click(screen.getByTestId('visibility-choose'));
+		await fireEvent.click(screen.getByTestId('visibility-toggle'));
 		await screen.findAllByTestId('visibility-person');
 		let boxes = screen.getAllByTestId('visibility-person') as HTMLInputElement[];
 		expect(boxes.every((box) => !box.checked)).toBe(true);
@@ -112,9 +113,77 @@ describe('VisibilityOverride initial share pre-tick', () => {
 
 		// Second open: the asker id has resolved, and the guard was never spent, so Ruth is
 		// pre-ticked now.
-		await fireEvent.click(screen.getByTestId('visibility-choose'));
+		await fireEvent.click(screen.getByTestId('visibility-toggle'));
 		boxes = screen.getAllByTestId('visibility-person') as HTMLInputElement[];
 		const ruthBox = boxes.find((box) => box.closest('label')?.textContent?.includes('Ruth'));
 		expect(ruthBox?.checked).toBe(true);
+	});
+});
+
+describe('VisibilityOverride single control per state', () => {
+	it('shows only one "choose who" control on a custom entry, not both toggle and link', () => {
+		mount(VisibilityOverride, {
+			props: {
+				entry: CUSTOM_ENTRY,
+				journalId: 'journal-1',
+				onchange: vi.fn(),
+				initialSharePersonId: null
+			}
+		});
+
+		expect(screen.queryByTestId('visibility-choose')).toBeNull();
+		expect(screen.getByTestId('visibility-toggle')).toHaveTextContent(strings.publish.chooseWho);
+	});
+
+	it('shows the secondary link alongside the toggle on a standing entry', () => {
+		mount(VisibilityOverride, {
+			props: {
+				entry: { ...CUSTOM_ENTRY, visibility: 'standing' },
+				journalId: 'journal-1',
+				onchange: vi.fn(),
+				initialSharePersonId: null
+			}
+		});
+
+		expect(screen.getByTestId('visibility-toggle')).toHaveTextContent(strings.publish.keepPrivate);
+		expect(screen.getByTestId('visibility-choose')).toHaveTextContent(strings.publish.chooseWho);
+	});
+
+	it('returns focus to the toggle when the dialog closes after the link it was opened from disappeared', async () => {
+		// Opened via the secondary link while visibility is still `standing`; a real session would
+		// then pick "custom" inside the dialog, which flips `entry.visibility` and — per the `{#if
+		// visibility !== 'custom'}` guard above — unmounts the very link that had focus when
+		// `showModal()` was called. A native `<dialog>` tries to restore focus to that invoker on
+		// close; with the invoker gone, focus is left stranded on `<body>` instead of returning
+		// anywhere on the page (confirmed against real Chromium: Escape-closing the dialog in that
+		// state left `document.activeElement === document.body`). The component must not rely on
+		// that native restoration — it has to send focus back to the toggle itself, which is the
+		// one control on this screen that always exists.
+		const { rerender } = mount(VisibilityOverride, {
+			props: {
+				entry: { ...CUSTOM_ENTRY, visibility: 'standing' },
+				journalId: 'journal-1',
+				onchange: vi.fn(),
+				initialSharePersonId: null
+			}
+		});
+
+		await fireEvent.click(screen.getByTestId('visibility-choose'));
+
+		// The picked-custom save round-trips through `apply()` back into the `entry` prop, exactly
+		// as SaveBar's `onVisibilityChange` would deliver it — simulated here by re-rendering with
+		// the now-custom entry, which is what unmounts the link mid-dialog.
+		await rerender({
+			entry: { ...CUSTOM_ENTRY, visibility: 'custom' },
+			journalId: 'journal-1',
+			onchange: vi.fn(),
+			initialSharePersonId: null
+		});
+		expect(screen.queryByTestId('visibility-choose')).toBeNull();
+
+		await fireEvent.click(screen.getByTestId('visibility-done'));
+
+		expect(document.activeElement).toBe(screen.getByTestId('visibility-toggle'));
+		expect(document.activeElement).not.toBe(document.body);
 	});
 });
