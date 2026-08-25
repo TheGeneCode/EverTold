@@ -113,6 +113,115 @@ describe('the main people list and the removed split', () => {
 		expect(rows[0]).toHaveTextContent('Alan');
 	});
 
+	it('names whose journal a Viewer reads instead of the generic "Reads the journal" (BACKLOG: main admin page)', async () => {
+		// `roleLabel` used to be the row's only source of this text, and `strings.admin.roleViewer`
+		// is the static "Reads the journal" — accurate only back when a family had exactly one
+		// journal. `personSummary` reads the same `journals` array the person detail page already
+		// uses, so the row says whose journal instead.
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				id: 'viewer-1',
+				display_name: 'Bea',
+				role: 'viewer',
+				roles: ['viewer'],
+				journal_id: null,
+				journals: [
+					journal({
+						journal_id: 'journal-grandma',
+						journaler_display_name: 'Grandma',
+						relation: 'reads'
+					})
+				]
+			})
+		]);
+
+		mount(AdminPage);
+
+		const row = await screen.findByTestId('admin-person-row');
+		expect(row).toHaveTextContent(strings.admin.readsJournal('Grandma'));
+		expect(row).not.toHaveTextContent(strings.admin.roleViewer);
+	});
+
+	it('names every journal a multi-journal Viewer reads, not just one', async () => {
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				id: 'viewer-1',
+				display_name: 'Bea',
+				role: 'viewer',
+				roles: ['viewer'],
+				journal_id: null,
+				journals: [
+					journal({
+						journal_id: 'journal-grandma',
+						journaler_display_name: 'Grandma',
+						relation: 'reads'
+					}),
+					journal({ journal_id: 'journal-pops', journaler_display_name: 'Pops', relation: 'reads' })
+				]
+			})
+		]);
+
+		mount(AdminPage);
+
+		const row = await screen.findByTestId('admin-person-row');
+		expect(row).toHaveTextContent(strings.admin.readsJournal('Grandma'));
+		expect(row).toHaveTextContent(strings.admin.readsJournal('Pops'));
+	});
+
+	it('tells the Steward a Viewer with no grant reads nothing, rather than "Reads the journal"', async () => {
+		// A Steward can revoke a Viewer's last grant (`grantRevoke`), leaving `roles: ['viewer']`
+		// with an empty `journals` array — nothing left for `personSummary` to name, and
+		// `strings.admin.roleViewer` ("Reads the journal") would be false for them.
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				id: 'viewer-1',
+				display_name: 'Bea',
+				role: 'viewer',
+				roles: ['viewer'],
+				journal_id: null,
+				journals: []
+			})
+		]);
+
+		mount(AdminPage);
+
+		const row = await screen.findByTestId('admin-person-row');
+		expect(row).toHaveTextContent(strings.admin.readsNothing);
+		expect(row).not.toHaveTextContent(strings.admin.roleViewer);
+	});
+
+	it('stops naming a read journal once its Journaler is removed', async () => {
+		// The backend marks a `reads` entry `retired: true` once its journaler is removed — it
+		// stays in `person.journals` (`people/service.py::person_journals` never filters on it;
+		// see `test_removed_person_out_carries_retired_on_read_journals` in the backend suite)
+		// specifically so the Steward's screen can render it honestly. `readJournals` now excludes
+		// retired entries, so a Viewer whose journaler was removed no longer shows "Reads
+		// Grandma's journal" — that journal has already left the Viewer's own app.
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				id: 'viewer-1',
+				display_name: 'Bea',
+				role: 'viewer',
+				roles: ['viewer'],
+				journal_id: null,
+				journals: [
+					journal({
+						journal_id: 'journal-grandma',
+						journaler_display_name: 'Grandma',
+						relation: 'reads',
+						retired: true
+					})
+				]
+			})
+		]);
+
+		mount(AdminPage);
+
+		const row = await screen.findByTestId('admin-person-row');
+		expect(row).not.toHaveTextContent(strings.admin.readsJournal('Grandma'));
+		expect(row).toHaveTextContent(strings.admin.readsNothing);
+	});
+
 	it('hides the removed disclosure entirely when nobody has been removed', async () => {
 		vi.mocked(listPeople).mockResolvedValue([person()]);
 

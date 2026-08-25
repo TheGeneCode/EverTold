@@ -12,7 +12,7 @@
 	import { holdIssued } from '$lib/admin/issued.svelte';
 	import {
 		personLinkSummary,
-		roleLabel,
+		personSummary,
 		sortPeople,
 		writtenJournalId,
 		formatDate
@@ -119,7 +119,7 @@
 					>
 						<span class="text-lg font-semibold">{person.display_name}</span>
 						<span class="text-neutral-700">
-							{roleLabel(person)} · {strings.admin.deviceCount(person.device_count)}
+							{personSummary(person)} · {strings.admin.deviceCount(person.device_count)}
 							{#if !person.is_steward}
 								· {personLinkSummary(person.latest_link_state)}
 							{/if}

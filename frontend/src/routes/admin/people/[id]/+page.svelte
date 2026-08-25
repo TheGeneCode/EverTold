@@ -44,7 +44,7 @@
 	import {
 		deviceStatusLabel,
 		linkStatusLabel,
-		readJournals,
+		personRelationshipLines,
 		writtenJournalId
 	} from '$lib/admin/people';
 	import { strings } from '$lib/strings';
@@ -344,15 +344,9 @@
 				</a>
 			{/if}
 			<ul class="flex flex-col gap-1 text-neutral-700" data-testid="person-relationships">
-				{#if writes}
-					<li>{strings.admin.writesJournal}</li>
-				{/if}
-				{#each readJournals(person) as entry (entry.journal_id)}
-					<li>{strings.admin.readsJournal(entry.journaler_display_name)}</li>
+				{#each personRelationshipLines(person) as label, index (index)}
+					<li>{label}</li>
 				{/each}
-				{#if person.is_steward}
-					<li>{strings.admin.isSteward}</li>
-				{/if}
 			</ul>
 		</header>
 	{/if}

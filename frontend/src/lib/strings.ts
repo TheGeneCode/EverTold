@@ -97,6 +97,12 @@ export const strings = {
 		writesJournal: 'Writes their own journal',
 		readsJournal: (journaler: string) => `Reads ${journaler}'s journal`,
 		isSteward: 'Looks after the family',
+		// A person who holds the Viewer role but has no live grant right now — either the
+		// Steward revoked it, or its Journaler was removed and the journal retired
+		// (`PersonJournal.retired`, hidden by `admin/people.ts::readJournals`). `roleViewer`
+		// used to stand in here and said "Reads the journal", which is the one thing that is
+		// not true of them.
+		readsNothing: 'No journal to read right now',
 		noPeople: 'No one yet. Add the person whose stories you want to keep.',
 		deviceCount: (count: number) => (count === 1 ? '1 device' : `${count} devices`),
 		linkHeading: 'Their link',

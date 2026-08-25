@@ -113,7 +113,72 @@ export function writtenJournalId(person: AdminPerson | null): string | null {
 	return person?.journals?.find((entry) => entry.relation === 'writes')?.journal_id ?? null;
 }
 
-/** Journals this person may *read*. Empty for somebody who only writes. */
+/**
+ * Journals this person may *read*, right now. Empty for somebody who only writes.
+ *
+ * `retired` entries are excluded, not marked: a journal is retired because its Journaler was
+ * removed, which already took it out of that Viewer's switcher and feed
+ * (`journals/service.py::list_journals` filters the same column), so naming it here states
+ * access the Viewer does not have. The Steward's grants section below already agrees —
+ * `api/admin.py::_person_grants` drops the same rows server-side. The entry stays in
+ * `person.journals` so the *removed Journaler's* own page can still resolve its export link.
+ *
+ * Restoring the Journaler un-retires the journal and the label returns on its own: the `Grant`
+ * is never deleted, only the journal's `retired_at` is stamped.
+ */
 export function readJournals(person: AdminPerson | null): PersonJournal[] {
-	return person?.journals?.filter((entry) => entry.relation === 'reads') ?? [];
+	return person?.journals?.filter((entry) => entry.relation === 'reads' && !entry.retired) ?? [];
+}
+
+/**
+ * Every relationship this person has to a journal, in the order the person page has always
+ * shown them: what they write, then what they read (`journals`-array order, never re-sorted —
+ * see `readJournals`), then whether they steward the family. Named after the specific
+ * journal(s) involved, never the bare "the journal" `roleLabel` used to say — that read fine
+ * when a family had exactly one journal, but says nothing once a Viewer's `journals` can name
+ * several.
+ *
+ * Empty for somebody who holds a role with nothing to name yet — a Viewer whose last grant was
+ * revoked, for instance. Callers that need a line of text even then fall back to `roleLabel`.
+ */
+export function relationshipLabels(person: AdminPerson): string[] {
+	const labels: string[] = [];
+	if (writtenJournalId(person)) labels.push(strings.admin.writesJournal);
+	for (const entry of readJournals(person)) {
+		labels.push(strings.admin.readsJournal(entry.journaler_display_name));
+	}
+	if (person.is_steward) labels.push(strings.admin.isSteward);
+	return labels;
+}
+
+/**
+ * The lines that describe this person, never empty.
+ *
+ * `relationshipLabels` returns `[]` for somebody with a role but nothing to name — a Viewer
+ * whose last grant was revoked, or one whose only grant is now retired. Both screens need a
+ * sentence there, and it must not be `roleViewer` ("Reads the journal"), which is precisely
+ * the claim that is false for them.
+ *
+ * The `journals`-array check is the distinction that matters: an array that is present and
+ * carries no live read is a person we *know* reads nothing. An array missing entirely is a
+ * stale or older-server payload where we know only the role — `roleLabel` is the honest answer
+ * to that, and stays the fallback.
+ */
+export function personRelationshipLines(person: AdminPerson): string[] {
+	const labels = relationshipLabels(person);
+	if (labels.length > 0) return labels;
+	const roles = person.roles?.length ? person.roles : [person.role];
+	if (person.journals !== undefined && roles.includes('viewer')) {
+		return [strings.admin.readsNothing];
+	}
+	return [roleLabel(person)];
+}
+
+/**
+ * The people list's one-line role summary: `personRelationshipLines`, joined. The person's own
+ * page renders the same lines as a list, so the row and the page never describe somebody
+ * differently.
+ */
+export function personSummary(person: AdminPerson): string {
+	return strings.admin.roleJoin(personRelationshipLines(person));
 }

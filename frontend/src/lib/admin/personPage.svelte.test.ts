@@ -646,6 +646,56 @@ describe('what they do here', () => {
 		expect(screen.queryByText(strings.admin.roleViewer)).not.toBeInTheDocument();
 	});
 
+	it("stops naming a read journal on this person's own page once its Journaler is removed", async () => {
+		// Same fix as `people.test.ts::readJournals` and `adminPage.svelte.test.ts`, pinned here at
+		// the real-DOM layer: a Viewer's own detail page no longer names a journal whose journaler
+		// has been removed — that access is already gone.
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				role: 'viewer',
+				roles: ['viewer'],
+				journals: [
+					{
+						journal_id: 'journal-own',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'reads',
+						retired: true
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		const relationships = await screen.findByTestId('person-relationships');
+		expect(relationships).not.toHaveTextContent(strings.admin.readsJournal('Grandma'));
+		expect(relationships).toHaveTextContent(strings.admin.readsNothing);
+		expect(relationships.querySelectorAll('li')).toHaveLength(1);
+	});
+
+	it('still names the journal a removed Journaler writes, so the export link keeps its context', async () => {
+		vi.mocked(listPeople).mockResolvedValue([
+			person({
+				roles: ['journaler'],
+				journals: [
+					{
+						journal_id: 'journal-own',
+						journal_title: "Grandma's journal",
+						journaler_display_name: 'Grandma',
+						relation: 'writes',
+						retired: true
+					}
+				]
+			})
+		]);
+
+		mount(PersonPage);
+
+		const relationships = await screen.findByTestId('person-relationships');
+		expect(relationships).toHaveTextContent(strings.admin.writesJournal);
+	});
+
 	it('renders multiple read-journal entries in journals-array order, not alphabetised (documents current behaviour)', async () => {
 		// Risk area 4 from the phase 4 handoff: `readJournals(person)` is a plain `.filter` with
 		// no sort, and `{#each readJournals(person) as entry}` renders whatever order that
