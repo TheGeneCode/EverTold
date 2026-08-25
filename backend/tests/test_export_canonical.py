@@ -353,6 +353,7 @@ def test_prompt_record_field_set_and_non_default_source_and_state(db_session: Se
         "source_fact_id",
         "render_context",
         "state",
+        "visibility",
         "snooze_until",
         "offered_at",
         "position",
@@ -365,6 +366,7 @@ def test_prompt_record_field_set_and_non_default_source_and_state(db_session: Se
     assert record["state"] == "snoozed"
     assert record["snooze_until"] is not None
     assert record["position"] == 5
+    assert record["visibility"] == "private"
 
 
 def test_life_fact_record_field_set_and_non_default_kind_status_relation(

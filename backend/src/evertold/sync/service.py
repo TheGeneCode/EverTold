@@ -26,6 +26,7 @@ from evertold.models import (
     LifeFactKind,
     OccurredPrecision,
     Prompt,
+    PromptVisibility,
     Reaction,
     Relation,
     SyncOp,
@@ -479,6 +480,15 @@ def _apply_prompt_op(session: Session, person_id: str, op: Any) -> OpOutcome:
             return OpOutcome("rejected", detail="We couldn't read that question.")
         if about_entry_id is not None and not isinstance(about_entry_id, str):
             return OpOutcome("rejected", detail="We couldn't read that question.")
+        # An **absent** key means an older client that predates the choice, and public is
+        # what its user would have got from the composer, so the default matches the REST
+        # route rather than the column.
+        raw_visibility = op.payload.get("visibility", PromptVisibility.public.value)
+        if not isinstance(raw_visibility, str) or raw_visibility not in {
+            member.value for member in PromptVisibility
+        }:
+            return OpOutcome("rejected", detail="We couldn't read that question.")
+        visibility = PromptVisibility(raw_visibility)
         # One door for every self-composed question, REST and outbox alike (phase 8): the guard
         # admits Journaler and grant-holder, and `source` is derived from `about_entry_id`
         # rather than trusted from the payload. `compose_custom` stays the Steward's path,
@@ -490,6 +500,7 @@ def _apply_prompt_op(session: Session, person_id: str, op: Any) -> OpOutcome:
             text=text,
             about_entry_id=about_entry_id,
             prompt_id=op.entity_id,
+            visibility=visibility,
         )
         return OpOutcome("applied", prompt=prompt)
 

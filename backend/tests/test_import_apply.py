@@ -55,6 +55,7 @@ from evertold.models import (
     Person,
     Prompt,
     PromptSource,
+    PromptVisibility,
     Reaction,
     Visibility,
 )
@@ -1216,3 +1217,77 @@ def test_apply_raises_on_a_reaction_referencing_an_entry_the_archive_never_impor
         pytest.raises(sa.exc.IntegrityError),
     ):
         _apply(target, tampered)
+
+
+def test_import_of_pre_column_archive_is_private(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An archive JSON with a prompt record lacking the `visibility` key must import as private.
+
+    A question asked before the visibility column existed was asked when the only possible
+    audience was the Journaler and the asker, so importing it as anything but private would
+    retroactively publish it."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        prompt = make_prompt(source, journal)
+        prompt_id = prompt.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    def _drop_visibility(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for record in records:
+            if record["id"] == prompt_id:
+                record.pop("visibility", None)
+        return records
+
+    tampered = _edit_member(payload, "data/prompts.json", _drop_visibility)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, tampered)
+
+        imported = target.get(Prompt, prompt_id)
+        assert imported is not None
+        assert imported.visibility is PromptVisibility.private
+
+
+def test_import_of_garbage_visibility_value_raises_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Handoff-flagged risk area: `_prompt_row` uses `.get()` with a default for *absence*
+    (`test_import_of_pre_column_archive_is_private` above), but does not itself validate a
+    *present-but-invalid* value before `sa.insert(Prompt)` reaches the column's own
+    `enum_type(validate_strings=True)` type -- which applies at bind time regardless of whether
+    the write goes through the ORM or, as here, SQLAlchemy Core. This confirms that guard alone
+    is enough: a hand-edited archive naming a garbage `visibility` string is refused outright
+    (never silently coerced to `private` the way an absent key is), and -- the atomicity
+    guarantee `apply_plan`'s own docstring promises -- nothing from this import lands: no prompt
+    row, no rev-counter advance, same as if `apply_plan` had never been called. The raised type
+    is `sqlalchemy.exc.StatementError` wrapping the type's own `LookupError` -- SQLAlchemy wraps
+    any exception a bind processor raises during statement execution, so `apply_plan`'s bare
+    `except Exception: session.rollback(); raise` still catches and rolls back correctly even
+    though this is not a DBAPI error."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        prompt = make_prompt(source, journal, visibility=PromptVisibility.public)
+        prompt_id = prompt.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    tampered = _edit_member(
+        payload, "data/prompts.json", _set_record_fields(prompt_id, visibility="sideways")
+    )
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        rev_before = _rev_counter(target)
+
+        with pytest.raises(sa.exc.StatementError):
+            _apply(target, tampered)
+
+        assert target.get(Prompt, prompt_id) is None
+        assert _rev_counter(target) == rev_before
+        counts = _table_counts(target)
+        assert counts["prompt"] == 0
+        # Nothing else from the same import landed either -- the journal and its journaler
+        # would otherwise be an orphaned half-import with no prompt to show for it.
+        assert counts["journal"] == 0
+        assert counts["person"] == 0

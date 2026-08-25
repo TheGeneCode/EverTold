@@ -30,6 +30,7 @@ from evertold.models import (
     Prompt,
     PromptSource,
     PromptState,
+    PromptVisibility,
     Reaction,
     Relation,
     ReservoirPrompt,
@@ -154,6 +155,7 @@ def make_prompt(
     author_person_id: str | None = None,
     offered_at: datetime | None = None,
     snooze_until: datetime | None = None,
+    visibility: PromptVisibility = PromptVisibility.private,
 ) -> Prompt:
     """A journal-scoped prompt in any state. `rendered_text` mirrors `template_text` by default.
 
@@ -172,6 +174,7 @@ def make_prompt(
         author_person_id=author_person_id,
         offered_at=offered_at,
         snooze_until=snooze_until,
+        visibility=visibility,
     )
     session.add(prompt)
     session.commit()

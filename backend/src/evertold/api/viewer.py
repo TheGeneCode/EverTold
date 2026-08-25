@@ -38,6 +38,7 @@ def ask_question(
         journal_id,
         text=payload.text,
         about_entry_id=payload.about_entry_id,
+        visibility=payload.visibility,
     )
     return PromptOut.model_validate(prompt)
 

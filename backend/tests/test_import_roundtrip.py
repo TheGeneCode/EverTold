@@ -35,7 +35,15 @@ from evertold.importer.apply import apply_plan
 from evertold.importer.people import PersonAction, PersonCandidate, PersonDecision
 from evertold.importer.plan import Disposition, build_plan
 from evertold.importer.reader import read_archive
-from evertold.models import GrantRole, Journal, Person, Reaction, Visibility
+from evertold.models import (
+    GrantRole,
+    Journal,
+    Person,
+    Prompt,
+    PromptVisibility,
+    Reaction,
+    Visibility,
+)
 
 
 def members_of(payload: bytes) -> dict[str, bytes]:
@@ -322,3 +330,23 @@ def test_import_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         reaction_plans = [record for record in plan.records if record.collection == "reactions"]
         assert reaction_plans
         assert all(record.disposition == Disposition.identical for record in reaction_plans)
+
+
+def test_visibility_survives_export_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        public_prompt = make_prompt(source, journal, visibility=PromptVisibility.public)
+        private_prompt = make_prompt(source, journal, visibility=PromptVisibility.private)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _import(target, payload)
+
+        public = target.get(Prompt, public_prompt.id)
+        assert public is not None
+        assert public.visibility is PromptVisibility.public
+
+        private = target.get(Prompt, private_prompt.id)
+        assert private is not None
+        assert private.visibility is PromptVisibility.private

@@ -32,6 +32,25 @@ class PromptState(StrEnum):
     template = "template"
 
 
+class PromptVisibility(StrEnum):
+    """Who, besides the Journaler, may see a question.
+
+    `private` — the asker and the Journaler alone. This is the column default, and it is the
+    default deliberately: a reservoir draw, a Journaler's own composed question, a Steward's
+    `compose_custom`, and every fan-out child must be invisible to Viewers, and a default of
+    `private` guarantees that structurally instead of asking each creation path to remember.
+    Only `prompts/service.py::compose_viewer_prompt` — the one door a *Viewer's* question goes
+    through — passes `public`, and it is that function's parameter default, not the column's.
+
+    Write-once. No update op, no PATCH field and no admin control accepts this, which is what
+    lets `sync/service.py::pull`'s prompt arm stay narrow and still tombstone correctly
+    (see `plans/public-private-questions/strategy-public-private-questions.md`).
+    """
+
+    public = "public"
+    private = "private"
+
+
 class Prompt(SyncMixin, Base):
     __tablename__ = "prompt"
 
@@ -64,6 +83,11 @@ class Prompt(SyncMixin, Base):
         enum_type(PromptState),
         nullable=False,
         default=PromptState.pile,
+    )
+    visibility: Mapped[PromptVisibility] = mapped_column(
+        enum_type(PromptVisibility),
+        nullable=False,
+        default=PromptVisibility.private,
     )
     snooze_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
     offered_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

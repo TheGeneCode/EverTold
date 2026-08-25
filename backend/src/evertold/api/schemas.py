@@ -19,6 +19,7 @@ from evertold.models import (
     OccurredPrecision,
     PromptSource,
     PromptState,
+    PromptVisibility,
     Relation,
     Visibility,
 )
@@ -603,6 +604,8 @@ class PromptOut(BaseModel):
     author_person_id: str | None
     author_display_name: str | None
     state: PromptState
+    # Who else may see this question. Write-once; see models/prompt.py.
+    visibility: PromptVisibility
     snooze_until: datetime | None
     offered_at: datetime | None
     position: int
@@ -655,6 +658,10 @@ class ViewerAskIn(BaseModel):
 
     text: str = Field(min_length=1, max_length=280)
     about_entry_id: str | None = None
+    # Public by default: the asker's composer states the choice in plain words while they
+    # type, and public is the only default that stops duplicate questions. Immutable once
+    # sent — there is no PATCH for this.
+    visibility: PromptVisibility = PromptVisibility.public
 
     _strip = field_validator("text")(_strip_required_text)
 

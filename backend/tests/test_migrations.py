@@ -155,7 +155,10 @@ def test_removed_at_and_retired_at_do_not_survive_a_single_migration_round_trip(
 
     cfg = _alembic_config()
     db.reset_engine()
-    command.downgrade(cfg, "-1")
+    # Anchored rather than a relative `-1` — see
+    # test_migration_downgrade_refuses_with_template_rows. A later head migration
+    # (phase-12's `c9a2f61d8e34` is one) would otherwise silently retarget this step.
+    command.downgrade(cfg, "f1d74718b35f")
     db.reset_engine()
     command.upgrade(cfg, "head")
 
@@ -533,6 +536,167 @@ def test_notify_asked_downgrade_does_not_error_with_existing_rows(
     assert "notify_asked" in columns
     with engine.connect() as conn:
         assert conn.execute(sa.text("SELECT count(*) FROM person")).scalar_one() == 1
+
+
+def test_migration_backfills_private(migrated_engine: sa.Engine) -> None:
+    """`c9a2f61d8e34` adds `prompt.visibility` with `server_default="private"`. Mirrors
+    `test_notify_asked_backfills_existing_rows_on_upgrade`: downgrade to the revision before the
+    column existed, insert a prompt row with raw SQL the way a pre-migration production row
+    would look, upgrade to head, and read the column back for that same row."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan")
+        session.add(person)
+        session.flush()
+        journal = Journal(journaler_person_id=person.id, title="J")
+        session.add(journal)
+        session.commit()
+        journal_id = journal.id
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    before_visibility = "e5b1c93a72d4"
+
+    command.downgrade(cfg, before_visibility)
+    engine = db.get_engine()
+    assert "visibility" not in {c["name"] for c in sa.inspect(engine).get_columns("prompt")}
+    prompt_id = new_id()
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO prompt "
+                "(id, journal_id, source, template_text, rendered_text, render_context, "
+                "state, position, rev, created_at, updated_at) "
+                "VALUES (:id, :journal_id, 'custom', 'Pre-migration question?', "
+                "'Pre-migration question?', '{}', 'pile', 0, 0, :created_at, :created_at)"
+            ),
+            {
+                "id": prompt_id,
+                "journal_id": journal_id,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    with engine.connect() as conn:
+        value = conn.execute(
+            sa.text("SELECT visibility FROM prompt WHERE id = :id"), {"id": prompt_id}
+        ).scalar_one()
+    assert value == "private"
+
+
+def test_migration_upgrade_survives_existing_fanout_self_reference(
+    migrated_engine: sa.Engine,
+) -> None:
+    """`prompt` is a foreign-key parent of itself (`parent_prompt_id -> prompt.id`, for fan-out
+    children). `c9a2f61d8e34`'s batch rebuild ends in a bare `DROP TABLE prompt`, which SQLite
+    answers -- under the `PRAGMA foreign_keys=ON` every connection runs with
+    (`db.py::build_engine`) -- by implicitly deleting every row first, still enforcing FKs. Once
+    real fan-out data exists (a template row with a still-present child pointing at it via
+    `parent_prompt_id`), that implicit delete used to raise "FOREIGN KEY constraint failed" and
+    abort the whole migration. Same downgrade-insert-upgrade shape as
+    `test_migration_backfills_private`, but with a parent/child pair instead of one row."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan")
+        session.add(person)
+        session.flush()
+        journal = Journal(journaler_person_id=person.id, title="J")
+        session.add(journal)
+        session.commit()
+        journal_id = journal.id
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "e5b1c93a72d4")
+    engine = db.get_engine()
+    parent_id = new_id()
+    child_id = new_id()
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO prompt "
+                "(id, journal_id, source, template_text, rendered_text, render_context, "
+                "state, position, rev, created_at, updated_at) "
+                "VALUES (:id, :journal_id, 'reservoir', 't', 't', '{}', "
+                "'template', 0, 0, :created_at, :created_at)"
+            ),
+            {"id": parent_id, "journal_id": journal_id, "created_at": "2026-01-01T00:00:00+00:00"},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO prompt "
+                "(id, journal_id, source, template_text, rendered_text, render_context, "
+                "parent_prompt_id, state, position, rev, created_at, updated_at) "
+                "VALUES (:id, :journal_id, 'followup', 't', 't', '{}', "
+                ":parent_id, 'pile', 0, 0, :created_at, :created_at)"
+            ),
+            {
+                "id": child_id,
+                "journal_id": journal_id,
+                "parent_id": parent_id,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            sa.text("SELECT id, parent_prompt_id, visibility FROM prompt ORDER BY id")
+        ).all()
+    by_id = {row.id: row for row in rows}
+    assert by_id[parent_id].visibility == "private"
+    assert by_id[child_id].visibility == "private"
+    assert by_id[child_id].parent_prompt_id == parent_id
+
+
+def test_migration_visibility_check_appears_exactly_once(migrated_engine: sa.Engine) -> None:
+    """`c9a2f61d8e34`'s own docstring warns that `create_constraint=True` under batch mode emits
+    the CHECK *twice* (once from `add_column`'s ad-hoc table, once from the Enum's event firing
+    again on the batch rebuild) -- that is exactly why the migration uses
+    `create_constraint=False` and an explicit `batch.create_check_constraint(...)` instead.
+    `compare_metadata` cannot catch a duplicate CHECK (handoff item: "which doesn't diff CHECK
+    constraints"), so this reads the live `sqlite_master` DDL directly and counts the named
+    constraint, the only oracle that would actually notice a regression back to the buggy form."""
+    with migrated_engine.connect() as conn:
+        create_sql = conn.execute(
+            sa.text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'prompt'")
+        ).scalar_one()
+    assert create_sql.count("promptvisibility") == 1
+
+
+def test_migration_check_rejects_invalid_visibility(migrated_engine: sa.Engine) -> None:
+    """The `promptvisibility` CHECK actually rejects an out-of-band value at the database layer,
+    bypassing the ORM's own `enum_type(validate_strings=True)` guard via raw SQL -- the same
+    pattern `test_migration_check_rejects_invalid_state` uses for `promptstate`. Handoff's own
+    "worth re-verifying... that a raw-SQL bad value is genuinely rejected" (item under "The
+    migration's CHECK-constraint handling")."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan")
+        session.add(person)
+        session.flush()
+        journal = Journal(journaler_person_id=person.id, title="J")
+        session.add(journal)
+        session.flush()
+        prompt = Prompt(
+            journal_id=journal.id,
+            source=PromptSource.custom,
+            state=PromptState.pile,
+            template_text="x",
+            rendered_text="x",
+            position=0,
+        )
+        session.add(prompt)
+        session.commit()
+        prompt_id = prompt.id
+
+    with db.session_scope() as session, pytest.raises(sa.exc.IntegrityError):
+        session.execute(
+            sa.text("UPDATE prompt SET visibility = 'bogus' WHERE id = :id"), {"id": prompt_id}
+        )
+        session.commit()
 
 
 def test_migration_downgrade_drops_source_fact_index_and_fk(migrated_engine: sa.Engine) -> None:

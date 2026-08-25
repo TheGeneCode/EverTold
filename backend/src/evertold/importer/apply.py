@@ -42,6 +42,7 @@ from evertold.models import (
     LifeFact,
     Person,
     Prompt,
+    PromptVisibility,
     Reaction,
     ReservoirPrompt,
 )
@@ -327,6 +328,10 @@ def _prompt_row(session: Session, record: dict[str, Any], id_map: dict[str, str]
         "source_fact_id": record["source_fact_id"],
         "render_context": record["render_context"],
         "state": record["state"],
+        # `.get`, not `[...]`: an archive taken before this column existed has no key, and a
+        # question asked then was asked when the only audience was the Journaler and the asker.
+        # Importing it as anything but private would publish it retroactively.
+        "visibility": record.get("visibility", PromptVisibility.private.value),
         "snooze_until": _parse_dt(record["snooze_until"]),
         "offered_at": _parse_dt(record["offered_at"]),
         "position": record["position"],

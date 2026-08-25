@@ -43,6 +43,7 @@ from evertold.models import (
     Prompt,
     PromptSource,
     PromptState,
+    PromptVisibility,
     ReservoirPrompt,
     utcnow,
 )
@@ -626,6 +627,7 @@ def compose_viewer_prompt(
     text: str,
     about_entry_id: str | None = None,
     prompt_id: str | None = None,
+    visibility: PromptVisibility = PromptVisibility.public,
 ) -> Prompt:
     """A question a family member asks — free-standing, or a follow-up on one entry.
 
@@ -649,6 +651,12 @@ def compose_viewer_prompt(
 
     Fan-out is refused. A Viewer has no preview, and turning one unpreviewed box into four
     questions in an elder's pile is precisely the surprise the preview exists to prevent.
+
+    * **A Viewer's question carries a visibility, and it defaults to `public`.** The column
+      default is `private` (see `models/prompt.py::PromptVisibility`) precisely so that every
+      *other* creation path stays invisible to Viewers; this door is the one place a family
+      member is choosing an audience, and public is what stops three grandchildren asking the
+      same thing in the same week. The choice is made once, at ask time, and never changes.
     """
     _require_reader(session, person_id, journal_id)
     if is_fanout(text):
@@ -667,6 +675,7 @@ def compose_viewer_prompt(
         author_person_id=person_id,
         source=PromptSource.followup if about_entry_id is not None else PromptSource.custom,
         state=PromptState.pile,
+        visibility=visibility,
         about_entry_id=about_entry_id,
         template_text=text,
         rendered_text=result.text,
@@ -676,11 +685,12 @@ def compose_viewer_prompt(
     session.add(prompt)
     session.commit()
     logger.info(
-        "Composed %s prompt %s in journal %s by %s",
+        "Composed %s prompt %s in journal %s by %s (%s)",
         prompt.source,
         prompt.id,
         journal_id,
         person_id,
+        prompt.visibility,
     )
     # After the commit, not before: the notification is a record that the question exists, and
     # a row pointing at a prompt that rolled back would be a row `list_for` can never resolve.
@@ -696,6 +706,7 @@ def compose_question(
     text: str,
     about_entry_id: str | None = None,
     prompt_id: str | None = None,
+    visibility: PromptVisibility = PromptVisibility.public,
 ) -> Prompt:
     """The one door every self-composed question goes through — REST and sync push alike.
 
@@ -711,6 +722,7 @@ def compose_question(
         text=text,
         about_entry_id=about_entry_id,
         prompt_id=prompt_id,
+        visibility=visibility,
     )
 
 

@@ -180,6 +180,7 @@ def prompt_record(prompt: Prompt) -> Record:
         "source_fact_id": prompt.source_fact_id,
         "render_context": prompt.render_context,
         "state": prompt.state.value,
+        "visibility": prompt.visibility.value,
         "snooze_until": iso_utc(prompt.snooze_until),
         "offered_at": iso_utc(prompt.offered_at),
         "position": prompt.position,
