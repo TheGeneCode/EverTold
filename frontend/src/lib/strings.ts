@@ -832,6 +832,14 @@ export const strings = {
 		// longer on the chip path — a failed *network* save is the ordinary offline state
 		// now — but kept so phase 5's e2e can assert it is never shown while offline.
 		savingFailed: "We couldn't save that yet. We'll keep trying.",
+		// Spoken, not seen. The visible chip is terse and uses a glyph ("Shared ✓"); a screen
+		// reader wants a sentence, and reads a bare ✓ as "check mark". These strings are what
+		// the sr-only live region carries — see journaler/saveAnnouncement.ts for the cadence
+		// rule that decides *when* they are spoken (UX-AUDIT Findings #6).
+		announceShared: 'Your story is saved and shared with your family.',
+		announceSavedLocally:
+			'Saved on this device. It will share with your family when you are back online.',
+		announceStillSaving: 'Still saving your story. Nothing is lost.',
 		back: 'Back'
 	},
 	memoryDate: {

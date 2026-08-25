@@ -1,5 +1,26 @@
 # Notes for future plans
 
+## From quiet-autosave-announcements (the sr-only save live region)
+
+- **`EntryEditor.svelte.test.ts`'s mocked `$lib/sync/engine` (`syncNow` a no-op) means the
+  `'shared'` chip state is never naturally reachable** — `patchEntry`'s outbox op is enqueued but
+  never acked, so `isPending()` stays `true` and `chipFor` can only resolve to `'local'`. To
+  exercise `'shared'` in this harness, manually `ack()` every outbox op for the entity (the first
+  save always enqueues **two** — `ensureEntryId` → `createEntry`'s `create` op, then `saveFn`'s
+  own `patchEntry` `update` op, even on the very first save) and then invoke the captured
+  `engine.subscribe` listener yourself (`vi.mocked(engine.subscribe).mock.calls.at(-1)?.[0]`) —
+  that's the effect that notices a landed sync and re-asks `chipFor`. See
+  `EntryEditor.svelte.test.ts` › "announces the shared outcome once the outbox item is actually
+  acknowledged". A plan asserting chip/announcement text against `'shared'` needs this, not a
+  plain input+blur+waitFor.
+- **A Svelte 5 `$state` that's a reducer over its own previous value (fed back via `untrack`
+  inside its own `$effect`) trips `eslint-plugin-svelte`'s `svelte/prefer-writable-derived`** —
+  the rule pattern-matches `$state` + a writing `$effect` and can't see it isn't representable as
+  `$derived`. Use a targeted `// eslint-disable-next-line svelte/prefer-writable-derived` with a
+  one-line rationale rather than restructuring the state (established here in
+  `EntryEditor.svelte`'s `announcement` state; repo already had other precedent for this class of
+  targeted disable before this plan).
+
 ## From public-private-questions phase 5 (rendering the family's questions)
 
 - **Any `$effect` that re-reads mirror data on `engine.subscribe` needs a `refreshToken` guard**,

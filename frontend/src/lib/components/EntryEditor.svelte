@@ -7,6 +7,7 @@
 	import { answerAudienceFor } from '$lib/journaler/answerAudience';
 	import { createAutosave, type AutosaveStatus } from '$lib/journaler/autosave';
 	import type { EntryFields, MemoryDate } from '$lib/journaler/fields';
+	import { nextAnnouncement, STALL_AFTER_MS } from '$lib/journaler/saveAnnouncement';
 	import { engine } from '$lib/sync/engine';
 	import { createEntry, patchEntry } from '$lib/sync/entries';
 	import type { MirrorPrompt } from '$lib/sync/db';
@@ -113,6 +114,8 @@
 	});
 
 	function change(): void {
+		// The live region stays silent until this is true — see the `edited` declaration below.
+		edited = true;
 		autosave.change(fields());
 	}
 
@@ -164,6 +167,43 @@
 		})
 	);
 
+	/**
+	 * What a screen reader hears. Deliberately not `statusText`: the chip flips pending → shared on
+	 * every keystroke pause and a polite live region speaks every flip, which is one announcement
+	 * per typing gap for a whole dictation session (UX-AUDIT Findings #6). This region carries
+	 * settled outcomes only, so re-settling writes back the same string and says nothing.
+	 */
+	// Not a writable `$derived`, despite the shape: this is a reducer over its own previous value
+	// (the effect below feeds `announcement` back in through `untrack`), which `$derived` cannot
+	// express — a `$derived` reading itself is a cycle. The lint rule only sees $state + $effect.
+	// eslint-disable-next-line svelte/prefer-writable-derived
+	let announcement = $state('');
+	/** Set by the first change of this session. Opening an old story announces nothing. */
+	let edited = $state(false);
+	/** Set when a save has been unsettled long enough that silence would be the wrong answer. */
+	let stalled = $state(false);
+
+	// Anchored to the *edge* into `pending`: Svelte skips this effect when `chip` is reassigned its
+	// current value, so typing on through a pending save does not restart the clock. Any settle
+	// re-runs it down the `!== 'pending'` branch and clears the flag.
+	$effect(() => {
+		if (chip !== 'pending') {
+			stalled = false;
+			return;
+		}
+		const timer = setTimeout(() => (stalled = true), STALL_AFTER_MS);
+		return () => clearTimeout(timer);
+	});
+
+	// Reads `announcement` untracked and writes it: tracking its own output here would be a loop.
+	// `chip`, `edited`, and `stalled` are the tracked inputs.
+	$effect(() => {
+		announcement = nextAnnouncement(
+			untrack(() => announcement),
+			{ chip, edited, stalled }
+		);
+	});
+
 	const statusText = $derived(
 		{
 			hidden: strings.editor.savingIdle,
@@ -175,9 +215,14 @@
 </script>
 
 <div data-testid="entry-editor">
-	<!-- aria-live="polite" so the chip is announced without stealing focus, and it stays a chip:
-		 a failed save is a status, never a dialog (UX-PRINCIPLES §13). -->
-	<p class="min-h-6 text-neutral-600" aria-live="polite" data-testid="save-status">{statusText}</p>
+	<!-- Two regions, one status. The chip stays a chip (a failed save is a status, never a dialog —
+		 UX-PRINCIPLES §13) but is hidden from assistive tech, because its pending → shared churn is
+		 what made the old single live region speak on every keystroke pause. The sr-only region
+		 below carries the same truth at a cadence somebody can write through. -->
+	<p class="min-h-6 text-neutral-600" aria-hidden="true" data-testid="save-status">{statusText}</p>
+	<p class="sr-only" role="status" aria-live="polite" data-testid="save-announcement">
+		{announcement}
+	</p>
 
 	{#if promptText !== null}
 		<!-- Read-only: the question is context, not an editable field, and it makes this entry
