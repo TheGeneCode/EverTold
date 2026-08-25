@@ -159,6 +159,20 @@ export class EvertoldDb extends Dexie {
 		this.version(6).stores({
 			reactions: 'id, entry_id, person_id, is_deleted, [entry_id+person_id+emoji]'
 		});
+		// Additive index change, same reasoning as version(2) and version(3): earlier versions
+		// are left untouched and no upgrade function is needed — Dexie re-indexes existing rows
+		// against the new key path, and a row written before phase 1 simply has no `visibility`
+		// to index, which is correct (it is not public).
+		//
+		// `[journal_id+visibility]` and `[about_entry_id+visibility]` are what phase 5's two
+		// readers query on; without them, "the public questions on this story" would be a full
+		// table scan on every render of a reading screen. `author_person_id` is carried forward
+		// from version(4) unchanged -- `myAsks` (mirror.ts) still queries on it, and Dexie's
+		// `.stores()` replaces a table's whole index list per version rather than adding to it.
+		this.version(7).stores({
+			prompts:
+				'id, journal_id, state, is_deleted, offered_at, position, author_person_id, visibility, about_entry_id, [journal_id+visibility], [about_entry_id+visibility]'
+		});
 	}
 }
 

@@ -1,6 +1,7 @@
 import Dexie from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
-import { EvertoldDb } from '$lib/sync/db';
+import { db, EvertoldDb } from '$lib/sync/db';
+import { makePrompt } from '$lib/sync/test-helpers';
 
 /**
  * The version(5) upgrade that backstops person-scoping (`outbox.test.ts`, `session.test.ts`)
@@ -53,7 +54,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(6);
+			expect(upgraded.verno).toBe(7);
 			const row = await upgraded.outbox.get(1);
 			expect(row?.person_id).toBe('person-1');
 		} finally {
@@ -126,6 +127,63 @@ describe('EvertoldDb version(5) upgrade', () => {
 		}
 	});
 
+	it('the version(7) compound visibility indexes are real and queryable', async () => {
+		// Handoff risk area #1: nothing in phase 2 queries `[journal_id+visibility]` or
+		// `[about_entry_id+visibility]` yet -- they're forward-looking for phase 5's readers.
+		// A typo in the schema string (a wrong bracket, a misspelled key path) would not
+		// throw on `.open()` and would sit silent until phase 5 tried to use it and got a
+		// Dexie "index not found" at runtime. Querying both compound indexes here, against
+		// the app's own `db` instance rather than a hand-rolled legacy schema, pins that the
+		// index actually exists and actually filters -- not just that `verno` reached 7.
+		await db.prompts.clear();
+		await db.prompts.bulkPut([
+			{
+				...makePrompt({ id: 'pub-in-j1', journal_id: 'j1', visibility: 'public' }),
+				is_deleted: 0
+			},
+			{
+				...makePrompt({ id: 'priv-in-j1', journal_id: 'j1', visibility: 'private' }),
+				is_deleted: 0
+			},
+			{
+				...makePrompt({ id: 'pub-in-j2', journal_id: 'j2', visibility: 'public' }),
+				is_deleted: 0
+			},
+			{
+				...makePrompt({
+					id: 'pub-about-e1',
+					journal_id: 'j1',
+					about_entry_id: 'e1',
+					visibility: 'public'
+				}),
+				is_deleted: 0
+			},
+			{
+				...makePrompt({
+					id: 'priv-about-e1',
+					journal_id: 'j1',
+					about_entry_id: 'e1',
+					visibility: 'private'
+				}),
+				is_deleted: 0
+			}
+		]);
+
+		const publicInJ1 = await db.prompts
+			.where('[journal_id+visibility]')
+			.equals(['j1', 'public'])
+			.toArray();
+		expect(publicInJ1.map((row) => row.id).sort()).toEqual(['pub-about-e1', 'pub-in-j1']);
+
+		const publicAboutE1 = await db.prompts
+			.where('[about_entry_id+visibility]')
+			.equals(['e1', 'public'])
+			.toArray();
+		expect(publicAboutE1.map((row) => row.id)).toEqual(['pub-about-e1']);
+
+		await db.prompts.clear();
+	});
+
 	it('opens a fresh v1 database (pre-outbox-scoping) straight up to v5', async () => {
 		const name = `upgrade-v5-fresh-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 		names.push(name);
@@ -141,7 +199,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(6);
+			expect(upgraded.verno).toBe(7);
 			expect(await upgraded.outbox.count()).toBe(0);
 		} finally {
 			upgraded.close();

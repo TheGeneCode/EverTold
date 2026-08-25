@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import type { PromptVisibility } from '$lib/api/prompts';
+	import AskVisibilityChoice from '$lib/components/AskVisibilityChoice.svelte';
 	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import ReactionBar from '$lib/components/ReactionBar.svelte';
@@ -32,6 +34,7 @@
 	let personId = $state<string | null>(null);
 	let asking = $state(false);
 	let sent = $state(false);
+	let askVisibility = $state<PromptVisibility>('public');
 	let failed = $state(false);
 
 	$effect(() => {
@@ -69,8 +72,12 @@
 		const current = entry;
 		const person = personId;
 		if (current === null || person === null) return;
-		await askQuestion(current.journal_id, person, text, current.id);
+		await askQuestion(current.journal_id, person, text, current.id, askVisibility);
 		sent = true;
+		// A second question is a fresh decision, not a continuation of the first — the composer
+		// here deliberately stays open after a send, so the reset is what stops it silently
+		// inheriting the first one's privacy.
+		askVisibility = 'public';
 	}
 
 	let exportError = $state('');
@@ -164,6 +171,11 @@
 						placeholder={strings.viewer.askPlaceholder}
 						submitLabel={strings.viewer.askSubmit}
 						testId="viewer-followup"
+					/>
+					<AskVisibilityChoice
+						value={askVisibility}
+						journalerName={writerName}
+						onchange={(next) => (askVisibility = next)}
 					/>
 					{#if sent}
 						<!-- §13: loud warm success, and the box stays open — asking a second thing is

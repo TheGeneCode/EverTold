@@ -61,14 +61,24 @@ describe('askQuestion', () => {
 			entity_id: created.id,
 			action: 'create'
 		});
-		expect(ops[0].payload).toEqual({ journal_id: 'j1', text: 'Why?', about_entry_id: 'e1' });
+		expect(ops[0].payload).toEqual({
+			journal_id: 'j1',
+			text: 'Why?',
+			about_entry_id: 'e1',
+			visibility: 'public'
+		});
 	});
 
 	it('sends about_entry_id explicitly as null for a free-standing question', async () => {
 		await askQuestion('j1', 'p1', 'Why?');
 
 		const [op] = await db.outbox.toArray();
-		expect(op.payload).toEqual({ journal_id: 'j1', text: 'Why?', about_entry_id: null });
+		expect(op.payload).toEqual({
+			journal_id: 'j1',
+			text: 'Why?',
+			about_entry_id: null,
+			visibility: 'public'
+		});
 	});
 
 	it('does not coalesce two distinct questions', async () => {
@@ -81,6 +91,32 @@ describe('askQuestion', () => {
 		expect(ops).toHaveLength(2);
 		expect(new Set(ops.map((op) => op.entity_id))).toEqual(new Set([first.id, second.id]));
 		expect(first.id).not.toBe(second.id);
+	});
+
+	it('mirrors the chosen visibility before any sync', async () => {
+		const created = await askQuestion('j1', 'p1', 'Why?', null, 'private');
+
+		expect((await db.prompts.get(created.id))?.visibility).toBe('private');
+	});
+
+	it('enqueues the chosen visibility alongside the rest of the payload', async () => {
+		await askQuestion('j1', 'p1', 'Why?', null, 'private');
+
+		const [op] = await db.outbox.toArray();
+		expect(op.payload).toEqual({
+			journal_id: 'j1',
+			text: 'Why?',
+			about_entry_id: null,
+			visibility: 'private'
+		});
+	});
+
+	it('defaults to public when no visibility is given', async () => {
+		const created = await askQuestion('j1', 'p1', 'Why?');
+
+		expect((await db.prompts.get(created.id))?.visibility).toBe('public');
+		const [op] = await db.outbox.toArray();
+		expect(op.payload).toMatchObject({ visibility: 'public' });
 	});
 });
 
@@ -164,7 +200,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(6);
+			expect(upgraded.verno).toBe(7);
 			expect((await myAsks(upgraded, 'ruth')).map((row) => row.id)).toEqual(['prompt-1']);
 		} finally {
 			upgraded.close();
@@ -218,7 +254,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(6);
+			expect(upgraded.verno).toBe(7);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			await putJournals(upgraded, [makeJournal({ id: 'j1' })]);
 			expect((await listMirrorJournals(upgraded)).map((row) => row.id)).toEqual(['j1']);
@@ -248,7 +284,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(6);
+			expect(upgraded.verno).toBe(7);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			expect(await upgraded.prompts.get('legacy-no-author')).toBeDefined();
 		} finally {

@@ -488,12 +488,54 @@ describe('the viewer reading view', () => {
 				'journal-1',
 				VIEWER,
 				'Who else was there?',
-				'e1'
+				'e1',
+				'public'
 			)
 		);
 		// Success is loud and warm, and the box stays open: asking a second thing is normal.
 		expect(await screen.findByTestId('viewer-followup-sent')).toHaveAttribute('role', 'status');
 		expect(screen.getByTestId('viewer-followup')).toBeInTheDocument();
+	});
+
+	it('sends the chosen visibility, and resets to public between follow-ups', async () => {
+		await seedEntry();
+
+		mount(ReadingView);
+		await fireEvent.click(await screen.findByTestId('viewer-entry-ask'));
+		await fireEvent.click(await screen.findByTestId('ask-visibility-private'));
+		await fireEvent.input(await screen.findByTestId('viewer-followup-text'), {
+			target: { value: 'Who else was there?' }
+		});
+		await fireEvent.submit(screen.getByTestId('viewer-followup'));
+
+		await waitFor(() =>
+			expect(vi.mocked(askQuestion)).toHaveBeenLastCalledWith(
+				'journal-1',
+				VIEWER,
+				'Who else was there?',
+				'e1',
+				'private'
+			)
+		);
+		await screen.findByTestId('viewer-followup-sent');
+		// The composer stays open (existing behaviour); the control must not silently carry the
+		// first question's privacy into a second one asked without touching it.
+		expect(screen.getByTestId('ask-visibility-public')).toBeChecked();
+
+		await fireEvent.input(await screen.findByTestId('viewer-followup-text'), {
+			target: { value: 'Were you there too?' }
+		});
+		await fireEvent.submit(screen.getByTestId('viewer-followup'));
+
+		await waitFor(() =>
+			expect(vi.mocked(askQuestion)).toHaveBeenLastCalledWith(
+				'journal-1',
+				VIEWER,
+				'Were you there too?',
+				'e1',
+				'public'
+			)
+		);
 	});
 
 	it('keeps the typed words when the send fails', async () => {
@@ -509,6 +551,28 @@ describe('the viewer reading view', () => {
 		const status = await screen.findByTestId('viewer-followup-error');
 		expect(status).toHaveAttribute('role', 'status');
 		expect(box.value).toBe('Who else was there?');
+		expect(screen.queryByTestId('viewer-followup-sent')).toBeNull();
+	});
+
+	it('does not reset the chosen visibility to public when the send fails', async () => {
+		// This is the composer that *stays open* after a send -- the handoff calls this the
+		// highest-risk spot for the reset (`viewer/+page` risk area #2): a regression here
+		// would leave a failed private follow-up looking public in the box that is about to be
+		// resubmitted with the same words. `ask()` only flips `askVisibility` back to `'public'`
+		// after `await askQuestion(...)` resolves, so a rejection must leave `private` checked.
+		await seedEntry();
+		vi.mocked(askQuestion).mockRejectedValueOnce(new Error('offline'));
+
+		mount(ReadingView);
+		await fireEvent.click(await screen.findByTestId('viewer-entry-ask'));
+		await fireEvent.click(await screen.findByTestId('ask-visibility-private'));
+		await fireEvent.input(await screen.findByTestId('viewer-followup-text'), {
+			target: { value: 'Who else was there?' }
+		});
+		await fireEvent.submit(screen.getByTestId('viewer-followup'));
+
+		await screen.findByTestId('viewer-followup-error');
+		expect(screen.getByTestId('ask-visibility-private')).toBeChecked();
 		expect(screen.queryByTestId('viewer-followup-sent')).toBeNull();
 	});
 

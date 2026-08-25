@@ -1,3 +1,4 @@
+import type { PromptVisibility } from '$lib/api/prompts';
 import { db, type MirrorPrompt } from '$lib/sync/db';
 import { engine } from '$lib/sync/engine';
 import { uuidv7 } from '$lib/sync/ids';
@@ -95,6 +96,9 @@ export async function composePrompt(journalId: string, text: string): Promise<Mi
 			author_person_id: null,
 			author_display_name: null,
 			state: 'pile',
+			// A Journaler-composed question is never a Viewer's own ask, so it carries the
+			// server's private default — only `askQuestion` ever mirrors `public`.
+			visibility: 'private',
 			snooze_until: null,
 			offered_at: null,
 			position,
@@ -141,7 +145,8 @@ export async function askQuestion(
 	journalId: string,
 	personId: string,
 	text: string,
-	aboutEntryId: string | null = null
+	aboutEntryId: string | null = null,
+	visibility: PromptVisibility = 'public'
 ): Promise<MirrorPrompt> {
 	const nowIso = new Date().toISOString();
 	const created: MirrorPrompt = {
@@ -154,6 +159,9 @@ export async function askQuestion(
 		rendered_text: text,
 		category: null,
 		state: 'pile',
+		// The value the server will confirm, so the mirror is right from the first keystroke,
+		// offline included.
+		visibility,
 		snooze_until: null,
 		offered_at: null,
 		position: 0,
@@ -175,7 +183,7 @@ export async function askQuestion(
 		entity: 'prompt',
 		entity_id: created.id,
 		action: 'create',
-		payload: { journal_id: journalId, text, about_entry_id: aboutEntryId }
+		payload: { journal_id: journalId, text, about_entry_id: aboutEntryId, visibility }
 	});
 	void engine.syncNow();
 	return created;

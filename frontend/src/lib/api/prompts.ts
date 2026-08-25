@@ -4,6 +4,8 @@ export type PromptSource = 'reservoir' | 'custom' | 'followup';
 // `template` is phase 5's fan-out parent state; modelled here first so the client never
 // pulls an unmodelled state before that phase's server value lands.
 export type PromptState = 'pile' | 'offered' | 'answered' | 'skipped' | 'snoozed' | 'template';
+/** Mirrors `PromptVisibility` in backend/src/evertold/models/prompt.py. */
+export type PromptVisibility = 'public' | 'private';
 
 /** Mirrors `PromptOut` in backend/src/evertold/api/schemas.py. */
 export interface Prompt {
@@ -17,6 +19,12 @@ export interface Prompt {
 	author_person_id: string | null;
 	author_display_name: string | null;
 	state: PromptState;
+	/**
+	 * Who else may see this question. `private` is the server's column default, so every
+	 * reservoir draw and every Journaler- or Steward-composed question carries it; only a
+	 * Viewer's own ask is ever `public`. Write-once — no client op changes it.
+	 */
+	visibility: PromptVisibility;
 	snooze_until: string | null;
 	offered_at: string | null;
 	position: number;

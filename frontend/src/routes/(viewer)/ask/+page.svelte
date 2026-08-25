@@ -2,6 +2,8 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { listAsks } from '$lib/api/asks';
+	import type { PromptVisibility } from '$lib/api/prompts';
+	import AskVisibilityChoice from '$lib/components/AskVisibilityChoice.svelte';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import { entryHeading } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
@@ -39,6 +41,7 @@
 	let aboutEntry = $state<MirrorEntry | null>(null);
 	let asked = $state<AskListItem[]>([]);
 	let sent = $state(false);
+	let askVisibility = $state<PromptVisibility>('public');
 	/** The screen could not work out who to ask — distinct from having nobody to ask. */
 	let loadFailed = $state(false);
 
@@ -102,8 +105,10 @@
 		const person = personId;
 		const target = journalId;
 		if (person === null || target === null) return;
-		await askQuestion(target, person, text, about?.id ?? null);
+		await askQuestion(target, person, text, about?.id ?? null, askVisibility);
 		sent = true;
+		// A second question is a fresh decision, not a continuation of the first.
+		askVisibility = 'public';
 		await refreshAsked(person);
 	}
 </script>
@@ -154,6 +159,11 @@
 			placeholder={strings.viewer.askPlaceholder}
 			submitLabel={strings.viewer.askSubmit}
 			testId="ask-composer"
+		/>
+		<AskVisibilityChoice
+			value={askVisibility}
+			journalerName={journal.journaler_display_name}
+			onchange={(next) => (askVisibility = next)}
 		/>
 		{#if sent}
 			<p class="mt-3 text-lg" role="status" data-testid="ask-status">{strings.viewer.askSent}</p>

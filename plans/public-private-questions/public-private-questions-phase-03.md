@@ -1,3 +1,19 @@
+## Notes for future plans
+
+- **Dexie `.stores()` replaces a table's whole index list per version — it is not additive.**
+  Phase 2's own plan text for the `prompts` version(7) schema accidentally dropped the
+  pre-existing `author_person_id` index (added in version(4), still read by `mirror.ts::myAsks`)
+  while adding the new `visibility` indexes. This did not surface in `svelte-check` or in most
+  tests — only a real end-to-end test that exercised `myAsks` through a mounted page caught it,
+  as a `DexieError SchemaError: KeyPath author_person_id ... is not indexed` at runtime. Any
+  future `frontend/src/lib/sync/db.ts` version bump on a table that already carries indexes must
+  copy forward every existing index string it still needs, not just list the new ones.
+- Adding a required field to a wire type (`Prompt`/`MirrorPrompt`) breaks every existing call
+  site in the frontend that builds one as an object literal — `npm run check` finds them all,
+  but expect to touch call sites the plan itself didn't mention (phase 2 had to add
+  `visibility: 'private'` to `composePrompt`'s optimistic row, which wasn't in that plan's
+  steps).
+
 # Plan: Public and Private Questions — Phase 3: The answer's audience
 
 ## Phase Context

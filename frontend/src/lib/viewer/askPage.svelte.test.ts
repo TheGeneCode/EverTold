@@ -196,7 +196,8 @@ describe('the ask screen', () => {
 				'j-mary',
 				VIEWER,
 				'Who else was there?',
-				'e1'
+				'e1',
+				'public'
 			)
 		);
 	});
@@ -303,7 +304,8 @@ describe('the ask screen', () => {
 				'j-alan',
 				VIEWER,
 				'Were you there too?',
-				null
+				null,
+				'public'
 			)
 		);
 	});
@@ -330,7 +332,44 @@ describe('the ask screen', () => {
 
 		await waitFor(() => expect(box.value).toBe(''));
 		expect(screen.getByTestId('ask-status')).toHaveTextContent(strings.viewer.askSent);
-		expect(vi.mocked(askQuestion)).toHaveBeenCalledWith('j-mary', VIEWER, 'Why?', null);
+		expect(vi.mocked(askQuestion)).toHaveBeenCalledWith('j-mary', VIEWER, 'Why?', null, 'public');
+	});
+
+	it('sends the chosen visibility, and resets to public after a send', async () => {
+		await seedViewer();
+		await putJournals(db, [MARY]);
+
+		mount(AskPage);
+		await fireEvent.click(await screen.findByTestId('ask-visibility-private'));
+		await typeQuestion('Why?');
+		await fireEvent.submit(screen.getByTestId('ask-composer'));
+
+		await waitFor(() =>
+			expect(vi.mocked(askQuestion)).toHaveBeenCalledWith('j-mary', VIEWER, 'Why?', null, 'private')
+		);
+		await screen.findByTestId('ask-status');
+		expect(screen.getByTestId('ask-visibility-public')).toBeChecked();
+	});
+
+	it('does not reset the chosen visibility to public when the send fails', async () => {
+		// `send()` sets `askVisibility = 'public'` only *after* `await askQuestion(...)` -- so a
+		// rejection must leave the reader's private choice standing, ready for the retry that
+		// resubmits the same box. Every existing reset test only exercises the success path; a
+		// regression that hoisted the reset above the await (or ran it unconditionally in a
+		// `finally`) would silently turn a retried private question public, and nothing here
+		// covered that until now -- handoff risk area #2.
+		await seedViewer();
+		await putJournals(db, [MARY]);
+		vi.mocked(askQuestion).mockRejectedValueOnce(new Error('offline'));
+
+		mount(AskPage);
+		await fireEvent.click(await screen.findByTestId('ask-visibility-private'));
+		await typeQuestion('Why?');
+		await fireEvent.submit(screen.getByTestId('ask-composer'));
+
+		await screen.findByTestId('ask-composer-error');
+		expect(screen.getByTestId('ask-visibility-private')).toBeChecked();
+		expect(screen.queryByTestId('ask-status')).toBeNull();
 	});
 
 	it('keeps the words on screen and reports a retryable failure when the send rejects', async () => {

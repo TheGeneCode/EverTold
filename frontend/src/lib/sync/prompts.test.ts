@@ -44,6 +44,20 @@ describe('mirror-first prompt facade', () => {
 		expect(ops[0].payload).toEqual({ journal_id: 'journal-1', text: 'What made you smile today?' });
 	});
 
+	// Phase 2 of public/private questions made `visibility` a required field on `MirrorPrompt`,
+	// and gave `composePrompt` a hardcoded `'private'` for it (a Journaler's own question is
+	// never a Viewer's ask — see the comment at the call site). Nothing asserted that value
+	// anywhere: the test above only checks fields that predate the phase, so a regression that
+	// flipped this literal to `'public'` (or dropped it, if the field ever became optional
+	// again) would pass every existing test while silently making every self-composed question
+	// visible to the whole family by default.
+	it('composePrompt always mirrors the server private default, never public', async () => {
+		const created = await composePrompt('journal-1', 'What made you smile today?');
+
+		expect(created.visibility).toBe('private');
+		expect((await getPrompt(created.id))?.visibility).toBe('private');
+	});
+
 	it('composePrompt lands the new question after the existing custom pile', async () => {
 		await putPrompt(db, makePrompt({ id: 'c0', source: 'custom', position: 0 }));
 		await putPrompt(db, makePrompt({ id: 'c1', source: 'custom', position: 1 }));

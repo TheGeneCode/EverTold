@@ -457,6 +457,15 @@ export const strings = {
 		askPlaceholder: 'Something you would love them to tell you about…',
 		askSubmit: 'Send my question',
 		askSent: 'Sent. It is waiting with their other questions.',
+		// The audience control under the ask box. Deliberately says what *happens*, not what the
+		// setting is called: "public"/"private" are our words, not a family's. §18.
+		askWhoHeading: 'Who can see this question?',
+		askWhoPublic: 'Everyone who reads this journal',
+		askWhoPublicHint:
+			'They will see the question, so nobody has to wonder whether it was already asked.',
+		askWhoPrivate: (name: string) => `Just ${name} and you`,
+		askWhoPrivateHint: (name: string) =>
+			`Nobody else will see it, and ${name} will be told the answer is meant for you alone.`,
 		askAbout: (title: string) => `About "${title}"`,
 		askNobody: 'There is no journal to ask about yet.',
 		asksHeading: 'Questions you have asked',
