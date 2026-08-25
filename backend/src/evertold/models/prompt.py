@@ -102,6 +102,18 @@ class Prompt(SyncMixin, Base):
         """
         return self.author.display_name if self.author is not None else None
 
+    @property
+    def author_is_steward(self) -> bool:
+        """Whether the asker is a Steward rather than a family member.
+
+        `journals/answer_audience.py::audience_for_answer` and its client-side mirror
+        (`answerAudience.ts`) both need this: a Steward's `compose_custom` question is
+        administrative, not a family member reaching out privately, so answering one must
+        not narrow the entry to a Steward who typically holds no `Grant` on the journal at
+        all — that would leave the answer readable by nobody but the Journaler.
+        """
+        return self.author.is_steward if self.author is not None else False
+
 
 class ReservoirPrompt(Base):
     """Global seed prompts: not journal-scoped and not synced to clients."""

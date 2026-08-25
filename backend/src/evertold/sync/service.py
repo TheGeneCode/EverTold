@@ -257,6 +257,10 @@ _ENUM_FIELDS: dict[str, type[StrEnum]] = {
 }
 # NOT NULL columns. `EntryPatch` guards these for the REST path; the sync payload is a
 # free-form dict, so an explicit null would otherwise reach flush as an IntegrityError 500.
+# `visibility` is deliberately absent: post `create_entry(visibility: Visibility | None = None)`
+# a null is a legal, meaningful value there ("not chosen" -> derive from the answered prompt),
+# so an explicit null and an absent key must behave identically — and do, because `_coerce`
+# short-circuits a null before `_ENUM_FIELDS`, passing `None` straight through to that default.
 _NON_NULLABLE = frozenset({"body", "occurred_precision"})
 
 # Verbs legal per entity. `_apply_one` rejects any op whose action falls outside its

@@ -1,3 +1,26 @@
+## Notes for future plans
+
+- **`Prompt` gained a wire field: `author_is_steward: bool`** (backend `Prompt.author_is_steward`
+  property + `PromptOut` field; frontend `Prompt.author_is_steward`). It is a plain, non-indexed
+  data field — no Dexie `.stores()` version bump was needed, unlike the `visibility` column phase
+  2 added. Any query this phase adds that selects/returns prompt rows should carry it through
+  the same way `author_display_name` already does; nothing needs to *index* on it.
+- **A Steward's `compose_custom` question is always `private`** (the column default;
+  `compose_custom` never overrides it) and is now exempted from the answer-narrowing rule in
+  `journals/answer_audience.py` / `answerAudience.ts` via `author_is_steward`. It should almost
+  certainly stay `private` here too — a Steward composing a question for the Journaler is
+  administrative, not something meant to widen into the family's shared feed the way a Viewer's
+  own `public` ask does.
+- **The client always sends an explicit `visibility` whenever its own prediction
+  (`answerAudienceFor`) says the answer narrows** — it only omits the key for the open case. That
+  asymmetry is *why* phase 3 shipped a real bug (QA-caught): the server-side derivation
+  (`audience_for_answer`) was fixed in isolation first, but the client's explicit override still
+  won and silently defeated it until the client's own prediction was fixed to match. Any future
+  change to the narrowing rule on one side must land on both sides in the same change, verified
+  end-to-end (not just via the pure-function unit tests, which only exercise the pieces in
+  isolation) — a real "answer this prompt" flow through `EntryEditor`, not just `create_entry`
+  called directly.
+
 # Plan: Public and Private Questions — Phase 4: A public question reaches the family
 
 ## Phase Context

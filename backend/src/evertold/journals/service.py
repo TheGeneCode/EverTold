@@ -13,6 +13,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.journals import answer_audience
 from evertold.journals.visibility import visible_entry_filter
 from evertold.models import (
     Audience,
@@ -195,7 +196,7 @@ def create_entry(
     entry_id: str | None = None,
     title: str | None = None,
     body: str = "",
-    visibility: Visibility = Visibility.standing,
+    visibility: Visibility | None = None,
     occurred_precision: OccurredPrecision = OccurredPrecision.unknown,
     occurred_start: date | None = None,
     occurred_end: date | None = None,
@@ -212,6 +213,13 @@ def create_entry(
     also not be trashed — every other prompt mutation (`prompts.service._require_prompt`)
     rejects a trashed target unless it is `retire` itself, and this door must not be the one
     exception that lets a retired prompt end up `answered`.
+
+    `visibility=None` means the writer did not choose, and the audience is then derived from the
+    question being answered (`journals/answer_audience.py`): an answer to a **private** question
+    from a family member starts shared with that one person, not with the journal's usual share.
+    An explicit `visibility` always wins. The narrowing is a starting point the writer can widen
+    from the composer — `SaveBar.svelte` says so in plain words and mounts `VisibilityOverride`
+    beside it.
     """
     _require_journaler(session, person_id, journal_id)
     answered_prompt: Prompt | None = None
@@ -221,6 +229,25 @@ def create_entry(
             raise InvalidShareTargetError("That question isn't part of this journal.")
         if answered_prompt.deleted_at is not None:
             raise ConflictStateError("This question is in the trash — restore it first.")
+    # `None` means "the writer did not choose", which is the common case: the client omits the
+    # key entirely when the visibility control was never touched. An *explicit* value that
+    # disagrees with the derivation always wins — a writer who picked private before the first
+    # save must not be widened by a question they happen to be answering.
+    #
+    # An explicit value that *agrees* with the derivation is not a competing choice, though: the
+    # client seeds exactly this value (EntryEditor.svelte) so the composer's own optimistic
+    # mirror row is right offline, before any save. `EntryCreate` carries no audience_ids /
+    # person_ids field, so there is no create-time path where an explicit `custom` ever means
+    # anything other than "the client mirrored the server's own narrowing" — VisibilityOverride's
+    # genuinely deliberate custom choices always go through `set_visibility` on an
+    # already-created entry, never through here. Falling back to the "explicit wins" branch in
+    # that case would create a `custom` entry with no share rows at all: unreadable by the very
+    # asker the narrowing was supposed to share it with.
+    derived = answer_audience.audience_for_answer(session, answered_prompt_id)
+    if visibility is None or visibility is derived.visibility:
+        audience = derived
+    else:
+        audience = answer_audience.AnswerAudience(visibility=visibility, share_person_ids=())
     entry = Entry(
         # Phase-5 clients mint a UUIDv7 offline and the server accepts it as-is, so a row
         # keeps one identity from the first keystroke through the sync that lands it (see
@@ -230,7 +257,7 @@ def create_entry(
         title=title,
         body=body,
         status=EntryStatus.draft,
-        visibility=visibility,
+        visibility=audience.visibility,
         occurred_precision=occurred_precision,
         occurred_start=occurred_start,
         occurred_end=occurred_end,
@@ -238,6 +265,17 @@ def create_entry(
         answered_prompt_id=answered_prompt_id,
     )
     session.add(entry)
+    if audience.share_person_ids:
+        # `session.flush()` first: `EntryShare.entry_id` is a real FK, and a client-minted id is
+        # not yet a row until the entry is flushed. Same flush-before-dependent-write ordering
+        # `create_journal_with_starter_audience` uses.
+        session.flush()
+        session.add_all(
+            [
+                EntryShare(entry_id=entry.id, person_id=person)
+                for person in audience.share_person_ids
+            ]
+        )
     if answered_prompt is not None:
         answered_prompt.state = PromptState.answered
     session.commit()

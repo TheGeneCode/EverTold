@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	promptAttribution,
+	promptPrivacyNote,
 	promptSourceLabel,
 	promptStatusNote
 } from '$lib/journaler/promptDisplay';
@@ -44,5 +45,25 @@ describe('promptStatusNote', () => {
 
 	it('adds nothing to an ordinary waiting question', () => {
 		expect(promptStatusNote(makePrompt({ state: 'pile' }))).toBeNull();
+	});
+});
+
+describe('promptPrivacyNote', () => {
+	it('names the asker for a privately-asked question', () => {
+		expect(
+			promptPrivacyNote(makePrompt({ visibility: 'private', author_display_name: 'Ruth' }))
+		).toBe(strings.prompts.askedPrivately('Ruth'));
+	});
+
+	it('is null for a public question', () => {
+		expect(
+			promptPrivacyNote(makePrompt({ visibility: 'public', author_display_name: 'Ruth' }))
+		).toBeNull();
+	});
+
+	it('is null for a private question with no second party (a reservoir draw or the writer’s own question)', () => {
+		expect(
+			promptPrivacyNote(makePrompt({ visibility: 'private', author_display_name: null }))
+		).toBeNull();
 	});
 });

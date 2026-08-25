@@ -117,6 +117,10 @@ const SUCCESS_COPY_ALLOWLIST: Record<string, string> = {
 	'publish.emptyCustomFallback':
 		'explains a fallback (nothing picked stays private) — the point is nobody but the writer sees it, so a family/reader mention would say the opposite of what happened',
 	'publish.retry': 'a button label, not a confirmation',
+	'publish.answerPrivateNotice':
+		"a notice shown on the composer *before* Save is ever tapped, naming the one person who asked — not a confirmation of what happened, and deliberately not 'family' since the whole point is that it is not the family",
+	'publish.answerPrivateSomebody':
+		'a fallback fragment spliced into answerPrivateNotice when no name reached us, not standalone success copy',
 	'facts.confirm':
 		"a Steward action button (approves a suggested fact), not the elder's success copy",
 	'facts.removeConfirm':

@@ -16,8 +16,19 @@
 	let {
 		entry,
 		journalId,
-		onchange
-	}: { entry: Entry; journalId: string; onchange: (entry: Entry) => void } = $props();
+		onchange,
+		initialSharePersonId = null
+	}: {
+		entry: Entry;
+		journalId: string;
+		onchange: (entry: Entry) => void;
+		/**
+		 * Who a freshly narrowed answer was shared with, from `answerAudienceFor` — the one piece
+		 * of the current audience the client already knows without a share-list endpoint (see
+		 * the `pickedAudiences`/`pickedPeople` comment below, and FUTURE-IDEAS.md).
+		 */
+		initialSharePersonId?: string | null;
+	} = $props();
 
 	let dialog = $state<HTMLDialogElement | null>(null);
 	let open = $state(false);
@@ -33,13 +44,18 @@
 	let notice = $state<string | null>(null);
 	let busy = $state(false);
 
-	// The entry API returns no share list, so an entry that is already `custom` cannot have
-	// its existing targets pre-ticked. Selection therefore starts empty and a fresh pick
-	// replaces the old one wholesale — which is exactly what `set_visibility` does anyway.
-	// SvelteSet rather than Set: a plain Set mutated in place is not a new value, so the
+	// The entry API returns no share list, so an entry that is already `custom` cannot generally
+	// have its existing targets pre-ticked — `initialSharePersonId` covers only the one case the
+	// caller already knows (a just-narrowed private-question answer); anything else still starts
+	// empty, and a fresh pick replaces the old one wholesale, exactly what `set_visibility` does
+	// anyway. SvelteSet rather than Set: a plain Set mutated in place is not a new value, so the
 	// checkboxes would not re-render.
 	const pickedAudiences = new SvelteSet<string>();
 	const pickedPeople = new SvelteSet<string>();
+	// Seeded at most once, on the picker's first ever open in this mount — never again, so a
+	// writer who deliberately clears the selection and reopens the dialog does not see the
+	// narrowed asker reappear against their own choice.
+	let seededInitialShare = false;
 
 	const visibility = $derived(entry.visibility);
 
@@ -83,6 +99,15 @@
 	function openPicker(): void {
 		notice = null;
 		customMode = visibility === 'custom';
+		// Guarded on actually having an id to seed, not merely on "has this opened before":
+		// `initialSharePersonId` arrives from an async mirror read (`write/+page.svelte`'s
+		// `getPrompt`), so the picker's first-ever open can beat it. Spending the one-shot
+		// guard on that empty attempt would strand the writer with the asker never pre-ticked
+		// even after the id resolves and a later open could have used it.
+		if (!seededInitialShare && customMode && initialSharePersonId !== null) {
+			seededInitialShare = true;
+			pickedPeople.add(initialSharePersonId);
+		}
 		open = true;
 		if (loaded) return;
 		Promise.all([listJournalAudiences(journalId), listJournalReaders(journalId)])

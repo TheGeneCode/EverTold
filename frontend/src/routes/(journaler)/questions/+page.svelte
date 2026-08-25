@@ -5,6 +5,7 @@
 	import { ownJournalId } from '$lib/journaler/ownJournal';
 	import {
 		promptAttribution,
+		promptPrivacyNote,
 		promptSourceLabel,
 		promptStatusNote
 	} from '$lib/journaler/promptDisplay';
@@ -120,6 +121,7 @@
 			{#each questions as question (question.id)}
 				{@const note = promptStatusNote(question)}
 				{@const attribution = promptAttribution(question)}
+				{@const privacyNote = promptPrivacyNote(question)}
 				<li class="rounded-2xl border border-neutral-300 p-5" data-testid="question-row">
 					<!-- Who asked, above the words: a question reads differently when you can see
 						 whose voice it is in. Falls back to "the app or my family" when the server has
@@ -148,6 +150,9 @@
 					{/if}
 					{#if note}
 						<p class="mt-1 text-neutral-600" data-testid="question-note">{note}</p>
+					{/if}
+					{#if privacyNote}
+						<p class="mt-1 text-neutral-600" data-testid="question-privacy-note">{privacyNote}</p>
 					{/if}
 					<!-- A link, not a button: the composer below is this screen's one primary
 						 action (§7), and each question is a way *out* of this screen rather than a

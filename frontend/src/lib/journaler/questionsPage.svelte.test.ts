@@ -195,4 +195,23 @@ describe('the journaler questions screen', () => {
 		// though `composePrompt` already wrote it.
 		expect(screen.queryByTestId('question-row')).toBeNull();
 	});
+
+	it('marks a privately-asked question and leaves a public one alone', async () => {
+		await putPrompt(
+			db,
+			makePrompt({
+				id: 'p-private',
+				visibility: 'private',
+				author_person_id: 'ruth',
+				author_display_name: 'Ruth'
+			})
+		);
+		await putPrompt(db, makePrompt({ id: 'p-public', visibility: 'public' }));
+
+		mount(QuestionsPage);
+
+		const notes = await screen.findAllByTestId('question-privacy-note');
+		expect(notes).toHaveLength(1);
+		expect(notes[0]).toHaveTextContent(strings.prompts.askedPrivately('Ruth'));
+	});
 });

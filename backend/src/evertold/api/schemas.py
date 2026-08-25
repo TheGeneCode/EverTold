@@ -491,7 +491,11 @@ class HelpContactOut(BaseModel):
 class EntryCreate(BaseModel):
     title: str | None = None
     body: str = ""
-    visibility: Visibility = Visibility.standing
+    # `None` means "the writer did not choose", not "no visibility". `create_entry` then derives
+    # the audience from the question being answered; see journals/answer_audience.py. Kept
+    # optional rather than defaulted so an old client that never sends the key behaves the same
+    # as a new one that omits it.
+    visibility: Visibility | None = None
     occurred_precision: OccurredPrecision = OccurredPrecision.unknown
     occurred_start: date | None = None
     occurred_end: date | None = None
@@ -603,6 +607,9 @@ class PromptOut(BaseModel):
     # this, which is what makes a family question read as a person rather than as more work.
     author_person_id: str | None
     author_display_name: str | None
+    # Whether the asker is a Steward rather than a family member -- see
+    # `journals/answer_audience.py::audience_for_answer` and its client-side mirror.
+    author_is_steward: bool
     state: PromptState
     # Who else may see this question. Write-once; see models/prompt.py.
     visibility: PromptVisibility

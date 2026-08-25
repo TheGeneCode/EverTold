@@ -18,6 +18,8 @@ export interface Prompt {
 	/** Who asked. Null for a reservoir draw. The Journaler's pile renders "From Ruth" from this. */
 	author_person_id: string | null;
 	author_display_name: string | null;
+	/** Whether the asker is a Steward, not a family member -- see `journaler/answerAudience.ts`. */
+	author_is_steward: boolean;
 	state: PromptState;
 	/**
 	 * Who else may see this question. `private` is the server's column default, so every

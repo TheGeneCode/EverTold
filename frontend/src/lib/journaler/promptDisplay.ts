@@ -42,3 +42,16 @@ export function promptAttribution(prompt: Prompt): string | null {
 export function promptStatusNote(prompt: Prompt): string | null {
 	return prompt.state === 'snoozed' ? strings.prompts.savedForLaterNote : null;
 }
+
+/**
+ * A note under a waiting question saying it was asked in confidence, or none.
+ *
+ * Only for a question somebody else asked privately — a reservoir draw and the writer's own
+ * question have no second party to be private from. This is what stops "just between you and
+ * Ruth" being a surprise the writer only meets on the composer.
+ */
+export function promptPrivacyNote(prompt: Prompt): string | null {
+	if (prompt.visibility !== 'private') return null;
+	if (prompt.author_display_name === null) return null;
+	return strings.prompts.askedPrivately(prompt.author_display_name);
+}

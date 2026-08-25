@@ -12,13 +12,19 @@
 		entry,
 		journalId,
 		onsaved,
-		flush
+		flush,
+		notice = null,
+		initialSharePersonId = null
 	}: {
 		entry: Entry | null;
 		journalId: string;
 		onsaved: (entry: Entry) => void;
 		/** The editor's autosave flush. The last keystroke must land before we publish. */
 		flush: () => Promise<void>;
+		/** What the composer should say about who will read this answer, or null for nothing unusual. */
+		notice?: string | null;
+		/** Who a freshly narrowed answer is shared with — pre-ticks the picker's first open. */
+		initialSharePersonId?: string | null;
 	} = $props();
 
 	let saved = $state<Entry | null>(null);
@@ -102,10 +108,23 @@
 		</button>
 	{/if}
 
+	{#if notice}
+		<!-- Above the widen control, not below it: the sentence explains what the control is
+			 there to change. Plain text, no dialog (UX-PRINCIPLES 13). -->
+		<p class="mt-6 text-lg leading-relaxed text-neutral-800" data-testid="answer-audience-notice">
+			{notice}
+		</p>
+	{/if}
+
 	{#if overridable}
 		<!-- Live from the first autosave, not just after publish (BACKLOG.md #2): the writer
 			 can flip to private before ever tapping Save. -->
-		<VisibilityOverride entry={overridable} {journalId} onchange={onVisibilityChange} />
+		<VisibilityOverride
+			entry={overridable}
+			{journalId}
+			onchange={onVisibilityChange}
+			{initialSharePersonId}
+		/>
 	{/if}
 
 	{#if error}

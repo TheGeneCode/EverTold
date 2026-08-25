@@ -4,10 +4,12 @@
 	import type { Entry } from '$lib/api/entries';
 	import MemoryDatePicker from '$lib/components/MemoryDatePicker.svelte';
 	import SaveBar from '$lib/components/SaveBar.svelte';
+	import { answerAudienceFor } from '$lib/journaler/answerAudience';
 	import { createAutosave, type AutosaveStatus } from '$lib/journaler/autosave';
 	import type { EntryFields, MemoryDate } from '$lib/journaler/fields';
 	import { engine } from '$lib/sync/engine';
 	import { createEntry, patchEntry } from '$lib/sync/entries';
+	import type { MirrorPrompt } from '$lib/sync/db';
 	import { markAnswered } from '$lib/sync/prompts';
 	import { chipFor, type ChipState } from '$lib/sync/status';
 	import { strings } from '$lib/strings';
@@ -16,15 +18,22 @@
 		entry = null,
 		journalId,
 		answeredPromptId = null,
-		promptText = null
+		answeredPrompt = null,
+		journalerPersonId = null
 	}: {
 		entry?: Entry | null;
 		journalId: string;
 		/** Links the lazily-created entry to this prompt. Set once, at create, never patched. */
 		answeredPromptId?: string | null;
-		/** Rendered as read-only heading context above the title when a prompt is linked. */
-		promptText?: string | null;
+		/** The mirrored question being answered, or null. Drives the composer's audience notice. */
+		answeredPrompt?: MirrorPrompt | null;
+		/** Who owns this journal — a question asked of themselves narrows nothing. */
+		journalerPersonId?: string | null;
 	} = $props();
+
+	/** Rendered as read-only heading context above the title when a prompt is linked. */
+	const promptText = $derived(answeredPrompt?.rendered_text ?? null);
+	const audience = $derived(answerAudienceFor(answeredPrompt, journalerPersonId));
 
 	// The editor takes ownership of the text the moment it mounts: from here on the autosave
 	// engine is the only writer, so the prop is a starting point and never a live source.
@@ -68,7 +77,13 @@
 		if (creating === null) {
 			// Created on the first change rather than on mount, so tapping Write and backing out
 			// leaves no empty rows behind.
-			creating = createEntry(journalId, { body: value.body, answered_prompt_id: answeredPromptId })
+			creating = createEntry(journalId, {
+				body: value.body,
+				answered_prompt_id: answeredPromptId,
+				// Absent, not null, when the answer is open: the key's absence is what tells the
+				// server to run its own derivation (answer_audience.py) instead of overriding it.
+				...(audience.visibility !== null ? { visibility: audience.visibility } : {})
+			})
 				.then((created) => {
 					entryId = created.id;
 					current = created;
@@ -219,6 +234,8 @@
 			{journalId}
 			onsaved={(updated) => (current = updated)}
 			flush={() => autosave.flush()}
+			notice={audience.notice}
+			initialSharePersonId={audience.sharePersonId}
 		/>
 	</div>
 </div>

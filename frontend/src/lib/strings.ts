@@ -591,6 +591,7 @@ export const strings = {
 		fromPerson: (name: string) => `From ${name}`,
 		aboutAnEntry: 'About one of your stories',
 		savedForLaterNote: 'You saved this one for later',
+		askedPrivately: (name: string) => `Just between you and ${name}`,
 		answerThis: 'Answer this one',
 		// The composer's live preview. It shows the *finished* question, never the template —
 		// the whole point is that nobody has to picture what `{hometown}` will turn into.
@@ -839,6 +840,12 @@ export const strings = {
 		confirmShared: 'Saved. Your family can read this.',
 		confirmPrivate: 'Saved. This one is just for you.',
 		confirmCustom: (who: string) => `Saved. ${who} can read this.`,
+		// Said on the composer *before* the writer saves, never after. It names the asker and it
+		// names the consequence; the widen control is directly underneath it, which is the one
+		// obvious way to change the answer (UX-PRINCIPLES 3, 13 — never a modal, never Settings).
+		answerPrivateNotice: (name: string) =>
+			`${name} asked this just between the two of you, so your answer will go to ${name} alone. You can share it with everyone below.`,
+		answerPrivateSomebody: 'the person who asked',
 		keepPrivate: 'Keep this private',
 		makeShared: 'Let my family read this',
 		chooseWho: 'Choose who can see this',

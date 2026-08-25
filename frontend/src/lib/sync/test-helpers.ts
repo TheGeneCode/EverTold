@@ -113,6 +113,7 @@ export function makePrompt(overrides: Partial<Prompt> = {}): Prompt {
 		category: null,
 		author_person_id: null,
 		author_display_name: null,
+		author_is_steward: false,
 		state: 'pile',
 		// The server column default, and the value every existing caller expects — only a
 		// Viewer's own ask (askQuestion) defaults to 'public'.

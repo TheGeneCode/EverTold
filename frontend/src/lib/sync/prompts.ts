@@ -95,6 +95,7 @@ export async function composePrompt(journalId: string, text: string): Promise<Mi
 			// the next pull; the optimistic row carries no attribution rather than guessing it.
 			author_person_id: null,
 			author_display_name: null,
+			author_is_steward: false,
 			state: 'pile',
 			// A Journaler-composed question is never a Viewer's own ask, so it carries the
 			// server's private default — only `askQuestion` ever mirrors `public`.
@@ -171,6 +172,8 @@ export async function askQuestion(
 		source_fact_id: null,
 		author_person_id: personId,
 		author_display_name: null,
+		// A Viewer's own ask is never a Steward's `compose_custom` question.
+		author_is_steward: false,
 		render_context: {},
 		created_at: nowIso,
 		updated_at: nowIso,
