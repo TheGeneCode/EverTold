@@ -9,6 +9,7 @@ import logging
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from evertold.models import SyncMixin, utcnow
 
@@ -51,6 +52,23 @@ def stamp_sync_columns(session: Session, flush_context: object, instances: objec
 
     # session.deleted is deliberately ignored: v1 has no hard deletes outside the purge
     # job, which operates below the sync layer on already-tombstoned rows.
+
+
+def touch(obj: SyncMixin) -> None:
+    """Re-stamp a syncable row whose *audience* changed outside the row itself.
+
+    `pull` pages by `rev`: a client is only ever told about a row whose `rev` has moved past
+    their cursor. Share rows carry no `rev` of their own (`entry_share` is not a synced table),
+    so replacing them changes who may read an entry without changing anything on the entry —
+    and `stamp_sync_columns` deliberately skips a row it does not consider modified. Without
+    this, widening a `custom` entry's share list would never reach the person it was widened
+    to, and narrowing it would never withdraw it from the person it was taken from: both
+    silent, both indistinguishable from a broken sync.
+
+    Marks `updated_at` dirty rather than stamping here, so the rev still comes from the one
+    listener and the row draws exactly one rev per flush, like every other write.
+    """
+    flag_modified(obj, "updated_at")
 
 
 def soft_delete(obj: SyncMixin) -> None:

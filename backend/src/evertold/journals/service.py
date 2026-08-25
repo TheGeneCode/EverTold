@@ -31,7 +31,7 @@ from evertold.models import (
     Visibility,
 )
 from evertold.notifications import service as notifications
-from evertold.sync.revision import restore, soft_delete
+from evertold.sync.revision import restore, soft_delete, touch
 
 logger = logging.getLogger(__name__)
 
@@ -388,6 +388,12 @@ def set_visibility(
     removed target actually loses access. Share rows carry no `rev` (entry_share is not a
     synced table), so deleting them outright is safe — unlike entries, which are never
     hard-deleted.
+
+    That same missing `rev` is why a changed share set has to `touch` the entry. `pull` pages
+    by `rev`, and assigning `entry.visibility` a value it already holds is not a change the
+    flush listener stamps — so widening an already-`custom` entry to one more person would
+    move nothing, and their next pull would never carry the memory it was just widened to
+    them. The comparison is what keeps a replayed outbox op a genuine no-op.
     """
     audience_ids = list(audience_ids or [])
     person_ids = list(person_ids or [])
@@ -399,6 +405,20 @@ def set_visibility(
 
     _validate_share_targets(session, entry, audience_ids, person_ids)
 
+    existing_targets = {
+        (row.audience_id, row.person_id)
+        for row in session.execute(
+            sa.select(EntryShare).where(EntryShare.entry_id == entry.id)
+        ).scalars()
+    }
+    # Sets, not lists: a caller naming the same person twice asks for the audience it already
+    # has, and `audience_ids`/`person_ids` are two halves of one target set either way.
+    intended_targets = (
+        {(aid, None) for aid in audience_ids} | {(None, pid) for pid in person_ids}
+        if visibility is Visibility.custom
+        else set()
+    )
+
     session.execute(sa.delete(EntryShare).where(EntryShare.entry_id == entry.id))
     if visibility is Visibility.custom:
         session.add_all(
@@ -406,6 +426,8 @@ def set_visibility(
             + [EntryShare(entry_id=entry.id, person_id=pid) for pid in person_ids]
         )
     entry.visibility = visibility
+    if existing_targets != intended_targets:
+        touch(entry)
     session.commit()
     logger.info(
         "Set entry %s visibility=%s (audiences=%d, people=%d)",

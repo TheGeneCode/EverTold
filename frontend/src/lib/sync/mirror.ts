@@ -180,6 +180,64 @@ export async function myAsks(db: EvertoldDb, personId: string): Promise<MirrorPr
 }
 
 /**
+ * The public questions the family has asked about one story, newest first.
+ *
+ * Mirror-only, and that is the whole security model here: the server decides who receives a
+ * public prompt row (`sync/service.py::_prompt_visible_to`) and tombstones it out the moment
+ * they may not, so anything in this table is already something this reader may see. This
+ * function must therefore never widen that — it filters, it does not authorise.
+ *
+ * `excludePersonId` drops the reader's own questions: those already have a home in "Questions
+ * you have asked", and listing them twice makes the family's list read as an echo of yourself.
+ */
+export async function publicQuestionsAbout(
+	db: EvertoldDb,
+	entryId: string,
+	excludePersonId: string | null
+): Promise<MirrorPrompt[]> {
+	const rows = await db.prompts
+		.where('[about_entry_id+visibility]')
+		.equals([entryId, 'public'])
+		.toArray();
+	return rows
+		.filter(
+			(row) =>
+				row.is_deleted === 0 &&
+				row.state !== 'template' &&
+				row.author_person_id !== null &&
+				row.author_person_id !== excludePersonId
+		)
+		.sort(newestFirst);
+}
+
+/**
+ * The public questions already waiting for one journal's writer, newest first.
+ *
+ * The free-standing counterpart to `publicQuestionsAbout`, and the one that stops the duplicate
+ * this feature exists to stop: it is on the Ask screen, above the box somebody is about to type
+ * the same question into. Same mirror-only reasoning, same self-exclusion.
+ */
+export async function publicQuestionsFor(
+	db: EvertoldDb,
+	journalId: string,
+	excludePersonId: string | null
+): Promise<MirrorPrompt[]> {
+	const rows = await db.prompts
+		.where('[journal_id+visibility]')
+		.equals([journalId, 'public'])
+		.toArray();
+	return rows
+		.filter(
+			(row) =>
+				row.is_deleted === 0 &&
+				row.state !== 'template' &&
+				row.author_person_id !== null &&
+				row.author_person_id !== excludePersonId
+		)
+		.sort(newestFirst);
+}
+
+/**
  * A journal's live facts, ordered role holders first, then by relation, then by name — the
  * same ordering the server's `list_facts` uses, so a mirror list and a pulled list agree.
  * Suggestions are included: the Steward's inbox reads them (they just cannot personalize).

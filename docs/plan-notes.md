@@ -1,5 +1,23 @@
 # Notes for future plans
 
+## From public-private-questions phase 5 (rendering the family's questions)
+
+- **Any `$effect` that re-reads mirror data on `engine.subscribe` needs a `refreshToken` guard**,
+  not just a `personId`/entity-not-null check. Two async reads (the initial load and a sync tick,
+  or two sync ticks back to back) can resolve out of order; without a token, whichever call
+  *finishes* last wins even if it was *issued* first, silently showing stale data. Established by
+  `ReactionBar.svelte`/`ReactionSentences.svelte`, now also `(viewer)/read/[id]/+page.svelte` and
+  `(viewer)/ask/+page.svelte`. A plan adding a new mirror-backed, sync-refreshed section should
+  use this pattern from the start rather than add it after QA finds the race.
+- **The two known phase-4 sync gaps (rev-cursor staleness on a late trash/narrow, and purge
+  resurrecting a withdrawn follow-up — see the top of
+  `plans/public-private-questions/public-private-questions-phase-05.md`) were deliberately left
+  unfixed and are now user-visible**, since phase 5 is the first thing that renders mirrored
+  public questions at all. Both are pinned as tests documenting current (wrong) behavior in
+  `backend/tests/test_sync_public_prompts.py`, not fixed. Any future plan touching `Prompt.rev`
+  stamping, the pull sweep's withdrawal logic, or `jobs/purge.py::_detach_references` should read
+  that note before assuming the current behavior is intentional.
+
 ## From viewer-becomes-journaler phase 3 (the foreground refresh)
 
 - **Reactive holders that feed Dexie must use `$state.raw`, never plain `$state`.** A plain

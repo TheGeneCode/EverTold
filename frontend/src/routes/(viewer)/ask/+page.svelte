@@ -8,12 +8,14 @@
 	import { entryHeading } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorEntry, type MirrorJournal } from '$lib/sync/db';
+	import { engine } from '$lib/sync/engine';
 	import { getEntry } from '$lib/sync/entries';
 	import { cachedJournals } from '$lib/sync/journals';
-	import { myAsks } from '$lib/sync/mirror';
+	import { myAsks, publicQuestionsFor } from '$lib/sync/mirror';
 	import { askQuestion } from '$lib/sync/prompts';
 	import { readAuth } from '$lib/sync/session';
 	import { askStatusLabel, mergeAsks, type AskListItem } from '$lib/viewer/asks';
+	import { familyQuestions, type FamilyQuestion } from '$lib/viewer/publicQuestions';
 	import {
 		pickSelectedJournal,
 		readSelectedJournalId,
@@ -40,6 +42,7 @@
 	let journalId = $state<string | null>(null);
 	let aboutEntry = $state<MirrorEntry | null>(null);
 	let asked = $state<AskListItem[]>([]);
+	let familyWaiting = $state<FamilyQuestion[]>([]);
 	let sent = $state(false);
 	let askVisibility = $state<PromptVisibility>('public');
 	/** The screen could not work out who to ask — distinct from having nobody to ask. */
@@ -86,19 +89,52 @@
 		})();
 	});
 
+	// The initial load, `choose()`'s journal switch, and a send's own post-write refresh can
+	// all have a `refreshAsked` call in flight at once, and nothing guarantees they settle in
+	// the order they were issued — same reasoning as `ReactionBar.svelte`'s own `refreshToken`.
+	// Without it, switching the journal picker twice in quick succession could let the first
+	// (now-stale) journal's read land after the second and silently show the wrong family list.
+	let refreshToken = 0;
+
 	/**
 	 * Mirror first, server second. `listAsks` failing is the ordinary offline case, not an
 	 * error worth telling anybody about: the list still renders, every answered question simply
 	 * reads as answered with nothing to open.
+	 *
+	 * Also reads the family's public questions for the currently selected journal — the
+	 * free-standing counterpart to `asked`, and the reason this function re-runs whenever
+	 * `journalId` changes, not just at mount.
 	 */
 	async function refreshAsked(person: string): Promise<void> {
-		const [prompts, resolved] = await Promise.all([myAsks(db, person), listAsks().catch(() => [])]);
+		const token = ++refreshToken;
+		const target = journalId;
+		const [prompts, resolved, familyRows] = await Promise.all([
+			myAsks(db, person),
+			listAsks().catch(() => []),
+			target === null ? Promise.resolve([]) : publicQuestionsFor(db, target, person)
+		]);
+		if (token !== refreshToken) return;
 		asked = mergeAsks(prompts, resolved, journals);
+		const journalerName =
+			journals.find((candidate) => candidate.id === target)?.journaler_display_name ?? '';
+		familyWaiting = target === null ? [] : familyQuestions(familyRows, journalerName);
 	}
+
+	// An answer that lands in a background sync — or in the pull the boot fired a moment ago,
+	// which the mount read above races and usually wins — must reach this list without a
+	// reload: "still waiting" under a question that has been answered is the one thing this
+	// screen must never say. Same pattern as `read/[id]/+page.svelte`'s own subscription.
+	$effect(() =>
+		engine.subscribe(() => {
+			const person = personId;
+			if (person !== null) void refreshAsked(person);
+		})
+	);
 
 	function choose(id: string): void {
 		journalId = id;
 		writeSelectedJournalId(id);
+		if (personId !== null) void refreshAsked(personId);
 	}
 
 	async function send(text: string): Promise<void> {
@@ -169,6 +205,38 @@
 			<p class="mt-3 text-lg" role="status" data-testid="ask-status">{strings.viewer.askSent}</p>
 		{/if}
 	</section>
+
+	{#if familyWaiting.length > 0 || asked.length > 0}
+		<!-- Between the composer and "Questions you have asked": seeing what the family already
+			 asked is what stops the duplicate this feature exists to stop, and it belongs here,
+			 above the box, not below it. -->
+		<section class="mt-8" data-testid="family-waiting">
+			<h2 class="text-xl font-semibold">
+				{strings.viewer.familyQuestionsWaiting(journal.journaler_display_name)}
+			</h2>
+			{#if familyWaiting.length > 0}
+				<ul class="mt-3 flex flex-col gap-4">
+					{#each familyWaiting as question (question.id)}
+						<li data-testid="family-question">
+							<p class="text-neutral-600">
+								{question.askerName
+									? strings.viewer.familyQuestionAsker(question.askerName)
+									: strings.viewer.familyQuestionAskerUnknown}
+							</p>
+							<p class="text-lg leading-relaxed">{question.text}</p>
+							<p class="mt-1 text-neutral-600" data-testid="family-question-status">
+								{question.status}
+							</p>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<!-- A first-time reader meets one empty state (`asksEmpty`), not two — this only
+					 shows once there is something to contrast it with. -->
+				<p class="mt-3 text-neutral-700">{strings.viewer.familyQuestionsNoneWaiting}</p>
+			{/if}
+		</section>
+	{/if}
 
 	<hr class="mt-10 border-neutral-300" />
 

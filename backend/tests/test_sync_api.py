@@ -998,3 +998,84 @@ def test_push_malformed_op_is_rejected_at_the_envelope(
     response = client.post("/api/sync/push", json={"ops": [bad_op]})
 
     assert response.status_code == 422
+
+
+# --------------------------------------------- pull: share-list changes on a custom entry
+
+
+def _share(client: TestClient, entry_id: str, *person_ids: str) -> None:
+    """Set an entry `custom`, shared with exactly these people."""
+    response = client.put(
+        f"/api/entries/{entry_id}/visibility",
+        json={"visibility": "custom", "person_ids": list(person_ids)},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_pull_gives_a_viewer_an_entry_widened_to_them_without_the_visibility_changing(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Adding somebody to a `custom` share is a visibility change, even though the column
+    does not move: `pull` pages by `rev`, so the entry has to be re-stamped or the person it
+    was just shared with is never told."""
+    asker = make_person(app_db, name="asker")
+    make_grant(app_db, owned.journal, asker)
+    widened_to = make_person(app_db, name="widened-to")
+    make_grant(app_db, owned.journal, widened_to)
+    created = _create(client, owned.journal.id, body="the orchard summer")
+    client.post(f"/api/entries/{created['id']}/publish")
+    _share(client, created["id"], asker.id)
+
+    login_as(client, app_db, widened_to)
+    seen = _pull(client, cursor=0)
+    assert seen["entries"] == []
+
+    login_as(client, app_db, owned.journaler)
+    _share(client, created["id"], asker.id, widened_to.id)
+    login_as(client, app_db, widened_to)
+    page = _pull(client, cursor=seen["new_cursor"])
+
+    assert [entry["id"] for entry in page["entries"]] == [created["id"]]
+    assert page["entry_tombstones"] == []
+
+
+def test_pull_withdraws_an_entry_a_viewer_is_dropped_from_without_the_visibility_changing(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """The safety twin: taking somebody off a `custom` share must tombstone the entry out of
+    their mirror on the next pull, exactly as narrowing to `private` does."""
+    asker = make_person(app_db, name="asker")
+    make_grant(app_db, owned.journal, asker)
+    dropped = make_person(app_db, name="dropped")
+    make_grant(app_db, owned.journal, dropped)
+    created = _create(client, owned.journal.id, body="the orchard summer")
+    client.post(f"/api/entries/{created['id']}/publish")
+    _share(client, created["id"], asker.id, dropped.id)
+
+    login_as(client, app_db, dropped)
+    seen = _pull(client, cursor=0)
+    assert [entry["id"] for entry in seen["entries"]] == [created["id"]]
+
+    login_as(client, app_db, owned.journaler)
+    _share(client, created["id"], asker.id)
+    login_as(client, app_db, dropped)
+    page = _pull(client, cursor=seen["new_cursor"])
+
+    assert [tombstone["id"] for tombstone in page["entry_tombstones"]] == [created["id"]]
+    assert page["entries"] == []
+
+
+def test_setting_the_same_share_list_again_burns_no_rev(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """A replayed outbox op must stay a no-op: an unchanged audience is not a change, and
+    burning a rev for it would push a no-op row to every client (`test_noop_flush_burns_no_rev`)."""
+    asker = make_person(app_db, name="asker")
+    make_grant(app_db, owned.journal, asker)
+    created = _create(client, owned.journal.id, body="the orchard summer")
+    _share(client, created["id"], asker.id)
+    settled = _pull(client, cursor=0)["new_cursor"]
+
+    _share(client, created["id"], asker.id)
+
+    assert _pull(client, cursor=settled)["entries"] == []

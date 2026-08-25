@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from evertold import db
 from evertold.models import Entry, Journal, LifeFact, LifeFactKind, Person, Prompt, PromptSource
-from evertold.sync.revision import next_rev, restore, soft_delete
+from evertold.sync.revision import next_rev, restore, soft_delete, touch
 
 
 def _make_journal(session: Session) -> Journal:
@@ -461,3 +461,30 @@ def test_restore_called_twice_second_call_is_noop(db_session: Session) -> None:
 
     assert entry.deleted_at is None
     assert entry.rev == restored_rev
+
+
+def test_touch_stamps_a_row_nothing_on_the_row_changed(db_session: Session) -> None:
+    """`touch` is for a change that lives *outside* the row — a share row replaced, say —
+    which the listener cannot see and would otherwise skip as a no-op flush."""
+    entry = _make_entry(db_session)
+    db_session.commit()
+    first_updated_at = entry.updated_at
+
+    touch(entry)
+    db_session.commit()
+
+    assert entry.rev == 2
+    assert entry.updated_at >= first_updated_at
+
+
+def test_touch_draws_one_rev_even_alongside_a_real_change(db_session: Session) -> None:
+    """One row, one rev per flush: touching a row that is already modified must not stamp twice."""
+    entry = _make_entry(db_session)
+    db_session.commit()
+
+    entry.body = "the day we moved house, in the rain"
+    touch(entry)
+    db_session.commit()
+
+    assert entry.rev == 2
+    assert _counter_value(db_session) == 2

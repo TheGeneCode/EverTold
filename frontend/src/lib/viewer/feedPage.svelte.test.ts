@@ -1,7 +1,8 @@
-import { render as mount, screen } from '@testing-library/svelte';
+import { render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FeedPage from '../../routes/(viewer)/feed/+page.svelte';
 import { db } from '$lib/sync/db';
+import { engine } from '$lib/sync/engine';
 import { putJournals } from '$lib/sync/mirror';
 import { rememberAuth } from '$lib/sync/session';
 import { makeEntry, makeJournal } from '$lib/sync/test-helpers';
@@ -9,6 +10,9 @@ import { readSeenRev } from '$lib/viewer/readState';
 import { strings } from '$lib/strings';
 
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$lib/sync/engine', () => ({
+	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
+}));
 
 const VIEWER = 'viewer-person';
 const MARY = makeJournal({
@@ -123,5 +127,25 @@ describe('the family feed', () => {
 		await screen.findByTestId('feed-list');
 		expect(screen.queryByTestId('feed-item-new')).toBeNull();
 		expect(screen.queryByTestId('feed-new-count')).toBeNull();
+	});
+	it('a memory shared while this screen is open arrives without a reload', async () => {
+		// Home reads the mirror at mount, and that read races the pull the boot fired a moment
+		// ago — so an entry whose audience was just widened to this reader lands on the device
+		// but not on the screen. `engine.subscribe` is what closes that gap.
+		const listeners: Array<(state: 'idle' | 'syncing' | 'offline') => void> = [];
+		vi.mocked(engine.subscribe).mockImplementation((listener) => {
+			listeners.push(listener);
+			return () => {};
+		});
+		await seedViewer();
+		await putJournals(db, [MARY]);
+
+		mount(FeedPage);
+		await screen.findByTestId('feed-empty');
+
+		await putMaryEntry('m-widened', 9);
+		listeners.forEach((listener) => listener('idle'));
+
+		await waitFor(() => expect(screen.getByTestId('feed-list')).toBeInTheDocument());
 	});
 });

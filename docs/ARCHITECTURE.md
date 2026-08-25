@@ -126,6 +126,29 @@ sweep and Sunday's send drops out of the mail rather than leaking. It is never s
 fires at most once per person per ISO week (a UNIQUE `dedupe_key`, not a `last_digest_at`
 column) on one instance-wide clock, since `Person` has no timezone of its own.
 
+### Question visibility
+
+A `Prompt` carries its own `visibility` (`PromptVisibility.public` / `.private`), set once at
+creation and **write-once** thereafter — see the note on `_prompt_visible_to`
+(`sync/service.py`) for why: the pull sweep relies on a public prompt staying public so it keeps
+being swept and can still be withdrawn later, and an editable visibility would let a question
+narrowed to private sit in other people's mirrors forever.
+
+`sync/service.py::_prompt_visible_to` resolves who may read a prompt, three ways and only
+three: they write the journal it belongs to; they asked it themselves; or it is `public`, they
+hold a grant on the journal, and — when it hangs off an entry — that entry is one they may
+currently read right now (composing `visible_entry_filter` rather than restating it, so a public
+follow-up never outlives the entry it names).
+
+An answer's own visibility is a separate decision, resolved by
+`journals/answer_audience.py::audience_for_answer`: an answer to a **private** question asked by
+somebody other than the journal's own Journaler starts shared with that one asker alone
+(`custom`, one `entry_share` row) rather than the journal's usual standing audience — everything
+else (a public question, a reservoir draw, no question at all) starts `standing`, unchanged from
+today. That starting audience is never locked: `SaveBar.svelte` states it in plain words on the
+composer before the elder ever taps Save, with one obvious control to widen it, because the
+person who wrote the memory is the one entitled to decide who keeps it (§3, §13).
+
 ## Auth flows
 
 ```mermaid

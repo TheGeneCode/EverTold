@@ -50,6 +50,13 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
   (`source=custom` with no `about_entry_id`). "Ask" is the asker's word for it and names their
   screen and their list ("Questions you have asked"); "Prompt" is the Journaler's word for the
   same row once it reaches their pile. In code: `askQuestion`, `myAsks`, `listAsks`.
+- **Public question** — a question visible to everyone who holds a grant on the journal, not
+  just its asker and the Journaler (`PromptVisibility.public`). Set once at asking and never
+  edited afterward. Stops the family asking the same thing twice: rendered on the story it
+  hangs off (or free-standing, on the Ask screen) for everyone but the person who asked it.
+- **Private question** — a question visible only to its asker and the Journaler
+  (`PromptVisibility.private`), the default and today's only behaviour before this feature. An
+  answer to one starts shared with that asker alone, rather than the journal's usual audience.
 - **Template prompt** — a prompt whose `template_text` still holds variables. A fan-out's
   parent is stored in the `template` state: it is never offered to anyone, and exists so its
   children have something to point back at.

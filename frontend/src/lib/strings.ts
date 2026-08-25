@@ -474,6 +474,20 @@ export const strings = {
 		askWaiting: 'Waiting for an answer',
 		askAnswered: (name: string) => `${name} answered this`,
 		askOpenAnswer: 'Read the answer',
+		// The family's questions, on a story and on the Ask screen. §18: the headings say what
+		// the list is for, and the empty states teach rather than reporting emptiness. There is
+		// deliberately no reply control anywhere near these — a question is something the family
+		// can see, not a thread (FUTURE-IDEAS item 5).
+		familyQuestionsOnStory: 'What your family has asked about this',
+		familyQuestionsWaiting: (name: string) => `Questions your family has already asked ${name}`,
+		// Named rather than "Someone" wherever a name reached us; this is the fallback for a
+		// question whose ack has not landed on this device yet.
+		familyQuestionAsker: (name: string) => `${name} asked:`,
+		familyQuestionAskerUnknown: 'Someone in your family asked:',
+		familyQuestionWaiting: 'Waiting for an answer',
+		familyQuestionAnswered: (name: string) => `${name} has answered this`,
+		familyQuestionsNone: 'Nobody else has asked about this one yet.',
+		familyQuestionsNoneWaiting: 'Nothing else is waiting right now.',
 		bellLabel: 'What is new',
 		bellEmpty: 'Nothing new right now.',
 		bellAnswered: (name: string) => `${name} answered your question`,

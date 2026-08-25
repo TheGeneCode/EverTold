@@ -11,10 +11,13 @@
 	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorEntry } from '$lib/sync/db';
+	import { engine } from '$lib/sync/engine';
 	import { getEntry } from '$lib/sync/entries';
 	import { cachedJournal } from '$lib/sync/journals';
+	import { publicQuestionsAbout } from '$lib/sync/mirror';
 	import { askQuestion } from '$lib/sync/prompts';
 	import { readAuth } from '$lib/sync/session';
+	import { familyQuestions, type FamilyQuestion } from '$lib/viewer/publicQuestions';
 
 	/**
 	 * The Viewer's reading view.
@@ -36,6 +39,23 @@
 	let sent = $state(false);
 	let askVisibility = $state<PromptVisibility>('public');
 	let failed = $state(false);
+	let familyAsked = $state<FamilyQuestion[]>([]);
+
+	// The initial load and an `engine.subscribe` tick can both have a `publicQuestionsAbout`
+	// call in flight at once, and nothing guarantees they settle in the order they were issued
+	// — same reasoning as `ReactionBar.svelte`'s own `refreshToken`. Without it a slower, now-
+	// stale response could land after a faster later one and silently overwrite it.
+	let familyAskedToken = 0;
+
+	async function refreshFamilyAsked(
+		entryId: string,
+		writer: string,
+		reader: string | null
+	): Promise<void> {
+		const token = ++familyAskedToken;
+		const rows = await publicQuestionsAbout(db, entryId, reader);
+		if (token === familyAskedToken) familyAsked = familyQuestions(rows, writer);
+	}
 
 	$effect(() => {
 		const id = page.params.id;
@@ -55,9 +75,25 @@
 				const [journal, auth] = await Promise.all([cachedJournal(found.journal_id), readAuth(db)]);
 				writerName = journal?.journaler_display_name ?? '';
 				personId = auth?.person_id ?? null;
+				await refreshFamilyAsked(found.id, writerName, personId);
 			})
 			.catch(() => (failed = true));
 	});
+
+	// A background sync can land another Viewer's question with no tap from this reader, the
+	// same reasoning as `(journaler)/questions/+page.svelte`'s subscription — without it the
+	// list is whatever the mirror held at mount. Gated on `personId !== null`, not just on
+	// `entry`: between `entry` being set and the initial load resolving `personId`, this
+	// reader's own excludePersonId is still unknown, and a tick landing in that gap would
+	// otherwise briefly echo the reader's own question back at them.
+	$effect(() =>
+		engine.subscribe(() => {
+			const current = entry;
+			if (current !== null && personId !== null) {
+				void refreshFamilyAsked(current.id, writerName, personId);
+			}
+		})
+	);
 
 	const occurred = $derived(entry === null ? null : memoryDateSummary(entry));
 	const canAsk = $derived(writerName !== '' && personId !== null);
@@ -151,6 +187,30 @@
 			youPersonId={personId}
 			heading={strings.reactions.readHeading}
 		/>
+
+		{#if familyAsked.length > 0}
+			<!-- Above Ask on purpose: seeing what has already been asked is what stops the fourth
+				 identical question, and it only helps if it is read before the box is typed into.
+				 Quiet styling — this is context, not the page's action (§3). -->
+			<section class="no-print mt-8" data-testid="family-questions">
+				<h2 class="text-xl font-semibold">{strings.viewer.familyQuestionsOnStory}</h2>
+				<ul class="mt-3 flex flex-col gap-4">
+					{#each familyAsked as question (question.id)}
+						<li data-testid="family-question">
+							<p class="text-neutral-600">
+								{question.askerName
+									? strings.viewer.familyQuestionAsker(question.askerName)
+									: strings.viewer.familyQuestionAskerUnknown}
+							</p>
+							<p class="text-lg leading-relaxed">{question.text}</p>
+							<p class="mt-1 text-neutral-600" data-testid="family-question-status">
+								{question.status}
+							</p>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 
 		{#if canAsk && personId}
 			<!-- Under the memory and above Ask. Ask is still the page's one *primary* action (§3);
