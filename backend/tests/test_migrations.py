@@ -1,7 +1,9 @@
 """The migration is the schema of record: it must build everything and reverse cleanly."""
 
+import io
 import sqlite3
 from collections.abc import Iterator
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ import sqlalchemy as sa
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.util.exc import CommandError
 from conftest import run_migrations
 from sqlalchemy.orm import Session
 from test_models import EXPECTED_TABLES
@@ -714,3 +717,256 @@ def test_migration_downgrade_drops_source_fact_index_and_fk(migrated_engine: sa.
     fks = {fk["name"] for fk in sa.inspect(engine).get_foreign_keys("prompt")}
     assert "ix_prompt_source_fact_id" not in indexes
     assert "fk_prompt_source_fact_id" not in fks
+
+
+def _seed_journal_id() -> str:
+    """A person + journal via the ORM, so raw-SQL prompt inserts have a valid `journal_id`."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan")
+        session.add(person)
+        session.flush()
+        journal = Journal(journaler_person_id=person.id, title="J")
+        session.add(journal)
+        session.commit()
+        return journal.id
+
+
+def _insert_fanout_pair(engine: sa.Engine, journal_id: str) -> tuple[str, str]:
+    """A `pile` parent and a child pointing at it via `parent_prompt_id`, at head's schema."""
+    parent_id = new_id()
+    child_id = new_id()
+    created = "2026-01-01T00:00:00+00:00"
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO prompt "
+                "(id, journal_id, source, template_text, rendered_text, render_context, "
+                "state, position, rev, created_at, updated_at, visibility) "
+                "VALUES (:id, :journal_id, 'reservoir', 't', 't', '{}', "
+                "'pile', 0, 0, :created_at, :created_at, 'private')"
+            ),
+            {"id": parent_id, "journal_id": journal_id, "created_at": created},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO prompt "
+                "(id, journal_id, source, template_text, rendered_text, render_context, "
+                "parent_prompt_id, state, position, rev, created_at, updated_at, visibility) "
+                "VALUES (:id, :journal_id, 'followup', 't', 't', '{}', "
+                ":parent_id, 'pile', 0, 0, :created_at, :created_at, 'private')"
+            ),
+            {
+                "id": child_id,
+                "journal_id": journal_id,
+                "parent_id": parent_id,
+                "created_at": created,
+            },
+        )
+    return parent_id, child_id
+
+
+def test_downgrade_past_reservoir_fk_survives_fanout_self_reference(
+    migrated_engine: sa.Engine,
+) -> None:
+    """BACKLOG #8. `819bec268b5c`'s downgrade rebuilds `prompt` under batch mode, ending in a
+    bare `DROP TABLE prompt`. `prompt` is a foreign-key parent of itself
+    (`parent_prompt_id -> prompt.id`), and every connection runs with `PRAGMA foreign_keys=ON`
+    (`db.py::_set_sqlite_pragmas`), so SQLite used to answer that DROP with an implicit
+    row-by-row delete that raised "FOREIGN KEY constraint failed" once a real fan-out child
+    existed. The run-wide pragma guard in `alembic/env.py` is what makes this reversible.
+
+    The parent is `state='pile'`, not `'template'`: the path to `c34b347640a4` runs
+    `f3a9c1d84b27`'s downgrade, which refuses outright on `template` rows, and the
+    self-reference alone is what reproduces the `819` failure."""
+    journal_id = _seed_journal_id()
+    _insert_fanout_pair(migrated_engine, journal_id)
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "c34b347640a4")
+    engine = db.get_engine()
+    columns = {col["name"] for col in sa.inspect(engine).get_columns("prompt")}
+    assert "reservoir_prompt_id" not in columns
+
+    db.reset_engine()
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    with engine.connect() as conn:
+        surviving = conn.execute(sa.text("SELECT count(*) FROM prompt")).scalar_one()
+    assert surviving == 2
+
+
+def test_migrations_leave_foreign_keys_enforced_for_the_app(
+    migrated_engine: sa.Engine,
+) -> None:
+    """The guard is scoped to the run: application connections must still get
+    `PRAGMA foreign_keys=ON` from `db.py::_set_sqlite_pragmas` afterwards, or every FK in the
+    schema would be advisory for the life of the process."""
+    with migrated_engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+
+
+def test_migration_refuses_when_an_orphan_row_is_present(migrated_engine: sa.Engine) -> None:
+    """With enforcement off for the whole run, `PRAGMA foreign_key_check` is the compensating
+    net: `env.py::_assert_no_fk_violations` raises rather than finishing a migration over a
+    database with dangling references. Seeded through raw `sqlite3`, whose connections default
+    to `foreign_keys=OFF`, so the orphan can be written at all."""
+    journal_id = _seed_journal_id()
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "e5b1c93a72d4")
+
+    db_path = get_settings().data_dir / "evertold.db"
+    raw = sqlite3.connect(db_path)
+    try:
+        raw.execute(
+            "INSERT INTO prompt "
+            "(id, journal_id, source, template_text, rendered_text, render_context, "
+            "parent_prompt_id, state, position, rev, created_at, updated_at) "
+            "VALUES (?, ?, 'followup', 't', 't', '{}', ?, 'pile', 0, 0, ?, ?)",
+            (
+                new_id(),
+                journal_id,
+                new_id(),
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-01T00:00:00+00:00",
+            ),
+        )
+        raw.commit()
+    finally:
+        raw.close()
+
+    db.reset_engine()
+    with pytest.raises(RuntimeError, match="foreign-key violation"):
+        command.upgrade(cfg, "head")
+
+
+def _insert_orphan_prompt_rows(journal_id: str, count: int) -> None:
+    """Seed `count` prompt rows whose `parent_prompt_id` each point at nothing, via raw
+    `sqlite3` (whose connections default to `foreign_keys=OFF`, so the invalid insert is
+    possible at all -- same trick as `test_migration_refuses_when_an_orphan_row_is_present`).
+    Each row is its own `PRAGMA foreign_key_check` violation tuple, letting the two tests below
+    probe the exact `len(rows) > 10` boundary in `env.py::_assert_no_fk_violations`'s detail
+    truncation."""
+    db_path = get_settings().data_dir / "evertold.db"
+    raw = sqlite3.connect(db_path)
+    try:
+        for _ in range(count):
+            raw.execute(
+                "INSERT INTO prompt "
+                "(id, journal_id, source, template_text, rendered_text, render_context, "
+                "parent_prompt_id, state, position, rev, created_at, updated_at) "
+                "VALUES (?, ?, 'followup', 't', 't', '{}', ?, 'pile', 0, 0, ?, ?)",
+                (
+                    new_id(),
+                    journal_id,
+                    new_id(),
+                    "2026-01-01T00:00:00+00:00",
+                    "2026-01-01T00:00:00+00:00",
+                ),
+            )
+        raw.commit()
+    finally:
+        raw.close()
+
+
+def test_migration_refuses_orphan_detail_has_no_more_suffix_at_exactly_ten(
+    migrated_engine: sa.Engine,
+) -> None:
+    """`_assert_no_fk_violations` lists `rows[:10]` and only appends `" (and N more)"` when
+    `len(rows) > 10`. Exactly ten orphans sit right at that boundary: all ten must be named in
+    the message and the suffix must be absent -- the below-threshold half of the boundary pair
+    with `test_migration_refuses_orphan_detail_gains_more_suffix_at_eleven`."""
+    journal_id = _seed_journal_id()
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "e5b1c93a72d4")
+    _insert_orphan_prompt_rows(journal_id, 10)
+
+    db.reset_engine()
+    with pytest.raises(RuntimeError, match=r"10 foreign-key violation\(s\)") as exc_info:
+        command.upgrade(cfg, "head")
+    assert "more)" not in str(exc_info.value)
+
+
+def test_migration_refuses_orphan_detail_gains_more_suffix_at_eleven(
+    migrated_engine: sa.Engine,
+) -> None:
+    """One orphan past the ten-row detail cap must add the `"(and 1 more)"` suffix -- the
+    above-threshold half of the boundary pair with
+    `test_migration_refuses_orphan_detail_has_no_more_suffix_at_exactly_ten`."""
+    journal_id = _seed_journal_id()
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "e5b1c93a72d4")
+    _insert_orphan_prompt_rows(journal_id, 11)
+
+    db.reset_engine()
+    with pytest.raises(RuntimeError, match=r"11 foreign-key violation\(s\).*\(and 1 more\)"):
+        command.upgrade(cfg, "head")
+
+
+def test_offline_sql_generation_wraps_the_run_in_the_pragma_bracket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`run_migrations_offline` (`alembic/env.py`) has no coverage anywhere else in this suite:
+    every other test in this file runs online (`command.upgrade`/`downgrade` against a real
+    connection). Generate a real `--sql` script for a batch-free slice of the chain (`base`
+    through `c34b347640a4`, the revision right before `819bec268b5c` first calls
+    `batch_alter_table` -- see the sibling test below for what that hits) and confirm the
+    emitted script actually carries the OFF / foreign_key_check / ON bracket, in that order,
+    wrapping the whole run exactly once rather than once per migration.
+
+    Offline SQL goes straight to `sys.stdout`: `env.py` does not pass an `output_buffer` to
+    `context.configure`, so `Config.stdout` is not the sink here -- captured with
+    `redirect_stdout` instead."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    try:
+        cfg = _alembic_config()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            command.upgrade(cfg, "base:c34b347640a4", sql=True)
+        output = buf.getvalue()
+
+        assert output.count("PRAGMA foreign_keys=OFF") == 1
+        assert output.count("PRAGMA foreign_key_check") == 1
+        assert output.count("PRAGMA foreign_keys=ON") == 1
+        off_at = output.index("PRAGMA foreign_keys=OFF")
+        check_at = output.index("PRAGMA foreign_key_check")
+        on_at = output.index("PRAGMA foreign_keys=ON")
+        first_ddl_at = output.index("CREATE TABLE")
+        assert off_at < first_ddl_at < check_at < on_at
+    finally:
+        get_settings.cache_clear()
+
+
+def test_offline_sql_generation_across_the_full_chain_cannot_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pins a real, pre-existing gap rather than papering over it: a full `alembic upgrade head
+    --sql` from `base` -- the realistic operator command -- cannot actually finish for this
+    schema. SQLite's batch-alter strategy needs a live connection to reflect the table it is
+    rebuilding unless the migration passes `copy_from`, and none of this repo's batch
+    migrations do. `819bec268b5c` -- the very migration this backlog item touches -- is the
+    first one in the whole chain to call `batch_alter_table` (to add
+    `prompt.reservoir_prompt_id`'s FK), so Alembic raises there, before
+    `run_migrations_offline`'s new PRAGMA bracket ever reaches its closing `ON`. That makes the
+    bracket's tail untestable end-to-end via the realistic command -- only via the narrower
+    slice `test_offline_sql_generation_wraps_the_run_in_the_pragma_bracket` exercises above.
+    Not a regression from this change (the same failure predates it, on the first migration
+    that still isn't the one under test) -- pinned so nobody assumes `--sql head` works for a
+    real deploy without checking first, which is exactly the gap the handoff for this backlog
+    item flagged as unverified."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    try:
+        cfg = _alembic_config()
+        buf = io.StringIO()
+        with (
+            redirect_stdout(buf),
+            pytest.raises(CommandError, match="cannot proceed in --sql mode"),
+        ):
+            command.upgrade(cfg, "base:head", sql=True)
+    finally:
+        get_settings.cache_clear()

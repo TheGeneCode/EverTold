@@ -1,8 +1,11 @@
 """add prompt.reservoir_prompt_id
 
 Records which reservoir prompt a drawn prompt came from. A real FK (unlike the FK-less
-entry<->prompt cycle columns) because `reservoir_prompt` closes no reference cycle. Additive
-and nullable, so this is reversible under the "migrations must be reversible" invariant.
+entry<->prompt cycle columns) because `reservoir_prompt` closes no reference cycle.
+Additive and nullable, so this is reversible under the "migrations must be reversible"
+invariant -- given the run-wide `PRAGMA foreign_keys=OFF` guard in `alembic/env.py`, without
+which the downgrade's batch rebuild of the self-referencing `prompt` table fails against real
+fan-out data.
 
 Revision ID: 819bec268b5c
 Revises: c34b347640a4
@@ -38,6 +41,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # This batch rebuild recreates `prompt`, a foreign-key parent of itself
+    # (`parent_prompt_id -> prompt.id`, for fan-out children), and ends in a bare
+    # `DROP TABLE prompt`. Under `PRAGMA foreign_keys=ON` SQLite answers that DROP with an
+    # implicit row-by-row `DELETE FROM prompt`, which raises "FOREIGN KEY constraint failed"
+    # once a real fan-out child exists. `alembic/env.py` disables the pragma for the whole
+    # migration run, which is what makes this downgrade reversible (BACKLOG #8).
     with op.batch_alter_table("prompt") as batch:
         batch.drop_constraint("fk_prompt_reservoir_prompt_id", type_="foreignkey")
     op.drop_index(op.f("ix_prompt_reservoir_prompt_id"), table_name="prompt")

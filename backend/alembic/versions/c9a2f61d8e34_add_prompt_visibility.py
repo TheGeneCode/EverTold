@@ -69,25 +69,15 @@ def upgrade() -> None:
     # their CHECKs. The copy-and-move still applies the server default to every row already in
     # the table, so prompts that predate this migration read back `private`.
     #
-    # `prompt` is a foreign-key *parent of itself* (`parent_prompt_id -> prompt.id`, for fan-out
-    # children). `db.py::build_engine` runs every connection, migrations included, with
-    # `PRAGMA foreign_keys=ON`. Batch mode's rebuild ends in a bare `DROP TABLE prompt`, and
-    # SQLite answers a `DROP TABLE` of an FK-enabled parent table by implicitly running
-    # `DELETE FROM prompt` first — row by row, still enforcing FKs — so once real fan-out data
-    # exists, deleting a template row before its still-present child raises "FOREIGN KEY
-    # constraint failed" and aborts the whole migration. Bracketing the rebuild with the pragma
-    # off (SQLite: "foreign key constraint enforcement may only be enabled or disabled when
-    # there is no pending BEGIN") is the documented way to recreate a self-referencing table;
-    # this project already runs migrations non-transactionally (see the "non-transactional DDL"
-    # log line), so there is no open BEGIN for the pragma to no-op against.
-    bind = op.get_bind()
-    bind.execute(sa.text("PRAGMA foreign_keys=OFF"))
-    try:
-        with op.batch_alter_table("prompt") as batch:
-            batch.add_column(_visibility_column())
-            batch.create_check_constraint(_CHECK_NAME, _CHECK_SQL)
-    finally:
-        bind.execute(sa.text("PRAGMA foreign_keys=ON"))
+    # `prompt` is a foreign-key parent of itself (`parent_prompt_id -> prompt.id`), so this
+    # batch rebuild's closing `DROP TABLE prompt` would fail under `PRAGMA foreign_keys=ON`
+    # once real fan-out rows exist. `alembic/env.py` brackets the whole migration run with
+    # `PRAGMA foreign_keys=OFF`/`ON`, so this migration needs no bracket of its own -- and
+    # must not add one, since an inner `finally: ... ON` would re-enable enforcement for
+    # every migration that runs after it.
+    with op.batch_alter_table("prompt") as batch:
+        batch.add_column(_visibility_column())
+        batch.create_check_constraint(_CHECK_NAME, _CHECK_SQL)
 
 
 def downgrade() -> None:
@@ -97,14 +87,12 @@ def downgrade() -> None:
     # column: visibility" once the column is gone. Dropping it by name in the same batch is
     # how `f3a9c1d84b27` and `d7e2a9c4b1f0` reverse their CHECKs.
     #
-    # Same self-referencing-FK hazard as `upgrade()` (see its comment): this batch rebuild also
-    # ends in `DROP TABLE prompt`, which fails under `PRAGMA foreign_keys=ON` once real fan-out
-    # rows exist.
-    bind = op.get_bind()
-    bind.execute(sa.text("PRAGMA foreign_keys=OFF"))
-    try:
-        with op.batch_alter_table("prompt") as batch:
-            batch.drop_constraint(_CHECK_NAME, type_="check")
-            batch.drop_column("visibility")
-    finally:
-        bind.execute(sa.text("PRAGMA foreign_keys=ON"))
+    # `prompt` is a foreign-key parent of itself (`parent_prompt_id -> prompt.id`), so this
+    # batch rebuild's closing `DROP TABLE prompt` would fail under `PRAGMA foreign_keys=ON`
+    # once real fan-out rows exist. `alembic/env.py` brackets the whole migration run with
+    # `PRAGMA foreign_keys=OFF`/`ON`, so this migration needs no bracket of its own -- and
+    # must not add one, since an inner `finally: ... ON` would re-enable enforcement for
+    # every migration that runs after it.
+    with op.batch_alter_table("prompt") as batch:
+        batch.drop_constraint(_CHECK_NAME, type_="check")
+        batch.drop_column("visibility")
