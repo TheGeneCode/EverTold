@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
+	import { authState } from '$lib/boot/authState.svelte';
 	import ConflictNotice from '$lib/components/ConflictNotice.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
@@ -43,19 +44,22 @@
 	 * Whether this writer can also read somebody else's journal. Drives a fifth tab, and it is a
 	 * property of the *person*, not of the current screen — so the tab never appears or
 	 * disappears between visits (§10). A pure Journaler's four-tab bar is untouched.
+	 *
+	 * Derived rather than copied at mount: a grant given (or a journal received) while the app is
+	 * open now shows up on the next foreground, with no relaunch (`$lib/boot/identity.ts`).
 	 */
-	let hasGrants = $state(false);
+	const hasGrants = $derived(authState.current?.has_grants ?? false);
 	/** Whether this writer also looks after the family. A property of the *person*, not of
 	 *  the screen, so the link never appears or disappears between visits (§10). */
-	let isSteward = $state(false);
+	const isSteward = $derived(authState.current?.is_steward ?? false);
 	/**
 	 * How many questions from the family are waiting. Mirror-derived, so it is right on an
 	 * offline boot and clears itself when the elder answers or skips — there is no read-state
 	 * to mark and nothing to get stuck.
 	 */
 	let waiting = $state(0);
-	let ownPersonId: string | null = null;
-	let ownJournal: string | null = null;
+	const ownPersonId = $derived(authState.current?.person_id ?? null);
+	const ownJournal = $derived(authState.current?.journal_id ?? null);
 
 	async function refreshWaiting(): Promise<void> {
 		const journalId = ownJournal;
@@ -74,19 +78,30 @@
 		})
 	);
 
+	// The badge needs the journal id, which can land after mount — an offline Dexie seed, or a
+	// foreground refresh that has just discovered this person writes one.
+	$effect(() => {
+		if (ownJournal === null) return;
+		void refreshWaiting();
+	});
+
 	onMount(() => {
 		// Apply the stored text size before first paint of any journaler screen, so an elder who
 		// chose Larger never sees a flash of small type.
 		applyTextSize(readTextSize(), document.documentElement);
-		// The cached session, not a request: the tab bar is the elder's whole map of the app (§2)
-		// and it must be complete on an offline boot, not one tab short until the network answers.
-		void readAuth(db).then((auth) => {
-			hasGrants = auth?.has_grants ?? false;
-			isSteward = auth?.is_steward ?? false;
-			ownPersonId = auth?.person_id ?? null;
-			ownJournal = auth?.journal_id ?? null;
-			return refreshWaiting();
-		});
+		// Seed from Dexie only when the boot path has not published yet — a hard refresh straight
+		// into a journaler URL with no connection has no `identity()` answer to read, and the tab
+		// bar is the elder's whole map of the app (§2): it must be complete on an offline boot,
+		// not one tab short until the network answers.
+		void (async () => {
+			if (authState.current !== null) return;
+			const cached = await readAuth(db);
+			// Re-checked *after* the await, not only before it. A Dexie read always crosses a
+			// microtask, and the boot path can publish a fresher answer inside that gap — seeding
+			// unconditionally would overwrite it with the older cached row, and a tab the elder can
+			// already see would disappear again with no action of theirs.
+			if (authState.current === null) authState.set(cached);
+		})();
 		fetchHelpContact()
 			.then((contact) => (help = contact))
 			.catch(() => {

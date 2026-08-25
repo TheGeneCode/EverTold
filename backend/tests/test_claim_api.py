@@ -5,16 +5,19 @@ every failure has to look identical from outside.
 """
 
 import logging
+import threading
 
 import pytest
-from factories import make_audience, make_journal, make_link, make_person
+from factories import login_as, make_audience, make_grant, make_journal, make_link, make_person
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from evertold.auth.sessions import create_device_session as _real_create_device_session
 from evertold.config import get_settings
 from evertold.models import AudienceMember, DeviceSession, Grant, GrantRole, LinkPurpose
 from evertold.models.base import utcnow
+from evertold.people import service as people_service
 
 _CLAIM = "/api/auth/claim"
 _ME = "/api/auth/me"
@@ -364,3 +367,344 @@ def test_claim_journal_title_for_a_steward_who_writes(client: TestClient, app_db
 
     assert response.status_code == 200
     assert response.json()["journal_title"] == "Sam's journal"
+
+
+def test_reclaim_on_the_same_device_leaves_one_live_session(
+    client: TestClient, app_db: Session
+) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw_a = make_link(app_db, person)
+    _claim(client, raw_a)
+
+    _, raw_b = make_link(app_db, person)
+    _claim(client, raw_b)
+
+    sessions = app_db.execute(
+        select(DeviceSession).where(DeviceSession.person_id == person.id)
+    ).scalars().all()
+    assert len(sessions) == 2
+    live = [s for s in sessions if s.revoked_at is None]
+    revoked = [s for s in sessions if s.revoked_at is not None]
+    assert len(live) == 1
+    assert len(revoked) == 1
+
+
+def test_reclaim_reports_returning(client: TestClient, app_db: Session) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw_a = make_link(app_db, person)
+    _claim(client, raw_a)
+
+    _, raw_b = make_link(app_db, person)
+    response = _claim(client, raw_b)
+
+    assert response.status_code == 200
+    assert response.json()["returning"] is True
+
+
+def test_first_claim_is_not_returning(client: TestClient, app_db: Session) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw = make_link(app_db, person)
+
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    assert response.json()["returning"] is False
+
+
+def test_claim_does_not_revoke_a_different_persons_session(
+    client: TestClient, app_db: Session
+) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    grandpa = make_person(app_db, name="Grandpa")
+    make_journal(app_db, grandpa)
+    _, raw_grandpa = make_link(app_db, grandpa)
+    _claim(client, raw_grandpa)
+
+    grandma = make_person(app_db, name="Grandma")
+    make_journal(app_db, grandma)
+    _, raw_grandma = make_link(app_db, grandma)
+    response = _claim(client, raw_grandma)
+
+    grandpa_sessions = app_db.execute(
+        select(DeviceSession).where(DeviceSession.person_id == grandpa.id)
+    ).scalars().all()
+    assert len(grandpa_sessions) == 1
+    assert grandpa_sessions[0].revoked_at is None
+
+    assert response.status_code == 200
+    assert response.json()["returning"] is False
+
+    grandma_sessions = app_db.execute(
+        select(DeviceSession).where(DeviceSession.person_id == grandma.id)
+    ).scalars().all()
+    assert len(grandma_sessions) == 1
+    assert grandma_sessions[0].revoked_at is None
+
+
+def test_claim_with_a_revoked_cookie_is_not_returning(
+    client: TestClient, app_db: Session
+) -> None:
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw_a = make_link(app_db, person)
+    _claim(client, raw_a)
+
+    device = app_db.execute(
+        select(DeviceSession).where(DeviceSession.person_id == person.id)
+    ).scalars().one()
+    device.revoked_at = utcnow()
+    app_db.commit()
+
+    _, raw_b = make_link(app_db, person)
+    response = _claim(client, raw_b)
+
+    assert response.status_code == 200
+    assert response.json()["returning"] is False
+
+    live_sessions = app_db.execute(
+        select(DeviceSession).where(DeviceSession.person_id == person.id)
+    ).scalars().all()
+    assert len([s for s in live_sessions if s.revoked_at is None]) == 1
+
+
+def test_reclaim_still_signs_the_device_in(client: TestClient, app_db: Session) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw_a = make_link(app_db, person)
+    _claim(client, raw_a)
+
+    _, raw_b = make_link(app_db, person)
+    _claim(client, raw_b)
+
+    assert client.get("/api/auth/status").json()["signed_in"] is True
+
+
+def test_reclaim_does_not_burn_the_link_on_the_revoke_path(
+    client: TestClient, app_db: Session
+) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw_a = make_link(app_db, person)
+    _claim(client, raw_a)
+
+    token_b, raw_b = make_link(app_db, person)
+    response = _claim(client, raw_b)
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    assert app_db.get(type(token_b), token_b.id).used_at is not None
+
+
+def test_a_promoted_reader_reclaims_and_is_greeted_as_a_journaler(
+    client: TestClient, app_db: Session
+) -> None:
+    make_person(app_db, name="Sam", steward=True)
+    uncle = make_person(app_db, name="Uncle")
+    grandma = make_person(app_db, name="Grandma")
+    grandmas_journal = make_journal(app_db, grandma, title="Grandma's journal")
+    make_grant(app_db, grandmas_journal, uncle)
+
+    login_as(client, app_db, uncle)
+
+    people_service.give_journal(app_db, person_id=uncle.id, journal_title="Uncle's own journal")
+
+    _, raw = make_link(app_db, uncle, purpose=LinkPurpose.claim, created_by=uncle)
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["role"] == "journaler"
+    assert body["returning"] is True
+    assert body["journal_title"] == "Uncle's own journal"
+
+
+def test_reclaiming_an_invite_link_while_signed_in_as_the_same_person_reports_returning(
+    client: TestClient, app_db: Session
+) -> None:
+    """`test_reclaim_reports_returning` only exercises a `claim`-purpose (journaler) link.
+    `returning` is derived from person identity alone, not from the token's purpose — a
+    Viewer re-opening an invite link on a browser that already holds their session must get
+    the same "welcome back" treatment, and the old session must be the one that gets
+    replaced, not left live alongside a new one."""
+    make_person(app_db, name="Sam", steward=True)
+    grandma = make_person(app_db, name="Grandma")
+    journal = make_journal(app_db, grandma, title="Grandma's journal")
+    audience = make_audience(app_db, journal, [], name="Family")
+    uncle = make_person(app_db, name="Uncle Ray")
+    _, first_raw = make_link(
+        app_db,
+        uncle,
+        purpose=LinkPurpose.invite,
+        grant_payload={"journal_id": journal.id, "audience_ids": [audience.id]},
+    )
+    assert _claim(client, first_raw).status_code == 200
+
+    _, second_raw = make_link(
+        app_db,
+        uncle,
+        purpose=LinkPurpose.invite,
+        grant_payload={"journal_id": journal.id, "audience_ids": [audience.id]},
+    )
+    response = _claim(client, second_raw)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["role"] == "viewer"
+    assert body["returning"] is True
+
+    sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == uncle.id))
+        .scalars()
+        .all()
+    )
+    assert len(sessions) == 2
+    assert len([s for s in sessions if s.revoked_at is None]) == 1
+
+
+def test_claiming_from_a_fresh_device_does_not_disturb_a_live_session_elsewhere(
+    client: TestClient, app_db: Session
+) -> None:
+    """The revoke-on-reclaim path is scoped to *this request's cookie*, not to the person.
+    `test_claim_does_not_revoke_a_different_persons_session` covers the shared-tablet case
+    (a different person's session on this browser); this covers the mirror case — the SAME
+    person's own session, but on a browser that never held it. Claiming a second link from a
+    brand-new, cookie-less browser must not reach across and revoke the session on their
+    other device, and must report `returning: false` since *this* browser was never signed
+    in as them."""
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw_on_device_a = make_link(app_db, person)
+    # A second TestClient against the same already-running app (lifespan already started by
+    # the `client` fixture, so this one is used without its own `with`), so it carries its
+    # own empty cookie jar rather than sharing `client`'s — the point of the test is two
+    # genuinely distinct browsers, not two requests on one.
+    device_a = TestClient(client.app, base_url="https://testserver")
+    assert device_a.post(_CLAIM, json={"token": raw_on_device_a}).status_code == 200
+
+    _, raw_on_device_b = make_link(app_db, person)
+    response = _claim(client, raw_on_device_b)
+
+    assert response.status_code == 200
+    assert response.json()["returning"] is False
+
+    sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .all()
+    )
+    assert len(sessions) == 2
+    assert all(s.revoked_at is None for s in sessions)
+
+
+def test_concurrent_claims_of_the_same_token_only_one_succeeds(
+    client: TestClient, app_db: Session
+) -> None:
+    """`redeem_link`'s docstring promises its atomic `UPDATE ... WHERE used_at IS NULL` — not
+    a read-then-write — decides the race between two overlapping redemptions of one token,
+    so a double-tap or a network retry replaying the same link can only ever mint one
+    session. Exercised under real thread concurrency rather than trusting the sequential
+    `test_claim_marks_the_token_used`, since the SQLite engine here is genuinely
+    multi-connection (WAL mode, `check_same_thread=False`)."""
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw = make_link(app_db, person)
+
+    start = threading.Barrier(2, timeout=5)
+    statuses: list[int] = []
+    statuses_lock = threading.Lock()
+
+    def _hit() -> None:
+        start.wait()
+        response = _claim(client, raw)
+        with statuses_lock:
+            statuses.append(response.status_code)
+
+    threads = [threading.Thread(target=_hit) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(statuses) == [200, 400]
+    sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .all()
+    )
+    assert len(sessions) == 1
+
+
+def test_concurrent_reclaim_of_two_different_links_can_mint_two_live_sessions(
+    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The comment above `existing = resolve_current_person(request, db)` in `claim()`
+    promises the old session "becomes unreachable" on a re-claim so the Steward's device
+    list never grows a phantom entry — but nothing in the route serializes two concurrent
+    claims for the same person on the same browser (two tabs, a double-tap that fires before
+    the first response lands, or a client retry racing the original request).
+
+    Both requests can read the *same* pre-race session as `existing` before either commits
+    its `revoke_session` + `create_device_session` pair. `revoke_session` is idempotent, so
+    revoking the same old row twice is harmless — but idempotent revocation of the *old*
+    session does nothing to stop each request from minting its *own* new one. The barrier
+    below forces exactly that worst-case interleaving (both threads land inside
+    `create_device_session` before either returns) instead of hoping OS scheduling
+    reproduces it. Net result: two live sessions for one person on one browser — the exact
+    "phantom device" outcome the ordering comment says this code prevents, reached by a path
+    the tests above never exercise. QA-found, unfixed."""
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    _, raw_first = make_link(app_db, person)
+    assert _claim(client, raw_first).status_code == 200
+
+    _, raw_a = make_link(app_db, person)
+    _, raw_b = make_link(app_db, person)
+
+    barrier = threading.Barrier(2, timeout=5)
+
+    def gated_create(*args: object, **kwargs: object) -> tuple[DeviceSession, str]:
+        barrier.wait()
+        return _real_create_device_session(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("evertold.api.auth.create_device_session", gated_create)
+
+    statuses: list[int] = []
+    statuses_lock = threading.Lock()
+
+    def _hit(raw_token: str) -> None:
+        response = _claim(client, raw_token)
+        with statuses_lock:
+            statuses.append(response.status_code)
+
+    threads = [
+        threading.Thread(target=_hit, args=(raw_a,)),
+        threading.Thread(target=_hit, args=(raw_b,)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert statuses == [200, 200]
+
+    app_db.expire_all()
+    sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .all()
+    )
+    live = [s for s in sessions if s.revoked_at is None]
+    # Documents the race: `test_reclaim_on_the_same_device_leaves_one_live_session`'s
+    # "exactly one live session" invariant does not hold under concurrent redemption.
+    assert len(live) == 2

@@ -1,5 +1,48 @@
 # Notes for future plans
 
+## From viewer-becomes-journaler phase 3 (the foreground refresh)
+
+- **Reactive holders that feed Dexie must use `$state.raw`, never plain `$state`.** A plain
+  `$state` deep-proxies the object it holds, and IndexedDB cannot structured-clone a Proxy —
+  so a value read back out of `$lib/boot/authState.svelte.ts` and handed to `rememberAuth`
+  threw `DataCloneError` inside `refreshIdentity`'s deliberately silent catch: the refresh did
+  nothing at all, forever, while boot kept working. Pinned by
+  `frontend/src/lib/boot/authState.test.ts`. Any future rune-held value that can reach Dexie,
+  `postMessage`, or the outbox is bound by the same rule.
+- **`refreshIdentity()` is silent on every failure by design** (it matches `routeAfterClaim`'s
+  precedent: a background failure must never blank a working app). That silence hid the bug
+  above, and it will hide the next one. A plan adding a new failure mode to `identity()` should
+  say explicitly whether it is one the refresh may swallow.
+- **The foreground refresh never navigates.** It updates `authState`; the shells derive their
+  cross-links from it and `guardShell` re-runs at the next navigation. A plan that wants a
+  refresh to _route_ somebody is changing this contract, not extending it — bouncing an elder
+  out of the entry they are reading is the worse failure.
+- **Seeding module state from Dexie must re-check after the await, not only before it.** Both
+  shells' `onMount` seeds read `authState.current === null` synchronously and then await
+  `readAuth(db)`; without a second check on the far side of that await, a boot `identity()`
+  landing in the gap gets overwritten by the older cached row and a tab the elder can already
+  see disappears again.
+- **e2e: window focus fires a real `visibilitychange`.** Navigating one Playwright context's
+  page while another context sits open triggers a genuine foreground refresh there, consuming
+  `refreshIdentity`'s 60s throttle before a test's own synthetic dispatch. A spec that needs the
+  dispatch to be the first refresh must do its setup through `page.request.*` (no navigation) —
+  see `frontend/e2e/viewer-promotion.spec.ts::promoteViaApi`.
+- **`frontend/build` is what Playwright serves.** The e2e webServer has no build step, so a
+  source edit is invisible to e2e until `npm run build` runs. Always rebuild between editing and
+  re-running a spec.
+
+## From viewer-becomes-journaler phase 2 (claiming with a session already in hand)
+
+- **`api/auth.py::claim`'s re-claim revocation has a known, unfixed race**: two concurrent
+  claims of two _different_ links for the same person on the same browser (two tabs, a
+  double-tap that fires before the first response lands) can both read the pre-race session
+  as `existing` before either commits, so each mints its own new `DeviceSession` — the "one
+  live session after re-claim" invariant only holds for sequential re-claims. Reproduced
+  deterministically in `backend/tests/test_claim_api.py::test_concurrent_reclaim_of_two_different_links_can_mint_two_live_sessions`.
+  Not fixed because the fix is a design call (serialize on person id? a unique-active-session
+  constraint?) nobody has made yet. Any future plan touching this route's session handling
+  should account for it rather than assume the sequential-case tests cover concurrency too.
+
 ## From nas-testing-checkpoints phase 5 (checkpoint transport to/from the NAS)
 
 - **Any new script that runs `docker`/`docker compose` on the NAS over ssh needs `sudo -n`
@@ -11,13 +54,13 @@
   `-NoSudo` params mirroring `nas-deploy.ps1`'s `EVERTOLD_NAS_DOCKER`/`EVERTOLD_NAS_SUDO`.
 - **justfile variadic recipes must forward extra args via `"$@"`, never `{{args}}`.** A
   pinned test (`test_checkpoint_cli.py::test_justfile_variadic_recipes_preserve_argument_
-  quoting`) enforces this: `{{args}}` splices unquoted, so a flag value with spaces (e.g.
+quoting`) enforces this: `{{args}}` splices unquoted, so a flag value with spaces (e.g.
   `--note "two words"`) gets re-split by the shell. If the target script needs a named flag
   (not a bare positional) for the recipe's first parameter, place that flag immediately
   before `"$@"` (e.g. `-Name "$@"`) rather than trying to `shift`/slice positional args in
   POSIX `sh` -- the flag binds to the first forwarded token and the rest parses normally.
 - **The repo-root `.env` is not a safe source for a local/dev-box path override.** It's the
   same file `sync-env-to-nas.ps1` ships to the NAS, so `EVERTOLD_DATA_DIR` there defaults to
-  the *container's* mount path (`/data`). Any script that parses that file for a local
+  the _container's_ mount path (`/data`). Any script that parses that file for a local
   override needs to discard a POSIX-absolute value rather than resolving it into a literal
   `/data/...` Windows path (see `Get-LocalDataOverride` in `scripts/nas-checkpoint.ps1`).

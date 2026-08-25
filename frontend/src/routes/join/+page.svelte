@@ -73,9 +73,11 @@
 		</button>
 	{:else if phase === 'journaler' && result}
 		<h1 class="text-2xl font-semibold" data-testid="join-greeting">
-			{strings.join.journalerGreeting(result.person_name)}
+			{result.returning
+				? strings.join.journalerReturningGreeting(result.person_name)
+				: strings.join.journalerGreeting(result.person_name)}
 		</h1>
-		<p>{strings.join.journalerBody}</p>
+		<p>{result.returning ? strings.join.journalerReturningBody : strings.join.journalerBody}</p>
 		<button
 			class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
 			onclick={() => goto(resolve('/'))}
@@ -85,9 +87,11 @@
 		</button>
 	{:else if phase === 'viewer' && result}
 		<h1 class="text-2xl font-semibold" data-testid="join-greeting">
-			{strings.join.viewerGreeting(result.journaler_name ?? result.journal_title)}
+			{result.returning
+				? strings.join.viewerReturningGreeting(result.journaler_name ?? result.journal_title)
+				: strings.join.viewerGreeting(result.journaler_name ?? result.journal_title)}
 		</h1>
-		<p>{strings.join.viewerBody}</p>
+		<p>{result.returning ? strings.join.viewerReturningBody : strings.join.viewerBody}</p>
 
 		<label class="flex flex-col gap-2">
 			<span>{strings.join.emailPrompt}</span>

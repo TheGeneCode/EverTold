@@ -350,9 +350,15 @@ export const strings = {
 		journalerGreeting: (name: string) => `Hi ${name} — this is your journal now.`,
 		journalerBody: 'Everything you write here is yours. We saved you a place to start.',
 		journalerAction: 'Start writing',
+		journalerReturningGreeting: (name: string) => `Welcome back, ${name} — your journal is ready.`,
+		journalerReturningBody:
+			'Everything you write here is yours. Everything you were already reading is still here too.',
 		viewerGreeting: (journaler: string) => `You're in — you're viewing ${journaler}'s journal.`,
 		viewerBody: 'You can read what gets shared with you, and ask questions back.',
 		viewerAction: 'Go to the journal',
+		viewerReturningGreeting: (journaler: string) =>
+			`You're back in — you're reading ${journaler}'s journal again.`,
+		viewerReturningBody: 'This device is signed in again, and nothing you had is gone.',
 		emailPrompt: "Want us to let you know when there's something new?",
 		emailLabel: 'Your email (optional)',
 		emailSave: 'Save my email',

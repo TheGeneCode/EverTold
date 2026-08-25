@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
+	import { authState } from '$lib/boot/authState.svelte';
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
@@ -51,11 +52,15 @@
 	let selectedId = $state<string | null>(null);
 	let settingsOpen = $state(false);
 	/**
-	 * Whether this reader also writes a journal of their own. A Journaler who follows the Family
-	 * tab into this shell would otherwise be stranded: the Viewer tab bar has no route back to
-	 * their own writing, and §7 says a screen must never be a dead end.
+	 * Whether this reader also writes a journal of their own — the "back to my journal" link. A
+	 * Journaler who follows the Family tab into this shell would otherwise be stranded: the Viewer
+	 * tab bar has no route back to their own writing, and §7 says a screen must never be a dead
+	 * end.
+	 *
+	 * Derived rather than copied at mount so a Viewer given a journal while their app is open
+	 * (`FUTURE-IDEAS.md` item 1) sees the link on the next foreground, with no relaunch.
 	 */
-	let ownJournal = $state(false);
+	const ownJournal = $derived(authState.current?.journal_id != null);
 
 	const selected = $derived(journals.find((journal) => journal.id === selectedId) ?? null);
 
@@ -78,9 +83,18 @@
 			});
 
 		void (async () => {
-			const auth = await readAuth(db);
+			// Seed from Dexie only when the boot path has not published yet: an offline hard refresh
+			// straight into a viewer URL has no `identity()` answer to read.
+			if (authState.current === null) {
+				const cached = await readAuth(db);
+				// Re-checked *after* the await, not only before it. A Dexie read always crosses a
+				// microtask, and the boot path can publish a fresher answer inside that gap — seeding
+				// unconditionally would overwrite it with the older cached row, and the "back to my
+				// journal" link would vanish again with no action of the reader's.
+				if (authState.current === null) authState.set(cached);
+			}
+			const auth = authState.current;
 			if (auth === null) return;
-			ownJournal = auth.journal_id !== null;
 			// Cache first so an offline boot still names the journal in the tab, then correct it
 			// from the server when there is a connection.
 			adopt(await cachedJournals(), auth.person_id);

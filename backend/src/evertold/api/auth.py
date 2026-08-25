@@ -302,6 +302,26 @@ def claim(
             audience_ids=token.grant_payload.get("audience_ids", []),
         )
 
+    # The browser redeeming this link may already be signed in — a Viewer given a journal of
+    # their own is the case this exists for (`FUTURE-IDEAS.md` item 1). Its cookie is about to
+    # be overwritten either way, so that row becomes unreachable; without this it also stays
+    # *live*, and elder sessions never expire, so the Steward's device list grows a phantom
+    # device per re-claim and phase 1's `has_live_device` keeps counting it.
+    #
+    # Resolved before `create_device_session` and before `set_session_cookie`: after either,
+    # the cookie no longer names the row being replaced.
+    #
+    # Same person only. A different person's session on this browser is the shared-tablet case:
+    # the SPA already handles the handover by wiping the mirror (`sync/session.ts::adoptIdentity`),
+    # and signing somebody else out from inside a claim is not this route's decision to make.
+    existing = resolve_current_person(request, db)
+    returning = existing is not None and existing.person.id == person.id
+    if returning and existing is not None:
+        logger.info(
+            "Claim replaced device session %s for person %s", existing.session.id, person.id
+        )
+        revoke_session(db, existing.session)
+
     _, raw_token = create_device_session(
         db, person, label=device_label(request.headers.get("user-agent"))
     )
@@ -333,4 +353,5 @@ def claim(
         journal_title=journal.title if journal is not None else "your journal",
         journaler_name=journaler_name,
         steward_name=_steward_name(db),
+        returning=returning,
     )

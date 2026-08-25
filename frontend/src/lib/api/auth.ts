@@ -24,6 +24,8 @@ export interface ClaimResult {
 	journal_title: string;
 	journaler_name: string | null;
 	steward_name: string;
+	/** Whether this browser was already signed in as this person before the link was redeemed. */
+	returning: boolean;
 }
 
 /** Mirrors `ClaimUnusableOut` — the one body a failed claim ever returns. */

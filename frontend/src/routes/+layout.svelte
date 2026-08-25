@@ -4,22 +4,16 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { fetchAuthStatus, fetchMe, type AuthStatus } from '$lib/api/auth';
+	import { fetchAuthStatus, type AuthStatus } from '$lib/api/auth';
 	import { ApiError } from '$lib/api/client';
-	import { listJournals } from '$lib/api/journals';
+	import { identity, refreshIdentity } from '$lib/boot/identity';
 	import { requestPersistence } from '$lib/pwa/storage';
 	import { watchForUpdates } from '$lib/pwa/update';
 	import { decideBootRoute, landingRouteFor } from '$lib/session';
 	import { db } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
-	import { putJournals, wipeMirror } from '$lib/sync/mirror';
-	import {
-		adoptIdentity,
-		forgetAuth,
-		readAuth,
-		rememberAuth,
-		type CachedAuth
-	} from '$lib/sync/session';
+	import { wipeMirror } from '$lib/sync/mirror';
+	import { forgetAuth, readAuth } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
 
 	let { children } = $props();
@@ -30,43 +24,6 @@
 	let checked = false;
 	/** Serialises the landing decision so two triggers cannot both navigate. */
 	let landing = false;
-
-	/**
-	 * Who we are, remembered for the next boot.
-	 *
-	 * A network failure falls back to the persisted answer, which is what lets an elder
-	 * relaunch in airplane mode and still land in their journal. Any other failure — a 401
-	 * above all — propagates, because a server that *answered* outranks anything we cached.
-	 */
-	async function identity(status: AuthStatus): Promise<CachedAuth | null> {
-		try {
-			const [person, journals] = await Promise.all([fetchMe(), listJournals()]);
-			// The server has just named who this device belongs to. If that is somebody other than
-			// the last person it belonged to, the mirror and its cursor are theirs and must go
-			// before anything reads either. Ordered ahead of `putJournals` deliberately: the
-			// handover clears the journal cache too, so refreshing it first would only wipe it.
-			await adoptIdentity(db, person.id);
-			const own = journals.find((journal) => journal.journaler_person_id === person.id);
-			const auth: CachedAuth = {
-				status,
-				person_id: person.id,
-				journal_id: own?.id ?? null,
-				is_steward: person.is_steward,
-				display_name: person.display_name,
-				has_grants: journals.some((journal) => journal.journaler_person_id !== person.id),
-				default_surface: person.default_surface ?? null
-			};
-			await rememberAuth(db, auth);
-			// Journals carry no `rev` and never arrive through `pull`, so this is the only place
-			// they refresh. The Viewer's feed and switcher render from the cache, which is what
-			// lets them name a journal on an offline boot.
-			await putJournals(db, journals);
-			return auth;
-		} catch (error) {
-			if (error instanceof ApiError && error.status === 0) return readAuth(db);
-			throw error;
-		}
-	}
 
 	/**
 	 * Boot without a network.
@@ -173,6 +130,21 @@
 	$effect(() => {
 		if (!ready || page.url.pathname !== '/') return;
 		void routeAfterClaim();
+	});
+
+	/**
+	 * Foreground refresh. Journals never arrive through `pull`, so this is the only way an app
+	 * that is already open learns it has been given one (`FUTURE-IDEAS.md` item 1) — or has lost
+	 * a grant. Deliberately does not navigate: the shells read `authState` and update in place.
+	 */
+	$effect(() => {
+		if (!ready) return;
+		const onVisible = () => {
+			if (document.visibilityState !== 'visible') return;
+			void refreshIdentity();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		return () => document.removeEventListener('visibilitychange', onVisible);
 	});
 
 	// Started after boot, not at module load: a signed-out visitor has nothing to sync, and

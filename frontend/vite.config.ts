@@ -67,7 +67,8 @@ export default defineConfig({
 					exclude: [
 						'src/**/*.svelte.{test,spec}.{js,ts}',
 						'src/lib/sync/**',
-						'src/lib/viewer/readState.test.ts'
+						'src/lib/viewer/readState.test.ts',
+						'src/lib/boot/**'
 					]
 				}
 			},
@@ -84,7 +85,17 @@ export default defineConfig({
 					// spec needs the same IndexedDB the sync specs do. Named file rather than the
 					// whole `viewer/` directory: everything else there is pure and belongs in the
 					// faster `server` project.
-					include: ['src/lib/sync/**/*.test.ts', 'src/lib/viewer/readState.test.ts']
+					//
+					// `boot/identity.test.ts` calls `identity()`/`refreshIdentity()` against the
+					// real `$lib/sync/db` (its network-down fallback only means something against
+					// a real mirror), and `db.ts` opens IndexedDB at module import time — so it
+					// needs this project's `fake-indexeddb/auto` setup, not `server`'s bare node
+					// environment.
+					include: [
+						'src/lib/sync/**/*.test.ts',
+						'src/lib/viewer/readState.test.ts',
+						'src/lib/boot/**/*.test.ts'
+					]
 				}
 			},
 			{

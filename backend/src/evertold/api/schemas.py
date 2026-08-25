@@ -139,6 +139,11 @@ class ClaimOut(BaseModel):
     # Only set for a viewer: whose journal they were invited to read.
     journaler_name: str | None = None
     steward_name: str
+    # Whether the browser redeeming this link was *already* signed in as this person. Derived
+    # per-request from the session cookie, never stored: it describes this redemption, not the
+    # person. The claim page uses it to say "welcome back" instead of greeting somebody who has
+    # been here for a year as though they had just arrived.
+    returning: bool = False
 
 
 class PersonJournalOut(BaseModel):

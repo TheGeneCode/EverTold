@@ -3,11 +3,12 @@ import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JournalerLayout from '../../routes/(journaler)/+layout.svelte';
 import { fetchHelpContact } from '$lib/api/auth';
+import { authState } from '$lib/boot/authState.svelte';
 import { db, toMirrorPrompt } from '$lib/sync/db';
 import { engine } from '$lib/sync/engine';
 import { putPrompt } from '$lib/sync/mirror';
 import { getOffered, listPile } from '$lib/sync/prompts';
-import { rememberAuth } from '$lib/sync/session';
+import { rememberAuth, type CachedAuth } from '$lib/sync/session';
 import { makePrompt } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
 
@@ -75,6 +76,9 @@ describe('the journaler tab bar', () => {
 		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
 		await db.entries.clear();
 		await db.meta.clear();
+		// `authState` is module-level and outlives any one test — without this, a case that ran
+		// earlier and published facts would still be sitting there for this one to read.
+		authState.set(null);
 	});
 
 	it('hides Family for a writer with nothing to read', async () => {
@@ -130,6 +134,7 @@ describe('the admin link for a Steward who writes', () => {
 		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
 		await db.entries.clear();
 		await db.meta.clear();
+		authState.set(null);
 	});
 
 	it('shows the admin link for a Steward', async () => {
@@ -157,6 +162,7 @@ describe('the help footer (§14)', () => {
 		vi.clearAllMocks();
 		await db.entries.clear();
 		await db.meta.clear();
+		authState.set(null);
 		await seedJournaler(false);
 	});
 
@@ -211,6 +217,7 @@ describe('the Questions tab badge', () => {
 		await db.entries.clear();
 		await db.prompts.clear();
 		await db.meta.clear();
+		authState.set(null);
 	});
 
 	it('renders no badge at zero, mirror holds only reservoir prompts', async () => {
@@ -357,5 +364,91 @@ describe('the Questions tab badge', () => {
 			},
 			{ timeout: 1000 }
 		);
+	});
+});
+
+describe('the foreground refresh (§ viewer-becomes-journaler phase 3)', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
+		await db.entries.clear();
+		await db.meta.clear();
+		authState.set(null);
+	});
+
+	it('grows the Family tab when a grant arrives', async () => {
+		await seedJournaler(false);
+		const initial: CachedAuth = {
+			status: { setup_complete: true, signed_in: true },
+			person_id: 'mary',
+			journal_id: 'j-mary',
+			is_steward: false,
+			display_name: 'Mary',
+			has_grants: false,
+			default_surface: null
+		};
+		authState.set(initial);
+
+		mount(JournalerLayout, { props: { children } });
+
+		await screen.findByTestId('tab-home');
+		expect(screen.queryByTestId('tab-family')).toBeNull();
+
+		// A refresh discovering a new grant while the app is open — never a relaunch, never a
+		// second mount.
+		authState.set({ ...initial, has_grants: true });
+
+		await waitFor(() => {
+			expect(screen.getByTestId('tab-family')).toBeInTheDocument();
+		});
+	});
+
+	it('seeds from Dexie when nothing was published', async () => {
+		// `authState.current` is null (the beforeEach above), so the tab bar's four-plus-one
+		// facts have to come from `onMount`'s Dexie seed alone — the same offline-hard-refresh
+		// case the docstring on that seed names.
+		await seedJournaler(true);
+
+		mount(JournalerLayout, { props: { children } });
+
+		expect(await screen.findByTestId('tab-family')).toBeInTheDocument();
+		expect(screen.getByTestId('tab-home')).toBeInTheDocument();
+		expect(screen.getByTestId('tab-write')).toBeInTheDocument();
+		expect(screen.getByTestId('tab-questions')).toBeInTheDocument();
+		expect(screen.getByTestId('tab-journal')).toBeInTheDocument();
+	});
+
+	it('keeps a fresher boot publish that lands while the Dexie seed is still in flight', async () => {
+		// `onMount`'s IIFE reads `authState.current === null` *synchronously*, then awaits
+		// `readAuth(db)`. If the root layout's `identity()` publishes while that read is still in
+		// flight, the seed comes back holding the *older* row — so it re-checks after the await
+		// rather than only before it, and stands down. Without that second check the elder would
+		// watch a tab they can already see disappear again, with no action of their own. Here the
+		// stale Dexie row (no grants) is seeded first, and a fresher `authState.set`
+		// (grants: true) lands synchronously right after mount, before the seed's `readAuth`
+		// promise can resolve.
+		await seedJournaler(false);
+
+		mount(JournalerLayout, { props: { children } });
+		// Fires synchronously, before the onMount IIFE's `await readAuth(db)` has resolved — Dexie
+		// reads always cross at least one microtask, so this lands first in program order.
+		authState.set({
+			status: { setup_complete: true, signed_in: true },
+			person_id: 'mary',
+			journal_id: 'j-mary',
+			is_steward: false,
+			display_name: 'Mary',
+			has_grants: true,
+			default_surface: null
+		});
+
+		await screen.findByTestId('tab-home');
+		expect(screen.getByTestId('tab-family')).toBeInTheDocument();
+
+		// The seed's own `readAuth(db)` resolves with the older, no-grants row and discards it:
+		// the tab stays put. A poll rather than a single assertion, so a regression that clobbers
+		// it a tick later still fails here.
+		await new Promise((tick) => setTimeout(tick, 50));
+		expect(screen.getByTestId('tab-family')).toBeInTheDocument();
 	});
 });

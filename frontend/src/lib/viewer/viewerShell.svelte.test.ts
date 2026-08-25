@@ -5,10 +5,11 @@ import ViewerLayout from '../../routes/(viewer)/+layout.svelte';
 import ReadingView from '../../routes/(viewer)/read/[id]/+page.svelte';
 import { fetchHelpContact } from '$lib/api/auth';
 import { goto } from '$app/navigation';
+import { authState } from '$lib/boot/authState.svelte';
 import { db } from '$lib/sync/db';
 import { putJournals, putReaction } from '$lib/sync/mirror';
 import { askQuestion } from '$lib/sync/prompts';
-import { rememberAuth } from '$lib/sync/session';
+import { rememberAuth, type CachedAuth } from '$lib/sync/session';
 import { makeEntry, makeJournal, makeReaction } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
 
@@ -81,6 +82,9 @@ describe('the viewer shell', () => {
 		await db.journals.clear();
 		await db.meta.clear();
 		localStorage.clear();
+		// `authState` is module-level and outlives any one test — without this, a case that ran
+		// earlier and published facts would still be sitting there for this one to read.
+		authState.set(null);
 		await seedViewer();
 	});
 
@@ -259,6 +263,112 @@ describe('the viewer shell', () => {
 	});
 });
 
+describe('the foreground refresh (§ viewer-becomes-journaler phase 3)', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
+		await setUrl('http://localhost/feed');
+		await db.entries.clear();
+		await db.journals.clear();
+		await db.meta.clear();
+		localStorage.clear();
+		authState.set(null);
+	});
+
+	it('shows no My Journal link for a pure reader', async () => {
+		// `guardShell` still reads Dexie, so the shell needs a remembered session to render at
+		// all — the same one directly published to `authState` below.
+		await seedViewer();
+		authState.set({
+			status: { setup_complete: true, signed_in: true },
+			person_id: VIEWER,
+			journal_id: null,
+			is_steward: false,
+			display_name: 'Ruth',
+			has_grants: true,
+			default_surface: null
+		});
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		await screen.findByTestId('tab-journal');
+		expect(screen.queryByTestId('viewer-back-to-own')).toBeNull();
+	});
+
+	it('grows the link when a journal arrives', async () => {
+		await seedViewer();
+		const initial: CachedAuth = {
+			status: { setup_complete: true, signed_in: true },
+			person_id: VIEWER,
+			journal_id: null,
+			is_steward: false,
+			display_name: 'Ruth',
+			has_grants: true,
+			default_surface: null
+		};
+		authState.set(initial);
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const feedTab = await screen.findByTestId('tab-feed');
+		expect(screen.queryByTestId('viewer-back-to-own')).toBeNull();
+
+		// A refresh discovering a newly granted journal of the reader's own — never a
+		// navigation, never a remount of the shell that is already on screen.
+		authState.set({ ...initial, journal_id: 'j-mine' });
+
+		await waitFor(() => {
+			expect(screen.getByTestId('viewer-back-to-own')).toHaveAttribute('href', '/home');
+		});
+		expect(goto).not.toHaveBeenCalled();
+		// Same DOM node as before the update — proof the shell updated in place rather than
+		// being torn down and remounted.
+		expect(screen.getByTestId('tab-feed')).toBe(feedTab);
+	});
+
+	it('keeps a fresher boot publish that lands while the Dexie seed is still in flight', async () => {
+		// Same race as the Journaler shell's equivalent test, against this shell's own seed IIFE.
+		// The seeded Dexie row has no journal of the reader's own; a fresher `authState.set`
+		// naming one is applied synchronously right after mount, before the seed's own
+		// `readAuth(db)` has resolved. The seed re-checks after its await and stands down, so the
+		// link the reader can already see stays where it is.
+		//
+		// Waits on `tab-feed` rather than `tab-journal` — `tab-journal` only appears once the
+		// slower `cachedJournals()`/`refreshJournals()` chain further down the same IIFE has also
+		// finished, by which point the seed has already run its course and the race is over
+		// before the test could observe the fresher state at all. `tab-feed` renders as soon as
+		// `guardShell` (a separate cache read) resolves `allowed`, which races independently.
+		await seedViewer();
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+		// Fires before the onMount IIFE's `await readAuth(db)` resolves — a Dexie read always
+		// crosses at least one microtask, so this lands first in program order.
+		authState.set({
+			status: { setup_complete: true, signed_in: true },
+			person_id: VIEWER,
+			journal_id: 'j-mine',
+			is_steward: false,
+			display_name: 'Ruth',
+			has_grants: true,
+			default_surface: null
+		});
+
+		await screen.findByTestId('tab-feed');
+		await waitFor(() => {
+			expect(screen.getByTestId('viewer-back-to-own')).toBeInTheDocument();
+		});
+
+		// The seed's own `readAuth(db)` resolves with the older, no-own-journal row and discards
+		// it: the link stays. A settle-then-assert rather than a single check, so a regression
+		// that clobbers it a tick later still fails here.
+		await new Promise((tick) => setTimeout(tick, 50));
+		expect(screen.getByTestId('viewer-back-to-own')).toBeInTheDocument();
+	});
+});
+
 describe('the viewer reading view', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
@@ -268,6 +378,7 @@ describe('the viewer reading view', () => {
 		await db.outbox.clear();
 		await db.meta.clear();
 		await db.reactions.clear();
+		authState.set(null);
 		await seedViewer();
 		await putJournals(db, [
 			makeJournal({ id: 'journal-1', journaler_person_id: 'mary', journaler_display_name: 'Mary' })
