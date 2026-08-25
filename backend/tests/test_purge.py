@@ -223,6 +223,50 @@ def test_purge_detaches_prompt_about_entry_id_reference(db_session: Session) -> 
     assert surviving.rendered_text == "Tell me about it"
 
 
+@pytest.mark.usefixtures("purge_on")
+def test_purge_detaching_about_entry_id_does_not_bump_the_prompts_rev(
+    db_session: Session,
+) -> None:
+    """`_detach_references` clears `about_entry_id` with a Core bulk `UPDATE` executed via
+    `session.execute(sa.update(...))`, which bypasses the ORM `before_flush` listener
+    (`sync/revision.py::stamp_sync_columns`) that stamps a fresh `rev` on every ordinary
+    write — that listener inspects `session.new`/`dirty`/`deleted`, none of which a Core bulk
+    statement populates. Empirically confirmed here rather than assumed.
+
+    Pinned as actual behaviour, not asserted correct. The consequence lives in
+    `sync/service.py::pull`: a caller who already mirrored this prompt (their cursor is past
+    its rev) will never re-fetch it after purge, since the sweep is `Prompt.rev > cursor`. Its
+    `about_entry_id` therefore stays pointed at an id the server has now hard-deleted, forever,
+    in that mirror — unless the row's rev advances for an unrelated reason later (e.g. a
+    Journaler retiring it). A caller pulling from cursor 0 for the first time *after* the purge
+    has already happened does not hit this: they fetch the row fresh, with `about_entry_id`
+    already `None`. See test_sync_public_prompts.py::test_purged_about_entry_ids_leading_the_
+    withdrawn_followup_to_resurface_for_a_fresh_puller for what that means for the widened
+    public arm specifically.
+    """
+    journaler = make_person(db_session, name="rev-check")
+    journal = make_journal(db_session, journaler)
+    victim = make_entry(db_session, journal, status=EntryStatus.published)
+    victim.deleted_at = utcnow() - timedelta(days=40)
+    prompt = Prompt(
+        journal_id=journal.id,
+        source=PromptSource.custom,
+        template_text="Tell me about it",
+        rendered_text="Tell me about it",
+        about_entry_id=victim.id,
+    )
+    db_session.add(prompt)
+    db_session.commit()
+    prompt_id, rev_before = prompt.id, prompt.rev
+
+    assert purge_expired_trash(db_session) == 1
+
+    surviving = db_session.get(Prompt, prompt_id)
+    assert surviving is not None
+    assert surviving.about_entry_id is None
+    assert surviving.rev == rev_before
+
+
 @pytest.mark.parametrize("bad_value", ["0", "-5", "1000000000"])
 def test_purge_retention_days_out_of_range_is_rejected(
     monkeypatch: pytest.MonkeyPatch, bad_value: str

@@ -52,6 +52,49 @@ def _reachable_journal_ids(person_id: str) -> sa.ScalarSelect[str]:
     )
 
 
+def _prompt_visible_to(person_id: str) -> sa.ColumnElement[bool]:
+    """Whether `person_id` may read a prompt — the prompt half of `visible_entry_filter`.
+
+    Three ways in, and only three:
+
+    * they write the journal it belongs to;
+    * they asked it themselves;
+    * it is `public`, they hold a grant on the journal, and — when it hangs off an entry — that
+      entry is one they may currently read.
+
+    The entry leg composes `journals/visibility.py::visible_entry_filter` rather than restating
+    it. A public follow-up names an entry by id, so sending one to somebody who cannot read that
+    entry would leak that the entry exists and roughly what it is about. A free-standing public
+    question (`about_entry_id IS NULL`) hangs off nothing, so the grant is the whole test.
+
+    Correlated against `Prompt` and used in both the `pull` sweep's WHERE and its partition, so
+    the same sentence decides what is sent and what is withdrawn.
+    """
+    is_journaler = (
+        sa.select(Journal.id)
+        .where(Journal.id == Prompt.journal_id, Journal.journaler_person_id == person_id)
+        .exists()
+    )
+    is_author = Prompt.author_person_id == person_id
+    has_grant = (
+        sa.select(Grant.journal_id)
+        .where(Grant.journal_id == Prompt.journal_id, Grant.person_id == person_id)
+        .exists()
+    )
+    about_entry_readable = sa.or_(
+        Prompt.about_entry_id.is_(None),
+        sa.select(Entry.id)
+        .where(Entry.id == Prompt.about_entry_id, visible_entry_filter(person_id))
+        .exists(),
+    )
+    is_public_and_readable = sa.and_(
+        Prompt.visibility == PromptVisibility.public,
+        has_grant,
+        about_entry_readable,
+    )
+    return sa.or_(is_journaler, is_author, is_public_and_readable)
+
+
 @dataclass(frozen=True)
 class Tombstone:
     """A row id the client must drop from its mirror, at the rev it was withdrawn."""
@@ -93,19 +136,27 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     Entries are scoped to every journal the caller can reach (journaler or grant) and
     partitioned by `visible_entry_filter`, unchanged from the entry-only pull.
 
-    Prompts pull **Journaler-or-author**: a Journaler mirrors every prompt in journals they
-    write, and anybody else mirrors exactly the questions they themselves asked — never the
-    pile, its ordering, or what was skipped. That widening (phase 8) is what lets a Viewer see
-    "waiting / answered" with no signal; a Viewer still never receives a prompt row they did
-    not author. The author arm deliberately does *not* consult `_reachable_journal_ids`: a
-    person whose grant is revoked keeps mirroring the questions they themselves asked, which
-    is their own text and tells them nothing new about the journal — while the entry arm,
-    which does carry the Journaler's memories, stops at revocation as it always has.
-    Facts stay Journaler-only. The only partition for either is retirement: a live
-    row is `deleted_at is None`, a retired one is a tombstone, even for the Journaler who owns
-    it. Unconfirmed *suggestions* are sent live (not tombstoned) so the Journaler can review
-    them; the client's own `buildContext` filters `status === 'confirmed'` just as the server
-    does, so a suggestion in the mirror never personalizes a prompt.
+    Prompts pull **Journaler, author, or public**: a Journaler mirrors every prompt in journals
+    they write; anybody mirrors the questions they themselves asked, wherever they are; and
+    anybody with a grant mirrors the journal's `public` questions — but only those whose
+    `about_entry_id` names an entry they may currently read, so a follow-up never leaks the
+    existence of an entry its reader cannot open. A `private` question a Viewer did not ask is
+    never sent to them at all.
+
+    The pile's ordering and what was skipped are still Journaler-only facts: a Viewer receives
+    individual public rows, not the pile.
+
+    The author arm deliberately does *not* consult `_reachable_journal_ids`: a person whose
+    grant is revoked keeps mirroring the questions they themselves asked, which is their own
+    text and tells them nothing new about the journal. The **public** arm does consult it, and
+    is partitioned again below by `_prompt_visible_to`, so a revoked grant withdraws other
+    people's questions on the next pull that touches them.
+
+    Facts stay Journaler-only. Their only partition is retirement: a live row is
+    `deleted_at is None`, a retired one is a tombstone, even for the Journaler who owns it.
+    Unconfirmed *suggestions* are sent live (not tombstoned) so the Journaler can review them;
+    the client's own `buildContext` filters `status === 'confirmed'` just as the server does,
+    so a suggestion in the mirror never personalizes a prompt.
 
     Reactions are scoped by their entry's journal, exactly as the entry arm is, then
     partitioned by two things at once: the reaction's own tombstone, and whether its entry is
@@ -130,6 +181,22 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
                 sa.or_(
                     Journal.journaler_person_id == person_id,
                     Prompt.author_person_id == person_id,
+                    # The public leg is scoped by journal here and partitioned by
+                    # `_prompt_visible_to` below, exactly as the reaction arm is: a row that
+                    # stops being readable has to still be *fetched* or it can never be
+                    # tombstoned out of a mirror that already holds it.
+                    #
+                    # This works only because `Prompt.visibility` is write-once. A public prompt
+                    # stays public, so it keeps being swept and keeps getting the chance to be
+                    # withdrawn; the withdrawal causes that remain are the prompt being trashed
+                    # and the entry it hangs off becoming invisible, both of which this leg still
+                    # catches. If visibility is ever made editable, this leg MUST widen to
+                    # `Prompt.journal_id.in_(_reachable_journal_ids(person_id))` alone, or a
+                    # question narrowed to private will sit in other people's mirrors forever.
+                    sa.and_(
+                        Prompt.visibility == PromptVisibility.public,
+                        Prompt.journal_id.in_(_reachable_journal_ids(person_id)),
+                    ),
                 ),
             )
             .order_by(Prompt.rev)
@@ -199,9 +266,28 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
         Tombstone(row.id, row.rev) for row in page_entries if row.id not in visible_ids
     ]
 
-    live_prompts = [row for row in page_prompts if row.deleted_at is None]
+    # A prompt is live only if it is not itself tombstoned AND this person may still read it.
+    # The second half is new in this phase and is the same shape as the reaction arm's: a
+    # revoked grant, or an entry whose visibility narrows, withdraws the public questions
+    # hanging off it by the same mechanism and with no second rule to keep in step.
+    #
+    # Re-resolved with one query over the page's own ids rather than trusting the sweep's WHERE,
+    # because the WHERE is deliberately wider than the truth (see the public leg above).
+    readable_prompt_ids = set(
+        session.execute(
+            sa.select(Prompt.id).where(
+                Prompt.id.in_({row.id for row in page_prompts}),
+                _prompt_visible_to(person_id),
+            )
+        ).scalars()
+    )
+    live_prompts = [
+        row for row in page_prompts if row.deleted_at is None and row.id in readable_prompt_ids
+    ]
     prompt_tombstones = [
-        Tombstone(row.id, row.rev) for row in page_prompts if row.deleted_at is not None
+        Tombstone(row.id, row.rev)
+        for row in page_prompts
+        if row.deleted_at is not None or row.id not in readable_prompt_ids
     ]
 
     live_facts = [row for row in page_facts if row.deleted_at is None]
@@ -449,6 +535,13 @@ def _visible_prompt_or_none(session: Session, person_id: str, prompt_id: str) ->
     asked the question. A Viewer replaying their own `create` op must get their row back (that
     is what makes a `duplicate` result useful), while a Viewer replaying somebody else's prompt
     id must still get nothing rather than a leak.
+
+    Deliberately **not** widened to public readers by phase 4. "Visible" here means something
+    narrower than it does in `pull`: this function decides whether a `create` op may echo an
+    existing row back to its pusher as a `duplicate`. A reader of a public question has no create
+    op to replay, and letting them name somebody else's prompt id and receive the row would turn
+    this into an id oracle. Reading a public question is a `pull` concern; every write remains
+    journaler-or-author.
     """
     prompt = session.get(Prompt, prompt_id)
     if prompt is None:

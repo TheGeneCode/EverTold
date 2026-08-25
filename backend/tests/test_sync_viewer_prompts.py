@@ -21,7 +21,16 @@ from factories import (
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from evertold.models import Grant, Journal, Person, Prompt, PromptSource, PromptState, Visibility
+from evertold.models import (
+    Grant,
+    Journal,
+    Person,
+    Prompt,
+    PromptSource,
+    PromptState,
+    PromptVisibility,
+    Visibility,
+)
 from evertold.models.base import new_id
 
 
@@ -209,11 +218,18 @@ def test_viewer_pull_returns_only_their_own_asks(
     }
 
 
-def test_viewer_pull_excludes_another_viewers_ask(
+def test_viewer_pull_excludes_another_viewers_private_ask(
     client: TestClient, app_db: Session, shared: Shared
 ) -> None:
+    """Narrowed deliberately by the public-questions phase: the old guarantee was "a Viewer
+    never receives a prompt row they did not author", which now holds only for questions the
+    other asker marked `private`. A `public` ask is meant to reach the family and is covered
+    by `test_sync_public_prompts.py`; everything about `private` is unchanged, including that
+    it arrives as neither a row nor a tombstone."""
     login_as(client, app_db, shared.other_viewer)
-    eve_ask = _ask_op(shared.journal.id, "Eve's question")
+    eve_ask = _ask_op(
+        shared.journal.id, "Eve's question", visibility=PromptVisibility.private.value
+    )
     assert _push(client, eve_ask)[0]["status"] == "applied"
 
     login_as(client, app_db, shared.viewer)
@@ -463,14 +479,17 @@ def test_journaler_of_one_journal_and_asker_in_another_gets_correct_partition(
 ) -> None:
     """handoff risk #1: a person who is BOTH a journaler of journal A and a grant-holder on
     journal B must mirror all of A's prompts, only their own ask in B, and never another
-    asker's question in B."""
+    asker's *private* question in B (narrowed from "another asker's question" by the
+    public-questions phase — a `public` ask is meant to cross to them)."""
     person = make_person(app_db, name="Dual-role")
     own_journal = make_journal(app_db, person)
     own_prompt = make_prompt(app_db, own_journal, source=PromptSource.reservoir)
     make_grant(app_db, shared.journal, person)
 
     login_as(client, app_db, shared.other_viewer)
-    others_ask = _ask_op(shared.journal.id, "Eve asks something")
+    others_ask = _ask_op(
+        shared.journal.id, "Eve asks something", visibility=PromptVisibility.private.value
+    )
     assert _push(client, others_ask)[0]["status"] == "applied"
 
     login_as(client, app_db, person)

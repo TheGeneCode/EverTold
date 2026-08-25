@@ -1,3 +1,35 @@
+## Notes for future plans
+
+- **Two known gaps in phase 4's withdrawal mechanism, now user-visible since phase 5 renders
+  mirrored public questions for the first time** — both pinned as tests documenting current
+  behavior (`backend/tests/test_sync_public_prompts.py`), not fixed, because fixing either is a
+  sync-design decision bigger than phase 4's scope:
+  1. **Rev-cursor staleness**: once a public follow-up has already been mirrored live to a
+     grant-holder, a later trash or audience-narrowing of the entry it names produces *neither*
+     a fresh live row *nor* a tombstone on that grant-holder's next pull — `pull()`'s sweep is
+     `Prompt.rev > cursor`, and narrowing/trashing the *entry* never bumps the *prompt* row's
+     own rev. The stale question sits in that Viewer's mirror indefinitely. (Pre-existing
+     shape, same as the reaction arm; phase 4 didn't introduce it, just inherited it.)
+     Test: `test_already_delivered_public_question_survives_a_later_trash_with_no_tombstone`.
+  2. **Purge resurfaces a withdrawn follow-up** — `jobs/purge.py::_detach_references` nulls
+     `Prompt.about_entry_id` via a bulk `UPDATE` that bypasses the rev-stamping listener.
+     `_prompt_visible_to` treats `about_entry_id IS NULL` as "always readable" (correct for a
+     genuine free-standing question), so once the named entry is purged, a public follow-up
+     that was previously withheld/tombstoned for a grant-holder becomes visible to them again
+     as an ordinary free-standing question — including to somebody pulling from cursor 0 for
+     the very first time, long after the reason for trashing the entry is gone. This one is a
+     privacy-relevant regression **introduced by phase 4's own new predicate**, not merely
+     inherited: before phase 4, `about_entry_id` readability never gated anything, since only
+     the journaler/author could see a prompt at all.
+     Test: `test_purged_about_entry_ids_leading_the_withdrawn_followup_to_resurface_for_a_fresh_puller`.
+  - **How to apply here**: if phase 5's UI is going to put a purged/resurrected or stale
+    follow-up in front of a Viewer, that's the point where either gap becomes a real, visible
+    surprise rather than a latent row in a database. Worth deciding — before or during this
+    phase — whether to filter these out at render time, or push the actual fix (e.g., a rev
+    bump on purge's bulk update; a `had_about_entry_id` flag so the visibility predicate can
+    tell "always free-standing" from "used to name something now gone") into this phase or a
+    follow-up one, rather than letting the UI surface either gap silently.
+
 # Plan: Public and Private Questions — Phase 5: The family sees it
 
 ## Phase Context
