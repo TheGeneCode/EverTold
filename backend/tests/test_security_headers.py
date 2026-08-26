@@ -4,7 +4,9 @@ See docs/ops/SECURITY.md for the reasoning behind the CSP split and the trusted-
 contract this module pins in tests.
 """
 
+import asyncio
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse
+from starlette.responses import FileResponse, PlainTextResponse, StreamingResponse
 from starlette.routing import Route
 
 from evertold.auth.ratelimit import client_bucket, client_ip
@@ -58,6 +60,29 @@ def test_csp_header_omits_default_and_script_src(client: TestClient) -> None:
     assert "frame-ancestors 'none'" in csp
     assert "default-src" not in csp
     assert "script-src" not in csp
+
+
+def test_security_headers_present_on_spa_file_response(spa_client: TestClient) -> None:
+    """Headers must land on FileResponse too, not just JSON API responses — the pure-ASGI
+    rewrite wraps `send` regardless of which response class produced it."""
+    response = spa_client.get("/")
+
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert "Content-Security-Policy" in response.headers
+
+
+def test_security_headers_present_on_body_limit_413(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pins the reason BodyLimitMiddleware is added first in create_app: its 413 must still
+    carry these headers, same as any other response."""
+    monkeypatch.setenv("EVERTOLD_MAX_REQUEST_BYTES", "1024")
+    get_settings.cache_clear()
+
+    response = client.post(_CLAIM, json={"token": "x" * 2048})
+
+    assert response.status_code == 413
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
 
 
 # --- HSTS ----------------------------------------------------------------------------
@@ -117,6 +142,72 @@ def test_hsts_sent_when_max_age_is_exactly_one(
     response = client.get(_HEALTH)
 
     assert response.headers["Strict-Transport-Security"] == "max-age=1; includeSubDomains"
+
+
+def test_security_headers_do_not_override_a_streaming_response_header() -> None:
+    """The `setdefault` precedence pinned above for PlainTextResponse must hold for any
+    ASGI response class, not just the simplest one — StreamingResponse builds its
+    `http.response.start` message on a different code path."""
+    get_settings.cache_clear()
+
+    async def handler(_request: Request) -> StreamingResponse:
+        async def body() -> Any:
+            yield b"chunk"
+
+        return StreamingResponse(
+            body(), headers={"Referrer-Policy": "handler-set-referrer"}
+        )
+
+    app = Starlette(routes=[Route("/", handler)])
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    with TestClient(app, base_url="https://testserver") as local_client:
+        response = local_client.get("/")
+
+    assert response.headers["Referrer-Policy"] == "handler-set-referrer"
+
+
+def test_security_headers_do_not_override_a_file_response_header(tmp_path: Path) -> None:
+    """Same precedence guarantee for FileResponse, the class the real SPA path uses
+    (see test_security_headers_present_on_spa_file_response)."""
+    get_settings.cache_clear()
+    served = tmp_path / "index.html"
+    served.write_text("<html></html>")
+
+    async def handler(_request: Request) -> FileResponse:
+        return FileResponse(
+            served, headers={"X-Content-Type-Options": "file-response-value"}
+        )
+
+    app = Starlette(routes=[Route("/", handler)])
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    with TestClient(app, base_url="https://testserver") as local_client:
+        response = local_client.get("/")
+
+    assert response.headers["X-Content-Type-Options"] == "file-response-value"
+
+
+def test_security_headers_recognize_a_differently_cased_handler_header() -> None:
+    """HTTP headers are case-insensitive but ASGI headers are raw byte pairs; `setdefault`
+    lowercases both sides before comparing (see MutableHeaders source), so a handler that
+    sets the header in a different case must still be detected as already-present rather
+    than getting a second, conflicting value appended."""
+    get_settings.cache_clear()
+
+    async def handler(_request: Request) -> PlainTextResponse:
+        response = PlainTextResponse("ok")
+        response.headers["x-content-type-options"] = "lower-case-value"
+        return response
+
+    app = Starlette(routes=[Route("/", handler)])
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    with TestClient(app, base_url="https://testserver") as local_client:
+        response = local_client.get("/")
+
+    values = [v for k, v in response.headers.multi_items() if k.lower() == "x-content-type-options"]
+    assert values == ["lower-case-value"]
 
 
 def test_security_headers_do_not_override_a_handler_set_header() -> None:
@@ -465,3 +556,215 @@ def test_session_cookie_drops_secure_only_in_insecure_mode(
     assert "HttpOnly" in header
     assert "SameSite=lax" in header
     assert "Secure" not in header
+
+
+# --- pure-ASGI pass-through (no buffering) ---------------------------------------------
+
+
+def test_response_body_chunks_pass_through_without_buffering() -> None:
+    """The rewrite must forward each `http.response.body` message to the real `send`
+    as it arrives, not collect them and re-emit one merged message — the guarantee that
+    keeps a streamed export archive (api/export.py) from being buffered into memory.
+
+    Driven via `asyncio.run` rather than an `async def` test: this suite has no
+    pytest-asyncio/anyio pytest plugin installed, so an unmarked coroutine test function
+    would silently never execute instead of failing."""
+    get_settings.cache_clear()
+    chunks = [b"first-chunk-", b"second-chunk-", b"third-chunk"]
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        for i, chunk in enumerate(chunks):
+            await send(
+                {
+                    "type": "http.response.body",
+                    "body": chunk,
+                    "more_body": i < len(chunks) - 1,
+                }
+            )
+
+    middleware = SecurityHeadersMiddleware(app)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("not used")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+
+    body_messages = [m for m in sent if m["type"] == "http.response.body"]
+    assert [m["body"] for m in body_messages] == chunks
+    assert body_messages[-1]["more_body"] is False
+
+
+def test_response_body_many_chunks_including_an_empty_one_pass_through_unmodified() -> None:
+    """More than the trivial 3-chunk case, plus an empty `more_body=True` chunk (a zero-byte
+    keepalive some streaming producers emit) ahead of the real final chunk — neither should
+    be dropped, merged, or reordered. Also pins that `http.response.start` is forwarded as
+    the very first message, before any body chunk, i.e. promptly and not delayed."""
+    get_settings.cache_clear()
+    chunks = [b"a", b"b", b"c", b"d", b"e", b""]  # trailing "" precedes the real final chunk
+    final = b"end"
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        for chunk in chunks:
+            await send({"type": "http.response.body", "body": chunk, "more_body": True})
+        await send({"type": "http.response.body", "body": final, "more_body": False})
+
+    middleware = SecurityHeadersMiddleware(app)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("not used")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+
+    assert sent[0]["type"] == "http.response.start"
+    body_messages = [m for m in sent if m["type"] == "http.response.body"]
+    assert [m["body"] for m in body_messages] == [*chunks, final]
+    assert [m["more_body"] for m in body_messages] == [True] * len(chunks) + [False]
+
+
+def test_lifespan_scope_bypasses_send_wrapper_entirely(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Non-`http` scopes must skip `send_wrapper` completely: `get_settings()` should never
+    even be called, and the raw `send` receives the message untouched."""
+    import evertold.middleware.security_headers as security_headers_module
+
+    def _fail_if_called() -> Any:
+        raise AssertionError("get_settings() must not be called for a lifespan scope")
+
+    monkeypatch.setattr(security_headers_module, "get_settings", _fail_if_called)
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await receive()
+        await send({"type": "lifespan.startup.complete"})
+
+    middleware = SecurityHeadersMiddleware(app)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "lifespan.startup"}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(middleware({"type": "lifespan"}, receive, send))
+
+    assert sent == [{"type": "lifespan.startup.complete"}]
+
+
+def test_websocket_scope_bypasses_send_wrapper_entirely(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Same bypass guarantee for `websocket` scopes. The app has no websocket routes today,
+    so this is the only way to exercise the branch — a bare ASGI app under a websocket
+    scope, driving the middleware directly."""
+    import evertold.middleware.security_headers as security_headers_module
+
+    def _fail_if_called() -> Any:
+        raise AssertionError("get_settings() must not be called for a websocket scope")
+
+    monkeypatch.setattr(security_headers_module, "get_settings", _fail_if_called)
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "websocket.accept"})
+
+    middleware = SecurityHeadersMiddleware(app)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("not used")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(middleware({"type": "websocket", "headers": []}, receive, send))
+
+    assert sent == [{"type": "websocket.accept"}]
+
+
+def test_multiple_response_start_messages_each_get_headers_applied_independently() -> None:
+    """A malformed/unusual ASGI app that sends `http.response.start` twice: `send_wrapper`
+    carries no state between calls, so each message must get the security headers applied
+    to its own headers list rather than crashing or skipping the second one because
+    headers were "already sent"."""
+    get_settings.cache_clear()
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    middleware = SecurityHeadersMiddleware(app)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("not used")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+
+    start_messages = [m for m in sent if m["type"] == "http.response.start"]
+    assert len(start_messages) == 2
+    for message in start_messages:
+        header_names = {name.decode("latin-1").lower() for name, _ in message["headers"]}
+        assert "x-content-type-options" in header_names
+
+
+def test_response_start_missing_headers_key_raises_instead_of_silently_dropping_headers() -> None:
+    """ASGI's own spec requires `headers` on `http.response.start`, but a noncompliant app
+    could omit the key entirely (as opposed to sending `[]`). `MutableHeaders(scope=message)`
+    does `list(scope["headers"])`, which raises `KeyError` rather than defaulting to empty —
+    pin that this propagates out of `send_wrapper` (fails loudly) instead of being swallowed
+    and silently shipping a response with no security headers at all."""
+    get_settings.cache_clear()
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200})
+
+    middleware = SecurityHeadersMiddleware(app)
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("not used")
+
+    async def send(message: dict[str, Any]) -> None:
+        pass
+
+    with pytest.raises(KeyError):
+        asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+
+
+def test_response_start_headers_as_tuple_is_still_handled() -> None:
+    """Some raw ASGI apps hand back `headers` as a tuple of tuples rather than a list —
+    `Headers.__init__` copies via `list(scope["headers"])`, so this should work exactly
+    like the list case rather than raising or silently discarding the handler's header."""
+    get_settings.cache_clear()
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": ((b"content-type", b"text/plain"),),
+            }
+        )
+
+    middleware = SecurityHeadersMiddleware(app)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("not used")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+
+    header_names = {name.decode("latin-1").lower() for name, _ in sent[0]["headers"]}
+    assert "content-type" in header_names
+    assert "x-content-type-options" in header_names

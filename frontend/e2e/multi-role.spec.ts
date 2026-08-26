@@ -171,8 +171,8 @@ test('a Steward who writes is labelled as both', async ({ page }) => {
 
 	await page.goto('/admin');
 	const row = page.getByTestId('admin-person-row').filter({ hasText: name });
-	await expect(row).toContainText('Writes their journal');
-	await expect(row).toContainText('Helper');
+	await expect(row).toContainText('Writes their own journal');
+	await expect(row).toContainText('Looks after the family');
 
 	await page.goto(`/admin/people/${personId}`);
 	const relationships = page.getByTestId('person-relationships');

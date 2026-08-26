@@ -12,9 +12,8 @@ Change one without the other and the app breaks: see docs/ops/SECURITY.md.
 
 import logging
 
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.requests import Request
-from starlette.responses import Response
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from evertold.config import get_settings
 
@@ -40,28 +39,46 @@ _STATIC_HEADERS = {
 }
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        response = await call_next(request)
-        settings = get_settings()
+class SecurityHeadersMiddleware:
+    """Raw ASGI middleware, not BaseHTTPMiddleware: header injection only ever needs to
+    touch the single `http.response.start` message, so there is no reason to pay for
+    BaseHTTPMiddleware's extra task group (and the ExceptionGroup hazard that comes with
+    it — see main.py::create_app) or its response buffering. Every other message,
+    including each `http.response.body` chunk of a streamed export archive, passes
+    through untouched."""
 
-        for name, value in _STATIC_HEADERS.items():
-            response.headers.setdefault(name, value)
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
 
-        header = (
-            "Content-Security-Policy-Report-Only"
-            if settings.csp_report_only
-            else "Content-Security-Policy"
-        )
-        response.headers.setdefault(header, "; ".join(_CSP_DIRECTIVES))
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-        # HSTS only over https. Sending it from a plain-http dev server would pin the
-        # developer's browser to https on localhost for a year, which is unrecoverable
-        # without clearing browser state — hence the cookie_secure gate rather than a
-        # scheme sniff, which a proxy can get wrong.
-        if settings.cookie_secure and settings.hsts_max_age_seconds > 0:
-            response.headers.setdefault(
-                "Strict-Transport-Security",
-                f"max-age={settings.hsts_max_age_seconds}; includeSubDomains",
-            )
-        return response
+        async def send_wrapper(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                settings = get_settings()
+                headers = MutableHeaders(scope=message)
+
+                for name, value in _STATIC_HEADERS.items():
+                    headers.setdefault(name, value)
+
+                csp_header = (
+                    "Content-Security-Policy-Report-Only"
+                    if settings.csp_report_only
+                    else "Content-Security-Policy"
+                )
+                headers.setdefault(csp_header, "; ".join(_CSP_DIRECTIVES))
+
+                # HSTS only over https. Sending it from a plain-http dev server would pin
+                # the developer's browser to https on localhost for a year, which is
+                # unrecoverable without clearing browser state — hence the cookie_secure
+                # gate rather than a scheme sniff, which a proxy can get wrong.
+                if settings.cookie_secure and settings.hsts_max_age_seconds > 0:
+                    headers.setdefault(
+                        "Strict-Transport-Security",
+                        f"max-age={settings.hsts_max_age_seconds}; includeSubDomains",
+                    )
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)

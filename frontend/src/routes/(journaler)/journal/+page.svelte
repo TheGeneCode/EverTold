@@ -5,6 +5,7 @@
 	import { entryBadge, entryHeading, entryPreview } from '$lib/journaler/entryDisplay';
 	import { ownJournalId } from '$lib/journaler/ownJournal';
 	import type { MirrorEntry } from '$lib/sync/db';
+	import { engine } from '$lib/sync/engine';
 	import { listEntries, restoreEntry } from '$lib/sync/entries';
 	import { strings } from '$lib/strings';
 
@@ -13,8 +14,16 @@
 	let failed = $state(false);
 	let announcement = $state('');
 	let lookingFor = $state('');
+	let journalId = $state<string | null>(null);
 
 	const isTrash = $derived(page.url.searchParams.get('view') === 'trash');
+
+	// The mirror is the render source, so this list is the same code path online and off. It
+	// already sorts written-newest-first (a just-written entry has no occurred date and would
+	// otherwise sink below every dated memory) and already filters out the trash.
+	async function refresh(id: string, trash: boolean): Promise<void> {
+		entries = await listEntries(id, { trashed: trash });
+	}
 
 	$effect(() => {
 		// Re-runs when the view flips between the journal and the trash.
@@ -22,22 +31,29 @@
 		loading = true;
 		failed = false;
 
-		// The mirror is the render source, so this list is the same code path online and off.
-		// It already sorts written-newest-first (a just-written entry has no occurred date and
-		// would otherwise sink below every dated memory) and already filters out the trash.
 		ownJournalId()
-			.then((journalId) => {
-				if (journalId === null) {
+			.then((id) => {
+				if (id === null) {
 					failed = true;
 					return;
 				}
-				return listEntries(journalId, { trashed: trash }).then((found) => {
-					entries = found;
-				});
+				journalId = id;
+				return refresh(id, trash);
 			})
 			.catch(() => (failed = true))
 			.finally(() => (loading = false));
 	});
+
+	// A background sync can land entries with no tap from the reader — the first pull after a
+	// claim arriving a beat behind this screen, same as here. Without this the list would be
+	// whatever the mirror happened to hold at mount and would never correct itself, the same
+	// reason My Questions subscribes.
+	$effect(() =>
+		engine.subscribe(() => {
+			const id = journalId;
+			if (id !== null) void refresh(id, isTrash);
+		})
+	);
 
 	async function restore(entry: MirrorEntry): Promise<void> {
 		try {

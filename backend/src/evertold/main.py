@@ -301,16 +301,9 @@ def create_app() -> FastAPI:
     configure_logging(settings.data_dir, level=settings.log_level)
     app = FastAPI(title="Evertold", version=__version__, lifespan=_lifespan)
     # `add_middleware` inserts at the front of Starlette's list, so the LAST call here ends
-    # up OUTERMOST. BodyLimitMiddleware must be added first (innermost) for two reasons: (1)
-    # SecurityHeadersMiddleware then wraps it, so its headers land on the 413 the cap
-    # returns too; (2) with nothing else in between, the body cap sits directly against
-    # Starlette's ExceptionMiddleware/router. If SecurityHeadersMiddleware (a
-    # BaseHTTPMiddleware) sat between them instead, its internal receive-wrapping runs the
-    # downstream app inside a nested `anyio.create_task_group()`, which wraps even a lone
-    # HTTPException raised from the streaming body guard in an ExceptionGroup — and
-    # FastAPI's `except HTTPException: raise` passthrough in its body-parsing code does not
-    # match an ExceptionGroup, so it falls through to the generic "There was an error
-    # parsing the body" 400 instead of the intended 413.
+    # up OUTERMOST. BodyLimitMiddleware is added first (innermost) so SecurityHeadersMiddleware
+    # wraps it and its headers land on the 413 the cap returns too. (Both are raw ASGI
+    # middleware now, so there is no BaseHTTPMiddleware task group to worry about here.)
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(api_router)

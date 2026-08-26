@@ -15,6 +15,12 @@ test('the elder reads reactions, sees them survive offline, and sees them withdr
 	page
 }) => {
 	test.slow();
+	// Same constraint as offline.spec.ts / edge-states.spec.ts: context.setOffline + a reload
+	// (step 5 below) is not reliable in WebKit under Playwright — 'page.reload: WebKit
+	// encountered an internal error', reproduced consistently in isolation, not a contention
+	// artifact. Reaction display/withdraw itself is still covered on both engines by the
+	// non-offline tests in this file; only the offline-persistence step is Chromium-only.
+	test.skip(test.info().project.name !== 'desktop-chromium', 'context.setOffline needs Chromium');
 
 	const family = await aFamily(browser, page, 'React');
 	try {
