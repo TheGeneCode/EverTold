@@ -5,7 +5,7 @@ from conftest import SPA_ASSET, SPA_SHELL, _app_client
 from fastapi.testclient import TestClient
 
 from evertold.config import Settings
-from evertold.main import _is_api_path
+from evertold.main import _is_api_path, _spa_response
 
 
 def test_root_serves_index(spa_client: TestClient) -> None:
@@ -282,6 +282,67 @@ def test_very_long_path_segment_does_not_crash(spa_client: TestClient) -> None:
     limits in `.resolve()` with an unhandled OSError/ValueError.
     """
     response = spa_client.get("/" + "a" * 5000)
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+
+
+def test_lone_surrogate_in_requested_does_not_crash(tmp_path: Path) -> None:
+    """A lone surrogate codepoint (e.g. `\\ud800`) makes `Path.resolve()` raise
+    `UnicodeEncodeError` on POSIX -- fsencode's `surrogateescape` handler only round-trips
+    surrogates in the U+DC80-DCFF range, so anything else fails to encode to bytes for the
+    syscall. `UnicodeEncodeError` is a `ValueError` subclass, so the existing `except
+    ValueError` already covers it -- this pins that down explicitly, since it isn't obvious
+    from the except clause alone. Real HTTP requests can't reach this: Starlette's `unquote`
+    replaces invalid byte sequences with U+FFFD rather than producing raw surrogates (see
+    `test_invalid_percent_encoded_utf8_falls_back_to_shell`), so this calls `_spa_response`
+    directly to exercise the code path a differently-decoding caller could still hit.
+    """
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "index.html").write_text(SPA_SHELL, encoding="utf-8")
+
+    response = _spa_response(static_dir, "\ud800lone-surrogate")
+
+    assert response.status_code == 200
+    assert response.path == static_dir.resolve() / "index.html"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/%ed%a0%80",
+        "/%ff%fe",
+        "/%c0%80",
+        "/%e2%28",
+    ],
+)
+def test_invalid_percent_encoded_utf8_falls_back_to_shell(
+    spa_client: TestClient, path: str
+) -> None:
+    """Malformed UTF-8 byte sequences decoded from the URL (a surrogate-encoding, lone
+    continuation bytes, an overlong-encoded NUL, a truncated multibyte sequence) must not
+    crash the endpoint or leak a file outside `static_dir`. Starlette's `unquote` replaces
+    each of these with U+FFFD rather than raising or reproducing a raw byte, but pin the
+    end-to-end behavior anyway since decoding is out of this function's control.
+    """
+    response = spa_client.get(path)
+
+    assert response.status_code == 200
+    assert "spa-shell" in response.text
+
+
+@pytest.mark.parametrize("path", ["/CON", "/NUL", "/con.txt", "/nul/aux"])
+def test_windows_reserved_device_name_falls_back_to_shell(
+    spa_client: TestClient, path: str
+) -> None:
+    """Windows reserved device names (CON, NUL, AUX, ...) must not be treated as existing
+    files or otherwise misbehave when resolved/stat'd -- confirmed empirically that
+    `Path.resolve()` and `.is_file()` both treat them as ordinary (non-existent) path
+    components, but pin that down as a regression test since it's Windows-deploy-relevant
+    even though CI runs on Linux.
+    """
+    response = spa_client.get(path)
 
     assert response.status_code == 200
     assert "spa-shell" in response.text

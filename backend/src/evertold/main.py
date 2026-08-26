@@ -254,8 +254,19 @@ def _spa_response(static_dir: Path, requested: str) -> FileResponse:
     """
     root = static_dir.resolve()
     index = root / "index.html"
-    candidate = (root / requested).resolve()
-    if candidate != index and candidate.is_relative_to(root) and candidate.is_file():
+    try:
+        candidate = (root / requested).resolve()
+    except ValueError:
+        # A literal NUL byte (e.g. a decoded `%00`) makes os.path.realpath raise instead
+        # of returning a path; treat it like any other request that doesn't resolve to a
+        # real file and fall through to the shell rather than crashing the request.
+        candidate = None
+    if (
+        candidate is not None
+        and candidate != index
+        and candidate.is_relative_to(root)
+        and candidate.is_file()
+    ):
         return FileResponse(candidate)
     if not index.is_file():
         # A broken or half-copied frontend build: fail cleanly instead of letting
