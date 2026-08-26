@@ -1,5 +1,13 @@
 # Notes for future plans
 
+- **CI now runs `just` recipes only — a new/renamed justfile recipe that CI should run must
+  be added to `.github/workflows/ci.yml` or `e2e.yml` explicitly, and any new `check`-style
+  npm/uv/pytest/playwright command inside a workflow's `run:` line is rejected by
+  `backend/tests/test_ci_workflow.py`.** That guard text-scans both workflow files (no YAML
+  parser dependency) for eight forbidden raw-command substrings (`uv run pytest`, `npm run
+  build`, `npx playwright test`, etc.) and asserts every `just <name>` invocation resolves to
+  a real justfile recipe. A plan adding a new check step to CI should call it through `just`,
+  not the raw tool. (plans/21 - github-actions-ci/)
 - **A test requesting `db.session_scope()` (directly, or transitively via code under test
   like a scheduler job wrapper) must also request the `db_session` fixture, even if it never
   touches the session `db_session` yields.** `db_session` is what points `db.get_engine()`'s

@@ -26,7 +26,11 @@ export default defineConfig<{ fontScale: number }>({
 	fullyParallel: false,
 	workers: 1,
 	expect: { timeout: 15_000 },
-	reporter: 'list',
+	// `list` locally, where the terminal *is* the report. Under CI the run is unattended, so
+	// add the HTML report and a trace for every failed test — that pair is the whole reason
+	// the nightly workflow uploads an artifact. `open: 'never'` keeps the reporter from
+	// trying to spawn a browser on a headless runner at the end of the run.
+	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
 	// No globalSetup, deliberately: the drill's first assertion IS the bootstrap. A
 	// pre-bootstrapped instance would make the whole spec vacuous.
 	use: {

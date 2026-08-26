@@ -1,5 +1,8 @@
 # Evertold
 
+[![CI](https://github.com/TheGeneCode/EverTold/actions/workflows/ci.yml/badge.svg)](https://github.com/TheGeneCode/EverTold/actions/workflows/ci.yml)
+[![E2E](https://github.com/TheGeneCode/EverTold/actions/workflows/e2e.yml/badge.svg)](https://github.com/TheGeneCode/EverTold/actions/workflows/e2e.yml)
+
 > Working title — rename freely; nothing depends on the name yet.
 
 A self-hosted web app that helps elderly family members (**Journalers**) capture their life
@@ -46,7 +49,7 @@ vocabulary: [GLOSSARY.md](GLOSSARY.md)
 
 ## Development
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself), Node 24+, and
+Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself), Node 24+ (pinned in [`frontend/.nvmrc`](frontend/.nvmrc)), and
 the [`just`](https://just.systems) task runner:
 
 ```sh
@@ -96,6 +99,25 @@ same `justfile` works on the dev machine and on the Linux NAS.
 
 `just check` is the pre-commit gate — run it before every commit; it must be green with zero
 warnings.
+
+### Continuous integration
+
+Two workflows, both in [`.github/workflows/`](.github/workflows/):
+
+| Workflow | Trigger | What it runs |
+|---|---|---|
+| `ci.yml` | Push to `main`, every pull request, manual dispatch | Backend job: `just lint-api`, `just test-api`. Frontend job: `just lint-web`, `just test-web`, `just build-web`. The two jobs run in parallel. |
+| `e2e.yml` | Nightly at 07:17 UTC, manual dispatch | `just test-e2e` and `just test-matrix`, one runner each. Uploads the Playwright HTML report and failure traces as artifacts (7-day retention). |
+
+Every step invokes a **`just` recipe**, never the underlying command — so CI and
+`just check` cannot drift apart. `backend/tests/test_ci_workflow.py` enforces exactly that:
+it fails if a workflow ever calls `uv run pytest`, `npm run lint`, `npx playwright test` (and
+friends) directly, or names a recipe the `justfile` does not define.
+
+The Playwright suites are deliberately out of the push gate — they run for tens of minutes,
+and a gate that slow gets switched off. Node is pinned once in
+[`frontend/.nvmrc`](frontend/.nvmrc), which both `actions/setup-node` and a local `nvm use`
+read.
 
 ### Demo environment
 

@@ -1,0 +1,85 @@
+name: CI
+
+# Push is scoped to `main` so a PR branch does not run the gate twice (once for the push,
+# once for the pull_request event). `pull_request` is unscoped: every PR gets gated no
+# matter what it targets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same ref supersedes the old run. Safe here because nothing in this
+# workflow deploys or publishes — it only reads and reports.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+
+      # Every check below runs through `just`, never the raw command, so this workflow and
+      # `just check` cannot drift. backend/tests/test_ci_workflow.py enforces that.
+      - uses: extractions/setup-just@v4
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          # uv installs the interpreter itself, from backend/.python-version (3.13).
+          python-version-file: backend/.python-version
+
+      # `uv run` would sync implicitly, but --locked makes a stale uv.lock fail here with a
+      # clear message instead of silently resolving something the lock file never pinned.
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Lint (ruff check + ruff format --check, src tests alembic)
+        run: just lint-api
+
+      # `just test-api` is `pytest -x -q -n auto`: -x is deliberate, mirroring the local
+      # gate exactly. CI therefore reports the first failure, not all of them.
+      - name: Tests
+        run: just test-api
+
+  frontend:
+    name: Frontend (lint + typecheck + unit + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: extractions/setup-just@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          # One pin for CI and `nvm use` alike — see frontend/.nvmrc.
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # `npm ci` runs the `prepare` script (`svelte-kit sync`), which generates the
+      # ./.svelte-kit types that eslint and svelte-check both read.
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint + typecheck (prettier --check, eslint, svelte-check)
+        run: just lint-web
+
+      - name: Unit tests (Vitest)
+        run: just test-web
+
+      # Last, mirroring `just check`'s order: `prettier --check .` is not scoped away from
+      # frontend/build, so linting must happen before the build output exists.
+      - name: Build the SPA
+        run: just build-web

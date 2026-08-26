@@ -72,12 +72,19 @@ export default defineConfig<{ fontScale: number }>({
 	// nothing when the suite is green — a satisfied assertion returns the moment it is true —
 	// and only a genuine failure now takes longer to report.
 	expect: { timeout: 15_000 },
-	reporter: 'list',
+	// `list` locally, where the terminal *is* the report. Under CI the run is unattended, so
+	// add the HTML report and a trace for every failed test — that pair is the whole reason
+	// the nightly workflow uploads an artifact. `open: 'never'` keeps the reporter from
+	// trying to spawn a browser on a headless runner at the end of the run.
+	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
 	// Bootstraps the Steward once, before any spec, so the parallel specs never race for the
 	// one bootstrap this instance will ever accept. See e2e/global-setup.ts.
 	globalSetup: './e2e/global-setup.ts',
 	use: {
-		baseURL: origin
+		baseURL: origin,
+		// CI only: traces are expensive to record and only ever read after an unattended
+		// failure. Locally you have the browser in front of you.
+		trace: process.env.CI ? 'retain-on-failure' : 'off'
 	},
 	projects: [
 		{ name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },

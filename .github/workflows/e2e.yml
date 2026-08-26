@@ -1,0 +1,89 @@
+name: E2E
+
+# Deliberately not on push: the two Playwright suites run for tens of minutes and a gate
+# that slow gets switched off. Nightly, plus on demand from the Actions tab.
+on:
+  schedule:
+    # 07:17 UTC — off the hour, since GitHub's scheduler queues heavily on round times.
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Not cancel-in-progress: a nightly run that gets superseded by a manual dispatch should
+# still finish, since its result is the only signal these suites produce.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  playwright:
+    name: Playwright (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # Each leg is an independent signal; one red suite must not hide the other's result.
+      fail-fast: false
+      matrix:
+        include:
+          # The functional suite: desktop-chromium + mobile-iphone.
+          - suite: functional
+            recipe: test-e2e
+          # The device matrix: ux-rules + a11y across iPad, Android, laptop-small and the
+          # 200% font-scale passes. Separate runner on purpose — playwright.config.ts
+          # documents why these two halves must not share one uvicorn/SQLite server.
+          - suite: device-matrix
+            recipe: test-matrix
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: extractions/setup-just@v4
+
+      # Needed even though this is the frontend suite: playwright.config.ts's webServer
+      # shells `uv run --project ../backend` to migrate and serve the API.
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          python-version-file: backend/.python-version
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # chromium covers desktop-chromium / android-pixel / laptop-small; webkit covers
+      # mobile-iphone / ipad / the 200pct iPhone pass. --with-deps installs the system
+      # libraries the runner image does not ship.
+      - name: Install Playwright browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium webkit
+
+      # Both recipes depend on `build-web`, so `just` builds the SPA first automatically.
+      - name: Run the suite
+        run: just ${{ matrix.recipe }}
+
+      - name: Upload the Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.suite }}
+          # e2e-data and drill-data are the scratch SQLite instances the webServer writes;
+          # they are megabytes of noise and never useful in a report artifact.
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            !frontend/test-results/e2e-data
+            !frontend/test-results/drill-data
+          retention-days: 7
+          if-no-files-found: ignore
