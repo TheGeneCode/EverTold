@@ -30,7 +30,7 @@ jobs:
       # `just check` cannot drift. backend/tests/test_ci_workflow.py enforces that.
       - uses: extractions/setup-just@v4
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.0.1
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock

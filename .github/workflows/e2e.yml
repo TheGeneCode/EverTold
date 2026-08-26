@@ -42,7 +42,7 @@ jobs:
 
       # Needed even though this is the frontend suite: playwright.config.ts's webServer
       # shells `uv run --project ../backend` to migrate and serve the API.
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.0.1
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
