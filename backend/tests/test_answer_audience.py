@@ -452,9 +452,7 @@ def test_asker_can_read_the_narrowed_answer(client: TestClient, app_db: Session)
     assert response.status_code == 200
 
 
-def test_other_viewer_cannot_read_the_narrowed_answer(
-    client: TestClient, app_db: Session
-) -> None:
+def test_other_viewer_cannot_read_the_narrowed_answer(client: TestClient, app_db: Session) -> None:
     mary = make_person(app_db, name="Mary")
     ruth = make_person(app_db, name="Ruth")
     eve = make_person(app_db, name="Eve")

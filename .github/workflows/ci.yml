@@ -34,8 +34,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-          # uv installs the interpreter itself, from backend/.python-version (3.13).
-          python-version-file: backend/.python-version
 
       # `uv run` would sync implicitly, but --locked makes a stale uv.lock fail here with a
       # clear message instead of silently resolving something the lock file never pinned.

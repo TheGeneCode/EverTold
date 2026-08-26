@@ -381,9 +381,11 @@ def test_reclaim_on_the_same_device_leaves_one_live_session(
     _, raw_b = make_link(app_db, person)
     _claim(client, raw_b)
 
-    sessions = app_db.execute(
-        select(DeviceSession).where(DeviceSession.person_id == person.id)
-    ).scalars().all()
+    sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .all()
+    )
     assert len(sessions) == 2
     live = [s for s in sessions if s.revoked_at is None]
     revoked = [s for s in sessions if s.revoked_at is not None]
@@ -431,33 +433,37 @@ def test_claim_does_not_revoke_a_different_persons_session(
     _, raw_grandma = make_link(app_db, grandma)
     response = _claim(client, raw_grandma)
 
-    grandpa_sessions = app_db.execute(
-        select(DeviceSession).where(DeviceSession.person_id == grandpa.id)
-    ).scalars().all()
+    grandpa_sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == grandpa.id))
+        .scalars()
+        .all()
+    )
     assert len(grandpa_sessions) == 1
     assert grandpa_sessions[0].revoked_at is None
 
     assert response.status_code == 200
     assert response.json()["returning"] is False
 
-    grandma_sessions = app_db.execute(
-        select(DeviceSession).where(DeviceSession.person_id == grandma.id)
-    ).scalars().all()
+    grandma_sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == grandma.id))
+        .scalars()
+        .all()
+    )
     assert len(grandma_sessions) == 1
     assert grandma_sessions[0].revoked_at is None
 
 
-def test_claim_with_a_revoked_cookie_is_not_returning(
-    client: TestClient, app_db: Session
-) -> None:
+def test_claim_with_a_revoked_cookie_is_not_returning(client: TestClient, app_db: Session) -> None:
     person = make_person(app_db, name="P")
     make_journal(app_db, person)
     _, raw_a = make_link(app_db, person)
     _claim(client, raw_a)
 
-    device = app_db.execute(
-        select(DeviceSession).where(DeviceSession.person_id == person.id)
-    ).scalars().one()
+    device = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .one()
+    )
     device.revoked_at = utcnow()
     app_db.commit()
 
@@ -467,9 +473,11 @@ def test_claim_with_a_revoked_cookie_is_not_returning(
     assert response.status_code == 200
     assert response.json()["returning"] is False
 
-    live_sessions = app_db.execute(
-        select(DeviceSession).where(DeviceSession.person_id == person.id)
-    ).scalars().all()
+    live_sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .all()
+    )
     assert len([s for s in live_sessions if s.revoked_at is None]) == 1
 
 

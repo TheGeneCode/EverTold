@@ -553,9 +553,7 @@ def test_revoke_on_retired_journal_still_deletes_the_grant(
     assert response.status_code == 200
     assert response.json() == []
     assert app_db.get(Grant, {"journal_id": journal_a_id, "person_id": viewer.id}) is None
-    assert (
-        app_db.get(AudienceMember, {"audience_id": family_id, "person_id": viewer.id}) is None
-    )
+    assert app_db.get(AudienceMember, {"audience_id": family_id, "person_id": viewer.id}) is None
 
 
 def test_revoke_unknown_journal_is_404(client: TestClient, app_db: Session) -> None:

@@ -46,7 +46,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-          python-version-file: backend/.python-version
 
       - name: Install backend dependencies
         working-directory: backend
