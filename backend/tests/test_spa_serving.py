@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from conftest import SPA_ASSET, SPA_SHELL, _app_client
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from evertold.config import Settings
@@ -346,3 +347,62 @@ def test_windows_reserved_device_name_falls_back_to_shell(
 
     assert response.status_code == 200
     assert "spa-shell" in response.text
+
+
+def test_static_dir_resolve_failure_returns_503(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`root = static_dir.resolve()` re-resolves on *every* request. `static_dir` is
+    validated with `.is_dir()` only once, at startup; a NAS mount dropping, a permission
+    change, or any other environment failure that makes the directory itself unresolvable
+    after boot must degrade to a clean 503 rather than crashing every subsequent request.
+    Empirically triggered by patching `Path.resolve` to raise `OSError` for `static_dir`
+    specifically.
+    """
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "index.html").write_text(SPA_SHELL, encoding="utf-8")
+
+    real_resolve = Path.resolve
+
+    def flaky_resolve(self: Path, *args: object, **kwargs: object) -> Path:
+        if self == static_dir:
+            raise OSError(13, "Permission denied")
+        return real_resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", flaky_resolve)
+
+    with pytest.raises(HTTPException) as exc_info:
+        _spa_response(static_dir, "foo")
+
+    assert exc_info.value.status_code == 503
+
+
+def test_permission_denied_stat_falls_back_to_shell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`candidate.is_file()` can raise `PermissionError` -- unlike ENOENT/ENOTDIR/EBADF/ELOOP,
+    `pathlib`'s `is_file()` does NOT swallow EACCES, so it re-raises instead of returning
+    `False`. A file inside `static_dir` whose permissions get revoked after a deploy (a real
+    possibility on the family NAS this app targets) must fall back to the shell instead of
+    crashing the request. Empirically triggered by patching `Path.stat` to raise
+    `PermissionError` for one file.
+    """
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "index.html").write_text(SPA_SHELL, encoding="utf-8")
+    (static_dir / "locked.html").write_text("secret contents", encoding="utf-8")
+
+    real_stat = Path.stat
+
+    def flaky_stat(self: Path, *args: object, **kwargs: object) -> object:
+        if self.name == "locked.html":
+            raise PermissionError(13, "Permission denied")
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", flaky_stat)
+
+    response = _spa_response(static_dir, "locked.html")
+
+    assert response.status_code == 200
+    assert response.path == static_dir.resolve() / "index.html"

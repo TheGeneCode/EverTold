@@ -252,25 +252,43 @@ def _spa_response(static_dir: Path, requested: str) -> FileResponse:
     that escapes `static_dir` (encoded `..`, absolute paths, symlinks) resolves outside
     the root and is answered with `index.html` instead of the file it asked for.
     """
-    root = static_dir.resolve()
+    try:
+        root = static_dir.resolve()
+    except OSError:
+        # static_dir is only checked with .is_dir() once, at startup. If it becomes
+        # unresolvable afterward -- a dropped NAS mount, a permission change -- every
+        # request would otherwise crash here instead of surfacing a clean error.
+        logger.error("SPA static dir became unresolvable: %s", static_dir)
+        raise HTTPException(status_code=503, detail="The app isn't available right now.") from None
     index = root / "index.html"
     try:
         candidate = (root / requested).resolve()
-    except ValueError:
-        # A literal NUL byte (e.g. a decoded `%00`) makes os.path.realpath raise instead
-        # of returning a path; treat it like any other request that doesn't resolve to a
-        # real file and fall through to the shell rather than crashing the request.
+    except (ValueError, OSError):
+        # A literal NUL byte (e.g. a decoded `%00`) makes os.path.realpath raise ValueError
+        # instead of returning a path. A path segment past the filesystem's NAME_MAX (e.g.
+        # Windows MAX_PATH, or Linux's 255-byte-per-component limit) makes the underlying
+        # stat/realpath syscall raise OSError (ENAMETOOLONG) instead. Both cases mean the
+        # request doesn't resolve to a real file, so fall through to the shell rather than
+        # crashing the request.
         candidate = None
-    if (
-        candidate is not None
-        and candidate != index
-        and candidate.is_relative_to(root)
-        and candidate.is_file()
-    ):
-        return FileResponse(candidate)
-    if not index.is_file():
-        # A broken or half-copied frontend build: fail cleanly instead of letting
-        # FileResponse raise from inside the response cycle.
+    is_within_root = candidate is not None and candidate != index and candidate.is_relative_to(root)
+    if is_within_root:
+        try:
+            candidate_is_file = candidate.is_file()
+        except OSError:
+            # pathlib's is_file() swallows ENOENT/ENOTDIR/EBADF/ELOOP but not EACCES, so a
+            # file whose permissions were revoked after deploy would otherwise crash the
+            # request instead of falling back to the shell.
+            candidate_is_file = False
+        if candidate_is_file:
+            return FileResponse(candidate)
+    try:
+        index_is_file = index.is_file()
+    except OSError:
+        index_is_file = False
+    if not index_is_file:
+        # A broken or half-copied frontend build (or an unreadable index.html): fail
+        # cleanly instead of letting FileResponse raise from inside the response cycle.
         logger.error("SPA shell missing at %s", index)
         raise HTTPException(status_code=404)
     return FileResponse(index)
