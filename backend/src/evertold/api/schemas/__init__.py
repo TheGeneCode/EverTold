@@ -1,0 +1,221 @@
+"""Request and response schemas for the JSON API, split by domain.
+
+One module per router-facing domain -- `auth`, `admin`, `entries`, `journals`,
+`prompts`, `facts`, `reactions`, `notifications`, `search`, `sync`, `imports` -- plus
+`common` for the validators more than one of them needs. Every public name is
+re-exported here, so routers and tests keep importing from `evertold.api.schemas` and
+never need to know which module a model lives in.
+
+Two absences are deliberate. `export` has no module: the archive endpoint streams a
+`FileResponse` and puts nothing on the wire as JSON. And `_`-prefixed helpers stay
+inside their own module -- except `_conflict_title`, which `tests/test_import_api.py`
+exercises directly and so is re-exported below.
+"""
+
+from evertold.api.schemas.admin import (
+    AdminContactPatch,
+    AdminPersonOut,
+    BackupStatusOut,
+    BackupTargetOut,
+    DeviceOut,
+    EmailJobOut,
+    EmailStatusOut,
+    GiveJournalIn,
+    GivenJournalOut,
+    GrantCreateIn,
+    IssuedLinkOut,
+    LinkOut,
+    LinkReissueIn,
+    LinkSendIn,
+    LinkSendOut,
+    NewJournalerIn,
+    NewPersonOut,
+    NewViewerIn,
+    PersonGrantOut,
+    PersonJournalOut,
+    QrIn,
+    RemovalImpactOut,
+    SurfaceUpdate,
+)
+from evertold.api.schemas.auth import (
+    AuthStatusOut,
+    BootstrapIn,
+    ClaimIn,
+    ClaimOut,
+    ClaimUnusableOut,
+    HelpContactOut,
+    LoginIn,
+    MePatch,
+    PersonOut,
+)
+from evertold.api.schemas.common import (
+    normalize_optional_email,
+)
+from evertold.api.schemas.entries import (
+    EntryCreate,
+    EntryOut,
+    EntryPatch,
+    VisibilityUpdate,
+)
+from evertold.api.schemas.facts import (
+    LifeFactCreate,
+    LifeFactOut,
+    LifeFactPatch,
+    LifeFactSuggestIn,
+)
+from evertold.api.schemas.imports import (
+    ImportConflictOut,
+    ImportCountsOut,
+    ImportDecisionIn,
+    ImportPersonOut,
+    ImportPlanOut,
+    ImportResultOut,
+    _conflict_title,
+)
+from evertold.api.schemas.journals import (
+    AudienceCreate,
+    AudienceOut,
+    AudiencePatch,
+    CadenceUpdate,
+    DefaultAudienceUpdate,
+    JournalAudienceOut,
+    JournalOut,
+    JournalReaderOut,
+)
+from evertold.api.schemas.notifications import (
+    NotificationOut,
+    NotificationPrefsOut,
+    NotificationPrefsPatch,
+)
+from evertold.api.schemas.prompts import (
+    AskOut,
+    DrawIn,
+    FanoutComposeIn,
+    FanoutComposeOut,
+    FanoutInstanceOut,
+    PromptComposeIn,
+    PromptOut,
+    PromptPreviewIn,
+    PromptPreviewOut,
+    PromptReorderIn,
+    ViewerAskIn,
+)
+from evertold.api.schemas.reactions import (
+    ReactionIn,
+    ReactionOut,
+)
+from evertold.api.schemas.search import (
+    SearchGroupOut,
+    SearchHitOut,
+    SearchOut,
+    SearchSnippetOut,
+)
+from evertold.api.schemas.sync import (
+    SyncAction,
+    SyncOpIn,
+    SyncOpResult,
+    SyncPullIn,
+    SyncPullOut,
+    SyncPushIn,
+    SyncPushOut,
+    TombstoneOut,
+)
+
+__all__ = [
+    # admin
+    "PersonJournalOut",
+    "AdminPersonOut",
+    "RemovalImpactOut",
+    "PersonGrantOut",
+    "GrantCreateIn",
+    "IssuedLinkOut",
+    "NewPersonOut",
+    "GivenJournalOut",
+    "LinkOut",
+    "LinkReissueIn",
+    "LinkSendIn",
+    "LinkSendOut",
+    "EmailJobOut",
+    "EmailStatusOut",
+    "BackupTargetOut",
+    "BackupStatusOut",
+    "AdminContactPatch",
+    "SurfaceUpdate",
+    "NewJournalerIn",
+    "NewViewerIn",
+    "GiveJournalIn",
+    "DeviceOut",
+    "QrIn",
+    # auth
+    "AuthStatusOut",
+    "BootstrapIn",
+    "LoginIn",
+    "PersonOut",
+    "MePatch",
+    "ClaimIn",
+    "ClaimOut",
+    "ClaimUnusableOut",
+    "HelpContactOut",
+    # common
+    "normalize_optional_email",
+    # entries
+    "EntryCreate",
+    "EntryPatch",
+    "VisibilityUpdate",
+    "EntryOut",
+    # facts
+    "LifeFactOut",
+    "LifeFactCreate",
+    "LifeFactPatch",
+    "LifeFactSuggestIn",
+    # imports
+    "ImportPersonOut",
+    "ImportCountsOut",
+    "ImportConflictOut",
+    "_conflict_title",
+    "ImportPlanOut",
+    "ImportDecisionIn",
+    "ImportResultOut",
+    # journals
+    "AudienceOut",
+    "JournalAudienceOut",
+    "JournalReaderOut",
+    "AudienceCreate",
+    "AudiencePatch",
+    "DefaultAudienceUpdate",
+    "JournalOut",
+    "CadenceUpdate",
+    # notifications
+    "NotificationPrefsOut",
+    "NotificationPrefsPatch",
+    "NotificationOut",
+    # prompts
+    "PromptOut",
+    "PromptComposeIn",
+    "ViewerAskIn",
+    "AskOut",
+    "PromptReorderIn",
+    "PromptPreviewIn",
+    "FanoutInstanceOut",
+    "PromptPreviewOut",
+    "FanoutComposeIn",
+    "FanoutComposeOut",
+    "DrawIn",
+    # reactions
+    "ReactionIn",
+    "ReactionOut",
+    # search
+    "SearchSnippetOut",
+    "SearchHitOut",
+    "SearchGroupOut",
+    "SearchOut",
+    # sync
+    "TombstoneOut",
+    "SyncPullIn",
+    "SyncPullOut",
+    "SyncAction",
+    "SyncOpIn",
+    "SyncPushIn",
+    "SyncOpResult",
+    "SyncPushOut",
+]

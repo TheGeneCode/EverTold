@@ -1,5 +1,18 @@
 # Notes for future plans
 
+- **`api/schemas` is a package now, not a module — a new Pydantic schema must be added to the
+  right domain module *and* re-exported from `api/schemas/__init__.py` (import line + `__all__`
+  entry), or `backend/tests/test_schemas_package.py` fails the build.** Import sites are
+  unchanged and must stay that way: always `from evertold.api.schemas import Foo`, never from a
+  domain module. Three rules the guard suite enforces: the cross-module import graph must stay
+  acyclic (`auth`/`admin` -> `common`; `sync` -> `entries`/`facts`/`prompts`/`reactions`;
+  everything else a leaf, verified by AST *and* by a fresh-interpreter standalone import), a
+  validator needed by two or more domains belongs in `common.py` rather than being duplicated or
+  cross-imported, and `SyncAction`-style `Literal` aliases have `__module__ == "typing"` so only
+  `test_all_entries_resolve` catches them. There is deliberately no `export.py` — the archive
+  endpoint streams a `FileResponse` and puts nothing on the wire as JSON. Schemas stay
+  wire-only: import a domain service under `if TYPE_CHECKING` only, never at runtime.
+  (plans/22 - schemas-package-split/)
 - **CI now runs `just` recipes only — a new/renamed justfile recipe that CI should run must
   be added to `.github/workflows/ci.yml` or `e2e.yml` explicitly, and any new `check`-style
   npm/uv/pytest/playwright command inside a workflow's `run:` line is rejected by

@@ -1,12 +1,12 @@
 import { request } from '$lib/api/client';
 
-/** Mirrors `AuthStatusOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `AuthStatusOut` in backend/src/evertold/api/schemas/auth.py. */
 export interface AuthStatus {
 	setup_complete: boolean;
 	signed_in: boolean;
 }
 
-/** Mirrors `PersonOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `PersonOut` in backend/src/evertold/api/schemas/auth.py. */
 export interface Person {
 	id: string;
 	display_name: string;
@@ -17,7 +17,7 @@ export interface Person {
 	default_surface: 'admin' | 'journal' | 'feed' | null;
 }
 
-/** Mirrors `ClaimOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `ClaimOut` in backend/src/evertold/api/schemas/auth.py. */
 export interface ClaimResult {
 	role: 'steward' | 'journaler' | 'viewer';
 	person_name: string;

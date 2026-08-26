@@ -1,7 +1,7 @@
 /**
  * One result shape for both sources.
  *
- * The field names match `SearchOut` in `backend/src/evertold/api/schemas.py` exactly, so
+ * The field names match `SearchOut` in `backend/src/evertold/api/schemas/search.py` exactly, so
  * `$lib/api/search.ts` returns the parsed body unmapped. The offline path in `local.ts`
  * constructs the same object, which is what lets one component render either.
  */

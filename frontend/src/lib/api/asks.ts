@@ -1,7 +1,7 @@
 import { request } from '$lib/api/client';
 import type { Prompt, PromptSource, PromptState } from '$lib/api/prompts';
 
-/** Mirrors `AskOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `AskOut` in backend/src/evertold/api/schemas/prompts.py. */
 export interface Ask {
 	id: string;
 	journal_id: string;

@@ -1,6 +1,6 @@
 import { request } from '$lib/api/client';
 
-/** Mirrors `ReactionOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `ReactionOut` in backend/src/evertold/api/schemas/reactions.py. */
 export interface Reaction {
 	id: string;
 	entry_id: string;

@@ -7,7 +7,7 @@ export type PromptState = 'pile' | 'offered' | 'answered' | 'skipped' | 'snoozed
 /** Mirrors `PromptVisibility` in backend/src/evertold/models/prompt.py. */
 export type PromptVisibility = 'public' | 'private';
 
-/** Mirrors `PromptOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `PromptOut` in backend/src/evertold/api/schemas/prompts.py. */
 export interface Prompt {
 	id: string;
 	journal_id: string;

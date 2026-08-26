@@ -1,6 +1,6 @@
 import { request } from '$lib/api/client';
 
-/** Mirrors `NotificationOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `NotificationOut` in backend/src/evertold/api/schemas/notifications.py. */
 export interface Notification {
 	id: string;
 	kind: string;

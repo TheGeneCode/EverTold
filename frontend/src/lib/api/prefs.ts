@@ -1,6 +1,6 @@
 import { request } from '$lib/api/client';
 
-/** Mirrors `NotificationPrefsOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `NotificationPrefsOut` in backend/src/evertold/api/schemas/notifications.py. */
 export interface NotificationPrefs {
 	email: string | null;
 	nudge: boolean;

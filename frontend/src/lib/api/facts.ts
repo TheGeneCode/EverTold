@@ -4,7 +4,7 @@ export type LifeFactKind = 'person' | 'place' | 'event' | 'freeform';
 export type Relation = 'sibling' | 'child' | 'spouse' | 'parent' | 'friend' | 'pet' | 'other';
 export type LifeFactStatus = 'confirmed' | 'suggested';
 
-/** Mirrors `LifeFactOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `LifeFactOut` in backend/src/evertold/api/schemas/facts.py. */
 export interface LifeFact {
 	id: string;
 	journal_id: string;

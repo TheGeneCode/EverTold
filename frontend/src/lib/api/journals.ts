@@ -1,6 +1,6 @@
 import { request } from '$lib/api/client';
 
-/** Mirrors `JournalOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `JournalOut` in backend/src/evertold/api/schemas/journals.py. */
 export interface Journal {
 	id: string;
 	journaler_person_id: string;

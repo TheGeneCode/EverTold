@@ -8,7 +8,7 @@ import type { PullResponse } from '$lib/sync/mirror';
 
 export type OpStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
 
-/** Mirrors `SyncOpResult` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `SyncOpResult` in backend/src/evertold/api/schemas/sync.py. */
 export interface OpResult {
 	op_id: string;
 	status: OpStatus;

@@ -11,7 +11,7 @@ export interface PersonJournal {
 	retired: boolean;
 }
 
-/** Mirrors `AdminPersonOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `AdminPersonOut` in backend/src/evertold/api/schemas/admin.py. */
 export interface AdminPerson {
 	id: string;
 	display_name: string;

@@ -4,7 +4,7 @@ export type EntryStatus = 'draft' | 'published';
 export type Visibility = 'standing' | 'private' | 'custom';
 export type OccurredPrecision = 'exact' | 'year' | 'range' | 'era' | 'unknown';
 
-/** Mirrors `EntryOut` in backend/src/evertold/api/schemas.py. */
+/** Mirrors `EntryOut` in backend/src/evertold/api/schemas/entries.py. */
 export interface Entry {
 	id: string;
 	journal_id: string;
