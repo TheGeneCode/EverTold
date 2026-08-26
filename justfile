@@ -43,6 +43,30 @@ test-api:
 lint-api:
     cd backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
 
+# The backend gate as GitHub Actions actually runs it: Linux, a uv-managed CPython, and a
+# 4-CPU quota. Reproduces the CI-only failure classes a Windows `just lint-api test-api`
+# cannot -- thread-scheduling races that only lose the coin-flip on a small contended
+# runner, POSIX path/permission behaviour, and SQLite version differences (a Windows
+# CPython ships 3.49, the runner's managed CPython 3.50, Debian's system python 3.40, and
+# `PRAGMA optimize` genuinely behaves differently across them). ~5 minutes, no push.
+#
+# Details that are load-bearing:
+#   * `--cpus 4` is a CPU *quota*, not a core count -- `-n auto` inside still sees the
+#     host's cores and starts that many workers, so contention is at least as harsh as the
+#     4-vCPU runner's. That is the point: this is a flake amplifier, not a simulator.
+#   * `UV_PYTHON_PREFERENCE=only-managed` is what pins the interpreter (and therefore the
+#     bundled SQLite) to the runner's. Without it the image's Debian python is picked up
+#     and tests fail here that pass in CI, which is worse than no reproducer at all.
+#   * `UV_PROJECT_ENVIRONMENT=/opt/venv` keeps the container's Linux venv out of the
+#     bind-mounted `backend/.venv`, which is a Windows build the host still needs.
+#   * The container runs the real `lint-api` / `test-api` recipes through `just` (from
+#     PyPI's `rust-just`) rather than re-typing their commands, for the same anti-drift
+#     reason ci.yml does -- see backend/tests/test_ci_workflow.py.
+#
+# Run the backend gate the way CI runs it: Linux, the runner's CPython, 4 CPUs (needs Docker)
+ci-api:
+    MSYS_NO_PATHCONV=1 docker run --rm --cpus 4 -e UV_PROJECT_ENVIRONMENT=/opt/venv -e UV_PYTHON_PREFERENCE=only-managed -e UV_PYTHON=3.13 -v "{{ replace(justfile_directory(), '\', '/') }}":/repo -w /repo ghcr.io/astral-sh/uv:bookworm sh -c "uv tool run --from rust-just just lint-api test-api"
+
 # Auto-fix lint + reformat backend
 fix-api:
     cd backend && uv run ruff check --fix src tests alembic && uv run ruff format src tests alembic

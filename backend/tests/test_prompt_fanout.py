@@ -732,9 +732,17 @@ def test_compose_fanout_concurrent_calls_can_collide_on_position(
 
     def synced_next_position(session: Session, journal_id: str) -> int:
         # Force both threads to finish "how full is the pile" before either is allowed to
-        # proceed to its own write -- the exact interleaving that has no lock.
+        # proceed to its own write -- the exact interleaving that has no lock. The barrier
+        # has to sit *after* the read, never before it: waiting first only proves both
+        # threads arrived at the read, leaving one of them free to read, insert and commit
+        # in full before the other's SELECT ever runs. That is a scheduling coin-flip -- it
+        # lands on "collide" on an idle dev box and on "serialize" on a loaded CI runner,
+        # which is exactly how this test flaked. Waiting *after* the read makes the
+        # interleaving a property of the barrier rather than of the scheduler: neither
+        # thread can return a position until both have already read one.
+        position = real_next_position(session, journal_id)
         barrier.wait(timeout=5)
-        return real_next_position(session, journal_id)
+        return position
 
     monkeypatch.setattr(service_module, "_next_custom_position", synced_next_position)
 

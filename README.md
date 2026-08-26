@@ -74,6 +74,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just dev-api-lan <ip>` / `just dev-web-lan` | Same as above, but bound to `0.0.0.0` with claim links pointing at `<ip>` instead of `localhost`, so a QR code scanned from another device (testing the join flow on a phone) can actually resolve — `localhost` in a link only ever means "this device". Pass your machine's LAN IP. |
 | `just test-api` | Backend tests (`pytest -x -q -n auto`, parallelized via pytest-xdist) |
 | `just test-web` | Frontend unit tests (Vitest) |
+| `just ci-api` | The backend gate the way CI runs it — Linux container, uv-managed CPython, 4-CPU quota (needs Docker). Reproduces CI-only failures without a push. See [Reproducing CI locally](#reproducing-ci-locally). |
 | `just test-e2e` | Playwright e2e against the built app (desktop Chrome + iPhone 13) |
 | `just serve-prod` | Build the SPA and serve it from FastAPI on :8000 (production shape) |
 | `just lint-api` | `ruff check` + `ruff format --check` |
@@ -113,6 +114,25 @@ Every step invokes a **`just` recipe**, never the underlying command — so CI a
 `just check` cannot drift apart. `backend/tests/test_ci_workflow.py` enforces exactly that:
 it fails if a workflow ever calls `uv run pytest`, `npm run lint`, `npx playwright test` (and
 friends) directly, or names a recipe the `justfile` does not define.
+
+#### Reproducing CI locally
+
+`just lint-api test-api` on Windows and `just lint-api test-api` on the runner are not the
+same run, and the gap has cost several red builds: the runner is Linux, has four vCPUs, and
+uses a **uv-managed CPython** whose bundled SQLite is a different version from the one a
+Windows CPython ships. Failures that live in that gap — a thread-scheduling race that only
+loses the coin-flip under contention, a POSIX path or permission assumption, a `PRAGMA`
+whose behaviour changed between SQLite releases — pass locally every time and fail on push.
+
+`just ci-api` closes it. It runs the real `lint-api` and `test-api` recipes inside
+`ghcr.io/astral-sh/uv:bookworm` with the runner's interpreter and a 4-CPU quota, so `-n auto`
+still starts one worker per *host* core and contends harder than the runner does. About five
+minutes, no push, no queue. Two things it does **not** cover: the frontend job, and anything
+that depends on the runner image itself (preinstalled tooling, GitHub-provided secrets).
+
+Pin the interpreter or the reproducer lies: with the image's own Debian python (SQLite 3.40)
+`tests/test_db_optimize.py` fails against a suite that is perfectly green in CI. That is why
+the recipe passes `UV_PYTHON_PREFERENCE=only-managed`.
 
 The Playwright suites are deliberately out of the push gate — they run for tens of minutes,
 and a gate that slow gets switched off. Node is pinned once in
