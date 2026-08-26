@@ -37,12 +37,22 @@ signup, not remodeling.
 | Layer | Choice |
 |---|---|
 | Backend | Python 3.13+ (`uv`), FastAPI, Uvicorn, SQLAlchemy 2, Alembic, APScheduler |
-| Database | SQLite (WAL) + FTS5; UUIDv7 string primary keys (client-generatable offline) |
+| Database | SQLite (WAL, `synchronous=NORMAL`) + FTS5; UUIDv7 string primary keys (client-generatable offline) |
 | Frontend | SvelteKit `adapter-static` SPA, TypeScript strict, Tailwind, Dexie, SvelteKit's native service worker (see "PWA shell") |
 | Auth | HttpOnly cookie device sessions; argon2 for the Steward password; all link tokens stored hashed |
 | Email | SMTP relay, provider-agnostic (`SMTP_*` env) |
 | Deploy | docker-compose: `app` + `cloudflared` (+ backup sidecar), NAS-first, VPS-portable |
 | Tests | pytest (+`-n auto` when suite grows), Vitest, Playwright (offline + mobile-viewport projects) |
+
+The engine runs `synchronous=NORMAL`, which is Litestream's documented recommendation for
+WAL deployments. WAL + NORMAL is always consistent — the database file cannot be corrupted
+by it. The exposure is that a power loss or kernel panic may roll back the last few
+committed transactions; an application crash cannot, since the OS still owns and flushes
+those pages. That window is already bounded by Litestream's replication interval, and the
+nightly restic snapshot owns off-site recovery (`docs/ops/BACKUPS.md`). This does **not**
+weaken the "memories are sacred" invariant: that invariant is about never *destructively
+overwriting* an entry, which is enforced by soft-delete and conflict copies, not by fsync
+frequency.
 
 ## Data model (v1)
 

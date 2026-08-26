@@ -23,6 +23,34 @@ def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
     cursor.execute("PRAGMA busy_timeout=5000")
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA foreign_keys=ON")
+    # synchronous=NORMAL is the documented setting for a WAL deployment, and specifically
+    # the one Litestream recommends (ops/litestream.yml replicates this database). Under
+    # WAL the file can never be corrupted by this: NORMAL keeps every write ordered and
+    # atomic, it only stops fsync()-ing on each commit, deferring the sync to the point
+    # where the WAL is checkpointed back into the main file. The tradeoff it buys and the
+    # tradeoff it costs:
+    #   costs -- a power loss or kernel panic can roll back the last few committed
+    #            transactions. An *application* crash cannot: the OS still owns those
+    #            pages and flushes them. The exposure is bounded by Litestream's own
+    #            replication interval (~1s) regardless of this setting, and the nightly
+    #            restic snapshot owns the off-site story (docs/ops/BACKUPS.md).
+    #   buys  -- one fsync per commit disappears. sync/service.py::push commits once per
+    #            op on purpose, so a week-offline outbox flush was paying one fsync per
+    #            edit on NAS-grade disks; autosave PATCHes and session touches paid it too.
+    # This is a per-connection setting (unlike journal_mode, which persists in the file
+    # header), so it has to be re-applied on every pooled connection -- i.e. right here.
+    cursor.execute("PRAGMA synchronous=NORMAL")
+    # A negative cache_size is a size in KiB rather than a count of pages, so this is
+    # 16 MiB of page cache. Per-connection, and that is what bounds the number: the
+    # default QueuePool for a file-backed SQLite URL allows pool_size=5 + max_overflow=10
+    # = 15 connections, against a 1 GiB container limit (docker-compose.prod.yml). 16 MiB
+    # holds a 240 MiB ceiling; 64 MiB would hold a 960 MiB one. SQLite allocates the cache
+    # lazily, so at family scale the real figure stays far below either.
+    cursor.execute("PRAGMA cache_size=-16384")
+    # Keep temp b-trees (ORDER BY spills, the export walk's sorts) in memory instead of
+    # writing them to the filesystem. Bounded by the same per-connection reasoning as
+    # cache_size, and at family scale a temp result never approaches it.
+    cursor.execute("PRAGMA temp_store=MEMORY")
     cursor.close()
 
 

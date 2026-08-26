@@ -1,4 +1,6 @@
 import gc
+import sqlite3
+import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -77,6 +79,12 @@ def test_pragmas_applied_to_every_new_connection(isolated_env: Path) -> None:
             assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
             assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
             assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
+            # 1 == NORMAL. Asserted by number because that is what the pragma returns.
+            assert conn.exec_driver_sql("PRAGMA synchronous").scalar() == 1
+            # Negative == KiB. A positive value here would silently mean "pages" instead.
+            assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -16384
+            # 2 == MEMORY.
+            assert conn.exec_driver_sql("PRAGMA temp_store").scalar() == 2
 
 
 def test_get_session_yields_working_session_and_closes_after(isolated_env: Path) -> None:
@@ -162,3 +170,100 @@ def test_concurrent_cold_start_first_connection_race(isolated_env: Path) -> None
         results = list(pool.map(lambda _: run_query(), range(32)))
 
     assert results == [1] * 32
+
+
+def test_new_pragmas_survive_a_pool_recycle(isolated_env: Path) -> None:
+    """Returning a connection to the pool and taking it out again must not reset the
+    per-connection pragmas. journal_mode persists in the file header and would pass this
+    test trivially; synchronous/cache_size/temp_store do not, so a future refactor that
+    drops one of them from the connect handler fails here."""
+    engine = db.get_engine()
+
+    with engine.connect() as conn:
+        conn.exec_driver_sql("SELECT 1")
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA synchronous").scalar() == 1
+        assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -16384
+        assert conn.exec_driver_sql("PRAGMA temp_store").scalar() == 2
+
+
+def test_new_pragmas_survive_a_transaction_rollback(isolated_env: Path) -> None:
+    """synchronous/cache_size/temp_store are connection-level settings, not part of any
+    transaction. A rollback must not silently revert them to SQLite's compiled-in defaults
+    (synchronous=FULL, cache_size=-2000, temp_store=DEFAULT)."""
+    engine = db.get_engine()
+
+    with engine.connect() as conn:
+        conn.exec_driver_sql("BEGIN")
+        conn.exec_driver_sql("CREATE TEMP TABLE scratch (id INTEGER)")
+        conn.rollback()
+
+        assert conn.exec_driver_sql("PRAGMA synchronous").scalar() == 1
+        assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -16384
+        assert conn.exec_driver_sql("PRAGMA temp_store").scalar() == 2
+
+
+def test_pool_ceiling_matches_cache_size_math(isolated_env: Path) -> None:
+    """The `cache_size=-16384` comment's 240 MiB ceiling assumes exactly 15 connections can
+    be open at once: QueuePool's default pool_size=5 + max_overflow=10, neither of which
+    build_engine() overrides. If that default ever changed (a SQLAlchemy upgrade, or a future
+    edit to build_engine), the 16 MiB-vs-64 MiB decision's math would go stale silently. Proves
+    both halves: 15 real connections open concurrently (each still carrying the new pragmas),
+    and a 16th blocks on the pool rather than opening a real 16th connection."""
+    engine = db.get_engine()
+    connections = [engine.connect() for _ in range(15)]
+    sixteenth_done = threading.Event()
+
+    def try_sixteenth() -> None:
+        with engine.connect() as conn:
+            conn.exec_driver_sql("SELECT 1")
+        sixteenth_done.set()
+
+    thread = threading.Thread(target=try_sixteenth, daemon=True)
+    thread.start()
+    try:
+        assert not sixteenth_done.wait(timeout=0.5), (
+            "a 16th connection opened while 15 were already checked out -- the pool's "
+            "5 + 10 ceiling the cache_size comment relies on no longer holds"
+        )
+        for conn in connections:
+            assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -16384
+            assert conn.exec_driver_sql("PRAGMA synchronous").scalar() == 1
+    finally:
+        for conn in connections:
+            conn.close()
+        thread.join(timeout=10)
+    assert sixteenth_done.is_set()
+
+
+def test_set_sqlite_pragmas_leaks_cursor_when_a_pragma_call_raises() -> None:
+    """`_set_sqlite_pragmas` has no try/finally around `cursor.close()`. If any PRAGMA
+    statement raises (a corrupted file, a read-only mount, disk I/O error), the cursor is
+    never closed. This pins the *current* behavior rather than asserting it is desirable --
+    flip this assertion to `"CLOSE" in calls` if a future edit wraps the body in try/finally."""
+
+    calls: list[str] = []
+
+    class FakeCursor:
+        def execute(self, sql: str) -> None:
+            calls.append(sql)
+            if sql.startswith("PRAGMA cache_size"):
+                raise sqlite3.OperationalError("disk I/O error")
+
+        def close(self) -> None:
+            calls.append("CLOSE")
+
+    class FakeConnection:
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+    with pytest.raises(sqlite3.OperationalError):
+        db._set_sqlite_pragmas(FakeConnection(), None)
+
+    assert calls[:4] == [
+        "PRAGMA busy_timeout=5000",
+        "PRAGMA journal_mode=WAL",
+        "PRAGMA foreign_keys=ON",
+        "PRAGMA synchronous=NORMAL",
+    ]
+    assert "CLOSE" not in calls
