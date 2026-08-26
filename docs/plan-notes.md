@@ -1,5 +1,22 @@
 # Notes for future plans
 
+- **A test requesting `db.session_scope()` (directly, or transitively via code under test
+  like a scheduler job wrapper) must also request the `db_session` fixture, even if it never
+  touches the session `db_session` yields.** `db_session` is what points `db.get_engine()`'s
+  module-level singleton at an isolated tmp-dir database; without it, a job wrapper's own
+  internal `session_scope()` call silently falls back to whatever engine is already live in
+  the process — which, if no earlier test has built one yet, is `Settings().data_dir`'s
+  relative default (`Path("data")`), i.e. a developer's real `backend/data/evertold.db` on
+  disk. Confirmed by a test that opened a live WAL connection against that file before the
+  fixture was added (sqlite-pragma-tuning-phase-02.md, `test_optimize_job_swallows_a_crashing_tick`).
+  This applies beyond that one test: any future scheduler-job-wrapper test needs the same
+  isolation fixture requested up front, not just when the test appears to need a session.
+- **`PRAGMA optimize` gotcha for future maintenance-tick tests:** a freshly migrated, never-
+  seeded SQLite database is not "empty" from `PRAGMA optimize`'s point of view — bookkeeping
+  tables (`alembic_version`, sync's `rev_counter`, FTS5 shadow tables) already exist and get
+  analyzed, so `sqlite_stat1` is non-empty even before any domain row is inserted. Don't
+  assert `sqlite_stat1` is empty on a fresh DB as a baseline; assert it grows after seeding
+  instead (sqlite-pragma-tuning-phase-02.md).
 - **Batch-mode `op.batch_alter_table` on any self-referencing or FK-parent table needs no
   `PRAGMA foreign_keys` bracket of its own.** `backend/alembic/env.py::run_migrations_online`
   disables FK enforcement for the whole migration run and re-enables it after a post-run

@@ -106,9 +106,61 @@ def test_email_only_boot_still_builds_and_starts_a_scheduler(
 def test_both_jobs_disabled_never_builds_a_scheduler(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """`db_optimize_enabled` defaults true, so this test only proves "no scheduler" because
+    conftest's autouse `_disable_db_optimize_job` fixture also forces it off for every test
+    in the suite. Set it explicitly here too so the test's own name and intent stay true
+    even if that autouse fixture is ever narrowed or removed."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "false")
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "false")
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_ENABLED", "false")
 
     with _app_client():
         assert _RecordingScheduler.instances == []
+
+
+def test_db_optimize_only_boot_builds_a_scheduler_with_the_right_interval(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Handoff's named gap: nothing asserted the job is present (with the right id, trigger
+    unit, and no `next_run_time`) when the flag is on, the way
+    `test_email_only_boot_still_builds_and_starts_a_scheduler` does for email/digest.
+    Overrides conftest's autouse `_disable_db_optimize_job` fixture back to enabled."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "false")
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "false")
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_ENABLED", "true")
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_TICK_HOURS", "6")
+
+    with _app_client():
+        assert len(_RecordingScheduler.instances) == 1
+        scheduler = _RecordingScheduler.instances[0]
+        assert [job["id"] for job in scheduler.jobs] == ["db_optimize"]
+        job = scheduler.jobs[0]
+        assert job["trigger"] == "interval"
+        assert job["hours"] == 6
+        # No `next_run_time`: the connect-time `PRAGMA optimize=0x10002` already covers
+        # first boot, so firing the periodic form immediately too would just re-ANALYZE.
+        assert "next_run_time" not in job
+        assert scheduler.started is True
+
+
+def test_db_optimize_job_shares_the_scheduler_with_cadence_and_email(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """All four jobs (cadence, email, digest, db_optimize) must land on the same shared
+    `BackgroundScheduler`, exactly like the email/digest pairing already asserted above --
+    not a second scheduler instance and not a second `.start()`/`.shutdown()` pair."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_CADENCE_ENABLED", "true")
+    monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_ENABLED", "true")
+
+    with _app_client():
+        assert len(_RecordingScheduler.instances) == 1
+        scheduler = _RecordingScheduler.instances[0]
+        job_ids = {job["id"] for job in scheduler.jobs}
+        assert job_ids == {"cadence", "email", "digest", "db_optimize"}
+        assert scheduler.started is True
+
+    assert scheduler.shutdown_calls == [False]

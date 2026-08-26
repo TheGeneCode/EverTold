@@ -87,6 +87,17 @@ def test_pragmas_applied_to_every_new_connection(isolated_env: Path) -> None:
             assert conn.exec_driver_sql("PRAGMA temp_store").scalar() == 2
 
 
+def test_pragma_optimize_first_connection_form_runs_on_connect(isolated_env: Path) -> None:
+    """`PRAGMA optimize=0x10002` has no readable return value, so the property under test
+    is that it does not break a plain connect -- not that its effect can be observed here.
+    `test_run_optimize_tick_populates_planner_statistics` (test_db_optimize.py) is what
+    proves the pragma actually does something."""
+    engine = db.get_engine()
+
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT 1").scalar() == 1
+
+
 def test_get_session_yields_working_session_and_closes_after(isolated_env: Path) -> None:
     gen = db.get_session()
     session = next(gen)

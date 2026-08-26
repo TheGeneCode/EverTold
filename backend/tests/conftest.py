@@ -42,6 +42,16 @@ def _disable_email_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "false")
 
 
+@pytest.fixture(autouse=True)
+def _disable_db_optimize_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Same reason as the cadence scheduler and the email worker: no real background thread
+    inside a TestClient lifespan. Without this the maintenance job would be the one enabled
+    job left, so `main.py::_lifespan` would start a scheduler for every app-backed test even
+    though the other two are off. `run_optimize_tick` is called directly
+    (test_db_optimize.py)."""
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_ENABLED", "false")
+
+
 @pytest.fixture
 def mailbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Turns on the dev file mailbox so the queue and the worker see a real transport.

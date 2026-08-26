@@ -288,6 +288,58 @@ def test_edge_security_settings_accept_the_supported_range(
     assert getattr(Settings(), field) == int(good_value)
 
 
+# --- sqlite-pragma-tuning phase 2: db_optimize_* settings --------------------------------
+# Handoff's own named gap: config.py declares ge=1, le=168 on db_optimize_tick_hours but
+# nothing pinned the edges or the off-by-one before this pass.
+
+
+def test_db_optimize_defaults_are_on_and_daily(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_DB_OPTIMIZE_ENABLED", raising=False)
+    monkeypatch.delenv("EVERTOLD_DB_OPTIMIZE_TICK_HOURS", raising=False)
+
+    settings = Settings()
+
+    assert settings.db_optimize_enabled is True
+    assert settings.db_optimize_tick_hours == 24
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("true", True), ("1", True), ("false", False), ("0", False)],
+)
+def test_db_optimize_enabled_env_var_bool_coercion(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+) -> None:
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_ENABLED", raw)
+
+    assert Settings().db_optimize_enabled is expected
+
+
+@pytest.mark.parametrize("bad_value", ["0", "-5", "169", "not-a-number"])
+def test_db_optimize_tick_hours_out_of_range_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, bad_value: str
+) -> None:
+    """0 or negative would fire the tick in a hot loop; SQLite documents "once per day or
+    once per hour" as the sane range for a long-lived connection, so 168 (one week) is
+    already a generous ceiling -- one step past it (169) must still be refused, not
+    silently accepted as "less often than recommended but not wrong"."""
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_TICK_HOURS", bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("good_value", ["1", "24", "168"])
+def test_db_optimize_tick_hours_accepts_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, good_value: str
+) -> None:
+    """Complements `test_db_optimize_tick_hours_out_of_range_is_rejected`: proves the edge
+    itself (1 and 168) is accepted, not just that one step past it is rejected."""
+    monkeypatch.setenv("EVERTOLD_DB_OPTIMIZE_TICK_HOURS", good_value)
+
+    assert Settings().db_optimize_tick_hours == int(good_value)
+
+
 @pytest.mark.parametrize(
     ("field", "env_var", "raw", "expected"),
     [

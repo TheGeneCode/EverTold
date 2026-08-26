@@ -51,6 +51,17 @@ def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
     # writing them to the filesystem. Bounded by the same per-connection reasoning as
     # cache_size, and at family scale a temp result never approaches it.
     cursor.execute("PRAGMA temp_store=MEMORY")
+    # The first half of SQLite's documented recipe for long-lived connections: run
+    # `PRAGMA optimize=0x10002` when a connection is first opened, then `PRAGMA optimize`
+    # periodically (jobs/maintenance.py). The mask is 0x00002 (analyse tables that would
+    # benefit) + 0x00010 (bound the work with a temporary analysis limit; on by default)
+    # + 0x10000 (consider every table, not only recently-used ones) -- the last bit is
+    # what makes this the *first-connection* form rather than the periodic one.
+    # Deliberately last, and specifically after busy_timeout: this pragma can write, so on
+    # a cold database several pool connections opening at once can contend for the write
+    # lock, and without a busy handler already installed that contention raises "database
+    # is locked" instead of waiting (see test_concurrent_cold_start_first_connection_race).
+    cursor.execute("PRAGMA optimize=0x10002")
     cursor.close()
 
 

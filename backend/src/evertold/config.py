@@ -81,6 +81,18 @@ class Settings(BaseSettings):
     # .. 1 day; the sweep is idempotent, so a tighter interval only costs a cheap query.
     cadence_tick_minutes: int = Field(default=15, ge=1, le=1440)
 
+    # --- Database maintenance -------------------------------------------------
+    # SQLite's query planner reads statistics that only exist once something runs ANALYZE.
+    # `PRAGMA optimize` is SQLite's own bounded form of that: it analyses only the tables
+    # that would benefit, under a built-in analysis limit, so it cannot run long. Off in
+    # the test suite (conftest) so no real background thread spins during a TestClient
+    # lifespan; the tick is exercised by calling run_optimize_tick directly.
+    db_optimize_enabled: bool = True
+    # How often that tick runs, in hours (1 .. 168). SQLite suggests "once per day or once
+    # per hour" for a long-lived connection; a single family's write volume makes daily
+    # ample, and the pragma is idempotent so a tighter interval only costs a cheap no-op.
+    db_optimize_tick_hours: int = Field(default=24, ge=1, le=168)
+
     # --- Email ---------------------------------------------------------------
     # Master switch. Off means nothing is ever enqueued or sent; every screen and
     # flow still works, which is the "usable with zero addresses" invariant.

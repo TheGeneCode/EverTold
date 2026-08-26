@@ -359,6 +359,11 @@ pile ──offered──▶ answered → Entry (answered_prompt_id) → notify a
   question" and **enqueues** the optional nudge email (the email worker's own tick sends it,
   and the job's `dedupe_key` is the prompt id, so one question is nudged at most once).
   On-demand "give me a question" always works.
+- **Database maintenance** shares the same `BackgroundScheduler` as cadence, email, and the
+  digest sweep: `jobs/maintenance.py::run_optimize_tick` runs `PRAGMA optimize` once a day
+  (`EVERTOLD_DB_OPTIMIZE_TICK_HOURS`) to keep SQLite's query-planner statistics current as a
+  journal grows, pairing with the `PRAGMA optimize=0x10002` that `db.py` runs on every new
+  pooled connection.
 - **Where each half runs.** Drawing from the reservoir is **server-only** — the rotation is a
   server decision and no client holds a reservoir — while the resulting `prompt` rows sync to
   the **Journaler** like entries do, so their pile, their composer, and answering a question

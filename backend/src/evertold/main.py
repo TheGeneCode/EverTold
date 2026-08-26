@@ -18,6 +18,7 @@ from evertold.importer.people import ImportPlanError
 from evertold.importer.reader import ArchiveError
 from evertold.jobs.cadence import run_cadence_tick
 from evertold.jobs.digest import run_digest_tick
+from evertold.jobs.maintenance import run_optimize_tick
 from evertold.journals.service import (
     ConflictStateError,
     ForbiddenError,
@@ -124,6 +125,16 @@ def _digest_job() -> None:
         logger.exception("Digest job crashed; the scheduler thread survives for the next tick")
 
 
+def _optimize_job() -> None:
+    """The database-maintenance entry point, same shape as `_cadence_job`: its own session
+    per run, and no exception is ever allowed to escape and kill the background thread."""
+    try:
+        with db.session_scope() as session:
+            run_optimize_tick(session)
+    except Exception:
+        logger.exception("Optimize job crashed; the scheduler thread survives for the next tick")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup work: seed the reservoir (always), the flag-gated dev fixture, then start the
@@ -193,6 +204,23 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             coalesce=True,
         )
         logger.info("Digest job scheduled (every %d min)", settings.digest_tick_minutes)
+
+    if settings.db_optimize_enabled:
+        # No `next_run_time`: `_set_sqlite_pragmas` already runs the first-connection form
+        # (`PRAGMA optimize=0x10002`) on every boot, so firing the periodic form at startup
+        # too would only make a restart loop re-ANALYZE. Shares the scheduler object rather
+        # than starting a second one, like the email and digest jobs.
+        scheduler = scheduler or BackgroundScheduler(timezone="UTC")
+        scheduler.add_job(
+            _optimize_job,
+            "interval",
+            hours=settings.db_optimize_tick_hours,
+            id="db_optimize",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        logger.info("Database optimize job scheduled (every %d h)", settings.db_optimize_tick_hours)
 
     if scheduler is not None:
         scheduler.start()
