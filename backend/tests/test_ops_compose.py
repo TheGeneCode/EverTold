@@ -30,6 +30,19 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _ensure_repo_root_env_file() -> None:
+    """`docker-compose.yml`'s `app` service has `env_file: - .env`, which compose resolves
+    relative to the repo root independently of the `--env-file` CLI flag these tests use for
+    value isolation — `docker compose config` refuses to even parse the YAML if that file is
+    missing. A real dev checkout always has one (gitignored, copied from `.env.example`), but
+    CI's fresh checkout does not. Mirrors the non-destructive `cp -n .env.example .env` that
+    `scripts/compose-smoke.sh` already does, so a developer's real `.env` is never touched."""
+    env_path = REPO_ROOT / ".env"
+    if not env_path.exists():
+        shutil.copyfile(REPO_ROOT / ".env.example", env_path)
+
+
 def _run_compose(args: list[str], env_file: Path) -> subprocess.CompletedProcess[str]:
     """Run `docker compose --env-file <env_file> <args>` from the repo root.
 
