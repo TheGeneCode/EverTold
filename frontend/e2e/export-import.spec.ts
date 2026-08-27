@@ -13,6 +13,11 @@ test('steward exports, deletes the entries, imports — the writer gets them bac
 	browser,
 	page
 }) => {
+	// Two real browser downloads, a file upload, and a full import round trip, capped off by
+	// `reloadUntil`'s own up-to-45s settle window — the same class of heavy, multi-step spec
+	// that `admin-grants.spec.ts` and friends already budget for.
+	test.slow();
+
 	const family = await aFamily(browser, page, 'Rt');
 	try {
 		const title1 = uniqueName('First memory');
@@ -64,7 +69,7 @@ test('steward exports, deletes the entries, imports — the writer gets them bac
 			const journalsRes = await fetch('/api/journals');
 			const [journal] = (await journalsRes.json()) as { id: string }[];
 			const entriesRes = await fetch(`/api/journals/${journal.id}/entries`);
-			const entries = (await entriesRes.json()) as { id: string }[];
+			const { items: entries } = (await entriesRes.json()) as { items: { id: string }[] };
 			await Promise.all(
 				entries.map((entry) => fetch(`/api/entries/${entry.id}/trash`, { method: 'POST' }))
 			);

@@ -2,6 +2,7 @@
 
 import logging
 import random
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy.orm import Session
@@ -62,27 +63,29 @@ _OBJECTS: tuple[str, ...] = (
 )
 
 
-def seed_bulk(session: Session, world: DemoWorld, count: int) -> int:
-    """Write `count` filler entries on Marjorie's journal and return how many were written."""
-    marjorie_id = world.person_ids["marjorie"]
-    journal_id = world.journal_ids["marjorie"]
-    return seed_bulk_for_journal(session, marjorie_id, journal_id, count)
+@dataclass(frozen=True)
+class BulkEntryFields:
+    """One filler entry's field values, before anything decides how to persist them."""
+
+    title: str
+    body: str
+    occurred_precision: OccurredPrecision
+    occurred_start: date
 
 
-def seed_bulk_for_journal(session: Session, person_id: str, journal_id: str, count: int) -> int:
-    """Write `count` filler entries on the given journal and return how many were written.
+def bulk_entry_fields(count: int) -> list[BulkEntryFields]:
+    """The deterministic filler corpus, as plain values.
 
-    A no-op returning 0 when `count <= 0`. Goes through the service layer rather than direct
-    ORM inserts so `entry_fts` gets populated — that is the entire point of bulk data, which
-    exists to give the Find screen paging and search-volume something to chew on.
+    Split out from `seed_bulk_for_journal` so the perf suite can persist the *same* corpus by a
+    much faster route (`backend/tests/test_large_journal_perf.py`) without a second generator
+    drifting away from this one. The RNG contract is unchanged: a fresh `random.Random(BULK_SEED)`
+    per call, so two runs produce byte-identical output and no RNG state leaks to any caller.
     """
     if count <= 0:
-        return 0
+        return []
 
-    # A fresh instance, not `random.seed()` on the module global, so two runs produce
-    # byte-identical output without leaking RNG state into any other caller.
     rng = random.Random(BULK_SEED)
-
+    rows: list[BulkEntryFields] = []
     for i in range(count):
         title = f"{rng.choice(_SUBJECTS).capitalize()} at {rng.choice(_PLACES)}"
 
@@ -106,14 +109,43 @@ def seed_bulk_for_journal(session: Session, person_id: str, journal_id: str, cou
         year = rng.randint(1948, 2004)
         occurred_start = date(year, rng.randint(1, 12), 1)
 
+        rows.append(
+            BulkEntryFields(
+                title=title,
+                body=body,
+                occurred_precision=OccurredPrecision.year,
+                occurred_start=occurred_start,
+            )
+        )
+    return rows
+
+
+def seed_bulk(session: Session, world: DemoWorld, count: int) -> int:
+    """Write `count` filler entries on Marjorie's journal and return how many were written."""
+    marjorie_id = world.person_ids["marjorie"]
+    journal_id = world.journal_ids["marjorie"]
+    return seed_bulk_for_journal(session, marjorie_id, journal_id, count)
+
+
+def seed_bulk_for_journal(session: Session, person_id: str, journal_id: str, count: int) -> int:
+    """Write `count` filler entries on the given journal and return how many were written.
+
+    A no-op returning 0 when `count <= 0`. Goes through the service layer rather than direct
+    ORM inserts so `entry_fts` gets populated — that is the entire point of bulk data, which
+    exists to give the Find screen paging and search-volume something to chew on.
+    """
+    if count <= 0:
+        return 0
+
+    for fields in bulk_entry_fields(count):
         entry = create_entry(
             session,
             person_id,
             journal_id,
-            title=title,
-            body=body,
-            occurred_precision=OccurredPrecision.year,
-            occurred_start=occurred_start,
+            title=fields.title,
+            body=fields.body,
+            occurred_precision=fields.occurred_precision,
+            occurred_start=fields.occurred_start,
         )
         publish_entry(session, person_id, entry.id)
 

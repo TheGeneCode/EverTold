@@ -33,7 +33,17 @@ interface ServerState {
  * server" a real claim instead of a claim about IndexedDB.
  */
 async function serverState(page: Page): Promise<ServerState> {
-	const response = await page.request.post('/api/sync/pull', { data: { cursor: 0, limit: 200 } });
+	let response: Awaited<ReturnType<Page['request']['post']>>;
+	try {
+		response = await page.request.post('/api/sync/pull', { data: { cursor: 0, limit: 200 } });
+	} catch {
+		// `expect.poll()` only retries a failed assertion, not a thrown error from its own
+		// polling callback — so a one-shot transport hiccup (e.g. the connection settling right
+		// after `context().setOffline(false)`) must not escape as an exception, or it fails the
+		// whole poll instead of being retried on the next tick. Returning empty state here just
+		// makes this attempt not match yet; a genuine, persistent failure still times out below.
+		return { entries: [], prompts: [] };
+	}
 	expect(response.ok(), await response.text()).toBe(true);
 	return (await response.json()) as ServerState;
 }

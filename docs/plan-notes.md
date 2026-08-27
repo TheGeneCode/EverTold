@@ -1,5 +1,24 @@
 # Notes for future plans
 
+- **`demo_seed/bulk.py::bulk_entry_fields(count)` is now the one place the deterministic filler
+  corpus (`BULK_SEED = 1979`, the subjects/places/objects word lists) is generated.** A future
+  plan that needs bulk-ish text for seeding or a perf test should call this rather than writing a
+  second generator — `seed_bulk_for_journal` (the demo-seed CLI path) and
+  `backend/tests/test_large_journal_perf.py` (the perf-budget seeder) already share it, and a
+  second generator would drift from both. Each row's RNG draws depend only on its own index, not
+  on the total `count` requested, so `bulk_entry_fields(N)[:k] == bulk_entry_fields(k)` for any
+  `k <= N` — a future caller can rely on this prefix-independence. (large-journal-scaling phase 4)
+- **A test module's own `logger.info(...)` calls do not appear under plain `pytest -s`, or even
+  `--log-cli-level=INFO`, unless the test also goes through `evertold.main.create_app()`
+  (the `client`/`spa_client`/`app_db` fixtures).** `logging_config.py::configure_logging` is what
+  attaches handlers and sets levels, and it only runs at app startup; a test using the bare
+  `db_session` fixture never triggers it, so the root logger stays at its Python default
+  (WARNING) and `logger.info` calls are dropped before any handler sees them — this is not a
+  pytest capture setting, it's the message never being emitted. To assert on log content from a
+  `db_session`-only test, use `caplog.at_level(...)` (see `test_import_plan.py`,
+  `test_logging_redaction.py`) rather than `-s`. To *read* the figures a perf-style test logs
+  (for a summary write-up, say), a throwaway probe test that `print()`s instead of `logger.info`s
+  is the reliable way, not `-s`. (large-journal-scaling phase 4)
 - **`api/schemas` is a package now, not a module — a new Pydantic schema must be added to the
   right domain module *and* re-exported from `api/schemas/__init__.py` (import line + `__all__`
   entry), or `backend/tests/test_schemas_package.py` fails the build.** Import sites are

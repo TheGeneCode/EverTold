@@ -115,14 +115,84 @@ just lint-web
 just check                      # the full local gate, if time allows
 ```
 
-Manual smoke (needs Docker or a local uvicorn):
+Manual smoke (local `uv`/`npm` toolchain, no Docker needed — this exercises the same
+`seed_bulk_for_journal` path phase 4's pytest module measures, just eyeballed in a browser):
 
-1. `just dev-api`, then `EVERTOLD_DEV_SEED_API=1` and
-   `POST /api/dev/bulk-entries {journal_id, count: 1000}` three times against one journal.
-2. `GET /api/journals/{id}/entries` returns 100 items with `has_more: true` and
-   `next_offset: 100`; `?limit=501` is a 422; `?offset=2900` returns the tail with
-   `has_more: false` and `next_offset: null`.
-3. The Steward's `/admin/journals/{id}/prompts` screen renders and shows the
-   "showing the first N" line rather than hanging.
-4. Migration reversibility: `uv run alembic downgrade -1 && uv run alembic upgrade head`
-   round-trips cleanly (CLAUDE.md § Safety invariants).
+0. **Seed a 3,000-entry journal.** From the repo root:
+
+   ```
+   just demo -Bulk 3000
+   ```
+
+   This wipes the local dev database, seeds the full persona cast, writes
+   `.demo/personas.json`, starts both servers, and opens a browser **already signed in as
+   Marjorie** (the default `-Persona marjorie`) because it navigates straight to her claim
+   link. Read her journal id out of the manifest for the steps below:
+
+   ```
+   uv run --project backend python -c "import json; d=json.load(open('.demo/personas.json')); print(next(p for p in d['personas'] if p['key']=='marjorie')['journal_ids'][0])"
+   ```
+
+   (PowerShell equivalent: `(Get-Content .demo/personas.json | ConvertFrom-Json).personas | Where-Object key -eq marjorie | Select -ExpandProperty journal_ids`.)
+
+   Call the id `$JID` below. Leave this browser tab open — its cookie is Marjorie's session,
+   which is what `visible_entry_filter` requires; a Steward session cannot read her entries
+   (`journals/visibility.py` has no steward branch by design), so steps 1–2 only work signed
+   in as the journaler herself.
+
+1. **Bounded page + cap + tail, all from that same signed-in tab.** Since these are plain
+   GETs, just navigate the browser to each URL (or open devtools → Console and
+   `fetch(url).then(r=>r.json()).then(console.log)` if you want pretty JSON instead of a raw
+   download):
+
+   | URL | Expect |
+   |---|---|
+   | `http://localhost:5173/api/journals/$JID/entries` | `items.length === 100`, `has_more: true`, `next_offset: 100` (defaults: `DEFAULT_PAGE_SIZE=100`) |
+   | `http://localhost:5173/api/journals/$JID/entries?limit=501` | HTTP 422 (`MAX_PAGE_SIZE` is 500, enforced at the router) |
+   | `http://localhost:5173/api/journals/$JID/entries?limit=100&offset=2900` | the tail slice, `has_more: false`, `next_offset: null` — Marjorie's seeded entries plus the 3,000 bulk ones should total comfortably past 2,900 |
+
+   Go through the SPA's dev-server origin (`:5173`, which Vite proxies to `:8000`), not
+   `:8000` directly — the session cookie's `SameSite`/origin was set against `:5173` by
+   `dev-api`'s `EVERTOLD_PUBLIC_BASE_URL`.
+
+2. **Admin prompts screen, as the Steward.** Open a *second, separate* browser profile or a
+   private window (one browser = one session cookie; do not reuse Marjorie's tab) and sign in
+   with the credentials `just demo` printed to the terminal — also in the manifest:
+
+   ```
+   uv run --project backend python -c "import json; d=json.load(open('.demo/personas.json')); print(d['steward']['login_url'], d['steward']['password'])"
+   ```
+
+   Sign in as `"Steward"` with that password at the printed `/login` URL, then browse to
+   `http://localhost:5173/admin/journals/$JID/prompts`. It should render promptly (not hang)
+   and show a "showing the first N" line rather than a full unbounded dump — bulk-seeded rows
+   are entries, not prompts, so this mainly confirms the screen still behaves once the
+   journal it belongs to is large.
+
+3. **Migration reversibility** (CLAUDE.md § Safety invariants — every migration must be
+   reversible or back up first; this one only touches an index, so a plain round-trip
+   suffices without a manual backup step):
+
+   ```
+   cd backend
+   uv run alembic downgrade -1
+   uv run alembic upgrade head
+   ```
+
+   Confirm the composite index is gone after the downgrade and back after the upgrade:
+
+   ```
+   uv run python -c "import sqlite3; c=sqlite3.connect('data/evertold.db'); print([r[1] for r in c.execute(\"PRAGMA index_list('entry')\")])"
+   ```
+
+   run once after each alembic step — the index name should disappear then reappear.
+
+4. **Tear down.** `just demo-stop` from the repo root when done; the seeded database and
+   `.demo/personas.json` are throwaway (`just demo` always wipes and re-seeds on the next
+   run).
+
+Skip Docker/NAS for this smoke: `just nas-deploy` only ever deploys `origin/main` to the
+family's live instance, never a working tree, so it can't test this branch pre-merge, and the
+family's real data makes it the wrong place for a first look at unreviewed pagination code
+regardless. Run it only after this branch is merged, if a NAS-specific regression is
+suspected — see `docs/ops/UPDATE.md`.

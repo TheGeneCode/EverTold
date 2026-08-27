@@ -1,5 +1,6 @@
 """Tests for the demo seed module: personas, reset, people, facts, and reporting."""
 
+import dataclasses
 import json
 import sys
 import threading
@@ -15,7 +16,7 @@ from evertold.auth.passwords import verify_password
 from evertold.config import get_settings
 from evertold.demo_seed import people as people_module
 from evertold.demo_seed.__main__ import main
-from evertold.demo_seed.bulk import seed_bulk, seed_bulk_for_journal
+from evertold.demo_seed.bulk import bulk_entry_fields, seed_bulk, seed_bulk_for_journal
 from evertold.demo_seed.facts import seed_facts
 from evertold.demo_seed.people import seed_people
 from evertold.demo_seed.personas import DEMO_PASSWORD, ViewerSpec
@@ -37,6 +38,7 @@ from evertold.models import (
     LifeFact,
     LifeFactStatus,
     LinkToken,
+    OccurredPrecision,
     Person,
 )
 from evertold.models.base import utcnow
@@ -609,6 +611,77 @@ def test_seed_bulk_for_journal_concurrent_calls_on_the_same_journal_do_not_colli
     finally:
         db.reset_engine()
         get_settings.cache_clear()
+
+
+# === bulk_entry_fields boundary tests ===
+#
+# `bulk_entry_fields` was extracted from `seed_bulk_for_journal` (large-journal-scaling phase 4)
+# so the perf suite (`tests/test_large_journal_perf.py`) can persist the same corpus over a
+# faster route. `seed_bulk`/`seed_bulk_for_journal`'s own count boundaries (0, -5, 1,
+# determinism, concurrency) are covered above; these tests cover the extracted pure function
+# directly rather than only through those wrappers.
+
+
+def test_bulk_entry_fields_negative_count_returns_empty_list() -> None:
+    """`count < 0` (below the `count <= 0` guard's threshold) must return `[]`, not raise from
+    `range(negative)` or index arithmetic further down."""
+    assert bulk_entry_fields(-5) == []
+
+
+def test_bulk_entry_fields_zero_count_returns_empty_list() -> None:
+    """`count == 0` (the guard's own boundary) must return `[]`."""
+    assert bulk_entry_fields(0) == []
+
+
+def test_bulk_entry_fields_one_count_returns_a_single_correctly_numbered_row() -> None:
+    """Boundary just above the no-op threshold: exactly one row, numbered `(memory 1)` — the
+    `i + 1` numbering must not be off by one at the smallest non-empty input."""
+    rows = bulk_entry_fields(1)
+
+    assert len(rows) == 1
+    assert rows[0].body.endswith("(memory 1)")
+
+
+def test_bulk_entry_fields_last_row_memory_number_matches_count() -> None:
+    """Off-by-one check at the other end: the last row of an N-row batch must read
+    `(memory N)`, not `(memory N-1)` or `(memory N+1)`."""
+    rows = bulk_entry_fields(3)
+
+    assert [r.body.split("(memory ")[-1].rstrip(")") for r in rows] == ["1", "2", "3"]
+
+
+def test_bulk_entry_fields_content_stays_within_documented_bounds() -> None:
+    """Every row's `occurred_precision` is `year` and `occurred_start` falls within the
+    generator's `date(rng.randint(1948, 2004), rng.randint(1, 12), 1)` range — nominal-size
+    batch (200) so both `randint` boundaries (1948/2004, 1/12) get exercised many times."""
+    rows = bulk_entry_fields(200)
+
+    assert len(rows) == 200
+    assert all(r.occurred_precision == OccurredPrecision.year for r in rows)
+    assert all(1948 <= r.occurred_start.year <= 2004 for r in rows)
+    assert all(1 <= r.occurred_start.month <= 12 for r in rows)
+    assert all(r.occurred_start.day == 1 for r in rows)
+    assert all(r.title.strip() and r.body.strip() for r in rows)
+
+
+def test_bulk_entry_fields_rows_are_frozen() -> None:
+    """`BulkEntryFields` is declared `@dataclass(frozen=True)`; a caller (the perf suite persists
+    these directly into `Entry(...)` kwargs) must not be able to mutate a row in place."""
+    row = bulk_entry_fields(1)[0]
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        row.title = "tampered"  # type: ignore[misc]
+
+
+def test_bulk_entry_fields_draws_are_independent_of_the_requested_count() -> None:
+    """The docstring's contract is that this is *the* generator so a second caller (the perf
+    suite) never drifts from `seed_bulk_for_journal`'s corpus. That only holds if each row's RNG
+    draws depend on its own index, not on the total `count` passed in — confirmed here by
+    checking that a smaller batch is an exact prefix of a larger one drawn from the same seed."""
+    small = bulk_entry_fields(3)
+    large = bulk_entry_fields(10)
+
+    assert large[:3] == small
 
 
 # === print_report tests ===
