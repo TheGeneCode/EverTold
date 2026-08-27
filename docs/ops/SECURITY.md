@@ -13,6 +13,7 @@ header the app is allowed to believe.
 | `Referrer-Policy` | `no-referrer` | Backend |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), interest-cohort=()` | Backend |
 | `Strict-Transport-Security` | `max-age=<EVERTOLD_HSTS_MAX_AGE_SECONDS>; includeSubDomains` | Backend, only when `EVERTOLD_COOKIE_SECURE=1` and the max-age is non-zero |
+| `Cache-Control: no-store` (on `/api/*` only) | every API response | Backend |
 | `Content-Security-Policy` (`frame-ancestors`, `object-src`, `base-uri`, `form-action`) | see below | Backend |
 | `Content-Security-Policy` (`default-src`, `script-src`, `style-src`, `img-src`, `font-src`, `connect-src`, `worker-src`, `manifest-src`) | see below, with per-build `sha256-` hashes | SvelteKit, via a `<meta http-equiv="Content-Security-Policy">` tag baked into `index.html` at build time |
 
@@ -126,6 +127,15 @@ fails at boot rather than silently disabling logging).
   is the app's own auth boundary.
 - No per-entry encryption at rest — the disk (and the restic backup repository) are the trust
   boundary, matching a self-hosted single-family NAS deployment.
+- **`X-Frame-Options`.** Not set, and that is the decision, not an oversight.
+  `frame-ancestors 'none'` in the CSP above supersedes it in every browser capable of
+  running the SvelteKit ES2020 bundle this app ships. Setting both would mean two places
+  to keep in sync for zero additional coverage. A scanner that flags its absence is
+  flagging a browser generation this app never supported.
+- **`Cache-Control` on the SPA shell and its assets.** Only `/api/*` gets `no-store`.
+  `index.html` and the content-hashed `_app/immutable/` bundles are public and *should*
+  cache; `no-store` on them would re-download the whole app on every navigation, which on
+  an elder's slow connection is exactly the wrong trade (docs/UX-PRINCIPLES.md).
 
 ## Debugging a CSP violation
 

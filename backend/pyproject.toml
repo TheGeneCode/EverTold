@@ -50,3 +50,13 @@ quote-style = "double"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # sqlite3's default datetime adapter is deprecated as of Python 3.12 and will be
+    # removed. Nothing in `src/` can trigger it -- `models/base.py::UTCDateTime` converts
+    # before the driver sees a value -- so a reappearance means a raw `sa.text()` INSERT
+    # somewhere lost its bindparam types and is now writing a different on-disk format
+    # from every ORM write. Fail the suite rather than let that become a break on a future
+    # Python bump. Scoped to this one message so unrelated third-party DeprecationWarnings
+    # stay warnings.
+    "error:The default datetime adapter is deprecated:DeprecationWarning",
+]

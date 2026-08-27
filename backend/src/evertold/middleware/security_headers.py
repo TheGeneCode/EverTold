@@ -16,6 +16,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from evertold.config import get_settings
+from evertold.http_paths import is_api_path
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,17 @@ _STATIC_HEADERS = {
     # future dependency cannot quietly start asking.
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), interest-cohort=()",
 }
+
+# `X-Frame-Options` is deliberately NOT set. `frame-ancestors 'none'` above supersedes it
+# in every browser that can run the SvelteKit ES2020 bundle this app ships, so adding it
+# would only create a second place to keep in sync. See docs/ops/SECURITY.md.
+
+#: Set on API responses only. An authenticated JSON body must never sit in a shared proxy
+#: cache or a browser's back/forward cache — `no-store` is the only directive that forbids
+#: writing it to disk at all, and unlike `no-cache` it needs no revalidation round-trip.
+#: The SPA shell and its hashed `_app/immutable/` assets are deliberately excluded: those
+#: are public, content-addressed, and *should* cache.
+_API_CACHE_CONTROL = "no-store"
 
 
 class SecurityHeadersMiddleware:
@@ -62,6 +74,11 @@ class SecurityHeadersMiddleware:
 
                 for name, value in _STATIC_HEADERS.items():
                     headers.setdefault(name, value)
+
+                if is_api_path(scope["path"]):
+                    # setdefault, so a route that set its own value keeps it — see
+                    # `api/admin.py`'s claim-link fragment response.
+                    headers.setdefault("Cache-Control", _API_CACHE_CONTROL)
 
                 csp_header = (
                     "Content-Security-Policy-Report-Only"

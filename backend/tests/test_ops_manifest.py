@@ -9,8 +9,25 @@ from factories import make_entry, make_journal, make_person, make_prompt
 from sqlalchemy.orm import Session
 
 from evertold.models import Entry, Prompt
+from evertold.models.base import UTCDateTime
 from evertold.ops import manifest as manifest_mod
 from evertold.ops.manifest import build_manifest, main, read_manifest, verify, write_manifest
+
+# Bindparams are typed rather than left to the driver on purpose. An untyped aware
+# datetime reaches sqlite3's default adapter -- deprecated since Python 3.12, removed in a
+# future one -- and it stores an offset-bearing string, which is *not* the naive-UTC shape
+# every ORM write produces. `UTCDateTime` normalises it the same way the ORM does, so this
+# raw INSERT lands rows that are byte-identical to the ones it replaced. That is the whole
+# point of the test.
+_INSERT_ENTRY = sa.text(
+    "INSERT INTO entry (id, rev, created_at, updated_at, journal_id, title, body, "
+    "status, visibility, occurred_precision) VALUES "
+    "(:id, :rev, :created_at, :updated_at, :journal_id, :title, :body, "
+    ":status, :visibility, :occurred_precision)"
+).bindparams(
+    sa.bindparam("created_at", type_=UTCDateTime()),
+    sa.bindparam("updated_at", type_=UTCDateTime()),
+)
 
 
 def _entries(session: Session, journal, count: int) -> list[Entry]:
@@ -153,15 +170,7 @@ def test_reordered_rows_verify_clean(db_session: Session) -> None:
     session.execute(sa.delete(Entry).where(Entry.id.in_([r["id"] for r in rows])))
     session.commit()
     for row in reversed(rows):
-        session.execute(
-            sa.text(
-                "INSERT INTO entry (id, rev, created_at, updated_at, journal_id, title, body, "
-                "status, visibility, occurred_precision) VALUES "
-                "(:id, :rev, :created_at, :updated_at, :journal_id, :title, :body, "
-                ":status, :visibility, :occurred_precision)"
-            ),
-            row,
-        )
+        session.execute(_INSERT_ENTRY, row)
     session.commit()
 
     assert verify(session, built) == []

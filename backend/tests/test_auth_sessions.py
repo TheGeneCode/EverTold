@@ -4,6 +4,7 @@ These drive the real `/api/auth/*` routes rather than a probe app, because the c
 flags and the renewal `Set-Cookie` are part of what is being asserted.
 """
 
+import logging
 import threading
 from datetime import timedelta
 
@@ -11,10 +12,10 @@ import pytest
 from factories import login_as, make_person, make_steward
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from evertold.auth.deps import CurrentPerson, get_current_steward
+from evertold.auth.deps import CurrentPerson, get_current_steward, resolve_current_person
 from evertold.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from evertold.auth.ratelimit import RateLimit, RateLimiter, client_bucket
 from evertold.auth.sessions import device_label, is_expired, revoke_session, should_touch
@@ -803,3 +804,134 @@ def test_device_label_resolves_by_first_matching_substring(
     user_agent: str | None, expected_label: str
 ) -> None:
     assert device_label(user_agent) == expected_label
+
+
+# --- resolve_current_person: rejection log levels -------------------------------------
+# The two anonymous-visitor rejections (no cookie, unknown/revoked cookie) were demoted
+# from INFO to DEBUG; the three that name a specific session (dangling person, removed
+# person, expired session) were deliberately left alone. Nothing pinned the actual
+# severity of any of the five branches before this, so a future edit nudging one the
+# wrong way (or the demotion silently spreading to a branch it shouldn't have) would pass
+# every existing test — these assert `levelno` directly, not just that a 401 came back.
+
+_DEPS_LOGGER = "evertold.auth.deps"
+
+
+def test_no_cookie_rejection_logs_at_debug_not_info(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger=_DEPS_LOGGER):
+        response = client.get(_ME)
+
+    assert response.status_code == 401
+    records = [r for r in caplog.records if r.name == _DEPS_LOGGER]
+    assert len(records) == 1
+    assert records[0].levelno == logging.DEBUG
+    assert "no session cookie" in records[0].getMessage()
+
+
+def test_unknown_or_revoked_cookie_rejection_logs_at_debug_not_info(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    client.cookies.set(get_settings().session_cookie_name, "not-a-real-token")
+
+    with caplog.at_level(logging.DEBUG, logger=_DEPS_LOGGER):
+        response = client.get(_ME)
+
+    assert response.status_code == 401
+    records = [r for r in caplog.records if r.name == _DEPS_LOGGER]
+    assert len(records) == 1
+    assert records[0].levelno == logging.DEBUG
+    assert "unknown or revoked session cookie" in records[0].getMessage()
+
+
+def test_removed_person_rejection_still_logs_at_info(
+    client: TestClient, app_db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression guard: the demotion above must not also have nudged this branch, which
+    names a specific person a Steward removed — an operator should still see it by
+    default."""
+    person = make_person(app_db, name="Grandma")
+    login_as(client, app_db, person)
+    person.removed_at = utcnow()
+    app_db.commit()
+
+    with caplog.at_level(logging.DEBUG, logger=_DEPS_LOGGER):
+        response = client.get(_ME)
+
+    assert response.status_code == 401
+    records = [r for r in caplog.records if r.name == _DEPS_LOGGER]
+    assert len(records) == 1
+    assert records[0].levelno == logging.INFO
+    assert "removed person" in records[0].getMessage()
+
+
+def test_expired_session_rejection_still_logs_at_info(
+    client: TestClient, app_db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    person = make_person(app_db, name="Grandma")
+    login_as(client, app_db, person)
+    _age_session(app_db, days=400)
+
+    with caplog.at_level(logging.DEBUG, logger=_DEPS_LOGGER):
+        response = client.get(_ME)
+
+    assert response.status_code == 401
+    records = [r for r in caplog.records if r.name == _DEPS_LOGGER]
+    assert len(records) == 1
+    assert records[0].levelno == logging.INFO
+    assert "expired" in records[0].getMessage()
+
+
+def test_dangling_person_rejection_still_logs_at_error(
+    client: TestClient, app_db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`Person` deleted out from under a live `DeviceSession`, bypassing the FK the same
+    way `test_admin_grants.py::test_grant_list_skips_dangling_journal_without_500` does —
+    the only way to reach the branch `resolve_current_person`'s own comment calls
+    'unreachable short of manual surgery'."""
+    person = make_person(app_db, name="Grandma")
+    login_as(client, app_db, person)
+
+    app_db.execute(text("PRAGMA foreign_keys=OFF"))
+    app_db.query(Person).filter(Person.id == person.id).delete()
+    app_db.commit()
+    app_db.execute(text("PRAGMA foreign_keys=ON"))
+    app_db.commit()
+
+    with caplog.at_level(logging.DEBUG, logger=_DEPS_LOGGER):
+        response = client.get(_ME)
+
+    assert response.status_code == 401
+    records = [r for r in caplog.records if r.name == _DEPS_LOGGER]
+    assert len(records) == 1
+    assert records[0].levelno == logging.ERROR
+    assert "missing person" in records[0].getMessage()
+
+
+def test_empty_string_cookie_value_is_treated_as_no_cookie(
+    client: TestClient, app_db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`raw = request.cookies.get(name)` then `if not raw: return None` — an empty string
+    is falsy just like `None`, so a client sending `Cookie: evertold_session=` (as opposed
+    to omitting the header entirely) must take the same debug-logged, no-DB-lookup path
+    rather than querying with an empty token hash. Constructs the request by hand (rather
+    than through `client`) since httpx's cookie jar does not let a test set an empty
+    cookie value on an outgoing request."""
+    name = get_settings().session_cookie_name
+    request = Request(
+        {
+            "type": "http",
+            "client": ("203.0.113.5", 12345),
+            "headers": [(b"cookie", f"{name}=".encode())],
+        }
+    )
+
+    with caplog.at_level(logging.DEBUG, logger=_DEPS_LOGGER):
+        result = resolve_current_person(request, app_db)
+
+    assert result is None
+    records = [r for r in caplog.records if r.name == _DEPS_LOGGER]
+    assert len(records) == 1
+    assert records[0].levelno == logging.DEBUG
+    assert "no session cookie" in records[0].getMessage()

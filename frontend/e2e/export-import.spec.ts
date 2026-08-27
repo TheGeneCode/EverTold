@@ -86,8 +86,13 @@ test('steward exports, deletes the entries, imports — the writer gets them bac
 
 		// Nothing was lost: the writer's own journal now holds both memories again, kept
 		// safely beside whatever was trashed rather than overwriting it.
+		// Each title gets its own `reloadUntil`, not one reload plus a bare assertion: the two
+		// conflict copies can land in the mirror on different pull cycles, and `/journal` takes
+		// one snapshot per mount (see `reloadUntil`'s own docstring) — a plain `toBeVisible()`
+		// after the first reload would only pass if title2 happened to have already landed by
+		// then, racing the second pull instead of waiting it out.
 		await reloadUntil(family.journaler.page, '/journal', (p) => p.getByText(title1));
-		await expect(family.journaler.page.getByText(title2)).toBeVisible();
+		await reloadUntil(family.journaler.page, '/journal', (p) => p.getByText(title2));
 	} finally {
 		await family.dispose();
 	}

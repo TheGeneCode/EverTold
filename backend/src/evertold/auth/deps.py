@@ -48,11 +48,15 @@ def resolve_current_person(request: Request, db: Session) -> CurrentPerson | Non
 
     `GET /api/auth/status` must answer 200 for a signed-out visitor, so it needs the
     lookup without the 401. Every rejection is logged here and rendered identically by
-    `get_current_person`.
+    `get_current_person`. The two anonymous cases — no cookie at all, and a cookie
+    matching no live session — log at `debug`, not `info`: every signed-out SPA boot hits
+    the first one, and an auth log that writes a line for each anonymous visit is an auth
+    log nobody reads. The three that survive at `info`/`error` each describe a *specific*
+    session that was refused, which is worth an operator's attention.
     """
     raw = request.cookies.get(get_settings().session_cookie_name)
     if not raw:
-        logger.info("Rejected request with no session cookie")
+        logger.debug("Rejected request with no session cookie")
         return None
 
     device_session = db.execute(
@@ -62,7 +66,7 @@ def resolve_current_person(request: Request, db: Session) -> CurrentPerson | Non
         )
     ).scalar_one_or_none()
     if device_session is None:
-        logger.info("Rejected request with an unknown or revoked session cookie")
+        logger.debug("Rejected request with an unknown or revoked session cookie")
         return None
 
     person = db.get(Person, device_session.person_id)

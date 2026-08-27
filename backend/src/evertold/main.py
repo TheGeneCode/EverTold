@@ -13,6 +13,7 @@ from evertold import __version__, db
 from evertold.api import api_router
 from evertold.config import get_settings
 from evertold.dev_seed import ensure_dev_fixture
+from evertold.http_paths import is_api_path
 from evertold.importer.apply import ImportApplyError
 from evertold.importer.people import ImportPlanError
 from evertold.importer.reader import ArchiveError
@@ -235,16 +236,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.info("Cadence scheduler stopped")
 
 
-def _is_api_path(requested: str) -> bool:
-    """Whether a catch-all path is really an API route the SPA must not swallow.
-
-    Leading slashes are stripped and the comparison is case-insensitive so `//api/x`
-    and `/API/x` cannot slip past the guard and get answered with the SPA shell.
-    """
-    normalized = requested.lstrip("/").lower()
-    return normalized == "api" or normalized.startswith("api/")
-
-
 def _spa_response(static_dir: Path, requested: str) -> FileResponse:
     """Serve a file from the SPA build, falling back to the shell for client-side routes.
 
@@ -340,7 +331,7 @@ def create_app() -> FastAPI:
         # Registered after the API router, so real /api/* routes always win.
         @app.get("/{requested:path}", include_in_schema=False)
         def spa(requested: str) -> FileResponse:
-            if _is_api_path(requested):
+            if is_api_path(requested):
                 # Unknown API paths stay JSON 404s rather than returning the SPA shell.
                 raise HTTPException(status_code=404)
             return _spa_response(mounted_dir, requested)

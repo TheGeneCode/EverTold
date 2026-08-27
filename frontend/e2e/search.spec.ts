@@ -49,6 +49,11 @@ async function searchUntil(
 }
 
 test("a viewer finds a permitted story by a person's name", async ({ browser, page }) => {
+	// `searchUntil`'s own poll runs up to 45s; Playwright's default per-test timeout is 30s,
+	// which would kill the test mid-poll on a slow run before the retry logic gets to finish
+	// (the same reasoning `export-import.spec.ts` already applies to `reloadUntil`).
+	test.slow();
+
 	const family = await aFamily(browser, page, 'Se');
 	try {
 		const term = uniqueName('Ruth');
@@ -70,6 +75,9 @@ test("a viewer finds a permitted story by a person's name", async ({ browser, pa
 });
 
 test('search never returns a private story', async ({ browser, page }) => {
+	// See the note on the previous test: `searchUntil`'s 45s poll outlives the 30s default.
+	test.slow();
+
 	const family = await aFamily(browser, page, 'SePr');
 	try {
 		const term = uniqueName('sunflower');
@@ -91,6 +99,10 @@ test('search never returns a private story', async ({ browser, page }) => {
 });
 
 test('tapping a result opens the story with the match highlighted', async ({ browser, page }) => {
+	// See the note on the first test in this file: `searchUntil`'s 45s poll outlives the 30s
+	// default.
+	test.slow();
+
 	const family = await aFamily(browser, page, 'SeTap');
 	try {
 		const term = uniqueName('lighthouse');

@@ -228,6 +228,98 @@ def test_security_headers_do_not_override_a_handler_set_header() -> None:
     assert response.headers["X-Content-Type-Options"] == "handler-set-value"
 
 
+# --- cache control ---------------------------------------------------------------------
+
+
+def test_api_responses_carry_no_store(client: TestClient) -> None:
+    response = client.get(_HEALTH)
+
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_unauthenticated_api_error_also_carries_no_store(client: TestClient) -> None:
+    """The header is set on `http.response.start`, so an error body is covered too."""
+    response = client.get("/api/auth/me")
+
+    assert response.status_code == 401
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_spa_shell_is_not_marked_no_store(spa_client: TestClient) -> None:
+    response = spa_client.get("/")
+
+    assert "no-store" not in response.headers.get("Cache-Control", "")
+
+
+def test_spa_asset_is_not_marked_no_store(spa_client: TestClient) -> None:
+    response = spa_client.get("/_app/immutable/app.js")
+
+    assert response.status_code == 200
+    assert "no-store" not in response.headers.get("Cache-Control", "")
+
+
+def test_route_supplied_cache_control_is_not_overwritten() -> None:
+    """Proves `setdefault`, which is what keeps `api/admin.py:540` and
+    `test_admin_api.py:213` green."""
+    get_settings.cache_clear()
+
+    async def handler(_request: Request) -> PlainTextResponse:
+        return PlainTextResponse("ok", headers={"Cache-Control": "max-age=60"})
+
+    app = Starlette(routes=[Route("/api/thing", handler)])
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    with TestClient(app, base_url="https://testserver") as local_client:
+        response = local_client.get("/api/thing")
+
+    assert response.headers["Cache-Control"] == "max-age=60"
+
+
+@pytest.mark.parametrize("raw_path", ["//api/health", "/API/health"])
+def test_double_slash_and_uppercase_api_paths_still_get_no_store(raw_path: str) -> None:
+    """The normalisation in `is_api_path` is load-bearing here, not cosmetic. Driven via
+    a raw ASGI scope (as in the pass-through tests below) rather than TestClient: httpx
+    treats a leading `//` as scheme-relative, so it can never construct this request."""
+    get_settings.cache_clear()
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    middleware = SecurityHeadersMiddleware(app)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("not used")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(middleware({"type": "http", "path": raw_path, "headers": []}, receive, send))
+
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    header_values = {
+        name.decode("latin-1").lower(): value.decode("latin-1") for name, value in start["headers"]
+    }
+    assert header_values["cache-control"] == "no-store"
+
+
+def test_non_api_path_gets_no_cache_control() -> None:
+    """`/apiary` must not match the `api/` prefix."""
+    get_settings.cache_clear()
+
+    async def handler(_request: Request) -> PlainTextResponse:
+        return PlainTextResponse("ok")
+
+    app = Starlette(routes=[Route("/apiary", handler)])
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    with TestClient(app, base_url="https://testserver") as local_client:
+        response = local_client.get("/apiary")
+
+    assert "Cache-Control" not in response.headers
+
+
 # --- client_ip -------------------------------------------------------------------------
 
 
@@ -588,7 +680,7 @@ def test_response_body_chunks_pass_through_without_buffering() -> None:
     async def send(message: dict[str, Any]) -> None:
         sent.append(message)
 
-    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+    asyncio.run(middleware({"type": "http", "path": "/", "headers": []}, receive, send))
 
     body_messages = [m for m in sent if m["type"] == "http.response.body"]
     assert [m["body"] for m in body_messages] == chunks
@@ -619,7 +711,7 @@ def test_response_body_many_chunks_including_an_empty_one_pass_through_unmodifie
     async def send(message: dict[str, Any]) -> None:
         sent.append(message)
 
-    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+    asyncio.run(middleware({"type": "http", "path": "/", "headers": []}, receive, send))
 
     assert sent[0]["type"] == "http.response.start"
     body_messages = [m for m in sent if m["type"] == "http.response.body"]
@@ -703,7 +795,7 @@ def test_multiple_response_start_messages_each_get_headers_applied_independently
     async def send(message: dict[str, Any]) -> None:
         sent.append(message)
 
-    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+    asyncio.run(middleware({"type": "http", "path": "/", "headers": []}, receive, send))
 
     start_messages = [m for m in sent if m["type"] == "http.response.start"]
     assert len(start_messages) == 2
@@ -759,7 +851,7 @@ def test_response_start_headers_as_tuple_is_still_handled() -> None:
     async def send(message: dict[str, Any]) -> None:
         sent.append(message)
 
-    asyncio.run(middleware({"type": "http", "headers": []}, receive, send))
+    asyncio.run(middleware({"type": "http", "path": "/", "headers": []}, receive, send))
 
     header_names = {name.decode("latin-1").lower() for name, _ in sent[0]["headers"]}
     assert "content-type" in header_names

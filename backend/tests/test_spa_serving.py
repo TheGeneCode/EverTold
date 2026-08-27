@@ -6,7 +6,8 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from evertold.config import Settings
-from evertold.main import _is_api_path, _spa_response
+from evertold.http_paths import is_api_path
+from evertold.main import _spa_response
 
 
 def test_root_serves_index(spa_client: TestClient) -> None:
@@ -221,12 +222,12 @@ def test_is_api_path_normalizes_case_and_leading_slashes(requested: str) -> None
     """Tested at the function level: httpx treats a leading `//` as scheme-relative, so a
     multi-slash path can only reach the guard from an ASGI server, not from TestClient.
     """
-    assert _is_api_path(requested)
+    assert is_api_path(requested)
 
 
 @pytest.mark.parametrize("requested", ["", "apiary", "journal/api", "apis/x", "index.html"])
 def test_is_api_path_does_not_over_match(requested: str) -> None:
-    assert not _is_api_path(requested)
+    assert not is_api_path(requested)
 
 
 @pytest.mark.parametrize(
