@@ -29,6 +29,10 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Reaction** — An emoji one family member left on one entry. A Journaler is always shown it
   as a sentence ("Jill sent a heart ❤️"), never as a bare emoji. Not a comment — this app has
   none.
+- **Attachment** — a photo or voice recording hanging off one entry. The row is metadata only;
+  bytes live in a content-addressed blob store (named by sha256, deduplicated, never renamed
+  or deleted). A trashed attachment simply stops appearing on its entry — no separate
+  attachment trash.
 - **Retired** — a journal whose writer was removed: no cadence, absent from every Viewer's
   listing and feed, entries/shares/export untouched; `journal.retired_at`.
 

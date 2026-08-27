@@ -1,5 +1,6 @@
 """SQLAlchemy models for Evertold — the single import surface for every table and enum."""
 
+from evertold.models.attachment import Attachment, AttachmentKind
 from evertold.models.base import Base, RevCounter, SyncMixin, UTCDateTime, new_id, utcnow
 from evertold.models.entry import (
     Entry,
@@ -30,6 +31,8 @@ from evertold.models.prompt import (
 from evertold.models.reaction import Reaction
 
 __all__ = [
+    "Attachment",
+    "AttachmentKind",
     "Audience",
     "AudienceMember",
     "Base",

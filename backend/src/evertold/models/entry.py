@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from evertold.models.base import Base, SyncMixin, enum_type, new_id
 
 if TYPE_CHECKING:
+    from evertold.models.attachment import Attachment
     from evertold.models.prompt import Prompt
 
 
@@ -90,6 +91,26 @@ class Entry(SyncMixin, Base):
             "and_(foreign(Entry.answered_prompt_id) == Prompt.id, "
             "Entry.journal_id == Prompt.journal_id)"
         ),
+        viewonly=True,
+        lazy="selectin",
+    )
+    # Live attachments only. The `deleted_at IS NULL` leg in the join is load-bearing and is
+    # the reason attachments need no sync arm of their own: `api/schemas/entries.py::EntryOut`
+    # serialises this collection, so a trashed attachment simply stops appearing in the
+    # entry's array, the client's `bulkPut` of the entry replaces that array wholesale, and
+    # the disappearance IS the tombstone. Sending tombstoned rows instead would mean either a
+    # fifth `pull` arm with its own tombstone list, or leaking a removed photo's filename to
+    # every Viewer of the entry.
+    #
+    # `viewonly` because `attachments/service.py` owns every write and calls
+    # `sync/revision.py::touch(entry)` itself; `selectin` so a 200-entry pull page costs one
+    # extra query rather than 200. A string `primaryjoin` is evaluated lazily against the
+    # class registry, so no runtime import of Attachment is needed — same pattern as
+    # `answered_prompt` above.
+    attachments: Mapped[list["Attachment"]] = relationship(
+        "Attachment",
+        primaryjoin="and_(Attachment.entry_id == Entry.id, Attachment.deleted_at.is_(None))",
+        order_by="(Attachment.position, Attachment.created_at)",
         viewonly=True,
         lazy="selectin",
     )

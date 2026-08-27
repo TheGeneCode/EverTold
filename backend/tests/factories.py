@@ -12,6 +12,8 @@ from evertold.auth.passwords import hash_password
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.models import (
+    Attachment,
+    AttachmentKind,
     Audience,
     AudienceMember,
     DeviceSession,
@@ -208,6 +210,35 @@ def make_life_fact(
     session.add(fact)
     session.commit()
     return fact
+
+
+def make_attachment(
+    session: Session,
+    entry: Entry,
+    *,
+    kind: AttachmentKind = AttachmentKind.photo,
+    sha256: str = "a" * 64,
+    mime: str = "image/jpeg",
+    size_bytes: int = 1024,
+    original_filename: str | None = "photo.jpg",
+    caption: str | None = None,
+    position: int = 0,
+) -> Attachment:
+    """An attachment row. The blob is NOT written — tests that need one call
+    `blobs.put_bytes` themselves, so a metadata-only test never touches the filesystem."""
+    attachment = Attachment(
+        entry_id=entry.id,
+        kind=kind,
+        sha256=sha256,
+        mime=mime,
+        size_bytes=size_bytes,
+        original_filename=original_filename,
+        caption=caption,
+        position=position,
+    )
+    session.add(attachment)
+    session.flush()
+    return attachment
 
 
 def make_reaction(session: Session, entry: Entry, person: Person, *, emoji: str = "❤️") -> Reaction:

@@ -256,6 +256,8 @@ def test_digest_settings_accept_the_supported_range(
         ("max_request_bytes", "EVERTOLD_MAX_REQUEST_BYTES", "1073741825"),
         ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "1023"),
         ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "4294967297"),
+        ("max_attachment_bytes", "EVERTOLD_MAX_ATTACHMENT_BYTES", "1023"),
+        ("max_attachment_bytes", "EVERTOLD_MAX_ATTACHMENT_BYTES", "1073741825"),
     ],
 )
 def test_edge_security_settings_are_bounded(
@@ -276,6 +278,8 @@ def test_edge_security_settings_are_bounded(
         ("max_request_bytes", "EVERTOLD_MAX_REQUEST_BYTES", "1073741824"),
         ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "1024"),
         ("max_upload_bytes", "EVERTOLD_MAX_UPLOAD_BYTES", "4294967296"),
+        ("max_attachment_bytes", "EVERTOLD_MAX_ATTACHMENT_BYTES", "1024"),
+        ("max_attachment_bytes", "EVERTOLD_MAX_ATTACHMENT_BYTES", "1073741824"),
     ],
 )
 def test_edge_security_settings_accept_the_supported_range(

@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     # rename is atomic), inside the NAS bind mount (so scp can reach it without entering the
     # container), and already inside .gitignore's `data/`.
     checkpoint_dir: Path | None = None
+    # Where attachment blobs live. Defaults to an `attachments/` directory inside data_dir,
+    # which puts them on the same volume as the database (so the temp-then-rename that lands
+    # a blob is atomic), inside the NAS bind mount, and — the load-bearing part — inside the
+    # tree `ops/backup/restic-backup.sh` already snapshots. Litestream replicates the
+    # database file ONLY and will never carry these; see docs/ops/BACKUPS.md.
+    attachments_dir: Path | None = None
     session_cookie_name: str = "evertold_session"
     # The only hard-delete path for entries. Off in v1; nothing schedules it.
     purge_enabled: bool = False
@@ -73,6 +79,12 @@ class Settings(BaseSettings):
     # Separate, much higher ceiling for the import archive upload, which is a whole family's
     # export coming back in. Applies only to paths under /api/imports.
     max_upload_bytes: int = Field(default=104_857_600, ge=1_024, le=4_294_967_296)
+    # Per-file ceiling for one attachment upload, in bytes. Its own setting rather than a
+    # reuse of either neighbour: max_request_bytes (1 MiB) cannot hold a phone photo, and
+    # max_upload_bytes means "a whole family's archive coming back in" — letting that become
+    # the per-photo limit would be an accident, not a decision. 32 MiB holds a high-resolution
+    # scan or several minutes of compressed audio.
+    max_attachment_bytes: int = Field(default=33_554_432, ge=1_024, le=1_073_741_824)
     # The cadence scheduler surfaces "Today's question" without the elder asking. Off in
     # the test suite so no real background thread spins during a TestClient lifespan; the
     # tick is exercised by calling run_cadence_tick directly.
@@ -177,6 +189,12 @@ class Settings(BaseSettings):
             return self.checkpoint_dir
         return self.data_dir / "checkpoints"
 
+    @property
+    def attachment_root(self) -> Path:
+        if self.attachments_dir is not None:
+            return self.attachments_dir
+        return self.data_dir / "attachments"
+
     def session_window(self, *, is_steward: bool) -> timedelta:
         """How long a session stays live past its last_seen_at."""
         days = self.steward_session_ttl_days if is_steward else self.session_ttl_days
@@ -201,6 +219,18 @@ class Settings(BaseSettings):
 
         Without this, an empty env var would point checkpoints at the backend's own
         working directory and snapshot the source tree.
+        """
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("attachments_dir", mode="before")
+    @classmethod
+    def _blank_attachments_dir_is_unset(cls, value: Any) -> Any:
+        """Treat `EVERTOLD_ATTACHMENTS_DIR=""` as unset rather than as `Path(".")`.
+
+        Without this, an empty env var would point attachments at the backend's own
+        working directory and write blobs into the source tree.
         """
         if isinstance(value, str) and not value.strip():
             return None

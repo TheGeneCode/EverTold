@@ -142,6 +142,14 @@ def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Sess
 
 
 @pytest.fixture
+def blob_root(db_session: Session) -> Path:
+    """The attachment store root for the current test's isolated data dir."""
+    root = get_settings().attachment_root
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+@pytest.fixture
 def app_db(client: TestClient) -> Iterator[Session]:
     """A session on the same database the `client` fixture configured.
 
