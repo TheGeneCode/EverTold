@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from evertold.config import get_settings
 from evertold.mail import queue, worker
+from evertold.mail.prefs import derive_unsubscribe_token
 from evertold.mail.producers import enqueue_answered, enqueue_digest, enqueue_nudge
 from evertold.mail.transport import TransportError
 from evertold.mail.worker import run_email_tick
@@ -317,12 +318,12 @@ def test_worker_sets_list_unsubscribe_for_a_nudge(mailbox: Path, db_session: Ses
     run_email_tick(db_session)
 
     db_session.refresh(person)
-    assert person.unsubscribe_token is not None
+    assert person.unsubscribe_token_hash is not None
     base = get_settings().public_base_url.rstrip("/")
     written = _written(mailbox)
     assert (
         written["headers"]["List-Unsubscribe"]
-        == f"<{base}/unsubscribe?kind=nudge#{person.unsubscribe_token}>"
+        == f"<{base}/unsubscribe?kind=nudge#{derive_unsubscribe_token(person.id)}>"
     )
 
 

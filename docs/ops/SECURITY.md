@@ -90,6 +90,21 @@ unauthenticated caller and exists so omitting a session can never be used to byp
 All limits are generous — the point is a ceiling on abuse, not a quota a normal device could
 hit through ordinary use.
 
+## The unsubscribe token
+
+Every other token in this app (session, claim, invite) is random and stored as a hash
+(`auth/tokens.py::hash_token`); the login-free unsubscribe link cannot use that shape
+without breaking, since a hashed *random* token could never be re-emitted and the link has
+to keep working in an email opened weeks later. Instead it is **derived**:
+`HMAC-SHA256(<data-volume secret>, person.id)` (`mail/prefs.py::derive_unsubscribe_token`,
+key in `mail/secret.py`), so the same raw token is reproducible forever from the id alone —
+and only `sha256(raw)` (`Person.unsubscribe_token_hash`) is ever stored, closing the one gap
+the stored-hashed invariant used to have. The raw token rides in the URL **fragment**
+(`mail/links.py::unsubscribe_url`), so it never reaches an access log, a proxy log, or a
+`Referer` header. Even a full database leak hands over no usable credential, and even the
+token itself can only ever set one of `Person`'s four notification booleans to `False` — a
+capability strictly weaker than what its owner already has.
+
 ## Logging
 
 `backend/src/evertold/logging_config.py` installs one `dictConfig` for the whole process,

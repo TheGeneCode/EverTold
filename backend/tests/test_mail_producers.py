@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from evertold import db as db_module
 from evertold.auth.links import issue_link
+from evertold.auth.tokens import hash_token
 from evertold.mail.prefs import ensure_unsubscribe_token
 from evertold.mail.producers import (
     enqueue_answered,
@@ -322,10 +323,10 @@ def test_concurrent_ensure_unsubscribe_token_mints_exactly_one(
     mailbox: Path, db_session: Session
 ) -> None:
     """Two builders in the same tick (e.g. a nudge and a digest job for the same person) can
-    both reach `ensure_unsubscribe_token` before either commits. The conditional
-    `UPDATE ... WHERE unsubscribe_token IS NULL` is documented to make only the first commit
-    win and the loser re-read — prove both callers end up agreeing on the same token rather
-    than one silently orphaning the other."""
+    both reach `ensure_unsubscribe_token` before either commits. The token is derived
+    (`HMAC-SHA256(secret, person.id)`), not minted, so both callers compute identical bytes
+    regardless of ordering — prove both callers end up agreeing on the same token, and that
+    the one hash actually persisted is the hash of that token."""
     person = make_person(db_session, name="Mary")
     person.email = "mary@example.com"
     db_session.commit()
@@ -359,4 +360,4 @@ def test_concurrent_ensure_unsubscribe_token_mints_exactly_one(
     db_session.expire_all()
     winner = db_session.get(Person, person_id)
     assert winner is not None
-    assert winner.unsubscribe_token == results[0]
+    assert winner.unsubscribe_token_hash == hash_token(results[0])

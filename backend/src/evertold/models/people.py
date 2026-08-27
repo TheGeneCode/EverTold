@@ -16,7 +16,9 @@ class Person(Base):
     # Named explicitly to match the migration's `create_index` call exactly — the model↔
     # migration drift check (`test_migrations.py::test_migration_matches_metadata`) compares
     # index names, not just column sets (see `models/misc.py::EmailJob` for the same pattern).
-    __table_args__ = (sa.Index("ix_person_unsubscribe_token", "unsubscribe_token", unique=True),)
+    __table_args__ = (
+        sa.Index("ix_person_unsubscribe_token_hash", "unsubscribe_token_hash", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     display_name: Mapped[str] = mapped_column(String, nullable=False)
@@ -44,16 +46,14 @@ class Person(Base):
     notify_asked: Mapped[bool] = mapped_column(
         nullable=False, default=True, server_default=sa.true()
     )
-    # The long-lived, multi-use opt-out token, minted lazily by `mail.prefs` and then stable.
-    # Stored in PLAINTEXT, unlike every other token in this app — see the note below.
-    #
-    # Plaintext is deliberate. A hash cannot be turned back into a token, so hashed storage
-    # forces either one-shot links — broken the moment somebody clicks last week's digest —
-    # or a row per message sent. And unlike a claim, invite or device token, this one mints no
-    # session and grants no read: its entire power is to set one of the three booleans above
-    # to False, which is strictly less than its owner can already do and cannot be reversed
-    # through this route. It still rides in the URL fragment, so it never reaches a log.
-    unsubscribe_token: Mapped[str | None] = mapped_column(String)
+    # The long-lived, multi-use opt-out token, stored **hashed** like every other token in
+    # this app (`auth/tokens.py::hash_token`). The raw token is not random-per-person: it is
+    # HMAC-SHA256(data-volume secret, person.id) — see `mail/secret.py` for why the key
+    # lives off the database. That derivation is what lets `mail/prefs.py` re-emit the
+    # *same* link in an email sent months later while the database only ever holds a hash;
+    # a hashed random token could not be re-emitted at all, and rotating per message would
+    # silently break every link in every older inbox.
+    unsubscribe_token_hash: Mapped[str | None] = mapped_column(String)
     # Which app this person opens first, when they hold more than one role: "admin",
     # "journal", "feed", or NULL for "work it out from what they hold". A plain String, not
     # an enum: this is a routing hint the family can change, not a domain state anything

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from evertold import db as db_module
 from evertold.mail.context import _ASKED_WAITING_STATES, build_context
-from evertold.mail.prefs import all_preferences
+from evertold.mail.prefs import all_preferences, derive_unsubscribe_token
 from evertold.mail.producers import enqueue_asked, enqueue_nudge
 from evertold.models import EmailJob, GrantRole, Journal, Person, Prompt, PromptState, utcnow
 from evertold.notifications import service as notifications_service
@@ -290,5 +290,5 @@ def test_context_carries_an_unsubscribe_url(db_session: Session) -> None:
 
     assert context is not None
     db_session.refresh(mary)
-    assert context["unsubscribe_url"].endswith(f"#{mary.unsubscribe_token}")
+    assert context["unsubscribe_url"].endswith(f"#{derive_unsubscribe_token(mary.id)}")
     assert "kind=asked" in context["unsubscribe_url"]

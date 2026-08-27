@@ -1,5 +1,6 @@
 """The migration is the schema of record: it must build everything and reverse cleanly."""
 
+import hashlib
 import io
 import sqlite3
 from collections.abc import Iterator
@@ -172,6 +173,125 @@ def test_removed_at_and_retired_at_do_not_survive_a_single_migration_round_trip(
         assert journal is not None
         assert person.removed_at is None
         assert journal.retired_at is None
+
+
+def test_migration_backfills_unsubscribe_token_hash(migrated_engine: sa.Engine) -> None:
+    """`9c1e5b7a3d20` adds `person.unsubscribe_token_hash` and backfills it from the old
+    plaintext `unsubscribe_token` column so a link already sitting in somebody's inbox still
+    resolves after the upgrade. Mirrors `test_notify_asked_backfills_existing_rows_on_upgrade`:
+    downgrade to the revision before the column existed, insert a plaintext-token row the way
+    a pre-migration production row would look, upgrade to head, and read the hash back."""
+    cfg = _alembic_config()
+    db.reset_engine()
+    before_hash_column = "a4f21c7b9e03"
+
+    command.downgrade(cfg, before_hash_column)
+    engine = db.get_engine()
+    columns = {c["name"] for c in sa.inspect(engine).get_columns("person")}
+    assert "unsubscribe_token_hash" not in columns
+    assert "unsubscribe_token" in columns
+
+    person_id = new_id()
+    plaintext = "pre-migration-plaintext-token"
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO person (id, display_name, is_steward, unsubscribe_token, "
+                "created_at) VALUES (:id, :name, 0, :token, :created_at)"
+            ),
+            {
+                "id": person_id,
+                "name": "Pre-migration Nan",
+                "token": plaintext,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    columns = {c["name"] for c in sa.inspect(engine).get_columns("person")}
+    assert "unsubscribe_token" not in columns
+    with engine.connect() as conn:
+        value = conn.execute(
+            sa.text("SELECT unsubscribe_token_hash FROM person WHERE id = :id"),
+            {"id": person_id},
+        ).scalar_one()
+    assert value == hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
+
+
+def test_migration_backfill_gives_each_person_their_own_hash_and_skips_null_tokens(
+    migrated_engine: sa.Engine,
+) -> None:
+    """The backfill loop is `UPDATE ... WHERE id = :id` inside a `fetchall()` loop over
+    every non-NULL plaintext token — a single-row test cannot catch a bug that overwrites
+    every row with the *last* iterated row's hash, or one that trips over a NULL-token row
+    interleaved between two real ones. Three rows: two distinct plaintext tokens and one
+    NULL, inserted in an order that would expose an off-by-one or last-write-wins bug."""
+    cfg = _alembic_config()
+    db.reset_engine()
+    before_hash_column = "a4f21c7b9e03"
+
+    command.downgrade(cfg, before_hash_column)
+    engine = db.get_engine()
+
+    ids = {name: new_id() for name in ("alice", "no-token", "bob")}
+    with engine.begin() as conn:
+        for name, token in (("alice", "alice-token"), ("no-token", None), ("bob", "bob-token")):
+            conn.execute(
+                sa.text(
+                    "INSERT INTO person (id, display_name, is_steward, unsubscribe_token, "
+                    "created_at) VALUES (:id, :name, 0, :token, :created_at)"
+                ),
+                {
+                    "id": ids[name],
+                    "name": name,
+                    "token": token,
+                    "created_at": "2026-01-01T00:00:00+00:00",
+                },
+            )
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    with engine.connect() as conn:
+        rows = {
+            name: conn.execute(
+                sa.text("SELECT unsubscribe_token_hash FROM person WHERE id = :id"),
+                {"id": person_id},
+            ).scalar_one()
+            for name, person_id in ids.items()
+        }
+
+    assert rows["alice"] == hashlib.sha256(b"alice-token").hexdigest()
+    assert rows["bob"] == hashlib.sha256(b"bob-token").hexdigest()
+    assert rows["alice"] != rows["bob"]
+    assert rows["no-token"] is None
+
+
+def test_unsubscribe_token_does_not_survive_a_migration_round_trip(
+    migrated_engine: sa.Engine,
+) -> None:
+    """Documents the lossy direction of `9c1e5b7a3d20`'s downgrade, in the same spirit as
+    `test_removed_at_and_retired_at_do_not_survive_a_single_migration_round_trip`: a hash
+    cannot be turned back into a plaintext token, so `downgrade()` can only leave the restored
+    plaintext column NULL, and the following `upgrade()`'s backfill has nothing to hash."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan", unsubscribe_token_hash="a" * 64)
+        session.add(person)
+        session.commit()
+        person_id = person.id
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "a4f21c7b9e03")
+    db.reset_engine()
+    command.upgrade(cfg, "head")
+
+    with db.session_scope() as session:
+        person = session.get(Person, person_id)
+        assert person is not None
+        assert person.unsubscribe_token_hash is None
 
 
 def test_downgrade_then_upgrade_round_trips_with_real_rows(migrated_engine: sa.Engine) -> None:

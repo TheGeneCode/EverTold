@@ -24,6 +24,7 @@ from factories import (
 from sqlalchemy.orm import Session
 
 from evertold.mail.context import build_context
+from evertold.mail.prefs import derive_unsubscribe_token
 from evertold.mail.producers import enqueue_answered, enqueue_nudge
 from evertold.mail.render import UnknownEmailKindError
 from evertold.mail.worker import run_email_tick
@@ -173,8 +174,8 @@ def test_nudge_context_carries_an_unsubscribe_url(db_session: Session) -> None:
 
     assert context is not None
     db_session.refresh(journaler)
-    assert journaler.unsubscribe_token is not None
-    assert context["unsubscribe_url"].endswith(f"#{journaler.unsubscribe_token}")
+    assert journaler.unsubscribe_token_hash is not None
+    assert context["unsubscribe_url"].endswith(f"#{derive_unsubscribe_token(journaler.id)}")
     assert "kind=nudge" in context["unsubscribe_url"]
 
 
@@ -545,7 +546,7 @@ def test_digest_context_carries_an_unsubscribe_url(db_session: Session) -> None:
 
     assert context is not None
     db_session.refresh(ruth)
-    assert context["unsubscribe_url"].endswith(f"#{ruth.unsubscribe_token}")
+    assert context["unsubscribe_url"].endswith(f"#{derive_unsubscribe_token(ruth.id)}")
     assert "kind=digest" in context["unsubscribe_url"]
 
 

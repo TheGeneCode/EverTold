@@ -25,6 +25,15 @@ file copy. restic is the *off-site* layer: it survives losing the NAS entirely, 
 of restoring from whatever the last nightly snapshot caught (worst case, just under 24h of
 loss).
 
+**`<data_dir>/unsubscribe_secret` is not in the SQLite file** — it is a plain file
+alongside it, minted lazily by `mail/secret.py`. restic's whole-volume snapshot carries it;
+Litestream does not, because it only ever replicates the database. A database-only restore
+(Litestream alone, or a checkpoint restore into a fresh volume) therefore mints a new
+secret, and every unsubscribe link already sitting in a family's inboxes stops resolving.
+The app self-heals — `mail/prefs.py::ensure_unsubscribe_token` re-derives and rewrites each
+person's stored hash the next time they're emailed — so this is a note about what a
+DB-only restore costs, not a new backup job to set up.
+
 ## 2. The accepted risk, stated plainly
 
 The desktop PC and the NAS are in the same building. A house fire, flood, or burglary takes

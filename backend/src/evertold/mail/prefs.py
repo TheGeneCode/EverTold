@@ -12,17 +12,19 @@ Two rules:
   remember.
 """
 
+import base64
+import hashlib
+import hmac
 import logging
-import secrets
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.auth.tokens import hash_token
+from evertold.mail.secret import get_unsubscribe_secret
 from evertold.models import Person
 
 logger = logging.getLogger(__name__)
-
-UNSUB_TOKEN_BYTES = 32
 
 #: Email kind -> the `person` column that governs it. The single source of truth for the
 #: mapping; the API, the unsubscribe route and `may_send` all read it rather than repeating it.
@@ -58,46 +60,58 @@ def may_send(person: Person | None, kind: str) -> bool:
     return bool(getattr(person, column))
 
 
-def ensure_unsubscribe_token(session: Session, person: Person) -> str:
-    """This person's opt-out token — minted on first use, returned unchanged after that.
+def derive_unsubscribe_token(person_id: str) -> str:
+    """This person's opt-out token: HMAC-SHA256 of their id under the instance secret.
 
-    Stable on purpose: an unsubscribe link has to still work in an email somebody opens weeks
-    later. Rotating per message would silently break every older link in every older inbox,
-    and the failure would be invisible until somebody complained they could not opt out.
-
-    Minting is a conditional `UPDATE ... WHERE unsubscribe_token IS NULL`, not a read-then-write
-    — the same shape as `auth/links.py::redeem_link` and `mail/queue.py::claim`. Two callers for
-    the same person in the same tick (e.g. a nudge job and a digest job) must not each mint and
-    commit their own token: the second commit would silently orphan the first token forever,
-    breaking every link already built with it. Only the write that actually flips the column
-    from NULL wins; the loser re-reads and returns the winner's token instead of its own.
+    Derived rather than random so it is reproducible forever. That is what makes hashed
+    storage possible at all: a hashed *random* token could never be re-emitted, and an
+    unsubscribe link has to still work in an email somebody opens weeks later. 43 urlsafe
+    characters — the same shape and entropy `secrets.token_urlsafe(32)` produced before, so
+    `mail/links.py` and the frontend unsubscribe page are unaffected.
     """
-    if person.unsubscribe_token is not None:
-        return person.unsubscribe_token
+    mac = hmac.new(get_unsubscribe_secret(), person_id.encode("utf-8"), hashlib.sha256)
+    return base64.urlsafe_b64encode(mac.digest()).rstrip(b"=").decode("ascii")
 
-    candidate = secrets.token_urlsafe(UNSUB_TOKEN_BYTES)
-    result = session.execute(
-        sa.update(Person)
-        .where(Person.id == person.id, Person.unsubscribe_token.is_(None))
-        .values(unsubscribe_token=candidate)
+
+def ensure_unsubscribe_token(session: Session, person: Person) -> str:
+    """This person's opt-out token, with its hash recorded so the route can resolve it.
+
+    The token is derived, not minted, so this is idempotent and — unlike the random-token
+    version it replaces — needs no conditional `UPDATE ... WHERE ... IS NULL` race guard:
+    two builders in the same tick (a nudge job and a digest job, say) compute identical
+    bytes, so whichever write lands last lands the same value. The common path writes
+    nothing at all.
+
+    The write is also the self-heal. If the stored hash disagrees with the derived token —
+    a row backfilled from the old plaintext column by migration 9c1e5b7a3d20, or a data
+    volume restored without its `unsubscribe_secret` file — it is rewritten here, and this
+    email's link works. The cost is that the person's *older* links stop working, which is
+    the one-time price of the migration and is why `mail/secret.py` asks for the secret to
+    be kept in the backup set.
+    """
+    raw = derive_unsubscribe_token(person.id)
+    expected = hash_token(raw)
+    if person.unsubscribe_token_hash == expected:
+        return raw
+
+    session.execute(
+        sa.update(Person).where(Person.id == person.id).values(unsubscribe_token_hash=expected)
     )
     session.commit()
-    if result.rowcount == 1:
-        person.unsubscribe_token = candidate
-        logger.info("Minted an unsubscribe token for person %s", person.id)
-        return candidate
-
-    session.refresh(person)
-    assert person.unsubscribe_token is not None
-    return person.unsubscribe_token
+    person.unsubscribe_token_hash = expected
+    # The person id, never the token or its hash.
+    logger.info("Recorded the unsubscribe token hash for person %s", person.id)
+    return raw
 
 
 def person_by_unsubscribe_token(session: Session, raw_token: str) -> Person:
     """Resolve a token to a person, or raise `UnknownUnsubscribeTokenError`.
 
-    Rejects an empty or whitespace-only token before touching the database. `unsubscribe_token`
-    is NULL for most people and SQL never matches NULL by equality, so this is belt-and-braces
-    rather than the only guard — but a blank token is a caller bug and deserves to fail loudly.
+    Rejects an empty or whitespace-only token before touching the database. Comparison is on
+    `hash_token(raw)` against `unsubscribe_token_hash`, so nothing here ever holds a usable
+    credential; `unsubscribe_token_hash` is NULL for anyone who has never been emailed and
+    SQL never matches NULL by equality, so a blank token could not match anyway — but it is a
+    caller bug and deserves to fail loudly rather than hash the empty string and miss.
 
     One error for every failure, matching `auth/links.py::LinkUnusableError`: two messages
     would be two oracles for probing which tokens exist.
@@ -107,7 +121,7 @@ def person_by_unsubscribe_token(session: Session, raw_token: str) -> Person:
         raise UnknownUnsubscribeTokenError("That link can't be used.")
 
     person = session.execute(
-        sa.select(Person).where(Person.unsubscribe_token == raw_token)
+        sa.select(Person).where(Person.unsubscribe_token_hash == hash_token(raw_token))
     ).scalar_one_or_none()
     if person is None:
         logger.info("Rejected an unknown unsubscribe token")

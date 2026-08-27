@@ -1,21 +1,26 @@
 """`mail/prefs.py`: send-time toggles and the login-free unsubscribe token."""
 
-import secrets
+import logging
 import threading
 
 import pytest
+import sqlalchemy as sa
 from factories import make_person
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from evertold import db
+from evertold.auth.tokens import hash_token
 from evertold.mail.prefs import (
     UnknownUnsubscribeTokenError,
     all_preferences,
+    derive_unsubscribe_token,
     ensure_unsubscribe_token,
     may_send,
     person_by_unsubscribe_token,
     set_preference,
 )
+from evertold.mail.secret import unsubscribe_secret_path
 from evertold.models import Person
 
 
@@ -56,34 +61,207 @@ def test_may_send_is_false_for_none() -> None:
     assert may_send(None, "nudge") is False
 
 
-def test_token_is_minted_once_and_is_stable(db_session: Session) -> None:
+def test_ensure_unsubscribe_token_is_stable_across_calls(db_session: Session) -> None:
     person = make_person(db_session)
 
     first = ensure_unsubscribe_token(db_session, person)
     second = ensure_unsubscribe_token(db_session, person)
 
     assert first == second
+    assert first == derive_unsubscribe_token(person.id)
+
+
+def test_ensure_unsubscribe_token_stores_only_a_hash(db_session: Session) -> None:
+    person = make_person(db_session)
+
+    raw = ensure_unsubscribe_token(db_session, person)
+
     db_session.refresh(person)
-    assert person.unsubscribe_token == first
+    assert person.unsubscribe_token_hash == hash_token(raw)
+    row = db_session.execute(
+        sa.text("SELECT * FROM person WHERE id = :id"), {"id": person.id}
+    ).one()
+    assert raw not in str(row)
 
 
-def test_token_is_high_entropy(db_session: Session) -> None:
-    tokens = {
-        ensure_unsubscribe_token(db_session, make_person(db_session, name=f"P{i}"))
-        for i in range(50)
-    }
+def test_unsubscribe_tokens_differ_per_person(db_session: Session) -> None:
+    people = [make_person(db_session, name=f"P{i}") for i in range(5)]
 
-    assert len(tokens) == 50
-    assert all(len(token) >= 40 for token in tokens)
+    tokens = {ensure_unsubscribe_token(db_session, person) for person in people}
+    hashes = {hash_token(token) for token in tokens}
+
+    assert len(tokens) == 5
+    assert len(hashes) == 5
 
 
-def test_token_resolves_back_to_the_person(db_session: Session) -> None:
+def test_ensure_unsubscribe_token_writes_nothing_when_already_recorded(
+    db_session: Session,
+) -> None:
+    person = make_person(db_session)
+    ensure_unsubscribe_token(db_session, person)
+
+    updates: list[sa.orm.ORMExecuteState] = []
+
+    @sa.event.listens_for(db_session, "do_orm_execute")
+    def _record(orm_execute_state: sa.orm.ORMExecuteState) -> None:
+        if orm_execute_state.is_update:
+            updates.append(orm_execute_state)
+
+    try:
+        second = ensure_unsubscribe_token(db_session, person)
+    finally:
+        sa.event.remove(db_session, "do_orm_execute", _record)
+
+    assert second == derive_unsubscribe_token(person.id)
+    assert updates == []
+
+
+def test_ensure_unsubscribe_token_writes_when_the_stored_hash_is_stale(
+    db_session: Session,
+) -> None:
+    """Companion to `test_ensure_unsubscribe_token_writes_nothing_when_already_recorded`:
+    that test's `do_orm_execute`/`is_update` hook proves *absence* of a write, which only
+    means something if the same hook would catch a write that *does* happen. Forces the
+    self-heal branch (a stored hash that disagrees with the derived token, as a backfilled
+    or secret-rotated row would look) and asserts the hook actually recorded the UPDATE."""
+    person = make_person(db_session)
+    person.unsubscribe_token_hash = "stale-hash-from-a-different-secret"
+    db_session.commit()
+
+    updates: list[sa.orm.ORMExecuteState] = []
+
+    @sa.event.listens_for(db_session, "do_orm_execute")
+    def _record(orm_execute_state: sa.orm.ORMExecuteState) -> None:
+        if orm_execute_state.is_update:
+            updates.append(orm_execute_state)
+
+    try:
+        token = ensure_unsubscribe_token(db_session, person)
+    finally:
+        sa.event.remove(db_session, "do_orm_execute", _record)
+
+    assert token == derive_unsubscribe_token(person.id)
+    assert len(updates) == 1
+    db_session.refresh(person)
+    assert person.unsubscribe_token_hash == hash_token(token)
+
+
+def test_ensure_unsubscribe_token_never_logs_the_raw_token_or_secret(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`prefs.py`'s module docstring promises the raw token, the derived value, and the
+    secret are never logged here. Exercises both the write path (first call) and the
+    no-write path (second call) under one `caplog` capture."""
+    person = make_person(db_session)
+
+    with caplog.at_level(logging.DEBUG):
+        first = ensure_unsubscribe_token(db_session, person)
+        second = ensure_unsubscribe_token(db_session, person)
+
+    assert first == second
+    for record in caplog.records:
+        message = record.getMessage()
+        assert first not in message
+        assert hash_token(first) not in message
+
+
+def test_person_by_unsubscribe_token_never_logs_the_raw_token(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    person = make_person(db_session)
+    token = ensure_unsubscribe_token(db_session, person)
+    near_miss = token[:-1] + ("A" if token[-1] != "A" else "B")
+
+    with caplog.at_level(logging.DEBUG):
+        person_by_unsubscribe_token(db_session, token)
+        with pytest.raises(UnknownUnsubscribeTokenError):
+            person_by_unsubscribe_token(db_session, near_miss)
+
+    for record in caplog.records:
+        assert token not in record.getMessage()
+
+
+def test_concurrent_ensure_calls_agree_on_one_token(db_session: Session) -> None:
+    person = make_person(db_session)
+    person_id = person.id
+
+    barrier = threading.Barrier(2)
+    results: list[str] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            barrier.wait(timeout=5)
+            with db.session_scope() as session:
+                person_obj = session.get(Person, person_id)
+                assert person_obj is not None
+                results.append(ensure_unsubscribe_token(session, person_obj))
+        except BaseException as exc:  # noqa: BLE001 - captured to fail the test loudly
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+
+    assert not errors, errors
+    assert len(results) == 2
+    assert results[0] == results[1]
+    with db.session_scope() as session:
+        stored = session.get(Person, person_id)
+        assert stored is not None
+        assert stored.unsubscribe_token_hash == hash_token(results[0])
+
+
+def test_person_by_unsubscribe_token_resolves_the_derived_token(db_session: Session) -> None:
     person = make_person(db_session)
     token = ensure_unsubscribe_token(db_session, person)
 
     resolved = person_by_unsubscribe_token(db_session, token)
 
     assert resolved.id == person.id
+
+
+def test_person_by_unsubscribe_token_rejects_the_stored_hash_itself(db_session: Session) -> None:
+    person = make_person(db_session)
+    ensure_unsubscribe_token(db_session, person)
+    db_session.refresh(person)
+
+    with pytest.raises(UnknownUnsubscribeTokenError):
+        person_by_unsubscribe_token(db_session, person.unsubscribe_token_hash)
+
+
+def test_token_changes_when_the_secret_changes(db_session: Session) -> None:
+    person = make_person(db_session)
+    first = ensure_unsubscribe_token(db_session, person)
+
+    unsubscribe_secret_path().unlink()
+
+    second = ensure_unsubscribe_token(db_session, person)
+
+    assert second != first
+    assert person_by_unsubscribe_token(db_session, second).id == person.id
+    with pytest.raises(UnknownUnsubscribeTokenError):
+        person_by_unsubscribe_token(db_session, first)
+
+
+def test_unsubscribe_route_still_flips_a_toggle(client: TestClient, db_session: Session) -> None:
+    person = make_person(db_session)
+    person.email = "sam@example.com"
+    db_session.commit()
+    token = ensure_unsubscribe_token(db_session, person)
+
+    response = client.post("/api/unsubscribe", json={"token": token, "kind": "all"})
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    db_session.refresh(person)
+    assert person.notify_nudges is False
+    assert person.notify_digest is False
+    assert person.notify_answers is False
+    assert person.notify_asked is False
 
 
 def test_unknown_token_raises_the_single_error(db_session: Session) -> None:
@@ -153,51 +331,3 @@ def test_person_by_unsubscribe_token_rejects_a_near_miss_token(db_session: Sessi
         person_by_unsubscribe_token(db_session, flipped_case)
     with pytest.raises(UnknownUnsubscribeTokenError):
         person_by_unsubscribe_token(db_session, token[:-1])
-
-
-def test_ensure_unsubscribe_token_concurrent_mint_is_not_racy(
-    db_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`ensure_unsubscribe_token` mints via a conditional `UPDATE ... WHERE
-    unsubscribe_token IS NULL`, the same shape as `auth/links.py::redeem_link` and
-    `mail/queue.py::claim` — not a read-then-write. Two concurrent callers for the same
-    person (e.g. a digest job and a nudge job in the same tick) must both end up with the
-    one token that is actually persisted; only one `UPDATE` may flip the column, and the
-    loser re-reads rather than committing a second, orphaned token."""
-    person = make_person(db_session)
-    person_id = person.id
-
-    barrier = threading.Barrier(2)
-    original_token_urlsafe = secrets.token_urlsafe
-
-    def synced_token_urlsafe(nbytes: int) -> str:
-        barrier.wait(timeout=5)
-        return original_token_urlsafe(nbytes)
-
-    monkeypatch.setattr(secrets, "token_urlsafe", synced_token_urlsafe)
-
-    results: list[str] = []
-    errors: list[BaseException] = []
-
-    def worker() -> None:
-        try:
-            with db.session_scope() as session:
-                person_obj = session.get(Person, person_id)
-                assert person_obj is not None
-                token = ensure_unsubscribe_token(session, person_obj)
-                results.append(token)
-        except BaseException as exc:  # noqa: BLE001 - captured to fail the test loudly
-            errors.append(exc)
-
-    t1 = threading.Thread(target=worker)
-    t2 = threading.Thread(target=worker)
-    t1.start()
-    t2.start()
-    t1.join(timeout=10)
-    t2.join(timeout=10)
-
-    assert not errors, errors
-    assert len(results) == 2
-    # This is the property that should hold and currently does not: every concurrent
-    # caller for the same person must be handed the one token that ends up persisted.
-    assert results[0] == results[1]

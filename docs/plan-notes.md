@@ -74,3 +74,19 @@
   generation to work end-to-end (e.g. ops tooling that pre-renders migration scripts), this
   will need fixing first — it's currently only exercised for slices of the chain that predate
   the first batch migration.
+- **`evertold.datadir_file.DataDirFile` is now the one way to persist a small string as its
+  own file on the data volume, minted lazily on first read.** `instance.py` (the install id)
+  and `mail/secret.py` (the unsubscribe HMAC key) both delegate to it — a future plan needing
+  another data-volume-backed value (another instance-scoped secret, a feature flag file, etc.)
+  should instantiate `DataDirFile(filename, max_len=..., label=...)` rather than re-implementing
+  the double-checked lock / write-then-replace / corrupted-file-recovery dance a third time.
+  Each caller needs its own `DataDirFile` instance (own lock, own filename) — do not share one
+  instance across two different values.
+- **A token that must be stored hashed but also re-emitted unchanged in a later message
+  (an unsubscribe-style link) cannot be random — it must be *derived*.** `mail/prefs.py::
+  derive_unsubscribe_token` is `HMAC-SHA256(<data-volume secret>, <stable id>)`: reproducible
+  forever from the id alone, so hashing the output for storage loses nothing. A future plan
+  adding a similar "resend the same link weeks later, but never store it in the clear" token
+  should reuse this shape (a `DataDirFile`-backed HMAC key + a pure derivation function) rather
+  than reintroducing a plaintext or one-shot-random column. (backend-hardening-log-hygiene-
+  batch-phase-02.md)

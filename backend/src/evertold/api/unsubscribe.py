@@ -2,9 +2,9 @@
 
 The only unauthenticated write in the app. Three things hold it safe:
 
-* the token is 32 random bytes, stored in plaintext (see `models/people.py::Person` for why
-  that departure from every other token in this app is deliberate), and resolved by exact
-  match — guessing is not a strategy;
+* the token is HMAC-derived and stored only as a hash (see `models/people.py::Person` and
+  `mail/prefs.py::derive_unsubscribe_token`), resolved by hashing what's presented and
+  comparing — guessing is not a strategy;
 * every failure is the same failure, so the route is no oracle for which tokens exist;
 * it can only ever flip a toggle to *off*. There is no state it can reach that a person could
   not reach themselves, and nothing it can read.
