@@ -484,7 +484,7 @@ def test_concurrent_viewer_asks_can_collide_on_position(
     interleave does not, because pysqlite only opens its implicit transaction on the first
     DML statement, not on a bare SELECT.
     """
-    from evertold.prompts import service as service_module
+    from evertold.prompts import composition as composition_module
     from evertold.prompts.service import compose_viewer_prompt
 
     mary = make_person(db_session, name="Mary")
@@ -495,7 +495,9 @@ def test_concurrent_viewer_asks_can_collide_on_position(
     make_grant(db_session, journal, eve, role=GrantRole.viewer)
 
     barrier = threading.Barrier(2)
-    real_next_position = service_module._next_custom_position
+    patched_calls = 0
+    calls_lock = threading.Lock()
+    real_next_position = composition_module._next_custom_position
 
     def synced_next_position(session: Session, journal_id: str) -> int:
         # Force both threads to finish "how full is the pile" before either is allowed to
@@ -507,11 +509,14 @@ def test_concurrent_viewer_asks_can_collide_on_position(
         # which is exactly how this test flaked. Waiting *after* the read makes the
         # interleaving a property of the barrier rather than of the scheduler: neither
         # thread can return a position until both have already read one.
+        nonlocal patched_calls
         position = real_next_position(session, journal_id)
+        with calls_lock:
+            patched_calls += 1
         barrier.wait(timeout=5)
         return position
 
-    monkeypatch.setattr(service_module, "_next_custom_position", synced_next_position)
+    monkeypatch.setattr(composition_module, "_next_custom_position", synced_next_position)
 
     outcomes: dict[str, object] = {}
 
@@ -528,6 +533,10 @@ def test_concurrent_viewer_asks_can_collide_on_position(
     thread_b.start()
     thread_a.join(timeout=10)
     thread_b.join(timeout=10)
+    assert patched_calls == 2, (
+        f"the barrier stand-in ran {patched_calls}x, expected 2 — "
+        "`_next_custom_position` moved and the monkeypatch target is stale"
+    )
     monkeypatch.undo()
 
     for label, outcome in outcomes.items():

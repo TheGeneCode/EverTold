@@ -1,5 +1,5 @@
 import { db, type MirrorEntry } from '$lib/sync/db';
-import { patchEntry, trashEntry } from '$lib/sync/entries';
+import { patchEntry, restoreEntry, trashEntry } from '$lib/sync/entries';
 import { getMirrorEntry, listConflicts, markConflictResolved } from '$lib/sync/mirror';
 import { readAuth } from '$lib/sync/session';
 import { strings } from '$lib/strings';
@@ -17,6 +17,12 @@ export interface ConflictPair {
  * A copy whose original is missing from the mirror is skipped rather than shown alone: a
  * one-sided "two versions" screen would be nonsense, and the next pull brings the original
  * back. It is never dropped from the mirror — nothing here deletes anything.
+ *
+ * A *trashed* original is not "missing" — the row is still in the mirror, just soft-deleted
+ * (this happens when an import's archive re-offers an entry the Journaler has since trashed)
+ * — so it still gets a pair. `keepOne` is what restores the surviving version out of the trash;
+ * skipping the pair here would leave that copy permanently unresolvable, with no screen that
+ * would ever show it.
  */
 export async function pendingConflicts(): Promise<ConflictPair[]> {
 	const auth = await readAuth(db);
@@ -26,7 +32,7 @@ export async function pendingConflicts(): Promise<ConflictPair[]> {
 	for (const other of await listConflicts(db, auth.journal_id)) {
 		if (other.conflict_of_entry_id === null) continue;
 		const kept = await getMirrorEntry(db, other.conflict_of_entry_id);
-		if (kept !== undefined && kept.deleted_at === null) pairs.push({ kept, other });
+		if (kept !== undefined) pairs.push({ kept, other });
 	}
 	return pairs;
 }
@@ -78,6 +84,13 @@ export async function keepOne(pair: ConflictPair, keeping: string): Promise<void
 	// re-offers the choice.
 	if (keeping !== pair.kept.id && keeping !== pair.other.id) {
 		throw new Error(`keepOne: ${keeping} is neither version of this conflict`);
+	}
+	// `kept` is always the row that survives this decision, in both branches below. It is
+	// usually already live, but an import's conflict pairs it against a Journaler-trashed
+	// original (see `pendingConflicts`) — a choice made here must land the memory back in
+	// the journal either way, not leave it sitting in the trash under a "resolved" conflict.
+	if (pair.kept.deleted_at !== null) {
+		await restoreEntry(pair.kept.id);
 	}
 	if (keeping === pair.kept.id) {
 		await trashEntry(pair.other.id);

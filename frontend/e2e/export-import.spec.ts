@@ -84,6 +84,24 @@ test('steward exports, deletes the entries, imports — the writer gets them bac
 		await expect(family.steward.getByTestId('import-result')).toBeVisible();
 		await expect(family.steward.getByTestId('import-result-conflict-link')).toHaveCount(2);
 
+		// Each import-created conflict copy is private/draft on purpose (create_conflict_copy)
+		// and stays out of /journal until the writer decides - the same amber-banner flow
+		// offline.spec.ts already exercises, just reached from import instead of a same-device
+		// race. "Keep both" is the choice that discards nothing, the property this spec is
+		// about. The banner only ever shows one pending pair at a time, so this resolves them
+		// one at a time; reloadUntil (not a bare goto) waits out the pull that lands each
+		// conflict copy in the mirror before its banner can appear.
+		for (let i = 0; i < 2; i++) {
+			const resolveLink = await reloadUntil(family.journaler.page, '/journal', (p) =>
+				p.getByTestId('conflict-notice-action')
+			);
+			await resolveLink.click();
+			await family.journaler.page.getByTestId('conflict-keep-both').click();
+			await expect(family.journaler.page.getByTestId('conflict-done')).toHaveText(
+				strings.conflicts.doneKeptBoth
+			);
+		}
+
 		// Nothing was lost: the writer's own journal now holds both memories again, kept
 		// safely beside whatever was trashed rather than overwriting it.
 		// Each title gets its own `reloadUntil`, not one reload plus a bare assertion: the two

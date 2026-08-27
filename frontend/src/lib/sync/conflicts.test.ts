@@ -64,10 +64,54 @@ describe('conflict resolution', () => {
 		expect(await pendingConflicts()).toEqual([]);
 	});
 
-	it('skips a copy whose original is trashed', async () => {
+	it('still pairs a copy whose original is trashed - a trashed row is not a missing one', async () => {
+		// This is what import produces when the archive re-offers an entry the writer has since
+		// trashed (create_conflict_copy on the backend). A trashed original used to be treated
+		// the same as a missing one and silently dropped here, which stranded the copy: no
+		// screen ever offers a decision on a pair `pendingConflicts` refuses to return.
 		await seedPair({ kept: { deleted_at: '2026-01-02T00:00:00Z' } });
 
-		expect(await pendingConflicts()).toEqual([]);
+		const pairs = await pendingConflicts();
+
+		expect(pairs).toHaveLength(1);
+		expect(pairs[0].kept.id).toBe('kept-1');
+		expect(pairs[0].other.id).toBe('copy-1');
+	});
+
+	it('keepOne restores a trashed original back into My Journal', async () => {
+		await seedPair({ kept: { deleted_at: '2026-01-02T00:00:00Z' } });
+		const [pair] = await pendingConflicts();
+
+		await keepOne(pair, pair.kept.id);
+
+		expect((await db.entries.get('kept-1'))?.deleted_at).toBeNull();
+		expect((await listEntries('journal-1')).map((entry) => entry.id)).toEqual(['kept-1']);
+	});
+
+	it('keepBoth leaves a trashed original in the trash and adds the copy as a live story', async () => {
+		await seedPair({ kept: { deleted_at: '2026-01-02T00:00:00Z' } });
+		const [pair] = await pendingConflicts();
+
+		await keepBoth(pair);
+
+		expect((await db.entries.get('kept-1'))?.deleted_at).not.toBeNull();
+		expect((await listEntries('journal-1')).map((entry) => entry.id)).toEqual(['copy-1']);
+	});
+
+	it('keepOne(other) promotes the copy text onto a trashed original and restores it', async () => {
+		// The likelier real shape than "keep the trashed original as-is": the writer picks the
+		// re-imported version's text, and that choice must still pull the surviving row (kept)
+		// out of the trash rather than promoting text onto a row that stays hidden.
+		await seedPair({ kept: { deleted_at: '2026-01-02T00:00:00Z' } });
+		const [pair] = await pendingConflicts();
+
+		await keepOne(pair, pair.other.id);
+
+		const kept = await db.entries.get('kept-1');
+		expect(kept?.body).toBe('B');
+		expect(kept?.deleted_at).toBeNull();
+		expect((await db.entries.get('copy-1'))?.deleted_at).not.toBeNull();
+		expect((await listEntries('journal-1')).map((entry) => entry.id)).toEqual(['kept-1']);
 	});
 
 	it('returns nothing when no journal is cached', async () => {
@@ -264,6 +308,26 @@ describe('conflict resolution', () => {
 			expect(row?.deleted_at).not.toBeNull();
 			expect(await db.entries.count()).toBe(1);
 		});
+
+		it('a trashed self-referential conflict never surfaces as a pair to begin with', async () => {
+			// Not reachable through keepOne's restore branch: for a self-referential row, kept
+			// and other are literally the same row, so "the original is trashed" and "the copy
+			// is trashed" are the same fact. listConflicts already requires the copy (`other`) to
+			// be live (is_deleted === 0), so a trashed self-conflict is filtered out upstream of
+			// pendingConflicts entirely - there is no pair here for keepOne's restore-then-trash
+			// sequence to run on, and none should be manufactured.
+			await putEntry(
+				db,
+				makeEntry({
+					id: 'loop-1',
+					title: 'Loop',
+					conflict_of_entry_id: 'loop-1',
+					deleted_at: '2026-01-02T00:00:00Z'
+				})
+			);
+
+			expect(await pendingConflicts()).toEqual([]);
+		});
 	});
 
 	describe('bad caller input and TOCTOU races', () => {
@@ -308,6 +372,24 @@ describe('conflict resolution', () => {
 
 			await expect(keepBoth(pair)).rejects.toThrow();
 			expect(await db.entries.count()).toBe(1);
+		});
+
+		it('keepOne(kept) throws without trashing the copy if the trashed original is tombstoned away before restore', async () => {
+			// A second TOCTOU distinct from the stale-deleted_at one above: this one hits the new
+			// restoreEntry call itself. Simulate a pull's bulkDelete removing the trashed original
+			// from the mirror entirely between listing and the writer's tap - restoreEntry's own
+			// getMirrorEntry lookup (not the stale `pair.kept` snapshot) sees it is gone and throws
+			// before any write or enqueue happens, so the copy is left untouched rather than
+			// getting trashed while the original it was meant to restore never came back.
+			await seedPair({ kept: { deleted_at: '2026-01-02T00:00:00Z' } });
+			const [pair] = await pendingConflicts();
+			await db.entries.delete('kept-1');
+
+			await expect(keepOne(pair, pair.kept.id)).rejects.toThrow();
+
+			expect(await db.entries.get('kept-1')).toBeUndefined();
+			expect((await db.entries.get('copy-1'))?.deleted_at).toBeNull();
+			expect(await db.outbox.toArray()).toHaveLength(0);
 		});
 	});
 
