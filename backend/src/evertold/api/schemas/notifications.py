@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     # Type-only: schemas describe the wire, and importing a domain service at runtime would
     # invert that layering (every router imports schemas, not the other way round).
     from evertold.notifications.service import NotificationView
+    from evertold.paging import Page
 
 
 class NotificationPrefsOut(BaseModel):
@@ -72,4 +73,20 @@ class NotificationOut(BaseModel):
             prompt_id=view.prompt_id or payload.get("prompt_id"),
             prompt_text=view.prompt_text,
             asker_display_name=view.asker_display_name,
+        )
+
+
+class NotificationPageOut(BaseModel):
+    """One page of the bell's notifications, plus whether more follow."""
+
+    items: list[NotificationOut]
+    has_more: bool
+    next_offset: int | None
+
+    @classmethod
+    def from_page(cls, page: "Page[NotificationView]") -> "NotificationPageOut":
+        return cls(
+            items=[NotificationOut.from_view(view) for view in page.items],
+            has_more=page.has_more,
+            next_offset=page.next_offset,
         )

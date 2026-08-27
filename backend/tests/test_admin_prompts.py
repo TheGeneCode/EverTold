@@ -56,7 +56,7 @@ def test_list_prompts_shows_every_state(client: TestClient, app_db: Session) -> 
     response = client.get(f"/api/admin/journals/{journal.id}/prompts")
 
     assert response.status_code == 200
-    body = response.json()
+    body = response.json()["items"]
     assert {row["template_text"] for row in body} == {"Waiting", "Live", "Done", "Passed"}
     # The Journaler's own `list_pile` deliberately hides all but the first; the Steward's
     # control panel would be useless without the rest.
@@ -69,7 +69,7 @@ def test_list_prompts_puts_custom_questions_first(client: TestClient, app_db: Se
     make_prompt(app_db, journal, source=PromptSource.reservoir, template_text="From the library")
     make_prompt(app_db, journal, source=PromptSource.custom, template_text="Ours")
 
-    body = client.get(f"/api/admin/journals/{journal.id}/prompts").json()
+    body = client.get(f"/api/admin/journals/{journal.id}/prompts").json()["items"]
 
     assert [row["source"] for row in body] == ["custom", "reservoir"]
 
@@ -81,7 +81,7 @@ def test_list_prompts_hides_retired_questions(client: TestClient, app_db: Sessio
     retired = make_prompt(app_db, journal, template_text="Retired")
     client.post(f"/api/admin/prompts/{retired.id}/retire")
 
-    body = client.get(f"/api/admin/journals/{journal.id}/prompts").json()
+    body = client.get(f"/api/admin/journals/{journal.id}/prompts").json()["items"]
 
     assert [row["id"] for row in body] == [kept.id]
 
@@ -309,7 +309,7 @@ def test_api_admin_fanout_parent_stays_out_of_the_control_panel(
         json={"template_text": SIBLING_TEMPLATE},
     ).json()
 
-    listed = client.get(f"/api/admin/journals/{journal.id}/prompts").json()
+    listed = client.get(f"/api/admin/journals/{journal.id}/prompts").json()["items"]
     listed_ids = {row["id"] for row in listed}
     assert body["parent"]["id"] not in listed_ids
     assert {one["id"] for one in body["prompts"]} <= listed_ids

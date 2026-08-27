@@ -326,7 +326,7 @@ def test_template_state_hidden_from_admin_list(db_session: Session) -> None:
     parent = _template_parent(db_session, journal)
     visible = make_prompt(db_session, journal, source=PromptSource.custom)
 
-    listed = {p.id for p in service.list_all_prompts(db_session, journal.id)}
+    listed = {p.id for p in service.list_all_prompts(db_session, journal.id).items}
 
     assert visible.id in listed
     assert parent.id not in listed

@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     # Type-only: schemas describe the wire, and importing a domain service at runtime would
     # invert that layering (every router imports schemas, not the other way round).
     from evertold.models import Prompt
+    from evertold.paging import Page
     from evertold.prompts.service import Ask, FanoutPreview
 
 
@@ -136,6 +137,38 @@ class AskOut(BaseModel):
             answer_entry_id=ask.answer_entry_id,
             answer_entry_title=ask.answer_entry_title,
             created_at=ask.prompt.created_at,
+        )
+
+
+class PromptPageOut(BaseModel):
+    """One page of a journal's prompts, plus whether more follow."""
+
+    items: list[PromptOut]
+    has_more: bool
+    next_offset: int | None
+
+    @classmethod
+    def from_page(cls, page: "Page[Prompt]") -> "PromptPageOut":
+        return cls(
+            items=[PromptOut.model_validate(prompt) for prompt in page.items],
+            has_more=page.has_more,
+            next_offset=page.next_offset,
+        )
+
+
+class AskPageOut(BaseModel):
+    """One page of the questions a person has asked."""
+
+    items: list[AskOut]
+    has_more: bool
+    next_offset: int | None
+
+    @classmethod
+    def from_page(cls, page: "Page[Ask]") -> "AskPageOut":
+        return cls(
+            items=[AskOut.from_ask(ask) for ask in page.items],
+            has_more=page.has_more,
+            next_offset=page.next_offset,
         )
 
 

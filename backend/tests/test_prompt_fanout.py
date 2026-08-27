@@ -86,7 +86,7 @@ def test_preview_writes_nothing(db_session: Session) -> None:
         preview_fanout(db_session, journal.id, template_text=SIBLING_TEMPLATE)
 
     assert _prompt_count(db_session) == before
-    assert list_all_prompts(db_session, journal.id) == []
+    assert list_all_prompts(db_session, journal.id).items == []
 
 
 def test_preview_non_fanout_returns_rendered_text(db_session: Session) -> None:
@@ -221,7 +221,7 @@ def test_compose_fanout_parent_is_template_state(db_session: Session) -> None:
 
     assert parent.state is PromptState.template
     assert parent.id not in {prompt.id for prompt in list_pile(db_session, journal.id)}
-    assert parent.id not in {prompt.id for prompt in list_all_prompts(db_session, journal.id)}
+    assert parent.id not in {prompt.id for prompt in list_all_prompts(db_session, journal.id).items}
     # The children it produced are visible in their own right — only the scaffolding hides.
     assert {child.id for child in children} <= {
         prompt.id for prompt in list_pile(db_session, journal.id)
@@ -335,7 +335,7 @@ def test_compose_fanout_is_atomic(db_session: Session, monkeypatch: pytest.Monke
     monkeypatch.undo()
     db_session.expire_all()
     assert _prompt_count(db_session) == before
-    assert list_all_prompts(db_session, journal.id) == []
+    assert list_all_prompts(db_session, journal.id).items == []
 
 
 def test_compose_fanout_empty_collection_refused(db_session: Session) -> None:
@@ -420,7 +420,7 @@ def test_compose_fanout_requires_journaler(db_session: Session) -> None:
             author_person_id=viewer.id,
         )
 
-    assert list_all_prompts(db_session, journal.id) == []
+    assert list_all_prompts(db_session, journal.id).items == []
 
 
 def test_compose_fanout_rows_get_distinct_revs(db_session: Session) -> None:
@@ -704,7 +704,7 @@ def test_compose_fanout_rollback_leaves_session_usable_for_next_call(
     assert parent.state is PromptState.template
     assert len(children) == 1
     assert children[0].rendered_text == "A memory of Ada?"
-    live = list_all_prompts(db_session, journal.id)
+    live = list_all_prompts(db_session, journal.id).items
     assert [prompt.id for prompt in live] == [children[0].id]
 
 

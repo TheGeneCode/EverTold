@@ -255,7 +255,7 @@ def test_asks_listing_shows_waiting(client: TestClient, app_db: Session) -> None
     response = client.get("/api/asks")
 
     assert response.status_code == 200
-    items = response.json()
+    items = response.json()["items"]
     assert len(items) == 1
     assert items[0]["answered"] is False
     assert items[0]["answer_entry_id"] is None
@@ -267,7 +267,7 @@ def test_asks_listing_shows_a_visible_answer(client: TestClient, app_db: Session
     prompt = _ask_ok(client, fam.journal_id, "What was the wedding like?")
     entry_id = _answering_entry(app_db, fam.journal_id, prompt["id"], title="Our wedding")
 
-    items = client.get("/api/asks").json()
+    items = client.get("/api/asks").json()["items"]
 
     assert len(items) == 1
     assert items[0]["answered"] is True
@@ -289,7 +289,7 @@ def test_asks_listing_hides_a_private_answer(client: TestClient, app_db: Session
 
     response = client.get("/api/asks")
 
-    items = response.json()
+    items = response.json()["items"]
     assert len(items) == 1
     assert items[0]["answered"] is False
     assert items[0]["answer_entry_id"] is None
@@ -304,7 +304,7 @@ def test_asks_listing_hides_a_draft_answer(client: TestClient, app_db: Session) 
     prompt = _ask_ok(client, fam.journal_id, "Is it written yet?")
     _answering_entry(app_db, fam.journal_id, prompt["id"], status=EntryStatus.draft)
 
-    items = client.get("/api/asks").json()
+    items = client.get("/api/asks").json()["items"]
 
     assert items[0]["answered"] is False
 
@@ -316,7 +316,7 @@ def test_asks_listing_hides_the_answer_after_a_grant_is_revoked(
     login_as(client, app_db, fam.ruth)
     prompt = _ask_ok(client, fam.journal_id, "What happened next?")
     _answering_entry(app_db, fam.journal_id, prompt["id"])
-    assert client.get("/api/asks").json()[0]["answered"] is True
+    assert client.get("/api/asks").json()["items"][0]["answered"] is True
 
     grant = app_db.execute(
         select(Grant).where(Grant.journal_id == fam.journal_id, Grant.person_id == fam.ruth.id)
@@ -324,7 +324,7 @@ def test_asks_listing_hides_the_answer_after_a_grant_is_revoked(
     app_db.delete(grant)
     app_db.commit()
 
-    assert client.get("/api/asks").json()[0]["answered"] is False
+    assert client.get("/api/asks").json()["items"][0]["answered"] is False
 
 
 def test_asks_listing_excludes_other_peoples_questions(client: TestClient, app_db: Session) -> None:
@@ -335,7 +335,7 @@ def test_asks_listing_excludes_other_peoples_questions(client: TestClient, app_d
     login_as(client, app_db, fam.ruth)
     ruth_prompt = _ask_ok(client, fam.journal_id, "Ruth's own question.")
 
-    items = client.get("/api/asks").json()
+    items = client.get("/api/asks").json()["items"]
 
     assert [item["id"] for item in items] == [ruth_prompt["id"]]
 
@@ -346,11 +346,11 @@ def test_asks_listing_excludes_retired_questions(client: TestClient, app_db: Ses
     fam = _family(app_db)
     login_as(client, app_db, fam.ruth)
     prompt = _ask_ok(client, fam.journal_id, "A question Mary will retire.")
-    assert len(client.get("/api/asks").json()) == 1
+    assert len(client.get("/api/asks").json()["items"]) == 1
 
     retire_prompt(app_db, fam.mary.id, fam.journal_id, prompt["id"])
 
-    assert client.get("/api/asks").json() == []
+    assert client.get("/api/asks").json()["items"] == []
 
 
 def test_ask_for_a_missing_journal_is_not_found(client: TestClient, app_db: Session) -> None:
@@ -568,7 +568,7 @@ def test_asks_listing_shows_answer_shared_directly_with_the_asker(
     entry.answered_prompt_id = prompt["id"]
     app_db.commit()
 
-    items = client.get("/api/asks").json()
+    items = client.get("/api/asks").json()["items"]
 
     assert items[0]["answered"] is True
     assert items[0]["answer_entry_id"] == entry.id
@@ -591,7 +591,7 @@ def test_asks_listing_hides_answer_shared_with_someone_else(
 
     response = client.get("/api/asks")
 
-    items = response.json()
+    items = response.json()["items"]
     assert items[0]["answered"] is False
     assert items[0]["answer_entry_id"] is None
     assert entry.id not in response.text
@@ -615,7 +615,7 @@ def test_asks_listing_breaks_created_at_ties_by_id_descending(
     )
     app_db.commit()
 
-    items = client.get("/api/asks").json()
+    items = client.get("/api/asks").json()["items"]
 
     assert [item["id"] for item in items] == sorted([first["id"], second["id"]], reverse=True)
 
@@ -643,7 +643,7 @@ def test_asks_listing_ignores_a_forged_cross_journal_answer(
 
     response = client.get("/api/asks")
 
-    items = response.json()
+    items = response.json()["items"]
     assert items[0]["id"] == prompt["id"]
     assert items[0]["answered"] is False
     assert items[0]["answer_entry_id"] is None
@@ -668,7 +668,7 @@ def test_ask_about_entry_id_persists_after_the_entry_turns_private(
     entry.visibility = Visibility.private
     app_db.commit()
 
-    items = client.get("/api/asks").json()
+    items = client.get("/api/asks").json()["items"]
     assert items[0]["about_entry_id"] == entry.id
 
 

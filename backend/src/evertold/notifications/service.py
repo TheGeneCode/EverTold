@@ -22,6 +22,13 @@ from sqlalchemy.orm import Session
 from evertold.journals.visibility import visible_entry_filter
 from evertold.mail.producers import enqueue_answered, enqueue_asked
 from evertold.models import Entry, Journal, Notification, Prompt, PromptState, utcnow
+from evertold.paging import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    Page,
+    clamp_page_args,
+    paginate,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -175,8 +182,13 @@ def record_question(session: Session, prompt: Prompt) -> Notification | None:
 
 
 def list_for(
-    session: Session, person_id: str, *, unread_only: bool = False
-) -> list[NotificationView]:
+    session: Session,
+    person_id: str,
+    *,
+    unread_only: bool = False,
+    limit: int = DEFAULT_PAGE_SIZE,
+    offset: int = 0,
+) -> Page[NotificationView]:
     """This person's notifications, newest first — **only** those still true.
 
     Two kinds, two re-checks, one rule: a row is a record that something happened, never
@@ -188,22 +200,52 @@ def list_for(
       still the journal's writer. Answering or skipping the question therefore clears the
       notification with nothing to mark and nothing to clean up.
 
+    Paging is applied to the **merged** list, never per arm. Each arm is ordered by
+    `(created_at, id)` descending and fetched at `offset + limit + 1` rows, the two are merged
+    and re-sorted, and only then is the window taken — the same reasoning
+    `sync/service.py::pull` documents for paging three tables under one cursor. Limiting each
+    arm to `limit` independently would drop a row whenever one arm holds more of the newest
+    notifications than the other, and the row it drops is a real event somebody is waiting to
+    see.
+
     Merged in Python rather than as a SQL union: the two branches have genuinely different
     joins, and `visible_entry_filter`'s subqueries reference `Journal` internally — adding it
     to a combined query's FROM makes SQLAlchemy auto-correlate them to the outer copy and
     silently break the audience-membership leg. That is the same trap the two builders below
     each sidestep by resolving `Journal` separately.
     """
+    limit, offset = clamp_page_args(limit, offset)
+    # Each arm must be able to supply the whole window on its own: if every one of the newest
+    # rows came from one arm, a smaller cap would leave a hole the merge cannot refill.
+    cap = offset + limit + 1
     views = [
-        *_answered_views(session, person_id, unread_only=unread_only),
-        *_asked_views(session, person_id, unread_only=unread_only),
+        *_answered_views(session, person_id, unread_only=unread_only, cap=cap),
+        *_asked_views(session, person_id, unread_only=unread_only, cap=cap),
     ]
     views.sort(key=lambda view: (view.notification.created_at, view.notification.id), reverse=True)
-    return views
+    # The offset lands here, not in either arm's SQL: the merge order is not either arm's own
+    # order, so an arm that skipped `offset` of its own rows would skip the wrong ones.
+    return paginate(views[offset:], limit=limit, offset=offset)
+
+
+def _all_views(session: Session, person_id: str, *, unread_only: bool) -> list[NotificationView]:
+    """Every currently-visible view — for callers that need the whole set, not a bell's-worth
+    window (`unread_count`, `mark_all_read`).
+    """
+    views: list[NotificationView] = []
+    offset = 0
+    while True:
+        page = list_for(
+            session, person_id, unread_only=unread_only, limit=MAX_PAGE_SIZE, offset=offset
+        )
+        views.extend(page.items)
+        if page.next_offset is None:
+            return views
+        offset = page.next_offset
 
 
 def _answered_views(
-    session: Session, person_id: str, *, unread_only: bool
+    session: Session, person_id: str, *, unread_only: bool, cap: int
 ) -> list[NotificationView]:
     query = (
         sa.select(Notification, Entry)
@@ -216,6 +258,7 @@ def _answered_views(
     )
     if unread_only:
         query = query.where(Notification.read_at.is_(None))
+    query = query.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(cap)
     rows = session.execute(query).all()
     if not rows:
         return []
@@ -238,7 +281,9 @@ def _answered_views(
     ]
 
 
-def _asked_views(session: Session, person_id: str, *, unread_only: bool) -> list[NotificationView]:
+def _asked_views(
+    session: Session, person_id: str, *, unread_only: bool, cap: int
+) -> list[NotificationView]:
     """Questions still waiting for this person, whose journal it still is.
 
     The `journaler_person_id == person_id` leg is the permission check: it is what makes the
@@ -259,6 +304,7 @@ def _asked_views(session: Session, person_id: str, *, unread_only: bool) -> list
     )
     if unread_only:
         query = query.where(Notification.read_at.is_(None))
+    query = query.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(cap)
     return [
         NotificationView(
             notification=notification,
@@ -282,7 +328,7 @@ def _asked_views(session: Session, person_id: str, *, unread_only: bool) -> list
 
 def unread_count(session: Session, person_id: str) -> int:
     """How many the bell should show. Same visibility rule as `list_for`, by construction."""
-    return len(list_for(session, person_id, unread_only=True))
+    return len(_all_views(session, person_id, unread_only=True))
 
 
 def mark_read(session: Session, person_id: str, notification_id: str) -> None:
@@ -306,9 +352,14 @@ def mark_all_read(session: Session, person_id: str) -> int:
 
     Deliberately goes through `list_for` rather than a bulk UPDATE over `person_id`: marking a
     row read is an assertion that the person saw it, and they cannot have seen one that the
-    visibility rule is withholding.
+    visibility rule is withholding. It walks *every* page (`_all_views`) rather than the first:
+    "mark all read" means all of them, not the bell's-worth the Viewer happened to be looking at.
     """
-    views = [view for view in list_for(session, person_id) if view.notification.read_at is None]
+    views = [
+        view
+        for view in _all_views(session, person_id, unread_only=False)
+        if view.notification.read_at is None
+    ]
     now = utcnow()
     for view in views:
         view.notification.read_at = now

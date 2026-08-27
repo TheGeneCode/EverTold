@@ -125,7 +125,7 @@ def test_answered_followup_notifies_the_asker(client: TestClient, app_db: Sessio
     response = client.get("/api/notifications")
 
     assert response.status_code == 200
-    items = response.json()
+    items = response.json()["items"]
     assert len(items) == 1
     assert items[0]["kind"] == "answered"
     assert items[0]["entry_id"] == entry.id
@@ -146,7 +146,7 @@ def test_private_answer_never_reaches_the_asker(client: TestClient, app_db: Sess
 
     response = client.get("/api/notifications")
 
-    assert response.json() == []
+    assert response.json()["items"] == []
     # The read gate is what does the work: the row exists, it just does not match the query.
     assert len(_rows_for(app_db, fam.ruth.id)) == 1
     assert entry.id not in response.text
@@ -164,13 +164,13 @@ def test_custom_share_excluding_the_asker_is_silent(client: TestClient, app_db: 
 
     login_as(client, app_db, fam.ruth)
     ruth_response = client.get("/api/notifications")
-    assert ruth_response.json() == []
+    assert ruth_response.json()["items"] == []
     assert entry.id not in ruth_response.text
     assert "shared-with-eve-only" not in ruth_response.text
 
     # Eve can see the entry, but she never asked, so she has no notification either.
     login_as(client, app_db, fam.eve)
-    assert client.get("/api/notifications").json() == []
+    assert client.get("/api/notifications").json()["items"] == []
 
 
 def test_widening_visibility_later_delivers_it(client: TestClient, app_db: Session) -> None:
@@ -178,11 +178,11 @@ def test_widening_visibility_later_delivers_it(client: TestClient, app_db: Sessi
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     entry = _answer(app_db, fam, prompt_id, visibility=Visibility.private)
     login_as(client, app_db, fam.ruth)
-    assert client.get("/api/notifications").json() == []
+    assert client.get("/api/notifications").json()["items"] == []
 
     journals_service.set_visibility(app_db, fam.mary.id, entry.id, visibility=Visibility.standing)
 
-    items = client.get("/api/notifications").json()
+    items = client.get("/api/notifications").json()["items"]
     assert len(items) == 1
     assert items[0]["entry_id"] == entry.id
 
@@ -192,11 +192,11 @@ def test_narrowing_visibility_later_withdraws_it(client: TestClient, app_db: Ses
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     entry = _answer(app_db, fam, prompt_id, visibility=Visibility.standing)
     login_as(client, app_db, fam.ruth)
-    assert len(client.get("/api/notifications").json()) == 1
+    assert len(client.get("/api/notifications").json()["items"]) == 1
 
     journals_service.set_visibility(app_db, fam.mary.id, entry.id, visibility=Visibility.private)
 
-    assert client.get("/api/notifications").json() == []
+    assert client.get("/api/notifications").json()["items"] == []
 
 
 def test_revoked_grant_withdraws_it(client: TestClient, app_db: Session) -> None:
@@ -204,7 +204,7 @@ def test_revoked_grant_withdraws_it(client: TestClient, app_db: Session) -> None
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     _answer(app_db, fam, prompt_id)
     login_as(client, app_db, fam.ruth)
-    assert len(client.get("/api/notifications").json()) == 1
+    assert len(client.get("/api/notifications").json()["items"]) == 1
 
     grant = app_db.execute(
         select(Grant).where(Grant.journal_id == fam.journal_id, Grant.person_id == fam.ruth.id)
@@ -212,7 +212,7 @@ def test_revoked_grant_withdraws_it(client: TestClient, app_db: Session) -> None
     app_db.delete(grant)
     app_db.commit()
 
-    assert client.get("/api/notifications").json() == []
+    assert client.get("/api/notifications").json()["items"] == []
 
 
 def test_trashing_the_answer_withdraws_it(client: TestClient, app_db: Session) -> None:
@@ -220,12 +220,12 @@ def test_trashing_the_answer_withdraws_it(client: TestClient, app_db: Session) -
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     entry = _answer(app_db, fam, prompt_id)
     login_as(client, app_db, fam.ruth)
-    assert len(client.get("/api/notifications").json()) == 1
+    assert len(client.get("/api/notifications").json()["items"]) == 1
 
     journals_service.trash_entry(app_db, fam.mary.id, entry.id)
 
     # Ruth loses the bell; Mary still sees her own trashed entry (the 30-day window).
-    assert client.get("/api/notifications").json() == []
+    assert client.get("/api/notifications").json()["items"] == []
     assert journals_service.get_entry(app_db, fam.mary.id, entry.id).id == entry.id
 
 
@@ -251,7 +251,7 @@ def test_narrow_then_rewiden_produces_one_notification(client: TestClient, app_d
 
     assert len(_rows_for(app_db, fam.ruth.id)) == 1
     login_as(client, app_db, fam.ruth)
-    assert len(client.get("/api/notifications").json()) == 1
+    assert len(client.get("/api/notifications").json()["items"]) == 1
 
 
 # --- Nobody to notify -------------------------------------------------------------------
@@ -298,12 +298,12 @@ def test_mark_read(client: TestClient, app_db: Session) -> None:
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     _answer(app_db, fam, prompt_id)
     login_as(client, app_db, fam.ruth)
-    notification_id = client.get("/api/notifications").json()[0]["id"]
+    notification_id = client.get("/api/notifications").json()["items"][0]["id"]
 
     response = client.post(f"/api/notifications/{notification_id}/read")
 
     assert response.status_code == 204
-    assert client.get("/api/notifications").json()[0]["read_at"] is not None
+    assert client.get("/api/notifications").json()["items"][0]["read_at"] is not None
 
 
 def test_mark_read_on_someone_elses_id_is_a_no_op(client: TestClient, app_db: Session) -> None:
@@ -311,7 +311,7 @@ def test_mark_read_on_someone_elses_id_is_a_no_op(client: TestClient, app_db: Se
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     _answer(app_db, fam, prompt_id)
     login_as(client, app_db, fam.ruth)
-    notification_id = client.get("/api/notifications").json()[0]["id"]
+    notification_id = client.get("/api/notifications").json()["items"][0]["id"]
 
     # Eve targets Ruth's notification id. No 403, no 404 — the row simply is not hers to touch.
     login_as(client, app_db, fam.eve)
@@ -367,11 +367,11 @@ def test_notifications_are_per_person(client: TestClient, app_db: Session) -> No
     eve_entry = _answer(app_db, fam, eve_prompt, title="Eve's answer")
 
     login_as(client, app_db, fam.ruth)
-    ruth_items = client.get("/api/notifications").json()
+    ruth_items = client.get("/api/notifications").json()["items"]
     assert [item["entry_id"] for item in ruth_items] == [ruth_entry.id]
 
     login_as(client, app_db, fam.eve)
-    eve_items = client.get("/api/notifications").json()
+    eve_items = client.get("/api/notifications").json()["items"]
     assert [item["entry_id"] for item in eve_items] == [eve_entry.id]
 
 
@@ -409,7 +409,7 @@ def test_forged_cross_journal_answered_prompt_id_misattributes_notification(
     journals_service.publish_entry(app_db, nora.id, unrelated_entry.id)
 
     login_as(client, app_db, ruth)
-    items = client.get("/api/notifications").json()
+    items = client.get("/api/notifications").json()["items"]
 
     assert len(items) == 1
     assert items[0]["prompt_id"] == prompt_in_a.id
@@ -441,7 +441,7 @@ def test_setting_visibility_on_a_still_draft_entry_notifies_nobody_yet(
     assert len(_rows_for(app_db, fam.ruth.id)) == 1
     login_as(client, app_db, fam.ruth)
     response = client.get("/api/notifications")
-    assert response.json() == []
+    assert response.json()["items"] == []
     assert entry.id not in response.text
 
 
@@ -463,7 +463,7 @@ def test_custom_share_via_audience_delivers_notification(
     share_entry(app_db, entry, audience=custom_audience)
     login_as(client, app_db, fam.ruth)
 
-    items = client.get("/api/notifications").json()
+    items = client.get("/api/notifications").json()["items"]
 
     assert len(items) == 1
     assert items[0]["entry_id"] == entry.id
@@ -480,7 +480,7 @@ def test_answered_entry_with_no_title_reports_null_title(
     entry = _answer(app_db, fam, prompt_id, title=None)
     login_as(client, app_db, fam.ruth)
 
-    items = client.get("/api/notifications").json()
+    items = client.get("/api/notifications").json()["items"]
 
     assert items[0]["entry_id"] == entry.id
     assert items[0]["entry_title"] is None
@@ -494,12 +494,12 @@ def test_mark_read_twice_is_idempotent(client: TestClient, app_db: Session) -> N
     prompt_id = _authored_prompt(app_db, fam, author=fam.ruth)
     _answer(app_db, fam, prompt_id)
     login_as(client, app_db, fam.ruth)
-    notification_id = client.get("/api/notifications").json()[0]["id"]
+    notification_id = client.get("/api/notifications").json()["items"][0]["id"]
 
     first = client.post(f"/api/notifications/{notification_id}/read")
-    first_read_at = client.get("/api/notifications").json()[0]["read_at"]
+    first_read_at = client.get("/api/notifications").json()["items"][0]["read_at"]
     second = client.post(f"/api/notifications/{notification_id}/read")
-    second_read_at = client.get("/api/notifications").json()[0]["read_at"]
+    second_read_at = client.get("/api/notifications").json()["items"][0]["read_at"]
 
     assert first.status_code == 204
     assert second.status_code == 204
@@ -527,12 +527,12 @@ def test_unread_count_matches_list_for_unread_only(db_session: Session) -> None:
 
     assert notifications_service.unread_count(db_session, fam.ruth.id) == 2
 
-    views = notifications_service.list_for(db_session, fam.ruth.id)
+    views = notifications_service.list_for(db_session, fam.ruth.id).items
     read_target = next(view for view in views if view.entry_id == entry_two.id)
     notifications_service.mark_read(db_session, fam.ruth.id, read_target.notification.id)
 
     assert notifications_service.unread_count(db_session, fam.ruth.id) == 1
-    assert len(notifications_service.list_for(db_session, fam.ruth.id, unread_only=True)) == 1
+    assert len(notifications_service.list_for(db_session, fam.ruth.id, unread_only=True).items) == 1
 
 
 def test_mark_all_read_on_an_empty_inbox_returns_zero(db_session: Session) -> None:

@@ -560,6 +560,10 @@ def list_people(session: Session, *, include_removed: bool = False) -> Sequence[
     has one function and one ordering for both halves of that screen rather than a second query
     that could drift out of step with this one. Every other caller wants the default: a removed
     person must not appear in a picker, a roster, or a count.
+
+    Deliberately unbounded: this list is one household's members. It is bounded by how many
+    people a family invites, not by how long they use the app — the growth-over-time lists
+    (entries, prompts, asks, notifications) are the ones that page.
     """
     query = sa.select(Person).order_by(Person.created_at.asc())
     if not include_removed:

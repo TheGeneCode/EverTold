@@ -18,6 +18,7 @@ import segno
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from evertold import paging
 from evertold.api.schemas import (
     AdminContactPatch,
     AdminPersonOut,
@@ -52,6 +53,7 @@ from evertold.api.schemas import (
     PersonJournalOut,
     PromptComposeIn,
     PromptOut,
+    PromptPageOut,
     PromptPreviewIn,
     PromptPreviewOut,
     PromptReorderIn,
@@ -707,6 +709,7 @@ def revoke_device(device_session_id: str, current: StewardDep, db: DbDep) -> Dev
 
 @router.get("/journals/{journal_id}/audiences")
 def list_audiences(journal_id: str, db: DbDep) -> list[AudienceOut]:
+    # Deliberately unbounded: groups a Steward creates by hand, bounded by family size.
     service.get_journal(db, journal_id)
     return [_audience_out(db, audience.id) for audience in service.list_audiences(db, journal_id)]
 
@@ -765,15 +768,21 @@ def _prompt_journal(db: Session, prompt_id: str) -> Journal:
 
 
 @router.get("/journals/{journal_id}/prompts")
-def list_journal_prompts(journal_id: str, db: DbDep) -> list[PromptOut]:
+def list_journal_prompts(
+    journal_id: str,
+    db: DbDep,
+    limit: Annotated[int, Query(ge=1, le=paging.MAX_PAGE_SIZE)] = paging.DEFAULT_PAGE_SIZE,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> PromptPageOut:
     """The full pile in every state — offered, answered, skipped and snoozed included.
 
     Deliberately not `list_pile`: that one answers "what is this elder still waiting to be
-    asked", which is the Journaler's question, not the Steward's.
+    asked", which is the Journaler's question, not the Steward's. One bounded page; see
+    `prompts/service.py::list_all_prompts` for why this list needs paging at all.
     """
     service.get_journal(db, journal_id)
-    prompts = prompts_service.list_all_prompts(db, journal_id)
-    return [PromptOut.model_validate(prompt) for prompt in prompts]
+    page = prompts_service.list_all_prompts(db, journal_id, limit=limit, offset=offset)
+    return PromptPageOut.from_page(page)
 
 
 @router.post("/journals/{journal_id}/prompts", status_code=status.HTTP_201_CREATED)
@@ -870,6 +879,7 @@ def _fact_journal(db: Session, fact_id: str) -> Journal:
 @router.get("/journals/{journal_id}/facts")
 def list_journal_facts(journal_id: str, db: DbDep) -> list[LifeFactOut]:
     """Every live fact in a journal, suggestions included, for the Steward's panel + inbox."""
+    # Deliberately unbounded: a journal's cast of named people, bounded by family size.
     service.get_journal(db, journal_id)
     facts = facts_service.list_facts(db, journal_id, include_suggested=True)
     return [LifeFactOut.model_validate(fact) for fact in facts]

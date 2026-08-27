@@ -171,6 +171,10 @@ def list_for_entry(session: Session, person_id: str, entry_id: str) -> list[Reac
 
     Goes through `get_entry` rather than `_reachable_entry`: *reading* the reactions on your
     own memory is the entire point of the feature, even though leaving one is not.
+
+    Deliberately unbounded: bounded per parent row. One entry collects reactions from the
+    handful of people who can read it, one row per (person, emoji), and `set_reaction` upserts
+    rather than appends.
     """
     journals.get_entry(session, person_id, entry_id)
     return list(

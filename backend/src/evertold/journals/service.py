@@ -7,7 +7,6 @@ codes, which is what keeps it reusable.
 """
 
 import logging
-from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -32,6 +31,11 @@ from evertold.models import (
     Visibility,
 )
 from evertold.notifications import service as notifications
+from evertold.paging import DEFAULT_PAGE_SIZE, Page, clamp_page_args, paginate
+
+# Re-exported for `api/entries.py`, which reads it as `service.MAX_PAGE_SIZE`; unused in this
+# module's own body since `clamp_page_args` already applies it.
+from evertold.paging import MAX_PAGE_SIZE as MAX_PAGE_SIZE
 from evertold.sync.revision import restore, soft_delete, touch
 
 logger = logging.getLogger(__name__)
@@ -466,35 +470,9 @@ def restore_entry(session: Session, person_id: str, entry_id: str) -> Entry:
     return entry
 
 
-#: How many entries one list page returns when the caller does not ask for a size. A screen's
-#: worth with room to spare, not a whole journal: the point of this number is that the cost of
-#: rendering a journal's tenth year is the same as its first.
-DEFAULT_PAGE_SIZE = 100
-
-#: The largest page a caller may ask for. `api/entries.py` rejects anything above this with a
-#: 422 rather than silently clamping — the same boundary rule `api/search.py::MAX_QUERY_LEN`
-#: applies to an oversized query. The clamp below is for direct callers (tests, jobs), which do
-#: not pass through that validation.
-MAX_PAGE_SIZE = 500
-
-
-@dataclass(frozen=True)
-class EntryPage:
-    """One page of a journal's visible entries, and whether more follow.
-
-    `has_more` is a fact about the query, not an inference from a full page: the query fetches
-    `limit + 1` rows and this is set from whether that extra row existed. A caller cannot
-    distinguish "exactly one page of results" from "the first of many" any other way, and
-    guessing wrong means a screen quietly stops at an arbitrary memory.
-    """
-
-    #: Named `items` rather than `entries` on purpose: phase 2 of this strategy extracts the
-    #: identical shape into a generic `Page[T]` once a third list needs it, and a domain-specific
-    #: field name would make that extraction a rename across call sites.
-    items: list[Entry]
-    has_more: bool
-    #: The `offset` that fetches the next page, or None when this page is the last one.
-    next_offset: int | None
+#: The entry list's page type. An alias, not a subclass: `api/schemas/entries.py::EntryPageOut`
+#: and `api/entries.py` both name `EntryPage`, and the shape is the generic one.
+type EntryPage = Page[Entry]
 
 
 def list_entries(
@@ -576,19 +554,11 @@ def list_entries(
             Entry.id.desc(),
         )
 
-    limit = max(1, min(limit, MAX_PAGE_SIZE))
-    offset = max(0, offset)
+    limit, offset = clamp_page_args(limit, offset)
 
-    # limit + 1, so truncation is detectable rather than guessed — the same trick
-    # `sync/service.py::pull` uses to set `has_more` across the merged pull page.
+    # limit + 1: `paginate` reads the extra row as the answer to "is there more".
     rows = list(session.execute(query.limit(limit + 1).offset(offset)).scalars())
-    has_more = len(rows) > limit
-    entries = rows[:limit]
-    return EntryPage(
-        items=entries,
-        has_more=has_more,
-        next_offset=offset + len(entries) if has_more else None,
-    )
+    return paginate(rows, limit=limit, offset=offset)
 
 
 def create_conflict_copy(session: Session, entry: Entry, *, fields: dict[str, Any]) -> Entry:

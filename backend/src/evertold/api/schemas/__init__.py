@@ -85,17 +85,20 @@ from evertold.api.schemas.journals import (
 )
 from evertold.api.schemas.notifications import (
     NotificationOut,
+    NotificationPageOut,
     NotificationPrefsOut,
     NotificationPrefsPatch,
 )
 from evertold.api.schemas.prompts import (
     AskOut,
+    AskPageOut,
     DrawIn,
     FanoutComposeIn,
     FanoutComposeOut,
     FanoutInstanceOut,
     PromptComposeIn,
     PromptOut,
+    PromptPageOut,
     PromptPreviewIn,
     PromptPreviewOut,
     PromptReorderIn,
@@ -191,11 +194,14 @@ __all__ = [
     "NotificationPrefsOut",
     "NotificationPrefsPatch",
     "NotificationOut",
+    "NotificationPageOut",
     # prompts
     "PromptOut",
     "PromptComposeIn",
     "ViewerAskIn",
     "AskOut",
+    "AskPageOut",
+    "PromptPageOut",
     "PromptReorderIn",
     "PromptPreviewIn",
     "FanoutInstanceOut",

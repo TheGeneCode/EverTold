@@ -48,6 +48,7 @@ from evertold.models import (
     utcnow,
 )
 from evertold.notifications import service as notifications
+from evertold.paging import DEFAULT_PAGE_SIZE, Page, clamp_page_args, paginate
 from evertold.prompts.agemath import era_range, is_plausible_birth_year
 from evertold.prompts.facts import FactContext, build_context
 from evertold.prompts.template import FanoutInstance, RenderResult, expand, is_fanout, render
@@ -159,7 +160,9 @@ def list_pile(session: Session, journal_id: str) -> list[Prompt]:
     return list(session.execute(query).scalars())
 
 
-def list_all_prompts(session: Session, journal_id: str) -> list[Prompt]:
+def list_all_prompts(
+    session: Session, journal_id: str, *, limit: int = DEFAULT_PAGE_SIZE, offset: int = 0
+) -> Page[Prompt]:
     """Every live prompt in a journal, in whatever state — the Steward's admin view.
 
     Deliberately wider than `list_pile`, which shows a Journaler only what is still waiting.
@@ -175,6 +178,11 @@ def list_all_prompts(session: Session, journal_id: str) -> list[Prompt]:
     A `template` fan-out parent is excluded: it is scaffolding that holds the template behind a
     set of questions, not a question a Steward curates. Its children (the concrete questions)
     show here in their own right; the parent never does.
+
+    Bounded, because this list grows for the life of the journal: every cadence offer, every
+    viewer ask and every fan-out child lands in it and only trashing removes one. The ordering
+    contract above is unchanged — paging is applied after it, so the Steward's first page is
+    still "custom first, then grouped by state".
     """
     query = (
         sa.select(Prompt)
@@ -188,9 +196,16 @@ def list_all_prompts(session: Session, journal_id: str) -> list[Prompt]:
             Prompt.state,
             Prompt.position,
             Prompt.created_at,
+            # Reservoir rows share `position == 0`, so two drawn in the same second still tie
+            # without this — the phase-1 lesson (see this plan's top-of-file note): an
+            # under-determined sort silently drops or duplicates a row once paging spans more
+            # than one request.
+            Prompt.id,
         )
     )
-    return list(session.execute(query).scalars())
+    limit, offset = clamp_page_args(limit, offset)
+    rows = list(session.execute(query.limit(limit + 1).offset(offset)).scalars())
+    return paginate(rows, limit=limit, offset=offset)
 
 
 def journal_for_prompt(session: Session, prompt_id: str) -> Journal:
@@ -737,7 +752,9 @@ class Ask:
     answer_entry_title: str | None
 
 
-def list_asks(session: Session, person_id: str) -> list[Ask]:
+def list_asks(
+    session: Session, person_id: str, *, limit: int = DEFAULT_PAGE_SIZE, offset: int = 0
+) -> Page[Ask]:
     """Every live question this person asked, newest first, with its answer *if visible*.
 
     The answer is looked up through `visible_entry_filter`, never by id alone. A follow-up
@@ -748,7 +765,13 @@ def list_asks(session: Session, person_id: str) -> list[Ask]:
     rather than as a check a future caller has to remember.
 
     Trashed and `template` prompts are excluded, matching `list_pile`/`list_all_prompts`.
+
+    Bounded, for the same reason `list_all_prompts` is: an asker's own question list grows for
+    as long as they keep asking. The prompt query is fetched at `limit + 1`; the answer lookups
+    below run against that same set (a page's worth, not the asker's lifetime), and `paginate`
+    trims the finished `Ask` list at the end.
     """
+    limit, offset = clamp_page_args(limit, offset)
     prompts = list(
         session.execute(
             sa.select(Prompt)
@@ -758,10 +781,12 @@ def list_asks(session: Session, person_id: str) -> list[Ask]:
                 Prompt.state != PromptState.template,
             )
             .order_by(Prompt.created_at.desc(), Prompt.id.desc())
+            .limit(limit + 1)
+            .offset(offset)
         ).scalars()
     )
     if not prompts:
-        return []
+        return paginate([], limit=limit, offset=offset)
 
     prompt_by_id = {p.id: p for p in prompts}
     journals = {
@@ -784,7 +809,7 @@ def list_asks(session: Session, person_id: str) -> list[Ask]:
         ).scalars()
         if entry.journal_id == prompt_by_id[entry.answered_prompt_id].journal_id
     }
-    return [
+    asks = [
         Ask(
             prompt=prompt,
             journal_title=journals[prompt.journal_id].title,
@@ -795,6 +820,7 @@ def list_asks(session: Session, person_id: str) -> list[Ask]:
         for prompt in prompts
         if prompt.journal_id in journals
     ]
+    return paginate(asks, limit=limit, offset=offset)
 
 
 @dataclass(frozen=True)

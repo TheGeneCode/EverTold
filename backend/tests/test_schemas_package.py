@@ -278,7 +278,10 @@ def test_openapi_component_schema_count_and_names_are_stable(client):
     from `__init__.py`'s re-export would surface here even if every structural guard above
     stayed green, since OpenAPI walks the actual routes' request/response models rather than
     `__all__`.
+
+    100 after phase 1 added `EntryPageOut`; 103 after phase 2's list-bounds audit added
+    `PromptPageOut`, `AskPageOut` and `NotificationPageOut` for the three lists it bounded.
     """
     schemas = client.app.openapi()["components"]["schemas"]
-    assert len(schemas) == 100
+    assert len(schemas) == 103
     assert len(schemas) == len(set(schemas))

@@ -207,7 +207,7 @@ def test_asked_appears_in_list_for_the_journaler(client: TestClient, app_db: Ses
     response = client.get("/api/notifications")
 
     assert response.status_code == 200
-    items = response.json()
+    items = response.json()["items"]
     assert len(items) == 1
     assert items[0]["kind"] == "asked"
     assert items[0]["prompt_text"] == "What was your first job?"
@@ -231,7 +231,7 @@ def test_asked_disappears_once_answered(db_session: Session) -> None:
     )
     prompts_service.answer_prompt(db_session, journaler.id, journal.id, prompt.id, "fake-entry-id")
 
-    views = notifications_service.list_for(db_session, journaler.id)
+    views = notifications_service.list_for(db_session, journaler.id).items
     assert len(views) == 0
     # But the row exists.
     rows = _rows_for(db_session, journaler.id)
@@ -251,7 +251,7 @@ def test_asked_disappears_once_skipped(db_session: Session) -> None:
     )
     prompts_service.skip_prompt(db_session, journaler.id, journal.id, prompt.id)
 
-    views = notifications_service.list_for(db_session, journaler.id)
+    views = notifications_service.list_for(db_session, journaler.id).items
     assert len(views) == 0
 
 
@@ -268,7 +268,7 @@ def test_asked_disappears_once_retired(db_session: Session) -> None:
     )
     prompts_service.retire_prompt(db_session, journaler.id, journal.id, prompt.id)
 
-    views = notifications_service.list_for(db_session, journaler.id)
+    views = notifications_service.list_for(db_session, journaler.id).items
     assert len(views) == 0
 
 
@@ -286,7 +286,7 @@ def test_asked_survives_a_snooze(db_session: Session) -> None:
     future = utcnow() + timedelta(days=3)
     prompts_service.snooze_prompt(db_session, journaler.id, journal.id, prompt.id, until=future)
 
-    views = notifications_service.list_for(db_session, journaler.id)
+    views = notifications_service.list_for(db_session, journaler.id).items
     assert len(views) == 1
     assert views[0].prompt_id == prompt.id
 
@@ -313,7 +313,7 @@ def test_asked_is_not_served_to_a_non_journaler(db_session: Session) -> None:
     db_session.add(notification)
     db_session.commit()
 
-    views = notifications_service.list_for(db_session, stranger.id)
+    views = notifications_service.list_for(db_session, stranger.id).items
     # The row exists but is not served because stranger is not the journal's writer.
     assert len(views) == 0
 
@@ -332,7 +332,7 @@ def test_asked_never_leaks_to_the_asker(client: TestClient, app_db: Session) -> 
     response = client.get("/api/notifications")
 
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json()["items"] == []
 
 
 def test_unread_count_includes_asked(db_session: Session) -> None:
@@ -384,7 +384,7 @@ def test_mark_all_read_covers_both_kinds(db_session: Session) -> None:
     marked = notifications_service.mark_all_read(db_session, fam.mary.id)
 
     assert marked == 2
-    views = notifications_service.list_for(db_session, fam.mary.id)
+    views = notifications_service.list_for(db_session, fam.mary.id).items
     for view in views:
         assert view.notification.read_at is not None
 
@@ -444,7 +444,7 @@ def test_both_kinds_merge_newest_first(db_session: Session) -> None:
     db_session.commit()
 
     # List should return answered (newer) first.
-    views = notifications_service.list_for(db_session, fam.mary.id)
+    views = notifications_service.list_for(db_session, fam.mary.id).items
     assert len(views) == 2
     assert views[0].entry_id == entry.id  # answered, newer
     assert views[1].prompt_id == ruth_prompt.id  # asked, older
@@ -470,7 +470,7 @@ def test_asked_notification_pointing_at_a_nonexistent_prompt_is_silently_skipped
     db_session.add(notification)
     db_session.commit()
 
-    views = notifications_service.list_for(db_session, journaler.id)
+    views = notifications_service.list_for(db_session, journaler.id).items
 
     assert views == []
 
