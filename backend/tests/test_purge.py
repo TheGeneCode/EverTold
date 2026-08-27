@@ -2,16 +2,25 @@
 
 from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from factories import make_audience, make_entry, make_journal, make_person, share_entry
+from factories import (
+    make_attachment,
+    make_audience,
+    make_entry,
+    make_journal,
+    make_person,
+    share_entry,
+)
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from evertold.attachments import blobs
 from evertold.config import Settings, get_settings
 from evertold.jobs.purge import purge_expired_trash
-from evertold.models import Entry, EntryShare, EntryStatus, Prompt, PromptSource, utcnow
+from evertold.models import Attachment, Entry, EntryShare, EntryStatus, Prompt, PromptSource, utcnow
 
 
 @pytest.fixture
@@ -265,6 +274,87 @@ def test_purge_detaching_about_entry_id_does_not_bump_the_prompts_rev(
     assert surviving is not None
     assert surviving.about_entry_id is None
     assert surviving.rev == rev_before
+
+
+@pytest.mark.usefixtures("purge_on")
+def test_purge_deletes_attachment_rows_and_keeps_blobs(
+    db_session: Session, blob_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An expired entry's attachment rows are hard-deleted with it; the blob they name is
+    deliberately left on disk (content-addressed, refcount-free), and the orphaned digest is
+    logged so `attachments/integrity.py` can report it later."""
+    journaler = make_person(db_session, name="attach-owner")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    ref = blobs.put_bytes(
+        blob_root, b"a real photo" * 10, max_bytes=get_settings().max_attachment_bytes
+    )
+    attachment = make_attachment(db_session, entry, sha256=ref.sha256, size_bytes=ref.size_bytes)
+    entry.deleted_at = utcnow() - timedelta(days=40)
+    db_session.commit()
+    entry_id, attachment_id = entry.id, attachment.id
+
+    with caplog.at_level("WARNING", logger="evertold.jobs.purge"):
+        assert purge_expired_trash(db_session) == 1
+
+    assert not _entry_exists(db_session, entry_id)
+    assert db_session.get(Attachment, attachment_id) is None
+    assert blobs.exists(blob_root, ref.sha256)
+    assert any(ref.sha256 in record.message for record in caplog.records)
+
+
+@pytest.mark.usefixtures("purge_on")
+def test_purge_without_the_detach_would_have_been_skipped(db_session: Session) -> None:
+    """Regression guard for the FK this step exists to handle: `Attachment.entry_id` is a real
+    `ForeignKey("entry.id")` under `PRAGMA foreign_keys=ON`, so without `_detach_references`
+    clearing the attachment rows first, `session.delete(entry)` would raise `IntegrityError`,
+    the per-entry `except` branch would swallow it, and this entry would be skipped forever —
+    silently, since nothing else asserts the row is genuinely gone rather than merely
+    untouched by a batch that quietly failed."""
+    journaler = make_person(db_session, name="fk-check")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    make_attachment(db_session, entry)
+    entry.deleted_at = utcnow() - timedelta(days=40)
+    db_session.commit()
+    entry_id = entry.id
+
+    assert purge_expired_trash(db_session) == 1
+    assert db_session.get(Entry, entry_id) is None
+
+
+@pytest.mark.usefixtures("purge_on")
+def test_purge_multiple_expired_entries_each_with_attachments(
+    db_session: Session, blob_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Handoff risk note: batch purge with several expired entries, each holding its own
+    attachment, interacting with the per-entry try/commit/except loop. A bug that reused
+    state across iterations (e.g. only detaching the first entry's attachments) would leave
+    later entries' rows stuck behind the FK and skipped, exactly like the regression
+    `test_purge_without_the_detach_would_have_been_skipped` guards for a single entry."""
+    expected: list[tuple[str, str, str]] = []
+    for i in range(3):
+        journaler = make_person(db_session, name=f"multi-attach-{i}")
+        journal = make_journal(db_session, journaler)
+        entry = make_entry(db_session, journal, status=EntryStatus.published)
+        ref = blobs.put_bytes(
+            blob_root, f"photo-{i}".encode() * 10, max_bytes=get_settings().max_attachment_bytes
+        )
+        attachment = make_attachment(
+            db_session, entry, sha256=ref.sha256, size_bytes=ref.size_bytes
+        )
+        entry.deleted_at = utcnow() - timedelta(days=40)
+        db_session.commit()
+        expected.append((entry.id, attachment.id, ref.sha256))
+
+    with caplog.at_level("WARNING", logger="evertold.jobs.purge"):
+        assert purge_expired_trash(db_session) == 3
+
+    for entry_id, attachment_id, sha256 in expected:
+        assert not _entry_exists(db_session, entry_id)
+        assert db_session.get(Attachment, attachment_id) is None
+        assert blobs.exists(blob_root, sha256)
+        assert any(sha256 in record.message for record in caplog.records)
 
 
 @pytest.mark.parametrize("bad_value", ["0", "-5", "1000000000"])
