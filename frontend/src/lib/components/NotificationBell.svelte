@@ -29,7 +29,7 @@
 
 	async function load(): Promise<void> {
 		try {
-			notifications = await listNotifications();
+			notifications = (await listNotifications()).items;
 		} catch {
 			// Nothing said, nothing cleared: whatever was last fetched stays on screen rather
 			// than blanking under a reader who has the panel open.

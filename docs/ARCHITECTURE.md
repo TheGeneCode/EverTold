@@ -412,6 +412,39 @@ edited between the search and the tap — then scrolls the first match into view
 have run — a restore from backup, or a future migration that rewrites `entry` directly. Run it
 with `just rebuild-index`; the phase-12 restore drill runs it as a matter of course.
 
+## REST list pagination
+
+Every REST list that grows over the life of a journal is bounded: an entry list, a journal's
+prompt pile, a person's asks, a person's notifications (`evertold/paging.py`). Each router
+accepts `limit` (default `DEFAULT_PAGE_SIZE = 100`, capped at `MAX_PAGE_SIZE = 500`, rejected
+with a 422 above the cap — FastAPI's own `Query(le=...)` validation, the same shape as
+`api/search.py::MAX_QUERY_LEN`) and `offset` (`ge=0`). The envelope is
+`{items, has_more, next_offset}`; `has_more` comes from a `limit + 1` fetch (`paginate()`),
+never from whether the page happened to come back full — a journal holding exactly one page and
+one holding forty look identical under that guess. `next_offset` is the `offset` that fetches
+the next page, or `null` on the last page.
+
+Pagination is applied **after** `visible_entry_filter` (and each list's equivalent visibility
+predicate), never instead of it — no `limit`/`offset` combination can surface a row the
+predicate would otherwise exclude.
+
+`offset`, not a keyset cursor: the entry list's `order="occurred"` sort leads with a `CASE`
+expression over precision, which a cursor cannot walk cleanly. `sync/pull` remains
+cursor-based on `rev` and is unaffected — it is a different mechanism serving a different
+contract (a device's outstanding changes, not a bounded screen).
+
+The lists deliberately left unbounded, and why: admin people (family size — dozens, not
+thousands), reactions (per entry — a handful of family members react at most once each), and a
+journal's audiences and life facts (hand-created by a Steward, never machine-generated).
+
+The frontend clients speak this envelope through one shared `Page<T>` type
+(`frontend/src/lib/api/page.ts`); see that file's callers for how each screen uses `.items` and
+`.has_more`.
+
+Entry storage itself leans on the composite index `ix_entry_journal_created`
+(`journal_id, created_at, id`, migration `a4f21c7b9e03`) so a paginated fetch does not scan the
+whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard on that claim.
+
 ## Export / import
 
 - **Archive format v1** (`export/manifest.py` `ALL_MEMBERS`): `manifest.json`, `journal.md`,

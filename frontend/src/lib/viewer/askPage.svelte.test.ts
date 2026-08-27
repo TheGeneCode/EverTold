@@ -80,6 +80,10 @@ function ask(overrides: Partial<Ask> = {}): Ask {
 	};
 }
 
+function asksPage(items: Ask[]): { items: Ask[]; has_more: boolean; next_offset: number | null } {
+	return { items, has_more: false, next_offset: null };
+}
+
 async function setUrl(search = ''): Promise<void> {
 	// Cast past the ambient `$app/state` type: the real `page.url.pathname` is a literal union
 	// of known routes, but this module is mocked (see `vi.mock('$app/state', ...)` above), so
@@ -428,9 +432,9 @@ describe('questions you have asked', () => {
 		// The server said "answered" and deliberately named no entry: the answer is not readable
 		// by this person, and they must never be told one exists.
 		await seedAsked({ state: 'answered' });
-		vi.mocked(listAsks).mockResolvedValue([
-			ask({ id: 'p-1', state: 'answered', answered: false, answer_entry_id: null })
-		]);
+		vi.mocked(listAsks).mockResolvedValue(
+			asksPage([ask({ id: 'p-1', state: 'answered', answered: false, answer_entry_id: null })])
+		);
 
 		mount(AskPage);
 
@@ -442,13 +446,31 @@ describe('questions you have asked', () => {
 
 	it('links a readable answer to the reading view', async () => {
 		await seedAsked({ state: 'answered' });
-		vi.mocked(listAsks).mockResolvedValue([
-			ask({ id: 'p-1', state: 'answered', answered: true, answer_entry_id: 'e7' })
-		]);
+		vi.mocked(listAsks).mockResolvedValue(
+			asksPage([ask({ id: 'p-1', state: 'answered', answered: true, answer_entry_id: 'e7' })])
+		);
 
 		mount(AskPage);
 
 		expect(await screen.findByTestId('ask-row-open')).toHaveAttribute('href', '/read/e7');
+	});
+
+	it('ignores has_more entirely: a page reporting more still renders exactly its own items', async () => {
+		// Handoff risk area #4: this screen has no paging UI this phase and never reads
+		// `has_more`, but coverage of `listAsks` succeeding with `has_more: true` didn't exist
+		// anywhere — every success case in this file used the local `asksPage()` helper, which
+		// hardcodes `has_more: false`. This exercises `has_more: true` directly.
+		await seedAsked({ state: 'answered' });
+		vi.mocked(listAsks).mockResolvedValue({
+			items: [ask({ id: 'p-1', state: 'answered', answered: true, answer_entry_id: 'e7' })],
+			has_more: true,
+			next_offset: 1
+		});
+
+		mount(AskPage);
+
+		expect(await screen.findByTestId('ask-row-open')).toHaveAttribute('href', '/read/e7');
+		expect(screen.getAllByTestId('ask-row')).toHaveLength(1);
 	});
 
 	it('renders offline from the mirror alone', async () => {

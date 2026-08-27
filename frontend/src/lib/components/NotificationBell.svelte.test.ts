@@ -51,6 +51,14 @@ function notification(overrides: Partial<Notification> = {}): Notification {
 	};
 }
 
+function page(items: Notification[]): {
+	items: Notification[];
+	has_more: boolean;
+	next_offset: number | null;
+} {
+	return { items, has_more: false, next_offset: null };
+}
+
 describe('the notification bell', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -59,10 +67,12 @@ describe('the notification bell', () => {
 	});
 
 	it('shows an unread count', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([
-			notification({ id: 'n-1', read_at: null }),
-			notification({ id: 'n-2', read_at: '2026-01-02T00:00:00Z' })
-		]);
+		vi.mocked(listNotifications).mockResolvedValue(
+			page([
+				notification({ id: 'n-1', read_at: null }),
+				notification({ id: 'n-2', read_at: '2026-01-02T00:00:00Z' })
+			])
+		);
 
 		mount(NotificationBell);
 
@@ -84,7 +94,7 @@ describe('the notification bell', () => {
 	});
 
 	it('says so rather than showing an empty panel', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([]);
+		vi.mocked(listNotifications).mockResolvedValue(page([]));
 
 		mount(NotificationBell);
 		await fireEvent.click(await screen.findByTestId('bell-open'));
@@ -94,7 +104,7 @@ describe('the notification bell', () => {
 	});
 
 	it('links each answer to the reading view for that entry', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([notification({ entry_id: 'e42' })]);
+		vi.mocked(listNotifications).mockResolvedValue(page([notification({ entry_id: 'e42' })]));
 
 		mount(NotificationBell);
 		await fireEvent.click(await screen.findByTestId('bell-open'));
@@ -106,10 +116,9 @@ describe('the notification bell', () => {
 	});
 
 	it('clears the count as each answer is opened, and all of them at once', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([
-			notification({ id: 'n-1' }),
-			notification({ id: 'n-2' })
-		]);
+		vi.mocked(listNotifications).mockResolvedValue(
+			page([notification({ id: 'n-1' }), notification({ id: 'n-2' })])
+		);
 
 		mount(NotificationBell);
 		expect(await screen.findByTestId('bell-count')).toHaveTextContent('2');
@@ -128,15 +137,14 @@ describe('the notification bell', () => {
 	});
 
 	it('re-fetches when the tab becomes visible again', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([notification({ id: 'n-1' })]);
+		vi.mocked(listNotifications).mockResolvedValue(page([notification({ id: 'n-1' })]));
 
 		mount(NotificationBell);
 		await waitFor(() => expect(vi.mocked(listNotifications)).toHaveBeenCalledTimes(1));
 
-		vi.mocked(listNotifications).mockResolvedValue([
-			notification({ id: 'n-1' }),
-			notification({ id: 'n-2' })
-		]);
+		vi.mocked(listNotifications).mockResolvedValue(
+			page([notification({ id: 'n-1' }), notification({ id: 'n-2' })])
+		);
 		Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 		document.dispatchEvent(new Event('visibilitychange'));
 
@@ -145,7 +153,7 @@ describe('the notification bell', () => {
 	});
 
 	it('does not re-fetch when the tab goes to the background', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([notification({ id: 'n-1' })]);
+		vi.mocked(listNotifications).mockResolvedValue(page([notification({ id: 'n-1' })]));
 
 		mount(NotificationBell);
 		await waitFor(() => expect(vi.mocked(listNotifications)).toHaveBeenCalledTimes(1));
@@ -162,10 +170,12 @@ describe('the notification bell', () => {
 	it('an already-read notification keeps its own timestamp through "mark all read"', async () => {
 		// `item.read_at ?? now` must not stomp a real timestamp with the optimistic one — only
 		// the still-unread items should move.
-		vi.mocked(listNotifications).mockResolvedValue([
-			notification({ id: 'n-1', read_at: '2020-01-01T00:00:00Z' }),
-			notification({ id: 'n-2', read_at: null })
-		]);
+		vi.mocked(listNotifications).mockResolvedValue(
+			page([
+				notification({ id: 'n-1', read_at: '2020-01-01T00:00:00Z' }),
+				notification({ id: 'n-2', read_at: null })
+			])
+		);
 
 		mount(NotificationBell);
 		expect(await screen.findByTestId('bell-count')).toHaveTextContent('1');
@@ -179,7 +189,7 @@ describe('the notification bell', () => {
 	});
 
 	it('keeps the list on screen when marking read fails', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([notification()]);
+		vi.mocked(listNotifications).mockResolvedValue(page([notification()]));
 		vi.mocked(markNotificationRead).mockRejectedValue(new Error('offline'));
 
 		mount(NotificationBell);
@@ -192,9 +202,9 @@ describe('the notification bell', () => {
 	});
 
 	it('bell renders an answered row as a link to the entry', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([
-			notification({ entry_id: 'e42', prompt_id: null })
-		]);
+		vi.mocked(listNotifications).mockResolvedValue(
+			page([notification({ entry_id: 'e42', prompt_id: null })])
+		);
 
 		mount(NotificationBell);
 		await fireEvent.click(await screen.findByTestId('bell-open'));
@@ -206,15 +216,17 @@ describe('the notification bell', () => {
 	});
 
 	it('bell renders an asked row as a link to questions', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([
-			notification({
-				entry_id: null,
-				entry_title: null,
-				prompt_id: 'p-1',
-				prompt_text: 'What was your first job?',
-				asker_display_name: 'Ruth'
-			})
-		]);
+		vi.mocked(listNotifications).mockResolvedValue(
+			page([
+				notification({
+					entry_id: null,
+					entry_title: null,
+					prompt_id: 'p-1',
+					prompt_text: 'What was your first job?',
+					asker_display_name: 'Ruth'
+				})
+			])
+		);
 
 		mount(NotificationBell);
 		await fireEvent.click(await screen.findByTestId('bell-open'));
@@ -225,19 +237,39 @@ describe('the notification bell', () => {
 		expect(link).toHaveTextContent('What was your first job?');
 	});
 
+	it('ignores has_more entirely: a page reporting more still renders exactly its own items', async () => {
+		// Handoff risk area #3: the bell has no paging UI this phase and never reads `has_more`,
+		// but that was previously asserted only by omission (every mocked page in this file hard-
+		// codes `has_more: false` via the local `page()` helper). This exercises `has_more: true`
+		// directly and pins that the bell still renders and counts only what is in `.items`.
+		vi.mocked(listNotifications).mockResolvedValue({
+			items: [notification({ id: 'n-1', read_at: null })],
+			has_more: true,
+			next_offset: 1
+		});
+
+		mount(NotificationBell);
+
+		expect(await screen.findByTestId('bell-count')).toHaveTextContent('1');
+		await fireEvent.click(screen.getByTestId('bell-open'));
+		expect(await screen.findAllByTestId('bell-item')).toHaveLength(1);
+	});
+
 	it('bell shows a count across both kinds', async () => {
-		vi.mocked(listNotifications).mockResolvedValue([
-			notification({ id: 'n-1', read_at: null }),
-			notification({
-				id: 'n-2',
-				entry_id: null,
-				entry_title: null,
-				prompt_id: 'p-2',
-				prompt_text: 'Tell me a story?',
-				asker_display_name: 'Ruth',
-				read_at: null
-			})
-		]);
+		vi.mocked(listNotifications).mockResolvedValue(
+			page([
+				notification({ id: 'n-1', read_at: null }),
+				notification({
+					id: 'n-2',
+					entry_id: null,
+					entry_title: null,
+					prompt_id: 'p-2',
+					prompt_text: 'Tell me a story?',
+					asker_display_name: 'Ruth',
+					read_at: null
+				})
+			])
+		);
 
 		mount(NotificationBell);
 

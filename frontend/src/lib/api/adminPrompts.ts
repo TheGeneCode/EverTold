@@ -1,5 +1,6 @@
 import { request } from '$lib/api/client';
 import type { Journal } from '$lib/api/journals';
+import type { Page } from '$lib/api/page';
 import type { FanoutComposeResult, Prompt, PromptPreview } from '$lib/api/prompts';
 
 // Re-exported rather than redeclared: the admin routes are twins of the Journaler ones and
@@ -32,8 +33,18 @@ export function getJournal(journalId: string, fetchFn?: typeof fetch): Promise<J
 	return request<Journal>(`/admin/journals/${journalId}`, { fetchFn });
 }
 
-export function listJournalPrompts(journalId: string, fetchFn?: typeof fetch): Promise<Prompt[]> {
-	return request<Prompt[]>(`/admin/journals/${journalId}/prompts`, { fetchFn });
+export function listJournalPrompts(
+	journalId: string,
+	options: { limit?: number; offset?: number } = {},
+	fetchFn?: typeof fetch
+): Promise<Page<Prompt>> {
+	const params = new URLSearchParams();
+	if (options.limit !== undefined) params.set('limit', String(options.limit));
+	if (options.offset !== undefined) params.set('offset', String(options.offset));
+	const query = params.toString();
+	return request<Page<Prompt>>(`/admin/journals/${journalId}/prompts${query ? `?${query}` : ''}`, {
+		fetchFn
+	});
 }
 
 export function composeJournalPrompt(journalId: string, text: string): Promise<Prompt> {

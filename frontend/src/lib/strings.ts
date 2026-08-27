@@ -277,7 +277,11 @@ export const strings = {
 		restoreWorking: 'Putting them back…',
 		restoreNote:
 			'Their devices stay signed out, so send them a new link. If they write a journal, it comes back with its questions switched off — choose a schedule when you are ready.',
-		personRemovedBanner: (name: string) => `${name} is not part of the family right now.`
+		personRemovedBanner: (name: string) => `${name} is not part of the family right now.`,
+		// The journal prompts screen (`admin/journals/[id]/prompts`), shown when the server's
+		// page of the pile stops short of the whole thing.
+		promptsTruncated: (shown: number) =>
+			`Showing the first ${shown} questions. Older ones are further down the list.`
 	},
 	// Written for the Steward standing next to the elder, so every line is an instruction to
 	// give rather than one to follow.

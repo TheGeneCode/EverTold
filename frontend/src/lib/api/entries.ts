@@ -1,4 +1,5 @@
 import { request } from '$lib/api/client';
+import type { Page } from '$lib/api/page';
 
 export type EntryStatus = 'draft' | 'published';
 export type Visibility = 'standing' | 'private' | 'custom';
@@ -56,15 +57,27 @@ export function createEntry(journalId: string, draft: EntryDraft): Promise<Entry
 	return request<Entry>(`/journals/${journalId}/entries`, { method: 'POST', body: draft });
 }
 
+/**
+ * No production caller today — both journal screens read the offline mirror
+ * (`$lib/sync/entries.ts`), not this endpoint. Kept honest for a future one: the server returns
+ * a `Page`, and a caller that treated it as a bare array would silently render `{items, ...}`.
+ */
 export function listEntries(
 	journalId: string,
-	options: { status?: 'draft' | 'published' | 'trashed'; order?: ListOrder } = {}
-): Promise<Entry[]> {
+	options: {
+		status?: 'draft' | 'published' | 'trashed';
+		order?: ListOrder;
+		limit?: number;
+		offset?: number;
+	} = {}
+): Promise<Page<Entry>> {
 	const params = new URLSearchParams();
 	if (options.status) params.set('status', options.status);
 	if (options.order) params.set('order', options.order);
+	if (options.limit !== undefined) params.set('limit', String(options.limit));
+	if (options.offset !== undefined) params.set('offset', String(options.offset));
 	const query = params.toString();
-	return request<Entry[]>(`/journals/${journalId}/entries${query ? `?${query}` : ''}`);
+	return request<Page<Entry>>(`/journals/${journalId}/entries${query ? `?${query}` : ''}`);
 }
 
 export function getEntry(entryId: string): Promise<Entry> {

@@ -1,4 +1,5 @@
 import { request } from '$lib/api/client';
+import type { Page } from '$lib/api/page';
 import type { Prompt, PromptSource, PromptState } from '$lib/api/prompts';
 
 /** Mirrors `AskOut` in backend/src/evertold/api/schemas/prompts.py. */
@@ -29,7 +30,10 @@ export function askQuestion(
 	});
 }
 
-/** What became of everything the caller asked. Answers appear only when readable. */
-export function listAsks(fetchFn?: typeof fetch): Promise<Ask[]> {
-	return request<Ask[]>('/asks', { fetchFn });
+/**
+ * What became of everything the caller asked. Answers appear only when readable. Returns a
+ * `Page` — the caller reads `.items`.
+ */
+export function listAsks(fetchFn?: typeof fetch): Promise<Page<Ask>> {
+	return request<Page<Ask>>('/asks', { fetchFn });
 }

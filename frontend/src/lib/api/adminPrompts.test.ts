@@ -55,9 +55,11 @@ describe('api/adminPrompts — each wrapper hits the right path, method, and bod
 	});
 
 	it('listJournalPrompts GETs /admin/journals/{id}/prompts', async () => {
-		const spy = vi.fn(async () => new Response('[]', { status: 200 }));
+		const spy = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
 
-		await listJournalPrompts('j1', spy as unknown as typeof fetch);
+		await listJournalPrompts('j1', {}, spy as unknown as typeof fetch);
 
 		expect(spy).toHaveBeenCalledWith(
 			'/api/admin/journals/j1/prompts',
@@ -65,10 +67,110 @@ describe('api/adminPrompts — each wrapper hits the right path, method, and bod
 		);
 	});
 
-	it('listJournalPrompts resolves an empty array unchanged', async () => {
-		const spy = vi.fn(async () => new Response('[]', { status: 200 }));
+	it('listJournalPrompts resolves the page envelope unchanged', async () => {
+		const spy = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
 
-		await expect(listJournalPrompts('j1', spy as unknown as typeof fetch)).resolves.toEqual([]);
+		await expect(listJournalPrompts('j1', {}, spy as unknown as typeof fetch)).resolves.toEqual({
+			items: [],
+			has_more: false,
+			next_offset: null
+		});
+	});
+
+	it('listJournalPrompts sends paging params', async () => {
+		const spy = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
+
+		await listJournalPrompts('j1', { limit: 10 }, spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts?limit=10',
+			expect.objectContaining({ method: 'GET' })
+		);
+	});
+
+	it('listJournalPrompts sends offset alone', async () => {
+		const spy = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
+
+		await listJournalPrompts('j1', { offset: 20 }, spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts?offset=20',
+			expect.objectContaining({ method: 'GET' })
+		);
+	});
+
+	it('listJournalPrompts sends limit and offset together, in declaration order (handoff risk #4)', async () => {
+		const spy = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
+
+		await listJournalPrompts('j1', { limit: 10, offset: 20 }, spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts?limit=10&offset=20',
+			expect.objectContaining({ method: 'GET' })
+		);
+	});
+
+	it('listJournalPrompts sends limit=0 through unchanged (falsy-but-explicit boundary)', async () => {
+		const spy = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
+
+		await listJournalPrompts('j1', { limit: 0 }, spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts?limit=0',
+			expect.objectContaining({ method: 'GET' })
+		);
+	});
+
+	it('listJournalPrompts sends offset=0 through unchanged (falsy-but-explicit boundary)', async () => {
+		const spy = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
+
+		await listJournalPrompts('j1', { offset: 0 }, spy as unknown as typeof fetch);
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts?offset=0',
+			expect.objectContaining({ method: 'GET' })
+		);
+	});
+
+	it('a stale 2-arg call (fetchFn where options now sits) silently drops the fetchFn and hits the real fetch instead', async () => {
+		// Regression guard for handoff risk area #1. Before this phase, the signature was
+		// `listJournalPrompts(journalId, fetchFn?)`. A caller not updated for the new 3-arg shape
+		// — bypassed here with a cast, exactly as a stale un-migrated call site would slip past a
+		// looser type or a `// @ts-expect-error`-free `any` — does not throw at runtime:
+		// `options.limit`/`options.offset` read as `undefined` off a function value, so the query
+		// stays empty and the call "succeeds". But the stub fetch the caller meant to use as its
+		// 2nd argument is never read (`fetchFn`, now the 3rd argument, is `undefined`), so the
+		// request silently falls through to the ambient global `fetch` instead of the caller's
+		// stub. svelte-check catches this at every real call site (per the handoff), but a `.js`
+		// caller or an `as any` cast would not, and the failure mode is a real network call, not
+		// a type error.
+		const staleFetchFnCaller = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], has_more: false, next_offset: null }))
+		);
+		const globalFetch = stubFetch(200, { items: [], has_more: false, next_offset: null });
+
+		await listJournalPrompts(
+			'j1',
+			staleFetchFnCaller as unknown as { limit?: number; offset?: number }
+		);
+
+		expect(staleFetchFnCaller).not.toHaveBeenCalled();
+		expect(globalFetch).toHaveBeenCalledWith(
+			'/api/admin/journals/j1/prompts',
+			expect.objectContaining({ method: 'GET' })
+		);
 	});
 
 	it('composeJournalPrompt POSTs /admin/journals/{id}/prompts with {text}', async () => {

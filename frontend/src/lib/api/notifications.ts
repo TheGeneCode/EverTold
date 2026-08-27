@@ -1,4 +1,5 @@
 import { request } from '$lib/api/client';
+import type { Page } from '$lib/api/page';
 
 /** Mirrors `NotificationOut` in backend/src/evertold/api/schemas/notifications.py. */
 export interface Notification {
@@ -22,8 +23,8 @@ export interface Notification {
  * readable *right now*, and the server re-checks that on every call — caching the list would
  * be caching a permission decision.
  */
-export function listNotifications(fetchFn?: typeof fetch): Promise<Notification[]> {
-	return request<Notification[]>('/notifications', { fetchFn });
+export function listNotifications(fetchFn?: typeof fetch): Promise<Page<Notification>> {
+	return request<Page<Notification>>('/notifications', { fetchFn });
 }
 
 export function markNotificationRead(id: string): Promise<void> {

@@ -110,7 +110,9 @@
 		const target = journalId;
 		const [prompts, resolved, familyRows] = await Promise.all([
 			myAsks(db, person),
-			listAsks().catch(() => []),
+			listAsks()
+				.then((asksPage) => asksPage.items)
+				.catch(() => []),
 			target === null ? Promise.resolve([]) : publicQuestionsFor(db, target, person)
 		]);
 		if (token !== refreshToken) return;

@@ -1,0 +1,153 @@
+import { render as mount, screen } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import PromptsPage from '../../routes/admin/journals/[id]/prompts/+page.svelte';
+import { listPeople } from '$lib/api/admin';
+import { getJournal, listJournalPrompts } from '$lib/api/adminPrompts';
+import { listJournalFacts } from '$lib/api/facts';
+import type { Prompt } from '$lib/api/prompts';
+import { strings } from '$lib/strings';
+
+/**
+ * The Steward's prompt panel is the one online screen that reads a genuinely growing REST
+ * list (phase 3 of `plans/large-journal-scaling/`) — this pins that `has_more` renders as the
+ * honest truncation line, and that a page that fits says nothing extra.
+ */
+
+vi.mock('$app/state', () => ({ page: { params: { id: 'journal-1' } } }));
+vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$lib/api/admin', () => ({ listPeople: vi.fn() }));
+vi.mock('$lib/api/adminPrompts', () => ({
+	getJournal: vi.fn(),
+	listJournalPrompts: vi.fn(),
+	composeJournalPrompt: vi.fn(),
+	composeJournalFanout: vi.fn(),
+	reorderPrompt: vi.fn(),
+	retirePrompt: vi.fn(),
+	setCadence: vi.fn()
+}));
+vi.mock('$lib/api/facts', () => ({ listJournalFacts: vi.fn() }));
+
+function prompt(overrides: Partial<Prompt> & Pick<Prompt, 'id'>): Prompt {
+	return {
+		journal_id: 'journal-1',
+		source: 'custom',
+		template_text: 'What was your first job?',
+		rendered_text: 'What was your first job?',
+		category: null,
+		author_person_id: null,
+		author_display_name: null,
+		author_is_steward: true,
+		state: 'pile',
+		visibility: 'private',
+		snooze_until: null,
+		offered_at: null,
+		position: 0,
+		about_entry_id: null,
+		reservoir_prompt_id: null,
+		parent_prompt_id: null,
+		source_fact_id: null,
+		render_context: {},
+		created_at: '2026-01-01T00:00:00Z',
+		updated_at: '2026-01-01T00:00:00Z',
+		deleted_at: null,
+		rev: 1,
+		...overrides
+	};
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	vi.mocked(getJournal).mockResolvedValue({
+		id: 'journal-1',
+		journaler_person_id: 'person-jo',
+		journaler_display_name: 'Marjorie',
+		title: "Marjorie's journal",
+		default_audience_id: null,
+		cadence: 'off',
+		cadence_n: null,
+		timezone: 'UTC',
+		created_at: '2026-01-01T00:00:00Z'
+	});
+	vi.mocked(listPeople).mockResolvedValue([
+		{
+			id: 'person-jo',
+			display_name: 'Marjorie',
+			role: 'journaler',
+			journal_id: 'journal-1',
+			email: null,
+			phone: null,
+			device_count: 1,
+			link_state: 'used',
+			created_at: '2026-01-01T00:00:00Z'
+		}
+	] as unknown as Awaited<ReturnType<typeof listPeople>>);
+	vi.mocked(listJournalFacts).mockResolvedValue([]);
+});
+
+describe('the prompt panel and a truncated pile', () => {
+	it('names a truncated pile', async () => {
+		const prompts = Array.from({ length: 100 }, (_, index) =>
+			prompt({ id: `p-${index}`, position: index })
+		);
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: prompts,
+			has_more: true,
+			next_offset: 100
+		});
+
+		mount(PromptsPage);
+
+		expect(await screen.findByTestId('admin-prompts-truncated')).toHaveTextContent(
+			strings.admin.promptsTruncated(100)
+		);
+	});
+
+	it('says nothing when the pile fits', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1' })],
+			has_more: false,
+			next_offset: null
+		});
+
+		mount(PromptsPage);
+
+		await screen.findByTestId('admin-prompt-row');
+		expect(screen.queryByTestId('admin-prompts-truncated')).toBeNull();
+	});
+
+	it('names a truncated pile of exactly one shown item (the lower boundary of "truncated")', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1' })],
+			has_more: true,
+			next_offset: 1
+		});
+
+		mount(PromptsPage);
+
+		expect(await screen.findByTestId('admin-prompts-truncated')).toHaveTextContent(
+			strings.admin.promptsTruncated(1)
+		);
+	});
+
+	it('renders the truncation line and the empty-pile message together when a page claims more but holds nothing groupable', async () => {
+		// Handoff risk area #2, named directly: `promptsTruncated` (gated on `has_more`) and
+		// `emptyPile` (gated on `groups.length === 0`) are independent conditions that could
+		// render together. Not reachable today through a real server response — `has_more: true`
+		// implies at least one item, and every `Prompt['state']` has a `GROUP_ORDER` entry — but a
+		// server bug or a `state` value `GROUP_ORDER` doesn't yet know about would produce exactly
+		// this. Pinned as current behaviour (both lines render, including the odd "first 0
+		// questions" copy), not asserted as correct.
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [],
+			has_more: true,
+			next_offset: 100
+		});
+
+		mount(PromptsPage);
+
+		expect(await screen.findByTestId('admin-prompts-truncated')).toHaveTextContent(
+			strings.admin.promptsTruncated(0)
+		);
+		expect(screen.getByTestId('admin-prompts-empty')).toBeInTheDocument();
+	});
+});

@@ -22,6 +22,43 @@ describe('listEntries query building', () => {
 		listEntries('j1');
 		expect(requestMock).toHaveBeenCalledWith('/journals/j1/entries');
 	});
+
+	it('sends limit and offset when given', () => {
+		listEntries('j1', { limit: 25, offset: 50 });
+		expect(requestMock).toHaveBeenCalledWith('/journals/j1/entries?limit=25&offset=50');
+	});
+
+	it('omits paging params when not given', () => {
+		listEntries('j1');
+		expect(requestMock).toHaveBeenCalledWith('/journals/j1/entries');
+	});
+
+	it('sends offset alone', () => {
+		listEntries('j1', { offset: 15 });
+		expect(requestMock).toHaveBeenCalledWith('/journals/j1/entries?offset=15');
+	});
+
+	it('sends limit alone', () => {
+		listEntries('j1', { limit: 5 });
+		expect(requestMock).toHaveBeenCalledWith('/journals/j1/entries?limit=5');
+	});
+
+	it('sends limit=0 through unchanged (falsy-but-explicit boundary)', () => {
+		listEntries('j1', { limit: 0 });
+		expect(requestMock).toHaveBeenCalledWith('/journals/j1/entries?limit=0');
+	});
+
+	it('sends offset=0 through unchanged (falsy-but-explicit boundary)', () => {
+		listEntries('j1', { offset: 0 });
+		expect(requestMock).toHaveBeenCalledWith('/journals/j1/entries?offset=0');
+	});
+
+	it('combines status, order, limit, and offset all at once, in declaration order', () => {
+		listEntries('j1', { status: 'trashed', order: 'occurred', limit: 10, offset: 20 });
+		expect(requestMock).toHaveBeenCalledWith(
+			'/journals/j1/entries?status=trashed&order=occurred&limit=10&offset=20'
+		);
+	});
 });
 
 describe('setVisibility', () => {

@@ -34,6 +34,7 @@
 	let journal = $state<Journal | null>(null);
 	let journalerName = $state('');
 	let prompts = $state<Prompt[]>([]);
+	let promptsTruncated = $state(false);
 	// Online REST rather than the offline mirror: this whole screen is admin-scoped and online
 	// (see `$lib/api/adminPrompts.ts`), and the Steward's device is a connected one.
 	let context = $state<FactContext | null>(null);
@@ -77,7 +78,8 @@
 			cadenceN = loadedJournal.cadence_n ?? 3;
 			timezone = loadedJournal.timezone;
 			journalerName = nameOf(people, loadedJournal.journaler_person_id);
-			prompts = loadedPrompts;
+			prompts = loadedPrompts.items;
+			promptsTruncated = loadedPrompts.has_more;
 			context = buildContext(facts);
 			error = '';
 		} catch (caught) {
@@ -212,6 +214,12 @@
 				testId="admin-prompt-composer"
 			/>
 		</section>
+
+		{#if promptsTruncated}
+			<p class="text-base text-neutral-600" data-testid="admin-prompts-truncated">
+				{strings.admin.promptsTruncated(prompts.length)}
+			</p>
+		{/if}
 
 		{#if groups.length === 0}
 			<p data-testid="admin-prompts-empty">{strings.adminPrompts.emptyPile}</p>
