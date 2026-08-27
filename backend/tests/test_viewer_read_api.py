@@ -288,7 +288,9 @@ def test_list_entries_matches_get_for_a_viewer(client: TestClient, app_db: Sessi
     all_ids = [standing.id, private.id, draft.id, custom_shared.id, custom_unshared.id]
 
     login_as(client, app_db, fam.ruth)
-    listed = {e["id"] for e in client.get(f"/api/journals/{fam.journal_id}/entries").json()}
+    listed = {
+        e["id"] for e in client.get(f"/api/journals/{fam.journal_id}/entries").json()["items"]
+    }
     got_200 = {eid for eid in all_ids if client.get(f"/api/entries/{eid}").status_code == 200}
 
     assert listed == got_200

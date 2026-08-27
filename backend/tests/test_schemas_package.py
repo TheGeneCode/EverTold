@@ -280,5 +280,5 @@ def test_openapi_component_schema_count_and_names_are_stable(client):
     `__all__`.
     """
     schemas = client.app.openapi()["components"]["schemas"]
-    assert len(schemas) == 99
+    assert len(schemas) == 100
     assert len(schemas) == len(set(schemas))

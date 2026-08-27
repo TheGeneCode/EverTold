@@ -36,6 +36,12 @@ class OccurredPrecision(StrEnum):
 class Entry(SyncMixin, Base):
     __tablename__ = "entry"
 
+    __table_args__ = (
+        # Serves the `order="written"` entry list page (journals/service.py::list_entries).
+        # Migration a4f21c7b9e03.
+        sa.Index("ix_entry_journal_created", "journal_id", "created_at", "id"),
+    )
+
     journal_id: Mapped[str] = mapped_column(ForeignKey("journal.id"), nullable=False, index=True)
     title: Mapped[str | None] = mapped_column(String)
     # Plain text in v1 (see docs/ARCHITECTURE.md); rich text is deliberately deferred.

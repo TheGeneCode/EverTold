@@ -154,9 +154,7 @@ def test_security_headers_do_not_override_a_streaming_response_header() -> None:
         async def body() -> Any:
             yield b"chunk"
 
-        return StreamingResponse(
-            body(), headers={"Referrer-Policy": "handler-set-referrer"}
-        )
+        return StreamingResponse(body(), headers={"Referrer-Policy": "handler-set-referrer"})
 
     app = Starlette(routes=[Route("/", handler)])
     app.add_middleware(SecurityHeadersMiddleware)
@@ -175,9 +173,7 @@ def test_security_headers_do_not_override_a_file_response_header(tmp_path: Path)
     served.write_text("<html></html>")
 
     async def handler(_request: Request) -> FileResponse:
-        return FileResponse(
-            served, headers={"X-Content-Type-Options": "file-response-value"}
-        )
+        return FileResponse(served, headers={"X-Content-Type-Options": "file-response-value"})
 
     app = Starlette(routes=[Route("/", handler)])
     app.add_middleware(SecurityHeadersMiddleware)

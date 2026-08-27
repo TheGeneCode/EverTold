@@ -432,7 +432,7 @@ content.
 |---|---|---|
 | `GET` | `/api/journals` | Journals you write or have been granted |
 | `POST` | `/api/journals/{journal_id}/entries` | Create an entry (always starts as a draft) → `201` |
-| `GET` | `/api/journals/{journal_id}/entries` | List visible entries; filters below |
+| `GET` | `/api/journals/{journal_id}/entries` | A bounded page of visible entries; filters and paging below |
 | `GET` | `/api/journals/{journal_id}/audiences` | Journaler-only: group names for the visibility picker |
 | `GET` | `/api/journals/{journal_id}/readers` | Journaler-only: people (viewer grants only) who can be named on one entry |
 | `GET` | `/api/entries/{entry_id}` | One entry |
@@ -470,6 +470,22 @@ happened**, not when it was typed, so undated entries drop out once a bound is g
 with undated entries last — while `order=written` lists newest-*typed*-first, which is what the
 Journaler's "My Journal" shows so a just-written, still-undated entry does not sink below every
 dated one.
+
+The list is paged: `limit` (1–500, default 100) and `offset` (default 0) bound the page, and
+the response is an envelope rather than a bare array —
+
+```json
+{
+  "items": [{ "id": "…", "body": "…", "…": "…" }],
+  "has_more": true,
+  "next_offset": 100
+}
+```
+
+— `next_offset` is the `offset` to request for the next page, or `null` on the last page.
+`has_more` is a fact the query checked (it fetches one extra row), not a guess from page
+fullness, so a caller can tell "exactly one page" from "the first of many" apart. An out-of-range
+`limit`/`offset` is a `422` at the door rather than a silently truncated page.
 
 ```sh
 # with EVERTOLD_DEV_SEED=1 and a journal owned by the signed-in person

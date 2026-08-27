@@ -270,9 +270,9 @@ def test_trashed_entry_excluded_from_status_filtered_listing(
     client.post(f"/api/entries/{published['id']}/trash")
 
     base = f"/api/journals/{owned.journal.id}/entries"
-    assert client.get(f"{base}?status=draft").json() == []
-    assert client.get(f"{base}?status=published").json() == []
-    trashed_ids = {e["id"] for e in client.get(f"{base}?status=trashed").json()}
+    assert client.get(f"{base}?status=draft").json()["items"] == []
+    assert client.get(f"{base}?status=published").json()["items"] == []
+    trashed_ids = {e["id"] for e in client.get(f"{base}?status=trashed").json()["items"]}
     assert trashed_ids == {draft["id"], published["id"]}
 
 
@@ -486,7 +486,7 @@ def test_list_entries_contradictory_bounds_returns_empty(
     )
 
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json()["items"] == []
 
 
 def test_list_entries_equal_bounds_matches_that_date(client: TestClient, owned: Fixture) -> None:
@@ -497,7 +497,7 @@ def test_list_entries_equal_bounds_matches_that_date(client: TestClient, owned: 
         f"/api/journals/{owned.journal.id}/entries?occurred_from=1980-06-15&occurred_to=1980-06-15"
     )
 
-    assert [e["id"] for e in response.json()] == [on_date["id"]]
+    assert [e["id"] for e in response.json()["items"]] == [on_date["id"]]
 
 
 def test_list_entries_occurred_end_null_still_matches_start_bound(
@@ -511,7 +511,7 @@ def test_list_entries_occurred_end_null_still_matches_start_bound(
 
     response = client.get(f"/api/journals/{owned.journal.id}/entries?occurred_from=1970-01-01")
 
-    assert [e["id"] for e in response.json()] == [entry["id"]]
+    assert [e["id"] for e in response.json()["items"]] == [entry["id"]]
 
 
 def test_list_entries_invalid_status_enum_422(client: TestClient, owned: Fixture) -> None:

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from evertold.api.schemas import EntryCreate, EntryOut, EntryPatch, VisibilityUpdate
+from evertold.api.schemas import EntryCreate, EntryOut, EntryPageOut, EntryPatch, VisibilityUpdate
 from evertold.auth.deps import CurrentPersonDep
 from evertold.db import get_session
 from evertold.journals import service
@@ -50,8 +50,16 @@ def list_entries(
     occurred_from: Annotated[date | None, Query()] = None,
     occurred_to: Annotated[date | None, Query()] = None,
     order: Annotated[Literal["occurred", "written"], Query()] = "occurred",
-) -> list[EntryOut]:
-    entries = service.list_entries(
+    limit: Annotated[int, Query(ge=1, le=service.MAX_PAGE_SIZE)] = service.DEFAULT_PAGE_SIZE,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> EntryPageOut:
+    """One bounded page of the journal's visible entries.
+
+    The bounds are validated here rather than in the service, so an oversized `limit` is a 422
+    at the door instead of a page somebody silently did not get — the same rule
+    `api/search.py::MAX_QUERY_LEN` applies to an oversized query.
+    """
+    page = service.list_entries(
         db,
         current.person.id,
         journal_id,
@@ -60,8 +68,10 @@ def list_entries(
         occurred_from=occurred_from,
         occurred_to=occurred_to,
         order=order,
+        limit=limit,
+        offset=offset,
     )
-    return [EntryOut.model_validate(entry) for entry in entries]
+    return EntryPageOut.from_page(page)
 
 
 @router.get("/entries/{entry_id}")

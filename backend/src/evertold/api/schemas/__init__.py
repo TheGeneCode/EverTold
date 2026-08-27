@@ -54,6 +54,7 @@ from evertold.api.schemas.common import (
 from evertold.api.schemas.entries import (
     EntryCreate,
     EntryOut,
+    EntryPageOut,
     EntryPatch,
     VisibilityUpdate,
 )
@@ -163,6 +164,7 @@ __all__ = [
     "EntryPatch",
     "VisibilityUpdate",
     "EntryOut",
+    "EntryPageOut",
     # facts
     "LifeFactOut",
     "LifeFactCreate",

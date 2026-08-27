@@ -1,11 +1,17 @@
 """Schemas for entries: creating one, patching one, and reading one back."""
 
 from datetime import date, datetime
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from evertold.models import EntryStatus, OccurredPrecision, Visibility
+
+if TYPE_CHECKING:
+    # Type-only, matching `schemas/search.py`: schemas describe the wire, and importing a
+    # domain service at runtime would invert that layering (every router imports schemas,
+    # not the other way round).
+    from evertold.journals.service import EntryPage
 
 
 class EntryCreate(BaseModel):
@@ -90,3 +96,24 @@ class EntryOut(BaseModel):
     updated_at: datetime
     deleted_at: datetime | None
     rev: int
+
+
+class EntryPageOut(BaseModel):
+    """One page of entries plus the two facts a caller needs to ask for the next one.
+
+    An envelope rather than a bare array, matching `SyncPullOut`: a full page and a final page
+    are indistinguishable in a list, so "is there more" has to be said out loud.
+    """
+
+    items: list[EntryOut]
+    has_more: bool
+    #: The `offset` that fetches the next page; null when this page is the last one.
+    next_offset: int | None
+
+    @classmethod
+    def from_page(cls, page: "EntryPage") -> "EntryPageOut":
+        return cls(
+            items=[EntryOut.model_validate(entry) for entry in page.items],
+            has_more=page.has_more,
+            next_offset=page.next_offset,
+        )

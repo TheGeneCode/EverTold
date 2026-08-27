@@ -184,13 +184,13 @@ def test_trash_restore_cycle(client: TestClient, owned: Fixture) -> None:
 
     trashed = client.post(f"/api/entries/{created['id']}/trash").json()
     assert trashed["deleted_at"] is not None
-    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()["items"]
     assert [e["id"] for e in listed] == []
 
     restored = client.post(f"/api/entries/{created['id']}/restore").json()
     assert restored["deleted_at"] is None
     assert restored["status"] == "published"
-    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()["items"]
     assert [e["id"] for e in listed] == [created["id"]]
 
 
@@ -212,11 +212,15 @@ def test_list_filters_status(client: TestClient, owned: Fixture) -> None:
     client.post(f"/api/entries/{trashed['id']}/trash")
 
     base = f"/api/journals/{owned.journal.id}/entries"
-    default_ids = {e["id"] for e in client.get(base).json()}
+    default_ids = {e["id"] for e in client.get(base).json()["items"]}
     assert default_ids == {draft["id"], published["id"]}
-    assert [e["id"] for e in client.get(f"{base}?status=draft").json()] == [draft["id"]]
-    assert [e["id"] for e in client.get(f"{base}?status=published").json()] == [published["id"]]
-    assert [e["id"] for e in client.get(f"{base}?status=trashed").json()] == [trashed["id"]]
+    assert [e["id"] for e in client.get(f"{base}?status=draft").json()["items"]] == [draft["id"]]
+    assert [e["id"] for e in client.get(f"{base}?status=published").json()["items"]] == [
+        published["id"]
+    ]
+    assert [e["id"] for e in client.get(f"{base}?status=trashed").json()["items"]] == [
+        trashed["id"]
+    ]
 
 
 def test_list_filters_visibility_and_date(client: TestClient, owned: Fixture) -> None:
@@ -231,13 +235,15 @@ def test_list_filters_visibility_and_date(client: TestClient, owned: Fixture) ->
     )
 
     base = f"/api/journals/{owned.journal.id}/entries"
-    assert [e["id"] for e in client.get(f"{base}?visibility=private").json()] == [mid["id"]]
+    assert [e["id"] for e in client.get(f"{base}?visibility=private").json()["items"]] == [
+        mid["id"]
+    ]
 
     # Bounds are inclusive on both ends.
-    windowed = client.get(f"{base}?occurred_from=1960-01-01&occurred_to=1975-06-15").json()
+    windowed = client.get(f"{base}?occurred_from=1960-01-01&occurred_to=1975-06-15").json()["items"]
     assert {e["id"] for e in windowed} == {old["id"], mid["id"]}
 
-    composed = client.get(f"{base}?visibility=standing&occurred_from=1980-01-01").json()
+    composed = client.get(f"{base}?visibility=standing&occurred_from=1980-01-01").json()["items"]
     assert [e["id"] for e in composed] == [recent["id"]]
 
 
@@ -247,7 +253,7 @@ def test_list_orders_by_when_it_happened(client: TestClient, owned: Fixture) -> 
     old = _create(client, owned.journal.id, body="old", occurred_start="1960-01-01")
     new = _create(client, owned.journal.id, body="new", occurred_start="1990-01-01")
 
-    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()["items"]
 
     assert [e["id"] for e in listed] == [new["id"], old["id"], undated["id"]]
 
@@ -258,7 +264,7 @@ def test_list_entries_written_order(client: TestClient, owned: Fixture) -> None:
     mid = _create(client, owned.journal.id, body="mid")
     newest = _create(client, owned.journal.id, body="newest")
 
-    listed = client.get(f"/api/journals/{owned.journal.id}/entries?order=written").json()
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries?order=written").json()["items"]
 
     assert [e["id"] for e in listed] == [newest["id"], mid["id"], dated["id"]]
 
@@ -269,7 +275,7 @@ def test_list_entries_default_order_unchanged(client: TestClient, owned: Fixture
     mid = _create(client, owned.journal.id, body="mid")
     newest = _create(client, owned.journal.id, body="newest")
 
-    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()["items"]
 
     assert listed[0]["id"] == dated["id"]
     assert {e["id"] for e in listed[1:]} == {mid["id"], newest["id"]}
@@ -291,11 +297,13 @@ def test_list_entries_written_order_respects_status_filter(
 
     listed = client.get(
         f"/api/journals/{owned.journal.id}/entries?order=written&status=published"
-    ).json()
+    ).json()["items"]
 
     assert [e["id"] for e in listed] == [published["id"]]
     # Sanity: the draft is still there under the default status filter, just excluded above.
-    default_ids = {e["id"] for e in client.get(f"/api/journals/{owned.journal.id}/entries").json()}
+    default_ids = {
+        e["id"] for e in client.get(f"/api/journals/{owned.journal.id}/entries").json()["items"]
+    }
     assert draft["id"] in default_ids
 
 
@@ -310,7 +318,7 @@ def test_list_entries_written_order_respects_date_filters(
     listed = client.get(
         f"/api/journals/{owned.journal.id}/entries"
         "?order=written&occurred_from=1960-01-01&occurred_to=1980-01-01"
-    ).json()
+    ).json()["items"]
 
     assert [e["id"] for e in listed] == [in_range["id"]]
 
@@ -331,7 +339,7 @@ def test_list_entries_written_order_hides_drafts_and_private_from_viewer(
     _create(client, owned.journal.id, body="still a draft")
 
     login_as(client, app_db, viewer)
-    listed = client.get(f"/api/journals/{owned.journal.id}/entries?order=written").json()
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries?order=written").json()["items"]
 
     assert [e["id"] for e in listed] == [standing["id"]]
 
@@ -349,11 +357,11 @@ def test_list_entries_written_order_ties_break_by_id_desc(app_db: Session, owned
     second.created_at = tied_at
     app_db.commit()
 
-    listed = service.list_entries(app_db, owned.journaler.id, owned.journal.id, order="written")
+    page = service.list_entries(app_db, owned.journaler.id, owned.journal.id, order="written")
 
     # UUIDv7 ids are time-ordered, so `second` (created after `first`) has the larger id
     # and must sort first under `Entry.id.desc()`.
-    assert [e.id for e in listed] == [second.id, first.id]
+    assert [e.id for e in page.items] == [second.id, first.id]
 
 
 def test_list_as_viewer_hides_drafts_and_private(
@@ -370,7 +378,7 @@ def test_list_as_viewer_hides_drafts_and_private(
     _create(client, owned.journal.id, body="still a draft")
 
     login_as(client, app_db, viewer)
-    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()
+    listed = client.get(f"/api/journals/{owned.journal.id}/entries").json()["items"]
 
     assert [e["id"] for e in listed] == [standing["id"]]
 
@@ -439,7 +447,7 @@ def test_trash_round_trip_preserves_the_body(client: TestClient, owned: Fixture)
     client.post(f"/api/entries/{entry['id']}/publish")
 
     client.post(f"/api/entries/{entry['id']}/trash")
-    trashed = client.get(f"/api/journals/{owned.journal.id}/entries?status=trashed").json()
+    trashed = client.get(f"/api/journals/{owned.journal.id}/entries?status=trashed").json()["items"]
     assert [item["id"] for item in trashed] == [entry["id"]]
 
     restored = client.post(f"/api/entries/{entry['id']}/restore").json()

@@ -7,6 +7,7 @@ codes, which is what keeps it reusable.
 """
 
 import logging
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -465,6 +466,37 @@ def restore_entry(session: Session, person_id: str, entry_id: str) -> Entry:
     return entry
 
 
+#: How many entries one list page returns when the caller does not ask for a size. A screen's
+#: worth with room to spare, not a whole journal: the point of this number is that the cost of
+#: rendering a journal's tenth year is the same as its first.
+DEFAULT_PAGE_SIZE = 100
+
+#: The largest page a caller may ask for. `api/entries.py` rejects anything above this with a
+#: 422 rather than silently clamping — the same boundary rule `api/search.py::MAX_QUERY_LEN`
+#: applies to an oversized query. The clamp below is for direct callers (tests, jobs), which do
+#: not pass through that validation.
+MAX_PAGE_SIZE = 500
+
+
+@dataclass(frozen=True)
+class EntryPage:
+    """One page of a journal's visible entries, and whether more follow.
+
+    `has_more` is a fact about the query, not an inference from a full page: the query fetches
+    `limit + 1` rows and this is set from whether that extra row existed. A caller cannot
+    distinguish "exactly one page of results" from "the first of many" any other way, and
+    guessing wrong means a screen quietly stops at an arbitrary memory.
+    """
+
+    #: Named `items` rather than `entries` on purpose: phase 2 of this strategy extracts the
+    #: identical shape into a generic `Page[T]` once a third list needs it, and a domain-specific
+    #: field name would make that extraction a rename across call sites.
+    items: list[Entry]
+    has_more: bool
+    #: The `offset` that fetches the next page, or None when this page is the last one.
+    next_offset: int | None
+
+
 def list_entries(
     session: Session,
     person_id: str,
@@ -475,7 +507,9 @@ def list_entries(
     occurred_from: date | None = None,
     occurred_to: date | None = None,
     order: str = "occurred",
-) -> list[Entry]:
+    limit: int = DEFAULT_PAGE_SIZE,
+    offset: int = 0,
+) -> EntryPage:
     """List visible entries in a journal.
 
     Date bounds filter on `occurred_start` — *when the memory happened*, not when it was
@@ -491,6 +525,12 @@ def list_entries(
     newest-first, undated last. "written" is newest-typed-first, which is what My Journal
     shows — `occurred_precision` defaults to `unknown`, so under "occurred" the entry
     someone just wrote would sort below every dated one.
+
+    `limit` and `offset` bound the page. Pagination is applied *after* `visible_entry_filter`,
+    never instead of it: a page is a window onto what this person may already read, so no
+    combination of `limit`/`offset` can surface an entry the predicate excludes. Both are
+    clamped rather than rejected here — the router validates them at the boundary and a direct
+    caller passing something absurd should get a sane page, not a 500.
     """
     journal = session.get(Journal, journal_id)
     if journal is None:
@@ -523,12 +563,32 @@ def list_entries(
         # written in the same second must still have a stable order across requests.
         query = query.order_by(Entry.created_at.desc(), Entry.id.desc())
     else:
+        # Same tiebreak requirement as the "written" branch above, for the same reason:
+        # undated entries (occurred_start IS NULL — common for a bulk import) or entries
+        # sharing an occurred_start tie all the way through to created_at, and without a
+        # final Entry.id tiebreak the sort is under-determined once paging spans more than
+        # one query. An under-determined sort is not just cosmetic here: LIMIT/OFFSET pages
+        # over an under-determined order can duplicate or skip a row across requests.
         query = query.order_by(
             sa.case((Entry.occurred_start.is_(None), 1), else_=0),
             Entry.occurred_start.desc(),
             Entry.created_at.desc(),
+            Entry.id.desc(),
         )
-    return list(session.execute(query).scalars())
+
+    limit = max(1, min(limit, MAX_PAGE_SIZE))
+    offset = max(0, offset)
+
+    # limit + 1, so truncation is detectable rather than guessed — the same trick
+    # `sync/service.py::pull` uses to set `has_more` across the merged pull page.
+    rows = list(session.execute(query.limit(limit + 1).offset(offset)).scalars())
+    has_more = len(rows) > limit
+    entries = rows[:limit]
+    return EntryPage(
+        items=entries,
+        has_more=has_more,
+        next_offset=offset + len(entries) if has_more else None,
+    )
 
 
 def create_conflict_copy(session: Session, entry: Entry, *, fields: dict[str, Any]) -> Entry:
