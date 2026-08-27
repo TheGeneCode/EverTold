@@ -1,5 +1,22 @@
 # Notes for future plans
 
+- **A domain module that must read attributes off an object validated by `api/schemas` (a
+  Pydantic model) without importing it should define a leaf `Protocol` module under its own
+  package, not import the Pydantic model directly.** `sync/ops.py::OpEnvelope` is the pattern:
+  it imports nothing from `evertold`, `api/schemas/sync.py::SyncOpIn` satisfies it structurally,
+  and `sync/service.py` types against the Protocol. This preserves the pre-existing invariant
+  that no module outside `evertold/api/` imports `evertold.api.*` (verified by
+  `grep -rn "from evertold.api" backend/src/evertold/<domain>/`). Protocol members must be
+  read-only `@property`, never bare attribute annotations — bare attributes are invariant in
+  structural typing and reject an implementer whose field types are merely narrower (e.g. extra
+  `min_length`/`max_length` constraints); read-only properties are covariant. A container
+  parameter typed against the Protocol (e.g. `Sequence[OpEnvelope]`) must use `Sequence`, not
+  `list` — `list` is invariant, so a caller's concrete `list[SyncOpIn]` would not satisfy
+  `list[OpEnvelope]`. Since this backend has no static type checker, pin the conformance with a
+  runtime test pair: `isinstance(concrete_instance, TheProtocol)` plus
+  `get_protocol_members(TheProtocol) == set(ConcreteModel.model_fields)` (the second catches
+  drift a lone `isinstance` check would miss — `runtime_checkable` only checks attribute names
+  exist, not types). (replace-op-any-sync-envelope.md)
 - **`demo_seed/bulk.py::bulk_entry_fields(count)` is now the one place the deterministic filler
   corpus (`BULK_SEED = 1979`, the subjects/places/objects word lists) is generated.** A future
   plan that needs bulk-ish text for seeding or a perf test should call this rather than writing a

@@ -7,6 +7,7 @@ as list/get/export do.
 """
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -34,6 +35,7 @@ from evertold.models import (
 )
 from evertold.prompts import service as prompts_service
 from evertold.reactions import service as reactions_service
+from evertold.sync.ops import OpEnvelope
 
 logger = logging.getLogger(__name__)
 
@@ -555,7 +557,7 @@ def _visible_prompt_or_none(session: Session, person_id: str, prompt_id: str) ->
     return prompt
 
 
-def _apply_prompt_op(session: Session, person_id: str, op: Any) -> OpOutcome:
+def _apply_prompt_op(session: Session, person_id: str, op: OpEnvelope) -> OpOutcome:
     """Dispatch one prompt op onto `prompts.service`. The prompt half of `_apply_one`.
 
     Every non-create action targets an existing prompt, so its `journal_id` is read off the
@@ -650,7 +652,7 @@ def _visible_fact_or_none(session: Session, person_id: str, fact_id: str) -> Lif
     return fact
 
 
-def _apply_fact_op(session: Session, person_id: str, op: Any) -> OpOutcome:
+def _apply_fact_op(session: Session, person_id: str, op: OpEnvelope) -> OpOutcome:
     """Dispatch one fact op onto `facts.service`. The fact half of `_apply_one`.
 
     Every write routes through the fact service (never a raw `LifeFact`), so the singleton
@@ -706,7 +708,7 @@ def _apply_fact_op(session: Session, person_id: str, op: Any) -> OpOutcome:
     return OpOutcome("applied", fact=result)
 
 
-def _visible_reaction_or_none(session: Session, person_id: str, op: Any) -> Reaction | None:
+def _visible_reaction_or_none(session: Session, person_id: str, op: OpEnvelope) -> Reaction | None:
     """The caller's own view of a reaction, or nothing — the reaction twin of
     `_visible_fact_or_none`, used for a replayed op's `duplicate` result.
 
@@ -728,7 +730,7 @@ def _visible_reaction_or_none(session: Session, person_id: str, op: Any) -> Reac
     ).scalar_one_or_none()
 
 
-def _apply_reaction_op(session: Session, person_id: str, op: Any) -> OpOutcome:
+def _apply_reaction_op(session: Session, person_id: str, op: OpEnvelope) -> OpOutcome:
     """Dispatch one reaction op onto `reactions.service`. The reaction half of `_apply_one`.
 
     `op.entity_id` is a *hint*, not an identity. A reaction is keyed by
@@ -773,7 +775,7 @@ def _apply_reaction_op(session: Session, person_id: str, op: Any) -> OpOutcome:
     return OpOutcome("applied", reaction=cleared)
 
 
-def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
+def _apply_one(session: Session, person_id: str, op: OpEnvelope) -> OpOutcome:
     """Dispatch one op onto the shared service layer. Caller owns the SyncOp ledger row."""
     if op.entity == "prompt":
         if op.action not in _PROMPT_ACTIONS:
@@ -863,12 +865,15 @@ def _apply_one(session: Session, person_id: str, op: Any) -> OpOutcome:
 
 
 def push(
-    session: Session, person_id: str, device_session_id: str, ops: list[Any]
+    session: Session, person_id: str, device_session_id: str, ops: Sequence[OpEnvelope]
 ) -> list[OpOutcome]:
     """Apply ops in order, recording every op id in `sync_op`.
 
     Per-op rather than one batch transaction: an op that can never succeed must not roll
     back the ops around it, and the client is told about each independently.
+
+    `ops` is a `Sequence` rather than a `list` on purpose: `list` is invariant, so the
+    router's `list[SyncOpIn]` only satisfies the covariant `Sequence[OpEnvelope]`.
     """
     outcomes: list[OpOutcome] = []
     for op in ops:

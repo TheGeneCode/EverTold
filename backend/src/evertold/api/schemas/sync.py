@@ -8,6 +8,7 @@ from evertold.api.schemas.entries import EntryOut
 from evertold.api.schemas.facts import LifeFactOut
 from evertold.api.schemas.prompts import PromptOut
 from evertold.api.schemas.reactions import ReactionOut
+from evertold.sync.ops import SyncAction, SyncEntity
 
 
 class TombstoneOut(BaseModel):
@@ -47,35 +48,11 @@ class SyncPullOut(BaseModel):
     has_more: bool
 
 
-# Verbs legal per entity (the server rejects an illegal pairing as `rejected`, not 422 —
-# a malformed-but-well-typed op must not take the rest of the batch down with it):
-#   entry:  create, update, publish, trash, restore, set_visibility
-#   prompt: create, skip, snooze, reorder, answer, retire
-#   fact:   create, update, trash, restore, confirm
-#   reaction: set   (payload {entry_id, emoji, on} — one verb carrying the desired state, see
-#                    plans/entry-reactions/strategy-entry-reactions.md)
-SyncAction = Literal[
-    "create",
-    "update",
-    "publish",
-    "trash",
-    "restore",
-    "set_visibility",
-    "skip",
-    "snooze",
-    "reorder",
-    "answer",
-    "retire",
-    "confirm",
-    "set",
-]
-
-
 class SyncOpIn(BaseModel):
     """One client intent. `op_id` is the idempotency key and is never server-generated."""
 
     op_id: str = Field(min_length=1, max_length=36)
-    entity: Literal["entry", "prompt", "fact", "reaction"]
+    entity: SyncEntity
     action: SyncAction
     # Client-minted UUIDv7 (see models/base.py:new_id). Required for every action including
     # `create`, so an offline row has a stable identity from the first keystroke.

@@ -1,6 +1,7 @@
 """Sync conventions: rev stamping, tombstones, and their transactional behaviour."""
 
 from datetime import UTC, date, datetime
+from typing import get_protocol_members
 
 import pytest
 from sqlalchemy import text, update
@@ -8,7 +9,9 @@ from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from evertold import db
+from evertold.api.schemas import SyncOpIn
 from evertold.models import Entry, Journal, LifeFact, LifeFactKind, Person, Prompt, PromptSource
+from evertold.sync.ops import OpEnvelope
 from evertold.sync.revision import next_rev, restore, soft_delete, touch
 
 
@@ -488,3 +491,86 @@ def test_touch_draws_one_rev_even_alongside_a_real_change(db_session: Session) -
 
     assert entry.rev == 2
     assert _counter_value(db_session) == 2
+
+
+def test_sync_op_in_satisfies_op_envelope() -> None:
+    """The Pydantic envelope the router validates must satisfy the domain Protocol.
+
+    Nothing else enforces this: the backend toolchain is ruff + pytest with no type
+    checker, so without this test the two shapes could drift apart silently and
+    `sync/service.py` would be typed against a Protocol nobody implements.
+    """
+    op = SyncOpIn(op_id="op-1", entity="entry", action="create", entity_id="e-1")
+
+    assert isinstance(op, OpEnvelope)
+
+
+def test_op_envelope_members_match_the_schema_fields() -> None:
+    """Drift in either direction is a failure.
+
+    A field added to `SyncOpIn` that the dispatcher may read must appear on the Protocol,
+    and a Protocol member with no backing field would type-check code that crashes at
+    runtime.
+    """
+    assert get_protocol_members(OpEnvelope) == set(SyncOpIn.model_fields)
+
+
+def test_op_envelope_declares_exactly_the_six_expected_members() -> None:
+    """Pins the drift test above against a hardcoded set, not just a second dynamic one.
+
+    `test_op_envelope_members_match_the_schema_fields` compares two computed sets — if a
+    future refactor broke `get_protocol_members` (or `SyncOpIn.model_fields`) so that both
+    sides degraded to the same wrong answer (e.g. both empty), that test would keep passing
+    vacuously. Anchoring one side to a literal set closes that gap.
+    """
+    assert get_protocol_members(OpEnvelope) == {
+        "op_id",
+        "entity",
+        "entity_id",
+        "action",
+        "payload",
+        "base_rev",
+    }
+
+
+def test_object_missing_one_member_does_not_satisfy_op_envelope() -> None:
+    """`isinstance(x, OpEnvelope)` must actually discriminate, not accept anything.
+
+    A structural check that always returned True would make the two conformance tests
+    above meaningless — this is the negative control: an object with five of the six
+    members (missing `base_rev`) must fail.
+    """
+
+    class _AlmostAnOp:
+        op_id = "op-1"
+        entity = "entry"
+        entity_id = "e-1"
+        action = "create"
+        payload: dict[str, object] = {}
+        # base_rev deliberately omitted
+
+    assert not isinstance(_AlmostAnOp(), OpEnvelope)
+
+
+def test_runtime_checkable_isinstance_ignores_member_types() -> None:
+    """Pins the documented limitation `OpEnvelope`'s docstring/handoff calls out: a
+    `runtime_checkable` `Protocol` only checks that the named attributes exist, not their
+    types.
+
+    An object whose six attributes are all present but hold values of the *wrong* type
+    (ints where strings/dicts are expected, a plain string where a Literal is expected)
+    still satisfies `isinstance`. This is not a bug in `OpEnvelope` — Python's structural
+    `Protocol` isinstance check cannot do better — but nothing pinned that the dispatcher's
+    `op: OpEnvelope` annotation is a static-typing aid only, never a runtime type gate, and
+    that no future change should start relying on `isinstance(op, OpEnvelope)` as one.
+    """
+
+    class _WrongTypesButRightNames:
+        op_id = 12345
+        entity = 999
+        entity_id = None
+        action = object()
+        payload = "not a dict"
+        base_rev = "not an int"
+
+    assert isinstance(_WrongTypesButRightNames(), OpEnvelope)

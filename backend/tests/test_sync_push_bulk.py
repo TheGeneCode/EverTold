@@ -162,6 +162,37 @@ def test_bulk_flush_partial_rejection_still_commits_the_applied_ops_around_it(
     assert db_session.execute(sa.select(sa.func.count()).select_from(SyncOp)).scalar_one() == _OPS
 
 
+def test_push_accepts_a_tuple_not_just_a_list(db_session: Session) -> None:
+    """`push`'s `ops` parameter is typed `Sequence[OpEnvelope]`, not `list`, specifically so
+    a covariant, non-`list` sequence works (module docstring on `push`). A version of `push`
+    that secretly relied on list-only behaviour (in-place mutation, `.append`, slice
+    assignment) would still type-check against `Sequence` but break the first time something
+    other than a list was passed — this proves a genuine immutable `tuple` works end to end,
+    not just that the annotation compiles.
+    """
+    journal_id, person_id, device_session_id = _setup(db_session)
+    ops: tuple[SyncOpIn, ...] = (
+        SyncOpIn(
+            op_id=new_id(),
+            entity="entry",
+            action="create",
+            entity_id=new_id(),
+            payload={"journal_id": journal_id, "body": "a memory pushed via a tuple"},
+        ),
+    )
+
+    outcomes = push(db_session, person_id, device_session_id, ops)
+
+    assert len(outcomes) == 1
+    assert outcomes[0].status == "applied"
+    assert (
+        db_session.execute(
+            sa.select(sa.func.count()).select_from(Entry).where(Entry.journal_id == journal_id)
+        ).scalar_one()
+        == 1
+    )
+
+
 def test_bulk_outbox_flush_is_not_slower_under_synchronous_normal(db_session: Session) -> None:
     journal_id, person_id, device_session_id = _setup(db_session)
 
