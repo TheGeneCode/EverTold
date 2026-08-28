@@ -61,7 +61,18 @@ export default defineConfig<{ fontScale: number }>({
 	// (1s → 60s), so `save-status` stays on "Saved on this device — will share when online" long
 	// past any timeout this suite could reasonably set. Raising timeouts cannot fix that; only
 	// not overloading the server can.
-	workers: 2,
+	//
+	// 2 was tuned on that 16-core box, which is headroom this workflow's runner doesn't have:
+	// a private repo's `ubuntu-latest` is 2 vCPUs total, shared between both Playwright workers
+	// *and* the uvicorn process they're hammering. That is the same contention above, just with
+	// the ceiling lowered — every nightly run since e2e.yml went in has landed 2-3 spurious
+	// `save-status`/sync-timeout failures for exactly this reason. CI gets 1 worker; local dev
+	// keeps 2.
+	workers: process.env.CI ? 1 : 2,
+	// Belt-and-suspenders for whatever timing noise survives single-worker CI (a slow runner tick,
+	// GC pause, etc.) — not a substitute for the fix above. A spec that fails twice in a row is
+	// still reported as a failure.
+	retries: process.env.CI ? 1 : 0,
 	// Playwright's default is 5s, which is only ~3.8s of headroom over the editor's own 1.2s
 	// autosave debounce (`createAutosave`, DEFAULT_DELAY_MS) before the round-trip to the
 	// server even starts. One uvicorn process serves both the API and every SPA asset from a
