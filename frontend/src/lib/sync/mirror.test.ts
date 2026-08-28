@@ -25,7 +25,14 @@ import {
 	wipeMirror
 } from '$lib/sync/mirror';
 import { enqueue, pendingCount } from '$lib/sync/outbox';
-import { freshDb, makeEntry, makeFact, makePrompt, makeReaction } from '$lib/sync/test-helpers';
+import {
+	freshDb,
+	makeAttachment,
+	makeEntry,
+	makeFact,
+	makePrompt,
+	makeReaction
+} from '$lib/sync/test-helpers';
 
 /**
  * The mirror is disposable, but only as long as the cursor never runs ahead of the rows it
@@ -191,6 +198,97 @@ describe('applyPull', () => {
 		await applyPull(db, page({ prompt_tombstones: [{ id: 'p1', rev: 2 }], new_cursor: 2 }));
 
 		expect(await db.prompts.get('p1')).toBeUndefined();
+	});
+
+	it('mirrors nested attachments', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({
+						id: 'e1',
+						attachments: [
+							makeAttachment({ id: 'a1', position: 0 }),
+							makeAttachment({ id: 'a2', position: 1 })
+						]
+					})
+				],
+				new_cursor: 1
+			})
+		);
+
+		const entry = await db.entries.get('e1');
+		expect(entry?.attachments).toHaveLength(2);
+		expect(entry?.attachments[0].id).toBe('a1');
+		expect(entry?.attachments[1].id).toBe('a2');
+	});
+
+	it('replaces the attachment array wholesale', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({
+						id: 'e1',
+						attachments: [
+							makeAttachment({ id: 'a1', position: 0 }),
+							makeAttachment({ id: 'a2', position: 1 })
+						]
+					})
+				],
+				new_cursor: 1
+			})
+		);
+
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({
+						id: 'e1',
+						attachments: [makeAttachment({ id: 'a1', position: 0 })]
+					})
+				],
+				new_cursor: 2
+			})
+		);
+
+		const entry = await db.entries.get('e1');
+		expect(entry?.attachments).toHaveLength(1);
+		expect(entry?.attachments[0].id).toBe('a1');
+	});
+
+	it('mirror stores no blobs', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({
+						id: 'e1',
+						attachments: [makeAttachment({ id: 'a1' })]
+					})
+				],
+				new_cursor: 1
+			})
+		);
+
+		// Enumerate all table names
+		const tableNames = db.tables.map((t) => t.name);
+		expect(tableNames).not.toContain('blobs');
+		expect(tableNames).not.toContain('attachment_blobs');
+
+		// Verify the entry is JSON-serializable (no Blob/ArrayBuffer)
+		const entry = await db.entries.get('e1');
+		expect(() => JSON.stringify(entry)).not.toThrow();
+		expect(entry?.attachments[0]).toEqual(
+			expect.objectContaining({
+				id: 'a1',
+				kind: 'photo',
+				mime: expect.any(String),
+				sha256: expect.any(String),
+				size_bytes: expect.any(Number)
+			})
+		);
 	});
 
 	it('applies entries and prompts atomically with the cursor (stale page dropped whole)', async () => {

@@ -11,10 +11,10 @@ from factories import (
     make_person,
 )
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from evertold.models import Entry, Journal, Person
+from evertold.models import Attachment, Entry, Journal, Person
 from evertold.models.base import new_id
 
 
@@ -1079,3 +1079,383 @@ def test_setting_the_same_share_list_again_burns_no_rev(
     _share(client, created["id"], asker.id)
 
     assert _pull(client, cursor=settled)["entries"] == []
+
+
+# --------------------------------------------------------- pull: attachments
+
+
+def test_pull_entry_carries_attachments(client: TestClient, owned: Fixture) -> None:
+    """An entry with attachments includes them in the pull page, ordered by position."""
+    entry = _create(client, owned.journal.id, body="memory with photos")
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+
+    # Upload two attachments
+    for i in range(2):
+        response = client.post(
+            f"/api/entries/{entry['id']}/attachments",
+            files={"file": (f"photo{i}.jpg", jpeg, "image/jpeg")},
+        )
+        assert response.status_code == 201
+
+    page = _pull(client, cursor=0)
+
+    [pulled_entry] = page["entries"]
+    assert len(pulled_entry["attachments"]) == 2
+    # Verify ordered by position
+    assert pulled_entry["attachments"][0]["position"] == 0
+    assert pulled_entry["attachments"][1]["position"] == 1
+
+
+def test_pull_omits_trashed_attachment(client: TestClient, owned: Fixture) -> None:
+    """Trashing an attachment removes it from the entry's attachments array."""
+    entry = _create(client, owned.journal.id, body="photo gallery")
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+
+    resp1 = client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("p1.jpg", jpeg, "image/jpeg")},
+    )
+    att1_id = resp1.json()["id"]
+    resp2 = client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("p2.jpg", jpeg, "image/jpeg")},
+    )
+    assert resp2.status_code == 201
+
+    # Trash the first attachment
+    client.post(f"/api/attachments/{att1_id}/trash")
+
+    page = _pull(client, cursor=0)
+
+    [pulled_entry] = page["entries"]
+    assert len(pulled_entry["attachments"]) == 1
+    assert "attachment_tombstones" not in page
+
+
+def test_attachment_write_moves_entry_rev_past_cursor(
+    client: TestClient, owned: Fixture
+) -> None:
+    """Adding an attachment to an entry moves the entry's rev, so it appears in the next pull."""
+    entry = _create(client, owned.journal.id, body="will add photo")
+    caught_up = _pull(client, cursor=0)
+
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("photo.jpg", jpeg, "image/jpeg")},
+    )
+
+    page = _pull(client, cursor=caught_up["new_cursor"])
+
+    [pulled_entry] = page["entries"]
+    assert pulled_entry["id"] == entry["id"]
+    assert len(pulled_entry["attachments"]) == 1
+
+
+def test_trashing_attachment_moves_entry_rev(
+    client: TestClient, owned: Fixture
+) -> None:
+    """Trashing an attachment moves the entry's rev, so the change reaches the client."""
+    entry = _create(client, owned.journal.id, body="photo to remove")
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    resp = client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("photo.jpg", jpeg, "image/jpeg")},
+    )
+    att_id = resp.json()["id"]
+    caught_up = _pull(client, cursor=0)
+
+    client.post(f"/api/attachments/{att_id}/trash")
+
+    page = _pull(client, cursor=caught_up["new_cursor"])
+
+    [pulled_entry] = page["entries"]
+    assert pulled_entry["id"] == entry["id"]
+    assert len(pulled_entry["attachments"]) == 0
+
+
+def test_viewer_pull_sees_attachments_on_visible_entry(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """A viewer with read access to an entry sees its attachments in pull."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    audience = make_audience(app_db, owned.journal, [viewer], name="family")
+    entry = _create(client, owned.journal.id, body="shared memory")
+    client.post(f"/api/entries/{entry['id']}/publish")
+
+    # Share the entry with the viewer via custom visibility
+    client.put(
+        f"/api/entries/{entry['id']}/visibility",
+        json={"visibility": "custom", "audience_ids": [audience.id]},
+    )
+
+    # Add an attachment as journaler
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("photo.jpg", jpeg, "image/jpeg")},
+    )
+
+    # Viewer pulls
+    login_as(client, app_db, viewer)
+    page = _pull(client, cursor=0)
+
+    [pulled_entry] = page["entries"]
+    assert len(pulled_entry["attachments"]) == 1
+
+
+def test_viewer_pull_loses_attachments_when_entry_withdrawn(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Revoking visibility tombstones the entry and removes its attachments from viewer mirror."""
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    audience = make_audience(app_db, owned.journal, [viewer], name="family")
+    entry = _create(client, owned.journal.id, body="shared memory")
+    client.post(f"/api/entries/{entry['id']}/publish")
+    client.put(
+        f"/api/entries/{entry['id']}/visibility",
+        json={"visibility": "custom", "audience_ids": [audience.id]},
+    )
+
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("photo.jpg", jpeg, "image/jpeg")},
+    )
+
+    login_as(client, app_db, viewer)
+    seen = _pull(client, cursor=0)
+    assert len(seen["entries"][0]["attachments"]) == 1
+
+    # Journaler revokes visibility
+    login_as(client, app_db, owned.journaler)
+    client.put(f"/api/entries/{entry['id']}/visibility", json={"visibility": "private"})
+
+    login_as(client, app_db, viewer)
+    page = _pull(client, cursor=seen["new_cursor"])
+
+    assert [ts["id"] for ts in page["entry_tombstones"]] == [entry["id"]]
+    assert page["entries"] == []
+
+
+def test_pull_attachments_do_not_cause_n_plus_one(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Loading 50 entries with attachments costs one extra query, not 50 more."""
+    import sqlalchemy as sa
+
+    # Create 50 baseline entries without attachments
+    for n in range(50):
+        _create(client, owned.journal.id, body=f"memory {n}")
+
+    queries: list[str] = []
+
+    def count_queries(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    engine = app_db.get_bind()
+    sa.event.listen(engine, "before_cursor_execute", count_queries)
+    try:
+        _pull(client, cursor=0, limit=200)
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", count_queries)
+    baseline_count = len(queries)
+
+    # Now create 50 entries with one attachment each
+    created = [_create(client, owned.journal.id, body=f"withattach {n}") for n in range(50)]
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    for entry in created:
+        client.post(
+            f"/api/entries/{entry['id']}/attachments",
+            files={"file": ("p.jpg", jpeg, "image/jpeg")},
+        )
+
+    queries2: list[str] = []
+
+    def count_queries2(conn, cursor, statement, parameters, context, executemany):
+        queries2.append(statement)
+
+    sa.event.listen(engine, "before_cursor_execute", count_queries2)
+    try:
+        _pull(client, cursor=0, limit=200)
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", count_queries2)
+
+    # The selectin load should add roughly ONE extra query for all attachments, not 50.
+    # Assert query count doesn't scale linearly with attachment count (N+1 would be
+    # baseline + ~50; we expect baseline + a few).
+    assert len(queries2) < baseline_count + 10, (
+        f"N+1 detected: baseline={baseline_count}, with attachments={len(queries2)}"
+    )
+
+
+def test_pull_attachments_n_plus_one_isolated(client: TestClient, app_db: Session) -> None:
+    """Tighter isolation than the loose baseline+10 test above.
+
+    That test compares a 50-plain-entry pull against a 100-entry pull (50 plain + 50 with
+    attachments), so its baseline and comparison sets don't hold entry count constant. Here
+    two *equal-sized* (10 entries each), independent journals give an apples-to-apples delta:
+    adding one attachment per entry should cost exactly one extra query (the selectin batch),
+    not one per entry.
+    """
+    import sqlalchemy as sa
+
+    plain_journaler = make_person(app_db, name="plain-journaler")
+    plain_journal = make_journal(app_db, plain_journaler)
+    login_as(client, app_db, plain_journaler)
+    for n in range(10):
+        _create(client, plain_journal.id, body=f"plain {n}")
+
+    engine = app_db.get_bind()
+    plain_queries: list[str] = []
+
+    def count_plain(conn, cursor, statement, parameters, context, executemany):
+        plain_queries.append(statement)
+
+    sa.event.listen(engine, "before_cursor_execute", count_plain)
+    try:
+        _pull(client, cursor=0, limit=200)
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", count_plain)
+
+    attach_journaler = make_person(app_db, name="attach-journaler")
+    attach_journal = make_journal(app_db, attach_journaler)
+    login_as(client, app_db, attach_journaler)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    for n in range(10):
+        entry = _create(client, attach_journal.id, body=f"withattach {n}")
+        response = client.post(
+            f"/api/entries/{entry['id']}/attachments",
+            files={"file": ("p.jpg", jpeg, "image/jpeg")},
+        )
+        assert response.status_code == 201
+
+    attach_queries: list[str] = []
+
+    def count_attach(conn, cursor, statement, parameters, context, executemany):
+        attach_queries.append(statement)
+
+    sa.event.listen(engine, "before_cursor_execute", count_attach)
+    try:
+        _pull(client, cursor=0, limit=200)
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", count_attach)
+
+    # Same entry count (10) on both sides. If selectin regressed to per-row lazy loading this
+    # would be len(plain_queries) + 10; a healthy batch load adds at most a couple of queries
+    # (the attachment selectin itself, plus whatever the visible_ids/prompt/fact/reaction arms
+    # already cost identically on both sides).
+    assert len(attach_queries) <= len(plain_queries) + 2, (
+        f"N+1 detected with matched entry counts: plain={len(plain_queries)}, "
+        f"attach={len(attach_queries)}"
+    )
+
+
+def test_pull_trashed_entry_still_shows_owner_its_attachments(
+    client: TestClient, owned: Fixture
+) -> None:
+    """Trashing the *entry* (not the attachment) doesn't touch attachment rows at all.
+
+    `journals/service.py::trash_entry` only soft-deletes the entry; `Entry.attachments`
+    filters on the attachment's own `deleted_at`, which trash_entry never sets. Per
+    `test_pull_gives_the_journalers_their_own_trash_as_an_entry_not_a_tombstone`, the owner's
+    own trash comes back as a live entry, not a tombstone — so the owner should still see the
+    attachment riding along, exactly as before the trash.
+    """
+    entry = _create(client, owned.journal.id, body="memory to trash")
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    response = client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("photo.jpg", jpeg, "image/jpeg")},
+    )
+    assert response.status_code == 201
+
+    client.post(f"/api/entries/{entry['id']}/trash")
+
+    page = _pull(client, cursor=0)
+
+    [pulled_entry] = page["entries"]
+    assert pulled_entry["deleted_at"] is not None
+    assert len(pulled_entry["attachments"]) == 1
+
+
+def test_pull_orders_tied_positions_by_created_at(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Two attachments sharing a `position` (e.g. from a lost upload race) still order
+    deterministically, falling back to `created_at` exactly as the relationship's
+    `order_by="(Attachment.position, Attachment.created_at)"` declares.
+    """
+    entry = _create(client, owned.journal.id, body="tied positions")
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    resp1 = client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("first.jpg", jpeg, "image/jpeg")},
+    )
+    resp2 = client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("second.jpg", jpeg, "image/jpeg")},
+    )
+    first_id, second_id = resp1.json()["id"], resp2.json()["id"]
+
+    # Force a tie: both attachments now claim position 0, as an interleaved
+    # _next_position race could produce. created_at ordering (first < second) still holds.
+    app_db.execute(update(Attachment).where(Attachment.id == second_id).values(position=0))
+    app_db.commit()
+
+    page = _pull(client, cursor=0)
+
+    [pulled_entry] = page["entries"]
+    ids_in_order = [a["id"] for a in pulled_entry["attachments"]]
+    assert ids_in_order == [first_id, second_id]
+
+
+def test_pull_narrowed_audience_removes_attachments_without_full_revoke(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    """Narrowing custom visibility to exclude a viewer withdraws their attachments too, even
+    though the entry stays shared (just with somebody else) rather than going fully private.
+
+    This exercises `visible_entry_filter` losing the viewer via an audience swap rather than
+    `visibility=private`, which is the scenario the phase's own risk note #2 flags as untested:
+    `readable_attachment` (phase 2's blob-route guard) and this pull-time predicate are claimed
+    to agree, but nothing cross-checks them directly.
+    """
+    excluded_viewer = make_person(app_db, name="excluded-viewer")
+    included_viewer = make_person(app_db, name="included-viewer")
+    make_grant(app_db, owned.journal, excluded_viewer)
+    make_grant(app_db, owned.journal, included_viewer)
+    audience_a = make_audience(app_db, owned.journal, [excluded_viewer], name="family-a")
+    audience_b = make_audience(app_db, owned.journal, [included_viewer], name="family-b")
+
+    entry = _create(client, owned.journal.id, body="shared then narrowed")
+    client.post(f"/api/entries/{entry['id']}/publish")
+    client.put(
+        f"/api/entries/{entry['id']}/visibility",
+        json={"visibility": "custom", "audience_ids": [audience_a.id]},
+    )
+
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20
+    client.post(
+        f"/api/entries/{entry['id']}/attachments",
+        files={"file": ("photo.jpg", jpeg, "image/jpeg")},
+    )
+
+    login_as(client, app_db, excluded_viewer)
+    seen = _pull(client, cursor=0)
+    assert len(seen["entries"][0]["attachments"]) == 1
+
+    # Journaler swaps the audience — the entry is still shared, just not with this viewer.
+    login_as(client, app_db, owned.journaler)
+    client.put(
+        f"/api/entries/{entry['id']}/visibility",
+        json={"visibility": "custom", "audience_ids": [audience_b.id]},
+    )
+
+    login_as(client, app_db, excluded_viewer)
+    page = _pull(client, cursor=seen["new_cursor"])
+
+    assert [ts["id"] for ts in page["entry_tombstones"]] == [entry["id"]]
+    assert page["entries"] == []

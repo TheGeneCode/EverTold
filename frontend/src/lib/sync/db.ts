@@ -11,6 +11,18 @@ import type { Reaction } from '$lib/api/reactions';
  * IndexedDB cannot index `null` or booleans, so `deleted_at` (nullable) and "is this a
  * conflict copy" get integer twins. Indexing `deleted_at` directly would leave every live
  * entry out of the index — the exact rows My Journal needs.
+ *
+ * `attachments` arrives nested inside the wire `Entry` and is mirrored as-is — metadata only,
+ * a handful of strings and numbers per file. The BYTES are never stored here: a family's
+ * photo library in IndexedDB would blow past the storage budget on exactly the devices whose
+ * storage is evictable, and it would make a full re-pull expensive, which is the property
+ * that makes this mirror disposable in the first place. Blobs are fetched on demand from
+ * `$lib/api/attachments.ts::attachmentBlobUrl` and cached by the browser's HTTP cache.
+ *
+ * No Dexie version bump was needed for this and none should be added: `MirrorEntry extends
+ * Entry`, so the nested array simply travels, and `applyPull`'s `bulkPut` replaces the whole
+ * row — which is what makes a removed attachment vanish from the mirror with no tombstone
+ * stream of its own.
  */
 export interface MirrorEntry extends Entry {
 	is_deleted: 0 | 1;

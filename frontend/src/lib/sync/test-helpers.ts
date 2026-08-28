@@ -1,3 +1,4 @@
+import type { Attachment } from '$lib/api/attachments';
 import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
 import type { Journal } from '$lib/api/journals';
@@ -37,10 +38,32 @@ export function makeEntry(overrides: Partial<Entry> = {}): Entry {
 		answered_prompt_id: null,
 		answered_prompt_text: null,
 		conflict_of_entry_id: null,
+		attachments: [],
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
 		deleted_at: null,
 		rev: 1,
+		...overrides
+	};
+}
+
+/** A wire-shaped attachment with sane defaults; override only what the assertion cares about. */
+export function makeAttachment(overrides: Partial<Attachment> = {}): Attachment {
+	return {
+		id: 'attachment-1',
+		entry_id: 'entry-1',
+		kind: 'photo',
+		mime: 'image/jpeg',
+		sha256: 'a'.repeat(64),
+		size_bytes: 1024,
+		original_filename: 'photo.jpg',
+		caption: null,
+		position: 0,
+		width: null,
+		height: null,
+		duration_ms: null,
+		created_at: '2026-01-01T00:00:00Z',
+		updated_at: '2026-01-01T00:00:00Z',
 		...overrides
 	};
 }

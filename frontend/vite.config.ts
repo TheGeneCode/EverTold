@@ -36,6 +36,10 @@ export default defineConfig({
 					// data: for the inlined PWA icons; blob: for the QR PNG the admin screen
 					// renders from an API response.
 					'img-src': ['self', 'data:', 'blob:'],
+					// Attachment audio is served same-origin from /api/attachments/…/blob. Stated
+					// explicitly rather than inherited from default-src, so a later change to
+					// default-src cannot quietly widen or break media playback.
+					'media-src': ['self'],
 					'font-src': ['self'],
 					'connect-src': ['self'],
 					'worker-src': ['self'],

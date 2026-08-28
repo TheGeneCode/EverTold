@@ -59,6 +59,9 @@ export async function createEntry(journalId: string, draft: EntryDraft): Promise
 		// fills this in on the next pull. Never surfaced on the Journaler's own writing view.
 		answered_prompt_text: null,
 		conflict_of_entry_id: null,
+		// A locally-minted draft has no attachments yet — uploads only happen against a
+		// server-known entry id.
+		attachments: [],
 		created_at: nowIso,
 		updated_at: nowIso,
 		deleted_at: null,

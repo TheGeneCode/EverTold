@@ -1,4 +1,5 @@
 import { request } from '$lib/api/client';
+import type { Attachment } from '$lib/api/attachments';
 import type { Page } from '$lib/api/page';
 
 export type EntryStatus = 'draft' | 'published';
@@ -25,6 +26,8 @@ export interface Entry {
 	 */
 	answered_prompt_text: string | null;
 	conflict_of_entry_id: string | null;
+	/** Metadata only — fetch bytes lazily via `$lib/api/attachments.ts::attachmentBlobUrl`. */
+	attachments: Attachment[];
 	created_at: string;
 	updated_at: string;
 	deleted_at: string | null;

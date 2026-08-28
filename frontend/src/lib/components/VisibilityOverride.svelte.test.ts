@@ -37,6 +37,7 @@ const CUSTOM_ENTRY: Entry = {
 	answered_prompt_id: 'prompt-1',
 	answered_prompt_text: null,
 	conflict_of_entry_id: null,
+	attachments: [],
 	created_at: '2026-08-25T00:00:00Z',
 	updated_at: '2026-08-25T00:00:00Z',
 	deleted_at: null,

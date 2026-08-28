@@ -291,6 +291,12 @@ describe('fetch — /api/ passthrough', () => {
 
 		expect(response).toBeUndefined();
 	});
+
+	it('does not cache attachment blobs', async () => {
+		const response = await fetchEvent(fakeRequest('/api/attachments/abc123/blob'));
+
+		expect(response).toBeUndefined();
+	});
 });
 
 describe('fetch — cache-first for same-origin GETs', () => {

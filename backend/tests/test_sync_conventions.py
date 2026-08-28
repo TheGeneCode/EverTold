@@ -1,7 +1,7 @@
 """Sync conventions: rev stamping, tombstones, and their transactional behaviour."""
 
 from datetime import UTC, date, datetime
-from typing import get_protocol_members
+from typing import get_args, get_protocol_members
 
 import pytest
 from sqlalchemy import text, update
@@ -9,9 +9,9 @@ from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from evertold import db
-from evertold.api.schemas import SyncOpIn
+from evertold.api.schemas import EntryOut, SyncOpIn, SyncPullOut
 from evertold.models import Entry, Journal, LifeFact, LifeFactKind, Person, Prompt, PromptSource
-from evertold.sync.ops import OpEnvelope
+from evertold.sync.ops import OpEnvelope, SyncEntity
 from evertold.sync.revision import next_rev, restore, soft_delete, touch
 
 
@@ -574,3 +574,25 @@ def test_runtime_checkable_isinstance_ignores_member_types() -> None:
         base_rev = "not an int"
 
     assert isinstance(_WrongTypesButRightNames(), OpEnvelope)
+
+
+def test_sync_pull_out_entries_carry_attachments() -> None:
+    """`SyncPullOut.entries[*]` is `EntryOut`, and `EntryOut` carries `attachments`.
+
+    Phase 4's whole design rests on attachment metadata riding the entry it belongs to
+    rather than getting a pull arm of its own — this pins the wire shape that makes that
+    true.
+    """
+    assert SyncPullOut.model_fields["entries"].annotation == list[EntryOut]
+    assert "attachments" in EntryOut.model_fields
+
+
+def test_sync_entity_has_no_attachment_member() -> None:
+    """`"attachment"` is deliberately absent from the sync vocabulary.
+
+    Attachments ride their entry's `rev` instead (see `EntryOut.attachments`). Adding
+    `"attachment"` to `SyncEntity` would mean also adding a tombstone list, a Dexie store,
+    and an op verb — a design change, not an extension — so this pins the absence rather
+    than letting a future edit add it by accident.
+    """
+    assert "attachment" not in get_args(SyncEntity)

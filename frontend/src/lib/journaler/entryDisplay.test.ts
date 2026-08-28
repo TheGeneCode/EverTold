@@ -24,6 +24,7 @@ function entry(overrides: Partial<Entry> = {}): Entry {
 		answered_prompt_id: null,
 		answered_prompt_text: null,
 		conflict_of_entry_id: null,
+		attachments: [],
 		created_at: '2026-07-21T10:00:00Z',
 		updated_at: '2026-07-21T10:00:00Z',
 		deleted_at: null,
