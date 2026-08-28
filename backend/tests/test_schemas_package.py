@@ -19,6 +19,7 @@ import evertold.api.schemas as pkg
 
 _KNOWN_DOMAIN_MODULES = {
     "admin",
+    "attachments",
     "auth",
     "common",
     "entries",
@@ -280,8 +281,11 @@ def test_openapi_component_schema_count_and_names_are_stable(client):
     `__all__`.
 
     100 after phase 1 added `EntryPageOut`; 103 after phase 2's list-bounds audit added
-    `PromptPageOut`, `AskPageOut` and `NotificationPageOut` for the three lists it bounded.
+    `PromptPageOut`, `AskPageOut` and `NotificationPageOut` for the three lists it bounded;
+    107 after phase 3 added `AttachmentOut`, `AttachmentCaptionIn`, the `AttachmentKind` enum
+    schema, and the multipart-upload route's auto-generated `Body_upload_attachment_*` request
+    schema.
     """
     schemas = client.app.openapi()["components"]["schemas"]
-    assert len(schemas) == 103
+    assert len(schemas) == 107
     assert len(schemas) == len(set(schemas))

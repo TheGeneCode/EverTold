@@ -1,3 +1,20 @@
+## Notes for future plans (from phase 3)
+
+- **Step 1 is already done.** Phase 3's own Tests table required `EntryOut` to expose live
+  attachments (`test_trash_and_restore_round_trip` reads them off `GET /api/entries/{id}`), so
+  phase 3 added `attachments: list[AttachmentOut] = []` to `backend/src/evertold/api/schemas/
+  entries.py` — same position (after `conflict_of_entry_id`, before `created_at`), same
+  docstring comment, same `= []` default, all copied verbatim from this file's Step 1 spec, so
+  there is nothing left to change there. Skip re-editing that field; start phase 4 by
+  confirming Step 1's two checks (no N+1 under `pull`'s `selectin` loading, Viewers get the
+  same array as the Journaler) and writing whatever tests were planned to pin them, since
+  those checks were never explicitly re-verified against the `pull` path in phase 3 (only
+  against `GET /api/entries/{id}`, not the sync pull page).
+- Phase 3's `test_schemas_package.py::test_openapi_component_schema_count_and_names_are_stable`
+  pinned count is **107** (up from 103), already reflecting `AttachmentOut`/`AttachmentCaptionIn`
+  wired onto both `attachments.py`'s routes and `EntryOut`. If phase 4 adds no new schema, that
+  count should not need to move again.
+
 # Plan: Attachment substrate — Phase 4: Sync + offline mirror
 
 ## Phase Context

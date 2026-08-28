@@ -1,10 +1,10 @@
 """Reject oversized request bodies before a route ever sees them.
 
-Two ceilings: a tight default, and a much higher one for the import archive upload, which
-is a whole family's export coming back in. Both are checked twice — once against the
-declared `Content-Length` (cheap, catches everything a normal client sends) and once while
-the body streams (a chunked request declares no length at all, and skipping that case is
-how a "limit" ends up limiting nothing).
+Three ceilings: a tight default, a much higher one for the import archive upload (a whole
+family's export coming back in), and a middle one for a single attachment upload. All three
+are checked twice — once against the declared `Content-Length` (cheap, catches everything a
+normal client sends) and once while the body streams (a chunked request declares no length at
+all, and skipping that case is how a "limit" ends up limiting nothing).
 """
 
 import logging
@@ -22,6 +22,12 @@ logger = logging.getLogger(__name__)
 #: not the module's filename.
 _UPLOAD_PREFIX = "/api/admin/import"
 
+#: Paths ending here get `max_attachment_bytes`. A suffix rather than a prefix because the
+#: upload route is `/api/entries/{entry_id}/attachments` — the variable sits in the middle, so
+#: there is no prefix that names it. Matching the suffix also matches the (bodyless) GET on
+#: the same path, which costs nothing: a limit only ever applies to a body.
+_ATTACHMENT_SUFFIX = "/attachments"
+
 _TOO_LARGE = "That file is too big for us to take."
 
 
@@ -34,8 +40,12 @@ class BodyLimitMiddleware:
 
     def _limit_for(self, path: str) -> int:
         settings = get_settings()
+        # Checked first: a future import route under /api/admin/import/attachments must
+        # never be narrowed to the smaller attachment ceiling by the suffix rule below.
         if path.startswith(_UPLOAD_PREFIX):
             return settings.max_upload_bytes
+        if path.endswith(_ATTACHMENT_SUFFIX):
+            return settings.max_attachment_bytes
         return settings.max_request_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

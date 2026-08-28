@@ -233,6 +233,9 @@ introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` fo
 | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for redeeming claim links. |
 | `EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE` | optional | `120` | Fixed-window limit on `/api/sync/pull` and `/api/sync/push`, bucketed per device session (falling back to client address when unauthenticated) rather than per address — a whole household behind one NAT must never throttle itself. |
 | `EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE` | optional | `60` | The same per-session limit for `/api/search`. |
+| `EVERTOLD_ATTACHMENTS_DIR` | optional | `<data_dir>/attachments` | Where attachment blobs (photos, voice recordings) live, content-addressed by sha256. Rides the same NAS bind mount and restic snapshot as the database with no ops change — but Litestream does **not** cover this path, only the SQLite file; see `docs/ops/BACKUPS.md`. |
+| `EVERTOLD_MAX_ATTACHMENT_BYTES` | optional | `33554432` (32 MiB) | Per-file ceiling for one attachment upload, enforced while the upload streams (not from a declared length). Its own setting, separate from `EVERTOLD_MAX_UPLOAD_BYTES` (a whole family's import archive) and the default request-body ceiling — 32 MiB holds a high-resolution photo scan or several minutes of compressed audio. |
+| `EVERTOLD_ATTACHMENT_UPLOADS_PER_HOUR` | optional | `200` | Fixed-window limit on `POST /api/entries/{id}/attachments`, bucketed per device session like sync and search. A disk-fill guard rather than an abuse ceiling — generous enough that scanning a shoebox of photographs in one sitting never trips it. |
 | `EVERTOLD_LOG_LEVEL` | optional | `INFO` | One of `DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`. An unrecognised value is refused at boot. Every log line is redacted for tokens/secrets/passwords and access-log query strings are dropped wholesale — see `docs/ops/SECURITY.md`. |
 | `EVERTOLD_CADENCE_ENABLED` | optional | `1` | Runs the APScheduler job that surfaces "Today's question" on each journal's own schedule. Set to `0` to disable the background thread entirely; on-demand "give me a question" keeps working either way. The test suite forces it off. |
 | `EVERTOLD_CADENCE_TICK_MINUTES` | optional | `15` | How often that job wakes up (1–1440). It is a sweep, not an alarm clock: each wake checks every journal against its own cadence and timezone, so this only bounds how late a question can be. |
@@ -498,6 +501,47 @@ curl -b evertold_session=dev-steward-token \
 Status codes follow one rule: an entry you cannot **see** is `404` (never `403`, which would
 confirm it exists), one you can see but cannot **write** is `403`, and an operation blocked by
 the entry's state — editing something in the trash — is `409`.
+
+### Attachments API
+
+Photos and voice recordings on an entry. Every route requires the `evertold_session` cookie
+(`401` without it); upload, caption, trash, and restore are **journaler-only** — the same
+`403`/`404`/`409` rule above applies. Fetching the bytes is the one read route, and it's open
+to anyone who can already see the entry (grant + share + visibility, exactly as for the entry
+itself) — a stranger, a revoked Viewer, or a Viewer looking at a trashed attachment all get
+`404`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/entries/{entry_id}/attachments` | Upload one file (`multipart/form-data`, field `file`; optional `caption`) → `201` |
+| `GET` | `/api/attachments/{attachment_id}/blob` | The raw bytes, with `Range` support |
+| `PUT` | `/api/attachments/{attachment_id}/caption` | Set or clear (`{"caption": null}`) the caption |
+| `POST` | `/api/attachments/{attachment_id}/trash` | Soft-delete (idempotent); the file itself is never touched |
+| `POST` | `/api/attachments/{attachment_id}/restore` | Restore from trash (idempotent) |
+
+The file type is decided by sniffing its first bytes on upload, never by the declared
+`Content-Type` — an allowlist of photo and audio formats (JPEG, PNG, GIF, WebP, HEIC/HEIF,
+plus OGG/MP3/M4A/WAV audio), everything else is `415`. Size is capped by
+`EVERTOLD_MAX_ATTACHMENT_BYTES` (enforced while the upload streams, not from a declared
+length) and by `EVERTOLD_ATTACHMENT_UPLOADS_PER_HOUR`'s per-session rate limit; either ceiling
+answers `413`/`429` before a byte reaches disk. A trashed attachment's file stays on disk —
+only the row is tombstoned — so restoring one six months later returns the same photo, not a
+broken image.
+
+```sh
+# with EVERTOLD_DEV_SEED=1 and an entry owned by the signed-in person
+curl -b evertold_session=dev-steward-token \
+  -F 'file=@grandma.jpg' -F 'caption=At the lake, 1962' \
+  http://localhost:8000/api/entries/YOUR_ENTRY_ID/attachments
+# {"id":"…","kind":"photo","mime":"image/jpeg","sha256":"…","size_bytes":482113,"caption":"At the lake, 1962",…}
+
+curl -b evertold_session=dev-steward-token \
+  http://localhost:8000/api/attachments/YOUR_ATTACHMENT_ID/blob -o grandma.jpg
+```
+
+`GET /api/entries/{entry_id}` now includes an `attachments` array (live ones only, in
+display order) — a trashed attachment simply disappears from it, which is what tells a
+client mirror the photo is gone; there is no separate tombstone list for attachments.
 
 ### Sync API
 

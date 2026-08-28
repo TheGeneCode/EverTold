@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from evertold.api.schemas.attachments import AttachmentOut
 from evertold.models import EntryStatus, OccurredPrecision, Visibility
 
 if TYPE_CHECKING:
@@ -92,6 +93,25 @@ class EntryOut(BaseModel):
     # rows (every Viewer). Null when the entry answers nothing. See models/entry.py.
     answered_prompt_text: str | None
     conflict_of_entry_id: str | None
+    # The files on this memory, metadata only — the bytes are fetched lazily from
+    # `GET /api/attachments/{id}/blob` and are never mirrored (docs/ARCHITECTURE.md
+    # §Attachments).
+    #
+    # Attachments have no pull arm of their own. `models/entry.py::Entry.attachments` filters
+    # `deleted_at IS NULL`, so a removed file simply stops appearing in this array; the
+    # client's `bulkPut` of the entry replaces the array wholesale, and that disappearance IS
+    # the tombstone. It also means an attachment inherits the entry's withdrawal semantics
+    # exactly: when `visible_entry_filter` stops matching an entry for a Viewer, `pull` sends
+    # an entry tombstone and the attachments go with it, with no second rule to keep in step.
+    #
+    # Every attachment write calls `sync/revision.py::touch(entry)`, which is what moves the
+    # entry's `rev` past a client's cursor and delivers this array. Without that touch a photo
+    # would exist on the server and on nobody's phone, silently.
+    #
+    # Defaults to `[]` rather than being required: `EntryOut.model_validate` is called on ORM
+    # rows in several places, and a hand-built `EntryOut` in a test or a future code path must
+    # not become a required-argument error.
+    attachments: list[AttachmentOut] = []
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None

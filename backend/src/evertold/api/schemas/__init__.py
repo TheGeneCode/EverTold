@@ -37,6 +37,10 @@ from evertold.api.schemas.admin import (
     RemovalImpactOut,
     SurfaceUpdate,
 )
+from evertold.api.schemas.attachments import (
+    AttachmentCaptionIn,
+    AttachmentOut,
+)
 from evertold.api.schemas.auth import (
     AuthStatusOut,
     BootstrapIn,
@@ -126,6 +130,9 @@ from evertold.api.schemas.sync import (
 )
 
 __all__ = [
+    # attachments
+    "AttachmentOut",
+    "AttachmentCaptionIn",
     # admin
     "PersonJournalOut",
     "AdminPersonOut",

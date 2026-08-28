@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     # Search runs an FTS5 query per call. Generous enough that type-ahead would survive it,
     # tight enough that a scripted crawl of the index does not.
     search_attempts_per_minute: int = Field(default=60, ge=10, le=10_000)
+    # Uploading is the only route in the app that writes megabytes to disk, so this bucket is
+    # a disk-fill guard rather than an abuse ceiling. Generous enough that scanning a shoebox
+    # of photographs in one sitting never trips it; per device session, like sync, so a whole
+    # household behind one NAT can never throttle itself.
+    attachment_uploads_per_hour: int = Field(default=200, ge=1, le=10_000)
     # Whether an upstream proxy's client-IP header may be believed. OFF by default: trusting
     # a forwarded header on a directly-reachable app lets any caller forge an address and
     # walk straight past the login and claim rate limits. Turn on only when the ONLY route

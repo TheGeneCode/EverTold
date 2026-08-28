@@ -11,6 +11,9 @@ from sqlalchemy.exc import OperationalError
 
 from evertold import __version__, db
 from evertold.api import api_router
+from evertold.attachments.blobs import BlobError, BlobTooLargeError
+from evertold.attachments.mime import UnsupportedMediaError
+from evertold.attachments.service import TooManyAttachmentsError
 from evertold.config import get_settings
 from evertold.dev_seed import ensure_dev_fixture
 from evertold.http_paths import is_api_path
@@ -58,6 +61,13 @@ _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     (ArchiveError, 400, "We couldn't read that file."),
     (ImportPlanError, 400, "We couldn't work out what that import would change."),
     (ImportApplyError, 409, "We couldn't finish that import."),
+    (UnsupportedMediaError, 415, "We can take photos and voice recordings, but not that."),
+    (TooManyAttachmentsError, 409, "That's plenty of files for one memory."),
+    # BlobTooLargeError before BlobError: it subclasses BlobError, and Starlette's handler
+    # lookup walks the MRO, so registering the base class first would swallow the more
+    # specific 413 and answer every oversize blob with the generic 400 instead.
+    (BlobTooLargeError, 413, "That file is too big for us to take."),
+    (BlobError, 400, "We couldn't read that file."),
     (NotFoundError, 404, "We couldn't find that."),
     (ForbiddenError, 403, "Only the journal's writer can change entries."),
     (InvalidEmojiError, 422, "Please pick an emoji."),
