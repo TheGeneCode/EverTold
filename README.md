@@ -1110,7 +1110,10 @@ error and serves the API only rather than exposing its working directory.
 One container serves everything. The multi-stage [`Dockerfile`](Dockerfile) builds the SPA on
 Node, then copies it into a `uv`-managed Python image that serves both the API and those
 static files; [`docker-compose.yml`](docker-compose.yml) mounts `./data` for the SQLite
-database. On boot the entrypoint applies Alembic migrations, then starts uvicorn.
+database and, under it, `data/attachments/` for uploaded photos and voice recordings — no
+separate volume, so it rides the same restic snapshot with no extra ops step (Litestream does
+not cover it; see [`docs/ops/BACKUPS.md`](docs/ops/BACKUPS.md)). On boot the entrypoint
+applies Alembic migrations, then starts uvicorn.
 
 For quick local testing (dev-shaped, publishes port `8081`, no tunnel):
 

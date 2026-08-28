@@ -159,6 +159,29 @@ today. That starting audience is never locked: `SaveBar.svelte` states it in pla
 composer before the elder ever taps Save, with one obvious control to widen it, because the
 person who wrote the memory is the one entitled to decide who keeps it (§3, §13).
 
+## Attachments
+
+Content-addressed storage under `data/attachments/`: blobs are named by the sha256 of their
+own contents and sharded two levels deep. Never-delete: a row may be soft-deleted or trashed,
+but the underlying file is never unlinked — a restored trashed attachment must get its file
+back rather than a broken image, and `jobs/purge.py` may one day delete rows while their files
+stay behind, becoming harmless orphans.
+
+Attachments have no pull arm of their own; they ride the parent Entry's `rev` — touching the
+entry is what makes an attachment change reach clients — and the offline mirror (Dexie) stores
+only metadata, never the blob itself. Three body ceilings bound one memory's files:
+`EVERTOLD_MAX_ATTACHMENT_BYTES` (per-file upload size), `MAX_ATTACHMENTS_PER_ENTRY` (24 files
+per entry), and `EVERTOLD_ATTACHMENT_UPLOADS_PER_HOUR` (a disk-fill rate limit).
+
+Reading an attachment's bytes composes `visible_entry_filter` — the same entry-visibility
+predicate everything else uses — with one additional clause: a trashed attachment is visible
+only to the Journaler who owns it, never to a shared Viewer, even while its parent entry is
+still visible to them.
+
+Attachment media ship inside the export zip. For backups, restic covers the attachment files
+and Litestream does not — it replicates only the database — see `docs/ops/BACKUPS.md`'s own
+Attachments section for the fuller treatment.
+
 ## Auth flows
 
 ```mermaid
@@ -496,7 +519,8 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
 - `docker-compose.yml` + `docker-compose.prod.yml`: `app` (uvicorn, serves SPA + API, runs
   scheduler), `cloudflared` (tunnel-only ingress), `litestream` (continuous replication to a
   second NAS volume), `backup` sidecar (nightly restic snapshot to an off-site repository +
-  the uptime dead-man's-switch ping). `data/` volume holds SQLite + future media.
+  the uptime dead-man's-switch ping). `data/` volume holds SQLite + attachment blobs
+  (`data/attachments/`, covered by restic, not Litestream — see `docs/ops/BACKUPS.md`).
 - Domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
   family-facing paths (double-login would break elder UX); consider Access for `/admin`
   only.

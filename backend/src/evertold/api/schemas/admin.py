@@ -223,6 +223,27 @@ class BackupStatusOut(BaseModel):
     overall: str
 
 
+class AttachmentIntegrityOut(BaseModel):
+    """Whether every `attachment` row still has its file on disk.
+
+    Mirrors `attachments/integrity.py::IntegrityReport` field for field, plus `ok` — the one
+    thing the Steward's screen actually leads with. A non-zero `missing_count` after a
+    restore means the restore was database-only (Litestream replicates the database and not
+    attachment files); the files need to come back from the restic snapshot.
+    """
+
+    attachment_count: int
+    referenced_digest_count: int
+    stored_blob_count: int
+    missing_count: int
+    missing_attachment_ids: list[str]
+    orphan_count: int
+    orphan_digests: list[str]
+    corrupt_digests: list[str]
+    deep: bool
+    ok: bool
+
+
 class AdminContactPatch(BaseModel):
     """The Steward's version of `MePatch` + `NotificationPrefsPatch`, set-only.
 

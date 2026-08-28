@@ -54,6 +54,9 @@ wrong":
 | `HTTP /api/health` | The live app reports `journal_mode: wal` | The restored file didn't come up in WAL mode — usually means the restore wrote a file SQLite had to recover from a stale `-wal`/`-shm` sidecar incorrectly |
 | `HTTP search round-trip` | Signing in and searching for a term from a sampled entry actually finds that entry | The FTS index and the entry table disagree after restore — proves the rebuild step end-to-end, not just its exit code |
 
+A non-zero `missing_count` from `GET /api/admin/attachments/integrity` means the restore was
+database-only — the rows came back, the files did not.
+
 The row-count comparison at the end of the report (pre-destruction manifest vs. the restored
 instance's own fresh manifest) is for a human, not an assertion — read it when something
 failed and the summary table doesn't make the "how much" obvious.
@@ -87,17 +90,20 @@ The day the NAS actually dies:
 2. **Provision** a replacement per [VPS-MIGRATION.md](VPS-MIGRATION.md) (works the same
    whether the replacement is a new NAS or a VPS).
 3. **Restore from restic** — same mechanics `scripts/restore-drill.sh --from restic` proved:
-   restore the data volume and the Litestream replica from the latest snapshot, then
-   `litestream restore` from that replica to get a consistent database file (never trust the
-   raw file restic copied directly — see BACKUPS.md).
+   restore the data volume (which includes `data/attachments/`) and the Litestream replica
+   from the latest snapshot, then `litestream restore` from that replica to get a consistent
+   database file (never trust the raw file restic copied directly — see BACKUPS.md).
 4. **Boot.** The gated migration in `evertold.ops.migrate` runs automatically and refuses
    loudly if the restored file is damaged — that refusal is the point, not a bug to work
    around.
 5. **Run `just rebuild-index`** — the FTS triggers cannot have fired for rows a restore wrote
    directly; the index needs an explicit rebuild every time, drill or real.
-6. **Verify** — sign in, open a journal, open an entry, run a search. The same shape as
-   [UPDATE.md](UPDATE.md)'s post-update check, because it is the same question: does this
-   thing actually work, not just report healthy.
+6. **Verify** — sign in, open a journal, open an entry, run a search. Also call
+   `GET /api/admin/attachments/integrity?deep=1` and require `ok: true` before telling the
+   family the instance is back — a Litestream-only or checkpoint restore would boot fine and
+   pass every other check while still missing every photograph. The rest is the same shape as
+   [UPDATE.md](UPDATE.md)'s post-update check: does this thing actually work, not just report
+   healthy.
 7. **Re-point the tunnel and the backup targets** — `CLOUDFLARE_TUNNEL_TOKEN` if the
    hostname moved, and `RESTIC_REPOSITORY` if the new machine reaches the backup target over
    a different path than the old one did (VPS-MIGRATION.md §6 covers exactly this).

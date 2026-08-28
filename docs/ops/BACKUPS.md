@@ -34,6 +34,30 @@ The app self-heals — `mail/prefs.py::ensure_unsubscribe_token` re-derives and 
 person's stored hash the next time they're emailed — so this is a note about what a
 DB-only restore costs, not a new backup job to set up.
 
+**What each layer actually copies.** Litestream replicates `data/evertold.db` — the SQLite
+database, and nothing else. It has no opinion about `data/attachments/`, and it never will:
+it is a database replicator. restic snapshots the whole `/data` volume, so it carries the
+database *and* every attachment file. The consequence is worth stating plainly, because it
+is invisible until the day it matters: **a Litestream-only restore comes back with every
+photograph and voice recording listed and none of them present.** The rows are in the
+database; the files were never in the replica. The journal opens, the words are all there,
+and the media are broken. If you restore from Litestream alone — or from a checkpoint into a
+fresh volume — you must also restore `data/attachments/` from the most recent restic
+snapshot, and then confirm it with `GET /api/admin/attachments/integrity`.
+
+## Attachments
+
+Blobs live at `data/attachments/`, named by the sha256 of their contents and sharded two
+levels deep. They are immutable and never deleted, so a snapshot's attachment tree only ever
+grows and restic's deduplicator never re-uploads a file it has seen before.
+`data/attachments/incoming/` holds momentary partial uploads; being caught mid-write in a
+snapshot is harmless, since only a completed file is ever named by its digest.
+
+**Watch item:** the `backup` container is capped at 512 MB and restic's deduplicator is the
+memory-hungriest thing in the stack — media will push it, and raising the cap is a deliberate
+ops decision to make when the nightly job first reports pressure, not something to do
+pre-emptively.
+
 ## 2. The accepted risk, stated plainly
 
 The desktop PC and the NAS are in the same building. A house fire, flood, or burglary takes
@@ -185,6 +209,10 @@ ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them too.
 - **`data/pre-migration`** — recreated fresh by every migration run, and the restic
   snapshot already contains the post-migration database; an old pre-migration copy adds
   nothing a restore would need.
+- **`data/attachments` IS backed up** — by restic, not by Litestream. It is named here only
+  because this is the section people check, and its absence from the exclude list is
+  load-bearing rather than accidental. `backend/tests/test_ops_attachment_backup.py` fails if
+  an exclude is ever added.
 
 ## Verifying the engines
 
@@ -218,6 +246,8 @@ standing the stack up or after any change to `ops/`:
 - [ ] `litestream-status.sh` with no replica directory at all — empty mount; `ok` is
       `false`, `finished_at` is `null`, and the script still exits 0 (it's reporting a
       problem, not itself failing).
+- [ ] `GET /api/admin/attachments/integrity` reports `missing_count: 0` after standing the
+      stack up.
 
 See `Verification` in
 [phase 4's plan](../../plans/ops-backups-deploy/ops-backups-deploy-phase-04.md) for the

@@ -696,6 +696,27 @@ def test_dockerfile_backup_chmod_covers_every_shipped_script() -> None:
             )
 
 
+def test_compose_mounts_data_volume_only(empty_env_file: Path) -> None:
+    """The substrate's whole deployment story is "no compose change": attachment blobs live
+    under `data/attachments/`, inside the same `./data:/data` bind mount the app already had,
+    so a family gets the substrate for free with no compose edit. This pins that the `app`
+    service still mounts only `./data:/data` and that no separate attachments volume was
+    introduced — a second mount would mean blobs live outside the restic/compose story this
+    plan documents."""
+    result = _run_compose(["-f", "docker-compose.yml", "config"], empty_env_file)
+
+    assert result.returncode == 0, result.stderr
+    yaml = pytest.importorskip("yaml")
+    doc = yaml.safe_load(result.stdout)
+    volumes = doc["services"]["app"]["volumes"]
+    # `docker compose config` resolves `./data` to an absolute host path, so this checks the
+    # resolved source ends in the repo's data dir rather than matching the relative string.
+    assert any(
+        v["target"] == "/data" and Path(v["source"]).name == "data" for v in volumes
+    ), f"expected app to mount ./data:/data, got volumes={volumes}"
+    assert len(volumes) == 1, f"a separate mount was introduced on app: {volumes}"
+
+
 def test_restic_excludes_checkpoints() -> None:
     """Test-state checkpoints (`nas-testing-checkpoints` phase 4) live under `/data/checkpoints`
     and must never ride into off-site backup storage -- they are a testing tool, disposable and

@@ -15,6 +15,7 @@ exercises directly and so is re-exported below.
 from evertold.api.schemas.admin import (
     AdminContactPatch,
     AdminPersonOut,
+    AttachmentIntegrityOut,
     BackupStatusOut,
     BackupTargetOut,
     DeviceOut,
@@ -150,6 +151,7 @@ __all__ = [
     "EmailStatusOut",
     "BackupTargetOut",
     "BackupStatusOut",
+    "AttachmentIntegrityOut",
     "AdminContactPatch",
     "SurfaceUpdate",
     "NewJournalerIn",

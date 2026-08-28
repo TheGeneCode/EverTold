@@ -29,10 +29,13 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Reaction** — An emoji one family member left on one entry. A Journaler is always shown it
   as a sentence ("Jill sent a heart ❤️"), never as a bare emoji. Not a comment — this app has
   none.
-- **Attachment** — a photo or voice recording hanging off one entry. The row is metadata only;
-  bytes live in a content-addressed blob store (named by sha256, deduplicated, never renamed
-  or deleted). A trashed attachment simply stops appearing on its entry — no separate
-  attachment trash.
+- **Attachment** — a photo or voice recording on an Entry. The row is metadata only; the
+  bytes are a content-addressed **Blob**. Trashing an attachment tombstones its row
+  (`attachment.deleted_at`) and leaves the blob untouched — its own 30-day trash, restorable
+  by the Journaler, independent of the entry's.
+- **Blob** — the file itself: named by the sha256 of its own contents, sharded two levels deep
+  under `data/attachments/`, deduplicated across rows that share the same bytes, and never
+  deleted (`attachments/blobs.py`). See `docs/ARCHITECTURE.md`'s `## Attachments` section.
 - **Retired** — a journal whose writer was removed: no cadence, absent from every Viewer's
   listing and feed, entries/shares/export untouched; `journal.retired_at`.
 

@@ -22,6 +22,7 @@ from evertold import paging
 from evertold.api.schemas import (
     AdminContactPatch,
     AdminPersonOut,
+    AttachmentIntegrityOut,
     AudienceCreate,
     AudienceOut,
     AudiencePatch,
@@ -61,6 +62,7 @@ from evertold.api.schemas import (
     RemovalImpactOut,
     SurfaceUpdate,
 )
+from evertold.attachments import integrity as attachment_integrity_service
 from evertold.auth.deps import StewardDep, get_current_steward
 from evertold.auth.links import IssuedLink, issue_link, link_state, links_for
 from evertold.auth.sessions import revoke_session
@@ -611,6 +613,43 @@ def backup_status() -> BackupStatusOut:
             for s in statuses
         ],
         overall=str(backup_status_service.overall(statuses)),
+    )
+
+
+@router.get("/attachments/integrity")
+def attachment_integrity(
+    db: DbDep, deep: Annotated[bool, Query()] = False
+) -> AttachmentIntegrityOut:
+    """Whether every attachment row still has its file.
+
+    Lives beside `GET /admin/backups/status` on purpose: this is the question that status
+    cannot answer. Litestream's replica being fresh says the database is safe and says nothing
+    at all about the photographs, because Litestream replicates the database file and nothing
+    else (docs/ops/BACKUPS.md §1). A non-zero `missing_count` after a restore means the restore
+    was database-only and the files need to come from the restic snapshot.
+
+    `deep=1` re-hashes every stored file. It is O(bytes) — a Steward action and a restore-drill
+    step, never something a page polls.
+    """
+    result = attachment_integrity_service.report(db, deep=deep)
+    logger.info(
+        "Attachment integrity report: %d attachment(s), %d missing, %d orphaned, deep=%s",
+        result.attachment_count,
+        result.missing_count,
+        result.orphan_count,
+        deep,
+    )
+    return AttachmentIntegrityOut(
+        attachment_count=result.attachment_count,
+        referenced_digest_count=result.referenced_digest_count,
+        stored_blob_count=result.stored_blob_count,
+        missing_count=result.missing_count,
+        missing_attachment_ids=result.missing_attachment_ids,
+        orphan_count=result.orphan_count,
+        orphan_digests=result.orphan_digests,
+        corrupt_digests=result.corrupt_digests,
+        deep=result.deep,
+        ok=result.ok,
     )
 
 
