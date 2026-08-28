@@ -711,9 +711,9 @@ def test_compose_mounts_data_volume_only(empty_env_file: Path) -> None:
     volumes = doc["services"]["app"]["volumes"]
     # `docker compose config` resolves `./data` to an absolute host path, so this checks the
     # resolved source ends in the repo's data dir rather than matching the relative string.
-    assert any(
-        v["target"] == "/data" and Path(v["source"]).name == "data" for v in volumes
-    ), f"expected app to mount ./data:/data, got volumes={volumes}"
+    assert any(v["target"] == "/data" and Path(v["source"]).name == "data" for v in volumes), (
+        f"expected app to mount ./data:/data, got volumes={volumes}"
+    )
     assert len(volumes) == 1, f"a separate mount was introduced on app: {volumes}"
 
 

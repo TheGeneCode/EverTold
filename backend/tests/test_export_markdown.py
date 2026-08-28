@@ -358,9 +358,7 @@ def test_journal_md_names_each_attachment(db_session: Session) -> None:
     db_session.commit()
 
     # Render with only the live attachment
-    md_entry = MarkdownEntry(
-        entry=entry, question=None, attachments=(attachment,)
-    )
+    md_entry = MarkdownEntry(entry=entry, question=None, attachments=(attachment,))
     result = render_journal_md(journal, "Ruth", [md_entry])
 
     # The caption and sha256 should appear

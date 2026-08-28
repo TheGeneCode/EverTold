@@ -1132,9 +1132,7 @@ def test_pull_omits_trashed_attachment(client: TestClient, owned: Fixture) -> No
     assert "attachment_tombstones" not in page
 
 
-def test_attachment_write_moves_entry_rev_past_cursor(
-    client: TestClient, owned: Fixture
-) -> None:
+def test_attachment_write_moves_entry_rev_past_cursor(client: TestClient, owned: Fixture) -> None:
     """Adding an attachment to an entry moves the entry's rev, so it appears in the next pull."""
     entry = _create(client, owned.journal.id, body="will add photo")
     caught_up = _pull(client, cursor=0)
@@ -1152,9 +1150,7 @@ def test_attachment_write_moves_entry_rev_past_cursor(
     assert len(pulled_entry["attachments"]) == 1
 
 
-def test_trashing_attachment_moves_entry_rev(
-    client: TestClient, owned: Fixture
-) -> None:
+def test_trashing_attachment_moves_entry_rev(client: TestClient, owned: Fixture) -> None:
     """Trashing an attachment moves the entry's rev, so the change reaches the client."""
     entry = _create(client, owned.journal.id, body="photo to remove")
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 20

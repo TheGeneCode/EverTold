@@ -104,9 +104,7 @@ def _write_scoped_archive(
         ),
         "data/life_facts.json": dump_json([life_fact_record(f) for f in rows.life_facts]),
         "data/entries.json": dump_json([entry_record(e) for e in rows.entries]),
-        "data/attachments.json": dump_json(
-            [attachment_record(a) for a in rows.attachments]
-        ),
+        "data/attachments.json": dump_json([attachment_record(a) for a in rows.attachments]),
         "data/prompts.json": dump_json([prompt_record(p) for p in rows.prompts]),
         "data/entry_shares.json": dump_json([entry_share_record(s) for s in rows.entry_shares]),
         "data/reactions.json": dump_json([reaction_record(r) for r in rows.reactions]),
@@ -131,7 +129,9 @@ def _write_scoped_archive(
     if missing:
         logger.error(
             "Export for journal %s is missing %d attachment file(s): %s",
-            rows.journal.id, len(missing), ", ".join(missing),
+            rows.journal.id,
+            len(missing),
+            ", ".join(missing),
         )
 
     live_reactions_by_entry: dict[str, list[Reaction]] = {}

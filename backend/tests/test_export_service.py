@@ -235,9 +235,7 @@ def test_archive_media_is_stored_not_deflated(db_session: Session, blob_root: Pa
     path = build_archive(db_session, journaler.id, scope)
     try:
         with zipfile.ZipFile(path) as zf:
-            assert (
-                zf.getinfo(f"media/{attachment.sha256}").compress_type == zipfile.ZIP_STORED
-            )
+            assert zf.getinfo(f"media/{attachment.sha256}").compress_type == zipfile.ZIP_STORED
             assert zf.getinfo("journal.md").compress_type == zipfile.ZIP_DEFLATED
     finally:
         path.unlink()

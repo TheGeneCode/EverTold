@@ -323,8 +323,7 @@ def test_integrity_missing_list_capping_exact_boundary(
     entry = make_entry(db_session, journal)
 
     all_ids = sorted(
-        make_attachment(db_session, entry, sha256=f"{i:064x}", position=i).id
-        for i in range(count)
+        make_attachment(db_session, entry, sha256=f"{i:064x}", position=i).id for i in range(count)
     )
     db_session.commit()
 
@@ -401,9 +400,7 @@ def test_integrity_root_defaults_to_attachment_root(db_session: Session, blob_ro
     assert result.stored_blob_count == 1
 
 
-def test_integrity_nonexistent_root_directory_no_crash(
-    db_session: Session, tmp_path: Path
-) -> None:
+def test_integrity_nonexistent_root_directory_no_crash(db_session: Session, tmp_path: Path) -> None:
     """A store root that has never been created (fresh instance, nothing uploaded yet) must
     not raise — `blobs.iter_digests` already guards `root.is_dir()`, but that guard living in
     a different module than the caller is exactly the kind of seam an integration test should

@@ -70,9 +70,7 @@ def _family_custom(session: Session) -> Family:
     eve = make_person(session, name="Eve")
     journal = make_journal(session, mary, title="Mary's journal")
     make_grant(session, journal, ruth, role=GrantRole.viewer)
-    entry = make_entry(
-        session, journal, status=EntryStatus.published, visibility=Visibility.custom
-    )
+    entry = make_entry(session, journal, status=EntryStatus.published, visibility=Visibility.custom)
     share_entry(session, entry, person=ruth)
     return Family(mary=mary, ruth=ruth, eve=eve, journal_id=journal.id, entry_id=entry.id)
 
@@ -169,9 +167,13 @@ def _multipart_body(boundary: str, field_name: str, filename: str, payload: byte
     which is exactly the enforcement path a *different* test already covers.
     """
     return (
-        f'--{boundary}\r\nContent-Disposition: form-data; name="{field_name}"; '
-        f'filename="{filename}"\r\nContent-Type: image/jpeg\r\n\r\n'
-    ).encode() + payload + f"\r\n--{boundary}--\r\n".encode()
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{field_name}"; '
+            f'filename="{filename}"\r\nContent-Type: image/jpeg\r\n\r\n'
+        ).encode()
+        + payload
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
 
 
 def test_upload_rejects_oversize_when_streamed(
@@ -403,9 +405,7 @@ def test_blob_refused_after_grant_revoked(client: TestClient, app_db: Session) -
 
     # Revoke grant
     grant = app_db.execute(
-        select(Grant).where(
-            (Grant.journal_id == fam.journal_id) & (Grant.person_id == fam.ruth.id)
-        )
+        select(Grant).where((Grant.journal_id == fam.journal_id) & (Grant.person_id == fam.ruth.id))
     ).scalar_one()
     app_db.delete(grant)
     app_db.commit()
@@ -421,9 +421,7 @@ def test_blob_refused_on_private_entry_to_viewer(client: TestClient, app_db: Ses
     ruth = make_person(app_db, name="Ruth")
     journal = make_journal(app_db, mary)
     make_grant(app_db, journal, ruth, role=GrantRole.viewer)
-    entry = make_entry(
-        app_db, journal, status=EntryStatus.published, visibility=Visibility.private
-    )
+    entry = make_entry(app_db, journal, status=EntryStatus.published, visibility=Visibility.private)
 
     login_as(client, app_db, mary)
     upload_response = client.post(
@@ -442,9 +440,7 @@ def test_blob_refused_on_private_entry_to_viewer(client: TestClient, app_db: Ses
     assert response.status_code == 404
 
 
-def test_blob_of_trashed_attachment_journaler_only(
-    client: TestClient, app_db: Session
-) -> None:
+def test_blob_of_trashed_attachment_journaler_only(client: TestClient, app_db: Session) -> None:
     """Trashed attachment is still visible to journaler but not to viewer."""
     fam = _family(app_db)
     login_as(client, app_db, fam.mary)
@@ -676,18 +672,18 @@ def test_upload_enforces_per_entry_cap_via_api(client: TestClient, app_db: Sessi
     )
     assert response.status_code == 409
 
-    attachments = app_db.execute(
-        select(Attachment).where(Attachment.entry_id == fam.entry_id)
-    ).scalars().all()
+    attachments = (
+        app_db.execute(select(Attachment).where(Attachment.entry_id == fam.entry_id))
+        .scalars()
+        .all()
+    )
     assert len(attachments) == 24
 
 
 # --- Upload: multipart/body boundary cases ----
 
 
-def test_upload_zero_byte_file_rejected_as_unsupported(
-    client: TestClient, app_db: Session
-) -> None:
+def test_upload_zero_byte_file_rejected_as_unsupported(client: TestClient, app_db: Session) -> None:
     """A zero-byte file has no magic bytes to sniff, so it is refused as unsupported media
     (415) rather than reaching `blobs.put_stream`'s separate "that file is empty" case."""
     fam = _family(app_db)
@@ -967,9 +963,7 @@ def test_restore_not_trashed_is_a_noop_via_api(client: TestClient, app_db: Sessi
     assert response.json()["id"] == attachment_id
 
 
-def test_restore_with_missing_blob_returns_404_via_api(
-    client: TestClient, app_db: Session
-) -> None:
+def test_restore_with_missing_blob_returns_404_via_api(client: TestClient, app_db: Session) -> None:
     """The service's `BlobMissingError` -> `NotFoundError` refusal to restore a trashed
     attachment whose file is gone from disk is proven end to end through the router, not
     just at the service layer
@@ -1008,9 +1002,7 @@ def test_blob_with_malformed_id_returns_404(client: TestClient, app_db: Session)
     assert response.status_code == 404
 
 
-def test_blob_if_none_match_mismatch_returns_full_body(
-    client: TestClient, app_db: Session
-) -> None:
+def test_blob_if_none_match_mismatch_returns_full_body(client: TestClient, app_db: Session) -> None:
     """A non-matching If-None-Match is a normal 200, never accidentally treated as a match."""
     fam = _family(app_db)
     login_as(client, app_db, fam.mary)

@@ -1485,6 +1485,7 @@ def test_apply_attachments_drops_row_on_blob_too_large_without_failing_import(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+
         def _always_too_large(*args: Any, **kwargs: Any) -> Any:
             raise blobs.BlobTooLargeError("That file is too big for us to take.")
 
@@ -1551,4 +1552,3 @@ def test_import_drops_one_tampered_attachment_but_keeps_its_sibling(
         assert [a.sha256 for a in imported] == [good_sha]
         assert result.dropped_references == 1
         assert result.imported_blob_count == 1
-

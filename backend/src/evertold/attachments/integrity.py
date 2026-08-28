@@ -81,9 +81,7 @@ def report(session: Session, root: Path | None = None, *, deep: bool = False) ->
 
     missing_digests = referenced_digests - stored_digests
     missing_attachment_ids = sorted(
-        attachment_id
-        for digest in missing_digests
-        for attachment_id in digest_to_ids[digest]
+        attachment_id for digest in missing_digests for attachment_id in digest_to_ids[digest]
     )
     missing_count = len(missing_attachment_ids)
 

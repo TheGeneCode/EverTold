@@ -10,10 +10,17 @@ set positional-arguments := true
 default:
     @just --list
 
-# Install backend and frontend deps
+# Install backend and frontend deps, and the pre-commit format hook
 setup:
     cd backend && uv sync
     cd frontend && npm install
+    just install-hooks
+
+# Install the pre-commit hook that auto-formats staged files (scripts/pre-commit). Not
+# tracked by git itself, so this has to run once per clone -- `just setup` does it for you.
+install-hooks:
+    cp scripts/pre-commit .git/hooks/pre-commit
+    chmod +x .git/hooks/pre-commit
 
 # Run the API with auto-reload (dev). Claim links point at the Vite dev server (:5173),
 # not the API's own port, since that's where the SPA's /join route actually lives.

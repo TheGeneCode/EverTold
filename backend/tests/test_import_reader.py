@@ -888,6 +888,7 @@ def test_reader_does_not_decompress_media(db_session: Session, tmp_path: Path) -
         return original_open(self, name, *args, **kwargs)
 
     import unittest.mock
+
     with unittest.mock.patch.object(zipfile.ZipFile, "open", spy_open):
         read_archive(target)
 
@@ -1040,4 +1041,3 @@ def test_reader_rejects_duplicate_media_member_name(db_session: Session) -> None
     archive = read_archive_bytes(payload)
 
     assert digest in archive.media_digests
-

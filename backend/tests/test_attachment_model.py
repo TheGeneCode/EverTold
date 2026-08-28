@@ -114,9 +114,7 @@ def test_attachment_rejects_negative_size(db_session: Session) -> None:
 
 
 @pytest.mark.parametrize("length", [63, 65])
-def test_attachment_sha256_length_boundary_violates_check(
-    db_session: Session, length: int
-) -> None:
+def test_attachment_sha256_length_boundary_violates_check(db_session: Session, length: int) -> None:
     """`length(sha256) = 64` must reject both just-under and just-over, not only obviously
     wrong lengths."""
     person = make_person(db_session)
