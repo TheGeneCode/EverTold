@@ -20,6 +20,8 @@ one import was all-or-nothing" the moment a conflict copy exists to protect.
 """
 
 import logging
+import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -28,11 +30,15 @@ import sqlalchemy as sa
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from evertold.attachments import blobs
+from evertold.attachments.service import attachment_root
+from evertold.config import get_settings
 from evertold.importer.people import PersonAction, PersonDecision, resolve_id_map
 from evertold.importer.plan import Disposition, ImportPlan
 from evertold.importer.reader import Archive, key_of
 from evertold.journals.service import create_conflict_copy
 from evertold.models import (
+    Attachment,
     Audience,
     AudienceMember,
     Entry,
@@ -74,7 +80,13 @@ class ImportResult:
     #: Rows dropped outright because they referenced a skipped/unmapped person or an audience
     #: that was never imported. Field-level nulling (a missing reservoir prompt, an unmapped
     #: author) is not counted here — the row still lands, just with that one reference cleared.
+    #: An attachment whose media member is missing or tampered is counted here too — see
+    #: `_apply_attachments`.
     dropped_references: int
+    #: Attachments whose blob landed (or was already present) and whose row was written — the
+    #: number a Steward sees as "N photos and recordings", not a count of distinct files on
+    #: disk (several rows can share one deduped blob).
+    imported_blob_count: int
     rev_counter_after: int
 
 
@@ -406,6 +418,119 @@ def _apply_entries(
     return conflict_copy_ids
 
 
+def _attachment_row(record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": record["id"],
+        "entry_id": record["entry_id"],
+        "kind": record["kind"],
+        "sha256": record["sha256"],
+        "mime": record["mime"],
+        "size_bytes": record["size_bytes"],
+        "original_filename": record["original_filename"],
+        "caption": record["caption"],
+        "position": record["position"],
+        "width": record["width"],
+        "height": record["height"],
+        "duration_ms": record["duration_ms"],
+        "transcript": record["transcript"],
+        "rev": record["rev"],
+        "created_at": _parse_dt(record["created_at"]),
+        "updated_at": _parse_dt(record["updated_at"]),
+        "deleted_at": _parse_dt(record["deleted_at"]),
+    }
+
+
+def _stream_member(zf: zipfile.ZipFile, name: str) -> Iterator[bytes]:
+    with zf.open(name) as handle:
+        yield from iter(lambda: handle.read(blobs.CHUNK_BYTES), b"")
+
+
+def _apply_attachments(
+    session: Session,
+    archive: Archive,
+    records_by_key: dict[tuple[str, str], Disposition],
+) -> tuple[int, int]:
+    """`data/attachments.json` records, each paired with its `media/<sha256>` blob.
+
+    The blob first, the row second. A row whose file failed to land is a broken image in a
+    family's journal forever; a blob with no row is invisible and harmless. So a media member
+    that is missing from the archive, or that does not hash to its own name, drops the ROW and
+    counts a dropped reference — the same treatment `_apply_prompts` gives a prompt pointing at
+    an entry that did not come along. A half-archive still imports its words, which is the part
+    that cannot be re-taken.
+    """
+    root = attachment_root()
+    max_bytes = get_settings().max_attachment_bytes
+    dropped = 0
+    imported = 0
+    with zipfile.ZipFile(archive.source) as zf:
+        for record in archive.attachments:
+            key = key_of("data/attachments.json", record)
+            disposition = records_by_key[("attachments", key)]
+            if disposition == Disposition.identical:
+                continue
+            if disposition == Disposition.conflict:
+                # Not a memory either; report only, same as a life fact or a prompt.
+                logger.info(
+                    "Import: attachment %s conflicts locally — kept, archive copy dropped", key
+                )
+                continue
+
+            sha256 = record["sha256"]
+            if sha256 not in archive.media_digests:
+                # A `FORMAT_VERSION == 1` archive, or a partial one — neither should fail
+                # the import.
+                dropped += 1
+                logger.warning(
+                    "Import: dropped attachment %s — no media member for it in the archive", key
+                )
+                continue
+
+            # `put_stream` dedupes internally (a digest already on disk is left alone, never
+            # re-written), so landing an already-present blob here is cheap and safe to repeat.
+            try:
+                ref = blobs.put_stream(
+                    root, _stream_member(zf, f"media/{sha256}"), max_bytes=max_bytes
+                )
+            except blobs.BlobError as exc:
+                # An empty member, or one that decompresses past `max_bytes` despite a small
+                # declared size (reader.py trusts the zip directory's word on media, exactly
+                # like the zip-bomb defense for text members — this is where a lie is caught
+                # for real). Either way this is one bad file, not a reason to fail every row
+                # that came before and after it in the same archive.
+                dropped += 1
+                logger.error(
+                    "Import: dropped attachment %s — media member media/%s could not be "
+                    "stored (%s)",
+                    key,
+                    sha256,
+                    exc,
+                )
+                continue
+            if ref.sha256 != sha256:
+                # The member's contents do not hash to its own name — a tampered or corrupted
+                # archive, not a variation.
+                dropped += 1
+                logger.error(
+                    "Import: refused attachment %s — media member media/%s does not hash to "
+                    "its own name",
+                    key,
+                    sha256,
+                )
+                continue
+
+            row = _attachment_row(record)
+            if disposition == Disposition.new:
+                session.execute(sa.insert(Attachment), [row])
+            elif disposition == Disposition.updated:
+                if session.get(Attachment, key) is None:
+                    raise ImportApplyError(f"We couldn't find the local attachment {key}.")
+                session.execute(sa.update(Attachment).where(Attachment.id == key).values(**row))
+            imported += 1
+    logger.info("Import: landed %d attachment(s), dropped %d", imported, dropped)
+    return dropped, imported
+
+
 def _reaction_row(record: dict[str, Any], id_map: dict[str, str]) -> dict[str, Any]:
     """One archive reaction as a `Reaction` kwargs dict.
 
@@ -565,6 +690,9 @@ def apply_plan(
         # draft immediately — see the module docstring for why that is accepted rather than
         # wrapped in this transaction.
         conflict_copy_ids = _apply_entries(session, archive, records_by_key)
+        attachment_dropped, imported_blob_count = _apply_attachments(
+            session, archive, records_by_key
+        )
         _apply_prompts(session, archive, records_by_key, id_map)
         share_dropped = _apply_entry_shares(session, archive, records_by_key, id_map)
         # After `_apply_entries` (the FK requires the entry to exist) and after `_apply_people`
@@ -590,7 +718,7 @@ def apply_plan(
         archive.journal_id,
         len(created_person_ids),
         len(conflict_copy_ids),
-        member_dropped + share_dropped + reaction_dropped,
+        member_dropped + share_dropped + reaction_dropped + attachment_dropped,
         rev_counter_after,
     )
 
@@ -600,6 +728,7 @@ def apply_plan(
         created_person_ids=created_person_ids,
         restored_grant_person_ids=restored_grant_person_ids,
         skipped_person_ids=sorted(skipped),
-        dropped_references=member_dropped + share_dropped + reaction_dropped,
+        dropped_references=member_dropped + share_dropped + reaction_dropped + attachment_dropped,
+        imported_blob_count=imported_blob_count,
         rev_counter_after=rev_counter_after,
     )

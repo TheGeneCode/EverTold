@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from evertold.export.dates import memory_date_words
-from evertold.models import Entry, EntryStatus, Journal, Reaction
+from evertold.export.manifest import MEDIA_PREFIX
+from evertold.models import Attachment, Entry, EntryStatus, Journal, Reaction
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,10 @@ class MarkdownEntry:
     #: and resolving `Reaction.person` inside a loop over 400 entries is 400 queries the caller
     #: cannot see.
     reactions: tuple[str, ...] = ()
+    #: Live attachments on this entry, position-ordered. Tombstoned ones are deliberately
+    #: excluded by the caller before this is built — the readable document is the story as it
+    #: stands, not an audit trail (`data/attachments.json` is where a trashed one still lives).
+    attachments: tuple[Attachment, ...] = ()
 
 
 def reading_order_key(entry: Entry) -> tuple[int, date, datetime, str]:
@@ -76,6 +81,8 @@ def _entry_section(item: MarkdownEntry) -> str:
     if item.question is not None:
         blocks.append("\n".join(f"> {line}" for line in item.question.split("\n")))
     blocks.append(_strip_trailing_whitespace(entry.body))
+    if item.attachments:
+        blocks.append("\n".join(f"*{line}*" for line in attachment_lines(item.attachments)))
     if item.reactions:
         blocks.append("\n".join(f"- {line}" for line in item.reactions))
     flags = _flag_lines(entry)
@@ -88,6 +95,33 @@ def _date_words(entry: Entry) -> str:
     return memory_date_words(
         entry.occurred_precision, entry.occurred_start, entry.occurred_end, entry.era_label
     )
+
+
+def _duration_words(duration_ms: int | None) -> str | None:
+    if duration_ms is None:
+        return None
+    total_seconds = duration_ms // 1000
+    minutes, seconds = divmod(total_seconds, 60)
+    return f"{minutes}:{seconds:02d}"
+
+
+def attachment_lines(attachments: tuple[Attachment, ...]) -> tuple[str, ...]:
+    """One line per live attachment — "Photo: media/3fa91c…e2 — "Nan on the pier"" or
+    "Recording (2:14): media/7b02de…41" — so a family opening `media/` finds a caption next
+    to each hex-named file rather than 300 files and no way to tell what they are. Position
+    order, matching `MarkdownEntry.attachments`.
+    """
+    lines: list[str] = []
+    for attachment in attachments:
+        label = "Photo" if attachment.kind.value == "photo" else "Recording"
+        duration = _duration_words(attachment.duration_ms)
+        if duration is not None:
+            label = f"{label} ({duration})"
+        line = f"{label}: {MEDIA_PREFIX}{attachment.sha256}"
+        if attachment.caption:
+            line = f'{line} — "{attachment.caption}"'
+        lines.append(line)
+    return tuple(lines)
 
 
 _UNNAMED_EMOJI = "something"

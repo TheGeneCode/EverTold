@@ -117,6 +117,7 @@ export interface ImportResult {
 	restored_grant_person_ids: string[];
 	skipped_person_ids: string[];
 	dropped_references: number;
+	imported_blob_count: number;
 }
 
 export function previewImport(file: File): Promise<ImportPlan> {

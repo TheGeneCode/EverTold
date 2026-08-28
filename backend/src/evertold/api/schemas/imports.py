@@ -53,6 +53,7 @@ _CONFLICT_TITLE_FIELD: dict[str, str] = {
     "people": "display_name",
     "life_facts": "name",
     "entries": "title",
+    "attachments": "original_filename",
     "prompts": "rendered_text",
 }
 
@@ -93,6 +94,7 @@ class ImportPlanOut(BaseModel):
             "audience_members": archive.audience_members,
             "life_facts": archive.life_facts,
             "entries": archive.entries,
+            "attachments": archive.attachments,
             "prompts": archive.prompts,
             "entry_shares": archive.entry_shares,
         }
@@ -164,6 +166,7 @@ class ImportResultOut(BaseModel):
     restored_grant_person_ids: list[str]
     skipped_person_ids: list[str]
     dropped_references: int
+    imported_blob_count: int
 
     @classmethod
     def from_result(cls, result: "ImportResult") -> Self:
@@ -184,4 +187,5 @@ class ImportResultOut(BaseModel):
             restored_grant_person_ids=result.restored_grant_person_ids,
             skipped_person_ids=result.skipped_person_ids,
             dropped_references=result.dropped_references,
+            imported_blob_count=result.imported_blob_count,
         )

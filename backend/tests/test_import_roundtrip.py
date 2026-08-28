@@ -34,7 +34,7 @@ from evertold.export.service import build_archive
 from evertold.importer.apply import apply_plan
 from evertold.importer.people import PersonAction, PersonCandidate, PersonDecision
 from evertold.importer.plan import Disposition, build_plan
-from evertold.importer.reader import read_archive
+from evertold.importer.reader import read_archive_bytes
 from evertold.models import (
     GrantRole,
     Journal,
@@ -90,7 +90,7 @@ def _full_restore_decisions(candidates: list[PersonCandidate]) -> list[PersonDec
 
 
 def _import(session: Session, payload: bytes) -> None:
-    archive = read_archive(payload)
+    archive = read_archive_bytes(payload)
     plan = build_plan(session, archive)
     apply_plan(session, archive, plan, _full_restore_decisions(plan.people))
 
@@ -183,7 +183,7 @@ def test_reimporting_an_applied_archive_asks_for_no_further_decisions(
         make_person(target, name="viewer")
         _import(target, payload)
 
-        plan = build_plan(target, read_archive(payload))
+        plan = build_plan(target, read_archive_bytes(payload))
 
     assert plan.totals() == {
         "new": 0,
@@ -326,7 +326,7 @@ def test_import_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         count = target.execute(sa.select(sa.func.count(Reaction.id))).scalar_one()
         assert count == 1
 
-        plan = build_plan(target, read_archive(payload))
+        plan = build_plan(target, read_archive_bytes(payload))
         reaction_plans = [record for record in plan.records if record.collection == "reactions"]
         assert reaction_plans
         assert all(record.disposition == Disposition.identical for record in reaction_plans)

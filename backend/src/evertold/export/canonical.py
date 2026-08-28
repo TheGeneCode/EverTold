@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from evertold.models import (
+    Attachment,
     Audience,
     AudienceMember,
     Entry,
@@ -130,6 +131,34 @@ def entry_record(entry: Entry) -> Record:
         "created_at": iso_utc(entry.created_at),
         "updated_at": iso_utc(entry.updated_at),
         "deleted_at": iso_utc(entry.deleted_at),
+    }
+
+
+def attachment_record(attachment: Attachment) -> Record:
+    """One attachment, as the archive stores it.
+
+    `sha256` is the join to the archive's `media/<sha256>` member — the record does not carry
+    a filename or a path, because the blob store has neither. `original_filename` travels as
+    information about where the file came from, never as somewhere to write it.
+    """
+    return {
+        "id": attachment.id,
+        "entry_id": attachment.entry_id,
+        "kind": attachment.kind.value,
+        "sha256": attachment.sha256,
+        "mime": attachment.mime,
+        "size_bytes": attachment.size_bytes,
+        "original_filename": attachment.original_filename,
+        "caption": attachment.caption,
+        "position": attachment.position,
+        "width": attachment.width,
+        "height": attachment.height,
+        "duration_ms": attachment.duration_ms,
+        "transcript": attachment.transcript,
+        "rev": attachment.rev,
+        "created_at": iso_utc(attachment.created_at),
+        "updated_at": iso_utc(attachment.updated_at),
+        "deleted_at": iso_utc(attachment.deleted_at),
     }
 
 

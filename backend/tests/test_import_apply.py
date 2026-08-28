@@ -32,6 +32,8 @@ from sqlalchemy.orm import Session
 
 import evertold.importer.apply as apply_module
 from evertold import db
+from evertold.attachments import blobs
+from evertold.attachments.service import add_attachment, attachment_root
 from evertold.config import get_settings
 from evertold.export.archive import write_archive
 from evertold.export.canonical import dump_json
@@ -41,13 +43,15 @@ from evertold.export.service import build_archive
 from evertold.importer.apply import ImportResult, apply_plan
 from evertold.importer.people import PersonAction, PersonDecision, default_decisions, match_people
 from evertold.importer.plan import Disposition, ImportPlan, build_plan
-from evertold.importer.reader import read_archive
+from evertold.importer.reader import read_archive_bytes
 from evertold.models import (
+    Attachment,
     Audience,
     AudienceMember,
     DeviceSession,
     Entry,
     EntryShare,
+    EntryStatus,
     Grant,
     GrantRole,
     Journal,
@@ -140,7 +144,7 @@ def _rev_counter(session: Session) -> int:
 def _apply(
     session: Session, payload: bytes, decisions: list[PersonDecision] | None = None
 ) -> tuple[ImportPlan, ImportResult]:
-    archive = read_archive(payload)
+    archive = read_archive_bytes(payload)
     plan = build_plan(session, archive)
     if decisions is None:
         decisions = default_decisions(plan.people)
@@ -408,7 +412,7 @@ def test_apply_restores_a_ticked_grant(tmp_path: Path, monkeypatch: pytest.Monke
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         decisions = [
             PersonDecision(
@@ -446,7 +450,7 @@ def test_apply_maps_a_person_by_decision(tmp_path: Path, monkeypatch: pytest.Mon
         local_ruth = make_person(target, name="Ruth")
         local_ruth_id = local_ruth.id
 
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         candidate = next(c for c in plan.people if c.archive_person_id == archive_ruth_id)
         assert candidate.match.value == "by_name"
@@ -476,7 +480,7 @@ def test_apply_drops_a_skipped_persons_shares(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -594,7 +598,7 @@ def test_reapplying_a_restored_grant_for_a_name_mapped_person_is_idempotent(
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
         local_ruth_id = make_person(target, name="Ruth").id
 
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         apply_plan(target, archive, plan, _restore_ruth(plan))
 
@@ -602,7 +606,7 @@ def test_reapplying_a_restored_grant_for_a_name_mapped_person_is_idempotent(
         assert len(grants) == 1
         assert grants[0].person_id == local_ruth_id
 
-        archive2 = read_archive(payload)
+        archive2 = read_archive_bytes(payload)
         plan2 = build_plan(target, archive2)
         # already_has_local_grant stays False for the by_name match even though Ruth's grant
         # already exists — the UI has no signal to stop a re-tick, so apply must tolerate one.
@@ -657,7 +661,7 @@ def test_apply_survives_a_later_failure_once_a_conflict_copy_exists(
 
         monkeypatch.setattr(apply_module, "_apply_entry_shares", _boom)
 
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         decisions = default_decisions(plan.people)
         with pytest.raises(RuntimeError, match="boom after the conflict copy committed"):
@@ -693,7 +697,7 @@ def test_apply_nulls_an_unmapped_prompts_author(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -720,7 +724,7 @@ def test_apply_nulls_an_unmapped_life_facts_suggester(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -748,7 +752,7 @@ def test_apply_drops_a_skipped_persons_audience_membership(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -788,7 +792,7 @@ def test_apply_treats_an_omitted_decision_like_an_unreported_skip(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         # The viewer's decision is missing entirely — not an explicit skip.
         decisions = [d for d in default_decisions(plan.people) if d.archive_person_id != viewer_id]
@@ -844,7 +848,7 @@ def test_apply_ignores_a_conflicting_persons_archive_details(
         )
         target.commit()
 
-        archive = read_archive(tampered)
+        archive = read_archive_bytes(tampered)
         plan = build_plan(target, archive)
         people_counts = plan.counts()["people"]
         assert people_counts["conflict"] == 1
@@ -891,7 +895,7 @@ def test_a_grant_is_not_double_inserted_when_decisions_diverge_from_the_plan(
                 for d in default_decisions(candidates)
             ]
 
-        archive1 = read_archive(payload)
+        archive1 = read_archive_bytes(payload)
         plan1 = build_plan(target, archive1)
         apply_plan(target, archive1, plan1, _restore_ruth(plan1.people))
 
@@ -899,7 +903,7 @@ def test_a_grant_is_not_double_inserted_when_decisions_diverge_from_the_plan(
 
         # A second plan, built with Ruth *skipped* this time: her grant classifies `new` even
         # though a local grant for her already exists, because the plan never got to compare.
-        archive2 = read_archive(payload)
+        archive2 = read_archive_bytes(payload)
         candidates2 = match_people(target, archive2)
         skip_ruth_decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -938,7 +942,7 @@ def test_an_audience_membership_is_not_double_inserted_when_decisions_diverge(
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
         make_person(target, name="Ruth")
 
-        archive1 = read_archive(payload)
+        archive1 = read_archive_bytes(payload)
         plan1 = build_plan(target, archive1)
         apply_plan(target, archive1, plan1, default_decisions(plan1.people))
 
@@ -947,7 +951,7 @@ def test_an_audience_membership_is_not_double_inserted_when_decisions_diverge(
         ).scalar_one()
         assert member_count == 1
 
-        archive2 = read_archive(payload)
+        archive2 = read_archive_bytes(payload)
         candidates2 = match_people(target, archive2)
         base_decisions = default_decisions(candidates2)
         skip_ruth_decisions = [
@@ -986,7 +990,7 @@ def test_skipped_person_classifies_new_but_apply_does_not_create_them(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         candidates = match_people(target, archive)
         decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -1037,7 +1041,7 @@ def test_reskipping_an_authors_reference_stays_identical(
                 for d in default_decisions(candidates)
             ]
 
-        archive1 = read_archive(payload)
+        archive1 = read_archive_bytes(payload)
         decisions1 = _skip_author(match_people(target, archive1))
         plan1 = build_plan(target, archive1, decisions1)
         apply_plan(target, archive1, plan1, decisions1)
@@ -1045,7 +1049,7 @@ def test_reskipping_an_authors_reference_stays_identical(
         prompt = target.execute(sa.select(Prompt)).scalar_one()
         assert prompt.author_person_id is None
 
-        archive2 = read_archive(payload)
+        archive2 = read_archive_bytes(payload)
         decisions2 = _skip_author(match_people(target, archive2))
         plan2 = build_plan(target, archive2, decisions2)
 
@@ -1073,14 +1077,14 @@ def test_switching_an_author_from_mapped_to_skipped_flips_identical_to_conflict(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive1 = read_archive(payload)
+        archive1 = read_archive_bytes(payload)
         plan1 = build_plan(target, archive1)  # author mapped/created normally, not skipped.
         apply_plan(target, archive1, plan1, default_decisions(plan1.people))
 
         prompt = target.execute(sa.select(Prompt)).scalar_one()
         assert prompt.author_person_id is not None
 
-        archive2 = read_archive(payload)
+        archive2 = read_archive_bytes(payload)
         candidates2 = match_people(target, archive2)
         skip_author_decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -1168,7 +1172,7 @@ def test_apply_drops_a_skipped_reactors_reaction(
         payload = _export_bytes(source, journaler.id, journal.id)
 
     with _fresh_instance(tmp_path, monkeypatch, "target") as target:
-        archive = read_archive(payload)
+        archive = read_archive_bytes(payload)
         plan = build_plan(target, archive)
         decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
@@ -1291,3 +1295,260 @@ def test_import_of_garbage_visibility_value_raises_and_writes_nothing(
         # would otherwise be an orphaned half-import with no prompt to show for it.
         assert counts["journal"] == 0
         assert counts["person"] == 0
+
+
+# --- Media tests ---
+
+
+def test_import_lands_rows_and_blobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Attachments from an imported archive land as rows and blobs on the target instance."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        sha256 = attachment.sha256
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        imported = list(target.execute(sa.select(Attachment)).scalars())
+        assert len(imported) == 1
+        assert imported[0].sha256 == sha256
+        assert blobs.exists(attachment_root(), sha256)
+        assert result.imported_blob_count == 1
+
+
+def test_import_is_idempotent_for_blobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Importing the same archive twice writes no new files and no duplicate row."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        sha256 = attachment.sha256
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, payload)
+        blob_file = blobs.blob_path(attachment_root(), sha256)
+        assert blob_file.is_file()
+        mtime_before = blob_file.stat().st_mtime
+
+        _apply(target, payload)
+
+        assert blob_file.is_file()
+        assert blob_file.stat().st_mtime == mtime_before  # never rewritten
+        imported = list(target.execute(sa.select(Attachment)).scalars())
+        assert len(imported) == 1
+
+
+def _replace_member(payload: bytes, name: str, data: bytes) -> bytes:
+    """Rewrite one member's raw bytes, keeping its name — a hostile archive would not use
+    the deterministic writer, so this uses plain `writestr`, same as `_edit_member`."""
+    with zipfile.ZipFile(io.BytesIO(payload)) as src:
+        members = {member: src.read(member) for member in src.namelist()}
+    members[name] = data
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for member, member_data in members.items():
+            zf.writestr(member, member_data)
+    return buf.getvalue()
+
+
+def _drop_member(payload: bytes, name: str) -> bytes:
+    with zipfile.ZipFile(io.BytesIO(payload)) as src:
+        members = {member: src.read(member) for member in src.namelist() if member != name}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for member, member_data in members.items():
+            zf.writestr(member, member_data)
+    return buf.getvalue()
+
+
+def test_import_refuses_tampered_media_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A media member whose contents do not hash to its own name drops the row rather than
+    landing a tampered file under a trusted attachment's identity.
+
+    Not asserting on `caplog` here: `_fresh_instance` runs real migrations
+    (`run_migrations` -> `ops.migrate.upgrade_to_head` -> `configure_logging`), which
+    reconfigures the root logger's handlers via `dictConfig` and detaches pytest's own —
+    the ERROR this drops IS logged (visible on stderr), just not reliably capturable this
+    way. The dropped row and the count are the behavior that matters.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        sha256 = attachment.sha256
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    payload = _replace_member(payload, f"media/{sha256}", b"these bytes hash to something else")
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        assert target.execute(sa.select(Attachment)).first() is None
+        assert result.dropped_references >= 1
+
+
+def test_import_drops_attachment_with_no_media_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record whose media member is missing from the archive drops that row — but the rest
+    of the import, including the entry it belongs to, still lands. (See the note on
+    `test_import_refuses_tampered_media_member` about why this doesn't assert on `caplog`.)
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        entry_id = entry.id
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        sha256 = attachment.sha256
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    payload = _drop_member(payload, f"media/{sha256}")
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        assert target.execute(sa.select(Attachment)).first() is None
+        assert result.dropped_references >= 1
+        assert target.get(Entry, entry_id) is not None
+
+
+def test_import_drops_empty_media_member_without_failing_whole_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CONFIRMED BUG (fixed alongside this test): a `media/<sha256>` member that is
+    structurally valid (the reader has no content-based reason to reject it — see
+    `test_import_reader.py::test_reader_accepts_zero_byte_media_member`) but whose actual
+    bytes are empty used to blow up the *entire* import. `blobs.put_stream` raises
+    `BlobError("That file is empty.")` for a zero-byte stream; `_apply_attachments` did not
+    catch it, so it propagated through `apply_plan`'s bare `except Exception: rollback; raise`
+    and rolled back everything the import had written — the journal, the entry, all of it —
+    contradicting this module's own documented design ("a row whose file failed to land ...
+    drops the ROW", "a half-archive still imports its words"). Fixed by catching
+    `blobs.BlobError` around the `put_stream` call and dropping just that one attachment, the
+    same way a hash mismatch already does.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        entry_id = entry.id
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        sha256 = attachment.sha256
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    payload = _replace_member(payload, f"media/{sha256}", b"")
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        assert target.execute(sa.select(Attachment)).first() is None
+        assert result.dropped_references >= 1
+        # The rest of the import must still land — this is the whole point of the fix.
+        assert target.get(Entry, entry_id) is not None
+        assert target.execute(sa.select(sa.func.count()).select_from(Journal)).scalar_one() == 1
+
+
+def test_apply_attachments_drops_row_on_blob_too_large_without_failing_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same fix, the other `blobs.BlobError` subclass: `put_stream` enforces `max_bytes` live
+    against the *actual* streamed bytes, independent of whatever the zip directory declared —
+    that's the real defense against a media member that lies about its own size (the reader
+    only ever trusts the declared size; see its module docstring). Forcing `put_stream` to
+    raise `BlobTooLargeError` here (rather than hand-crafting a lying zip, which the stdlib
+    `zipfile` writer won't let a test do — it always recomputes `file_size` from the real
+    bytes) proves `_apply_attachments` treats both `BlobError` subclasses the same way: drop
+    the one row, keep going.
+    """
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        entry_id = entry.id
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        add_attachment(source, journaler.id, entry.id, [jpeg])
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        def _always_too_large(*args: Any, **kwargs: Any) -> Any:
+            raise blobs.BlobTooLargeError("That file is too big for us to take.")
+
+        monkeypatch.setattr(apply_module.blobs, "put_stream", _always_too_large)
+
+        _, result = _apply(target, payload)
+
+        assert target.execute(sa.select(Attachment)).first() is None
+        assert result.dropped_references >= 1
+        assert target.get(Entry, entry_id) is not None
+
+
+def test_import_dedupes_two_attachments_sharing_one_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two attachments with byte-identical content share one `media/<sha256>` member in the
+    archive (the export writer dedupes by digest) — both rows must still land on import, and
+    `imported_blob_count` must count rows, not distinct files on disk (see `ImportResult
+    .imported_blob_count`'s own docstring: "not a count of distinct files on disk")."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry_a = make_entry(source, journal, status=EntryStatus.published)
+        entry_b = make_entry(source, journal, status=EntryStatus.published)
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment_a = add_attachment(source, journaler.id, entry_a.id, [jpeg])
+        attachment_b = add_attachment(source, journaler.id, entry_b.id, [jpeg])
+        assert attachment_a.sha256 == attachment_b.sha256  # same bytes, same digest
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        imported = list(target.execute(sa.select(Attachment)).scalars())
+        assert len(imported) == 2
+        assert result.imported_blob_count == 2
+        assert result.dropped_references == 0
+
+
+def test_import_drops_one_tampered_attachment_but_keeps_its_sibling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two *different* attachments on the same entry — one media member tampered. Only the
+    tampered row is dropped; its sibling, on the same entry, still lands. Closes the
+    handoff-flagged gap: "what happens to sibling attachment rows in the same import when one
+    row is dropped (partial success vs. all-or-nothing within one entry's attachments)"."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        good_jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        bad_jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 40 + b"\x01"
+        good_attachment = add_attachment(source, journaler.id, entry.id, [good_jpeg])
+        bad_attachment = add_attachment(source, journaler.id, entry.id, [bad_jpeg])
+        good_sha, bad_sha = good_attachment.sha256, bad_attachment.sha256
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    payload = _replace_member(payload, f"media/{bad_sha}", b"tampered, hashes to something else")
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        imported = list(target.execute(sa.select(Attachment)).scalars())
+        assert [a.sha256 for a in imported] == [good_sha]
+        assert result.dropped_references == 1
+        assert result.imported_blob_count == 1
+

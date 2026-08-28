@@ -6,7 +6,11 @@ from datetime import UTC, date, datetime
 from factories import make_entry, make_journal, make_person
 from sqlalchemy.orm import Session
 
-from evertold.export.markdown import MarkdownEntry, reading_order_key, render_journal_md
+from evertold.export.markdown import (
+    MarkdownEntry,
+    reading_order_key,
+    render_journal_md,
+)
 from evertold.models import EntryStatus, OccurredPrecision
 
 
@@ -331,3 +335,36 @@ def test_journal_md_empty_string_title_renders_as_untitled(db_session: Session) 
     result = render_journal_md(journal, "Ruth", [md_entry])
 
     assert "## Untitled" in result
+
+
+def test_journal_md_names_each_attachment(db_session: Session) -> None:
+    """Attachments with captions appear in journal.md; trashed ones do not."""
+    from evertold.attachments.service import add_attachment
+
+    journaler = make_person(db_session)
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+
+    # Create a live attachment with a caption
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment = add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    attachment.caption = "Nan on the pier"
+    db_session.commit()
+
+    # Create a trashed attachment (should not appear in output)
+    trashed_jpeg = b"\xff\xd8\xff\xe0" + b"\x01" * 28
+    trashed = add_attachment(db_session, journaler.id, entry.id, [trashed_jpeg])
+    trashed.deleted_at = datetime(2026, 1, 1, tzinfo=UTC)
+    db_session.commit()
+
+    # Render with only the live attachment
+    md_entry = MarkdownEntry(
+        entry=entry, question=None, attachments=(attachment,)
+    )
+    result = render_journal_md(journal, "Ruth", [md_entry])
+
+    # The caption and sha256 should appear
+    assert "Nan on the pier" in result
+    assert f"media/{attachment.sha256}" in result
+    # The trashed one should not
+    assert f"media/{trashed.sha256}" not in result

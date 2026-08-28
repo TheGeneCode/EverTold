@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 from evertold.export.canonical import (
     CONTENT_EXCLUDED,
     Record,
+    attachment_record,
     audience_member_record,
     audience_record,
     entry_record,
@@ -67,6 +68,7 @@ from evertold.importer.people import (
 from evertold.importer.reader import Archive, key_of
 from evertold.instance import get_instance_id
 from evertold.models import (
+    Attachment,
     Audience,
     AudienceMember,
     Entry,
@@ -147,6 +149,7 @@ _MEMBER_MODEL: dict[str, type[Base]] = {
     "data/audience_members.json": AudienceMember,
     "data/life_facts.json": LifeFact,
     "data/entries.json": Entry,
+    "data/attachments.json": Attachment,
     "data/prompts.json": Prompt,
     "data/entry_shares.json": EntryShare,
     "data/reactions.json": Reaction,
@@ -162,6 +165,7 @@ _MEMBER_RECORD_FN: dict[str, Any] = {
     "data/audience_members.json": audience_member_record,
     "data/life_facts.json": life_fact_record,
     "data/entries.json": entry_record,
+    "data/attachments.json": attachment_record,
     "data/prompts.json": prompt_record,
     "data/entry_shares.json": entry_share_record,
     "data/reactions.json": reaction_record,
@@ -176,14 +180,21 @@ _MEMBER_ARCHIVE_ATTR: dict[str, str] = {
     "data/audience_members.json": "audience_members",
     "data/life_facts.json": "life_facts",
     "data/entries.json": "entries",
+    "data/attachments.json": "attachments",
     "data/prompts.json": "prompts",
     "data/entry_shares.json": "entry_shares",
     "data/reactions.json": "reactions",
 }
 
-#: The four `SyncMixin` collections: the only ones with a `rev`/`updated_at` to compare.
+#: The five `SyncMixin` collections: the only ones with a `rev`/`updated_at` to compare.
 _REV_MEMBERS = frozenset(
-    {"data/entries.json", "data/prompts.json", "data/life_facts.json", "data/reactions.json"}
+    {
+        "data/entries.json",
+        "data/prompts.json",
+        "data/life_facts.json",
+        "data/reactions.json",
+        "data/attachments.json",
+    }
 )
 
 _MEMBER_JOURNAL = "data/journal.json"

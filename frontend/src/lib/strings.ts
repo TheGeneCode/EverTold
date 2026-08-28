@@ -986,6 +986,8 @@ export const strings = {
 				? '1 story was kept as a second version — nothing was lost.'
 				: `${count} stories were kept as second versions — nothing was lost.`,
 		resultLink: 'Take a look',
+		resultBlobCount: (count: number) =>
+			count === 1 ? '1 photo or recording brought back.' : `${count} photos and recordings brought back.`,
 		summaryAllIdentical: 'Everything in this file is already here.',
 		summaryNew: (count: number) => `${count} new ${count === 1 ? 'memory' : 'memories'}`,
 		summaryUpdated: (count: number) => `${count} updated`,

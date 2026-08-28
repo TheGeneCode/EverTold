@@ -4,6 +4,7 @@ import io
 import json
 import zipfile
 from datetime import timedelta
+from pathlib import Path
 
 import sqlalchemy as sa
 from factories import (
@@ -317,6 +318,7 @@ def _archive(
         prompts=[],
         entry_shares=[],
         reactions=[],
+        source=Path("unused-test-archive.zip"),
     )
 
 

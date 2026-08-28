@@ -301,6 +301,9 @@
 					result.totals.updated
 				)}, {strings.importArchive.summaryAlreadyHere(result.totals.identical)}.
 			</p>
+			{#if result.imported_blob_count > 0}
+				<p>{strings.importArchive.resultBlobCount(result.imported_blob_count)}</p>
+			{/if}
 			{#if result.conflict_copy_ids.length > 0}
 				<p>{strings.importArchive.resultConflictCopies(result.conflict_copy_ids.length)}</p>
 				<ul class="flex flex-col gap-2">

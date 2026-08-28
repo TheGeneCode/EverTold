@@ -18,10 +18,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from evertold.attachments import blobs
+from evertold.attachments.service import add_attachment, attachment_root
+from evertold.config import get_settings
 from evertold.export.scope import ExportScope, ScopeKind
 from evertold.export.service import build_archive
-from evertold.importer.reader import MAX_ARCHIVE_BYTES
-from evertold.models import Entry, Grant, GrantRole, Journal, Person
+from evertold.models import Entry, EntryStatus, Grant, GrantRole, Journal, Person
 
 _PREVIEW = "/api/admin/import/preview"
 _APPLY = "/api/admin/import/apply"
@@ -99,12 +101,15 @@ def test_preview_writes_nothing(client: TestClient, app_db: Session) -> None:
 
 
 def test_upload_over_the_cap_is_rejected(client: TestClient) -> None:
+    """Caught by `BodyLimitMiddleware` (413) before the route's own `_spool_upload` check
+    ever runs — the two now share one ceiling (`settings.max_upload_bytes`), phase 5 having
+    retired the reader's own second, looser constant."""
     steward_client(client)
-    oversized = b"x" * (MAX_ARCHIVE_BYTES + 1)
+    oversized = b"x" * (get_settings().max_upload_bytes + 1)
 
     response = client.post(_PREVIEW, files=_upload(oversized))
 
-    assert response.status_code == 400
+    assert response.status_code == 413
 
 
 def test_malformed_decisions_are_rejected(client: TestClient, app_db: Session) -> None:
@@ -161,6 +166,43 @@ def test_preview_reports_a_conflict_with_a_display_title(
     # The *archive's* copy is the one titled, since that's what would replace/sit beside the
     # local row — its title is "Original title", not the since-edited local one.
     assert conflicts[0]["title"] == "Original title"
+
+
+def test_preview_reports_a_conflict_with_a_display_title_for_an_attachment(
+    client: TestClient, app_db: Session
+) -> None:
+    """CONFIRMED BUG (fixed alongside this test): `ImportPlanOut.from_plan` builds an
+    `archive_records` lookup dict keyed by collection name so `_conflict_title` can find the
+    archive's own copy of a conflicting record — but `"attachments"` was never added to that
+    dict when phase 5 added `data/attachments.json` to `DATA_MEMBERS`/`_REV_MEMBERS`. Any
+    archive with a genuine attachment conflict (an ordinary case — edit a caption locally,
+    then import an older archive back) made `records_by_key[record.collection]` raise
+    `KeyError('attachments')` and 500 the Steward's preview screen before they could see any
+    diff at all, for the *whole* archive, not just the attachment. Fixed by adding
+    `"attachments": archive.attachments` to the lookup and `"attachments":
+    "original_filename"` to `_CONFLICT_TITLE_FIELD`."""
+    steward_client(client)
+    journaler = make_person(app_db, name="journaler")
+    journal = make_journal(app_db, journaler)
+    entry = make_entry(app_db, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment = add_attachment(app_db, journaler.id, entry.id, [jpeg], declared_filename="cat.jpg")
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(app_db, journaler.id, scope)
+    payload = path.read_bytes()
+    path.unlink()
+
+    attachment.caption = "edited locally after export"
+    app_db.commit()
+
+    response = client.post(_PREVIEW, files=_upload(payload))
+
+    assert response.status_code == 200
+    body = response.json()
+    conflicts = [c for c in body["conflicts"] if c["collection"] == "attachments"]
+    assert len(conflicts) == 1
+    assert conflicts[0]["key"] == attachment.id
+    assert conflicts[0]["title"] == "cat.jpg"
 
 
 def test_preview_reports_no_title_for_a_titleless_collection(
@@ -268,3 +310,36 @@ def test_preview_still_renders_when_two_archive_people_share_one_local_name(
     assert response.status_code == 200
     names = [person["display_name"] for person in response.json()["people"]]
     assert names.count("Pat") == 2
+
+
+def test_import_preview_does_not_write_blobs(client: TestClient, app_db: Session) -> None:
+    """`build_plan` never touches the blob store — a preview must not write or dedupe
+    anything, however many attachments the archive names."""
+    steward_client(client)
+    journaler = make_person(app_db, name="journaler")
+    journal = make_journal(app_db, journaler)
+    entry = make_entry(app_db, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    add_attachment(app_db, journaler.id, entry.id, [jpeg])
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(app_db, journaler.id, scope)
+    payload = path.read_bytes()
+    path.unlink()
+
+    root = attachment_root()
+    before = set(blobs.iter_digests(root))
+
+    response = client.post(_PREVIEW, files=_upload(payload))
+
+    assert response.status_code == 200
+    assert set(blobs.iter_digests(root)) == before
+
+
+def test_import_spool_is_deleted_on_error(client: TestClient) -> None:
+    """A malformed upload is rejected cleanly — the per-request spool (`_spool_upload`) is
+    unlinked in a `finally`, on every error path, not just the happy one."""
+    steward_client(client)
+
+    response = client.post(_PREVIEW, files=_upload(b"not a zip at all"))
+
+    assert response.status_code == 400

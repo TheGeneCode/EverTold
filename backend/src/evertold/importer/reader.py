@@ -1,41 +1,67 @@
 """Reading an uploaded archive safely.
 
-Nothing is ever extracted to disk. Member names are matched against an exact allowlist and
-only recognised members are opened, so a crafted name like `../../etc/passwd` is not
-sanitised — it is simply never a file this code asks for, and there is no write for it to
-aim at. Sizes are checked against the zip directory *and* enforced again while reading, because
-a zip's declared `file_size` is attacker-controlled metadata, not a fact.
+Nothing is ever extracted to disk. Member names are matched against an exact allowlist — plus
+one narrow generated class, `media/<sha256>` — and only recognised members are opened, so a
+crafted name like `../../etc/passwd` is not sanitised — it is simply never a file this code
+asks for, and there is no write for it to aim at. Sizes are checked against the zip directory
+*and* enforced again while reading, because a zip's declared `file_size` is attacker-controlled
+metadata, not a fact.
+
+The archive is read from a `Path`, never held in memory: a family's photographs make an archive
+that is hundreds of megabytes, and preview (a diff the Steward looks at before deciding) must
+stay cheap. **Media members are never opened here.** Their digests and declared sizes come from
+the zip directory alone; `Archive.source` carries the file forward so `importer/apply.py` can
+reopen it and stream each blob through `blobs.put_stream`, which is where a media member's real
+bytes are counted and checked — exactly what `_read_member` does for the text members below.
+
+There is one whole-file ceiling, `settings.max_upload_bytes`, and it is the same number the
+ASGI upload middleware already enforces on these routes — this module re-reads the setting
+rather than keeping a second constant that can silently drift from it.
 """
 
-import io
 import json
 import logging
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
+from evertold.attachments import blobs
+from evertold.config import get_settings
 from evertold.export.manifest import (
     ALL_MEMBERS,
     DATA_MEMBERS,
     FORMAT_VERSION,
+    MEDIA_PREFIX,
     MEMBER_JOURNAL_MD,
     MEMBER_MANIFEST,
 )
 
 logger = logging.getLogger(__name__)
 
-#: A whole-journal archive at family scale is well under a megabyte of plain text. 64 MB is
-#: room for an implausibly prolific lifetime and still small enough to hold while checking.
-MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
-#: The decompression ceiling. A zip bomb declares a small compressed size and expands without
-#: bound, so the read loop stops at this total regardless of what the directory claimed.
+#: The decompression ceiling for the *text* members. A zip bomb declares a small compressed
+#: size and expands without bound, so the read loop stops at this total regardless of what the
+#: directory claimed. Media members have their own budget (see `read_archive`) and never pass
+#: through this one.
 MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
 MAX_MEMBER_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
-#: The format has exactly eleven members, but this ceiling is deliberately looser: a handful
-#: of tampered or extra names should still fall through to the specific "which name" error
-#: below, while a directory of a million garbage entries is rejected here, before opening any
-#: of them, without even inspecting a single name.
-MAX_MEMBERS = 64
+#: A family archive with thousands of photographs is entirely plausible, so the media class
+#: needs real room; a directory of a million garbage entries is still rejected below, before a
+#: single name is inspected. The 64 is the old ceiling for the eleven text members, kept
+#: deliberately loose so a handful of tampered or extra names still falls through to the
+#: specific "which name" error rather than dying at the count.
+MAX_MEDIA_MEMBERS = 5_000
+MAX_MEMBERS = 64 + MAX_MEDIA_MEMBERS
+
+#: Present only in a `format_version == 2` archive. A version-1 archive predates attachments
+#: entirely and must still import, so this member is allowed but not required.
+MEMBER_ATTACHMENTS = "data/attachments.json"
+_OPTIONAL_MEMBERS = frozenset({MEMBER_ATTACHMENTS})
+
+#: Every format version this instance can read. Version 1 has no `data/attachments.json` and no
+#: `media/` members; it imports as an archive with no attachments.
+_READABLE_FORMAT_VERSIONS: tuple[int, ...] = (1, FORMAT_VERSION)
 
 #: Collections keyed by a composite pair rather than an `id` column — the two join tables.
 _COMPOSITE_KEYS: dict[str, tuple[str, ...]] = {
@@ -50,7 +76,12 @@ class ArchiveError(Exception):
 
 @dataclass(frozen=True)
 class Archive:
-    """A validated archive, in memory. Structure is guaranteed; meaning is phase 6's job."""
+    """A validated archive: its text read into memory, its media left on disk.
+
+    Structure is guaranteed; meaning is phase 6's job. `media_digests` and `media_bytes` are
+    what the zip *directory* says — no media member has been opened at this point — and
+    `source` is the archive file itself, so apply can reopen it and stream those bytes.
+    """
 
     manifest: dict[str, Any]
     journal_md: str
@@ -64,6 +95,13 @@ class Archive:
     prompts: list[dict[str, Any]]
     entry_shares: list[dict[str, Any]]
     reactions: list[dict[str, Any]]
+    #: The archive file on disk. Still open-able for as long as the caller keeps it around —
+    #: `importer/apply.py` reopens it to stream media, so callers that spool an upload must
+    #: not unlink it until the import is finished.
+    source: Path
+    attachments: list[dict[str, Any]] = field(default_factory=list)
+    media_digests: frozenset[str] = frozenset()
+    media_bytes: int = 0
 
     @property
     def instance_id(self) -> str:
@@ -80,7 +118,7 @@ def _truncate_name(name: str, limit: int = 80) -> str:
 
 
 def _read_member(zf: zipfile.ZipFile, name: str, budget: int) -> bytes:
-    """Read one member, never decompressing more than `budget` bytes.
+    """Read one text member, never decompressing more than `budget` bytes.
 
     `budget` is the remaining total allowance, decremented member by member by the caller.
     Reading `budget + 1` and checking the length is what actually stops a bomb — the
@@ -105,19 +143,39 @@ def _has_valid_key(member: str, record: dict[str, Any]) -> bool:
     return all(isinstance(record.get(field), str) and record[field] for field in fields)
 
 
-def read_archive(payload: bytes) -> Archive:
-    """Validate `payload` end to end and return the records it contains.
+def _media_digest(name: str) -> str | None:
+    """The digest a `media/` member is named for, or `None` if this is not one.
+
+    The hex check is the whole point: `media/../../x` starts with the prefix too, and the part
+    after it is later used as a blob name.
+    """
+    if not name.startswith(MEDIA_PREFIX):
+        return None
+    digest = name[len(MEDIA_PREFIX) :]
+    return digest if blobs.is_valid_digest(digest) else None
+
+
+def read_archive(source: Path) -> Archive:
+    """Validate the archive at `source` end to end and return the records it contains.
 
     Checks run in a fixed order — archive size, member count, member names, declared sizes,
     format version, then per-member JSON shape — so the first failure reported is always the
     most understandable one. Every failure raises `ArchiveError` with copy a Steward can act
-    on. Nothing is written anywhere, on success or failure.
+    on. Nothing is written anywhere, on success or failure, and no `media/` member is opened.
     """
-    if len(payload) > MAX_ARCHIVE_BYTES:
-        raise ArchiveError("That file is too big to import (the limit is 64 MB).")
+    settings = get_settings()
+    max_archive_bytes = settings.max_upload_bytes
+    # The per-file ceiling an upload of that same photo would have had to pass.
+    max_media_member_bytes = settings.max_attachment_bytes
+    # Media is bounded by the whole-archive ceiling rather than a third number of its own.
+    max_media_total_bytes = settings.max_upload_bytes
+
+    if source.stat().st_size > max_archive_bytes:
+        limit_mb = max_archive_bytes // (1024 * 1024)
+        raise ArchiveError(f"That file is too big to import (the limit is {limit_mb} MB).")
 
     try:
-        zf = zipfile.ZipFile(io.BytesIO(payload))
+        zf = zipfile.ZipFile(source)
     except (zipfile.BadZipFile, zipfile.LargeZipFile):
         raise ArchiveError(
             "That doesn't look like an Evertold archive — it isn't a zip file."
@@ -128,27 +186,54 @@ def read_archive(payload: bytes) -> Archive:
         if len(infolist) > MAX_MEMBERS:
             raise ArchiveError("That archive has more files in it than an Evertold archive should.")
 
-        present = {info.filename for info in infolist}
         expected = set(ALL_MEMBERS)
-        if present != expected:
-            missing = sorted(expected - present)
-            if missing:
-                raise ArchiveError(f"That archive is missing {missing[0]}.")
-            unexpected = sorted(present - expected)
-            name = _truncate_name(unexpected[0])
+        present: set[str] = set()
+        unexpected: list[str] = []
+        media_sizes: dict[str, int] = {}
+        for info in infolist:
+            name = info.filename
+            if name in expected:
+                present.add(name)
+                continue
+            digest = _media_digest(name)
+            if digest is None:
+                unexpected.append(name)
+                continue
+            media_sizes[digest] = info.file_size
+
+        missing = sorted((expected - _OPTIONAL_MEMBERS) - present)
+        if missing:
+            raise ArchiveError(f"That archive is missing {missing[0]}.")
+        if unexpected:
+            name = _truncate_name(sorted(unexpected)[0])
             raise ArchiveError(f"That archive contains a file we don't recognise: {name!r}.")
 
         total_declared = 0
         for info in infolist:
+            if info.filename not in expected:
+                continue
             if info.file_size > MAX_MEMBER_UNCOMPRESSED_BYTES:
                 raise ArchiveError("That archive is too big to import.")
             total_declared += info.file_size
         if total_declared > MAX_TOTAL_UNCOMPRESSED_BYTES:
             raise ArchiveError("That archive is too big to import.")
 
+        # Media is judged on the directory's word alone — nothing here opens one. The bytes
+        # are counted for real in `apply`, where each member is streamed into the blob store
+        # under the same ceiling.
+        media_bytes = 0
+        for size in media_sizes.values():
+            if size > max_media_member_bytes:
+                raise ArchiveError("One of the photos or recordings in that archive is too big.")
+            media_bytes += size
+        if media_bytes > max_media_total_bytes:
+            raise ArchiveError("That archive is too big to import.")
+
         budget = MAX_TOTAL_UNCOMPRESSED_BYTES
         raw: dict[str, bytes] = {}
         for name in ALL_MEMBERS:
+            if name not in present:
+                continue
             data = _read_member(zf, name, budget)
             raw[name] = data
             budget -= len(data)
@@ -161,10 +246,15 @@ def read_archive(payload: bytes) -> Archive:
         raise ArchiveError("That archive's manifest.json is damaged.")
 
     version = manifest.get("format_version")
-    if version != FORMAT_VERSION:
+    if (
+        not isinstance(version, int)
+        or isinstance(version, bool)
+        or version not in _READABLE_FORMAT_VERSIONS
+    ):
+        readable = ", ".join(str(value) for value in _READABLE_FORMAT_VERSIONS)
         raise ArchiveError(
             f"That archive was made by a different version of Evertold "
-            f"(format {version}, this instance reads {FORMAT_VERSION})."
+            f"(format {version}, this instance reads {readable})."
         )
 
     manifest_journal = manifest.get("journal")
@@ -185,6 +275,11 @@ def read_archive(payload: bytes) -> Archive:
 
     parsed: dict[str, Any] = {}
     for name in DATA_MEMBERS:
+        if name not in raw:
+            # Only an optional member can be absent here; a missing required one was rejected
+            # above. A version-1 archive simply has no attachments.
+            parsed[name] = []
+            continue
         try:
             value = json.loads(raw[name])
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -213,4 +308,22 @@ def read_archive(payload: bytes) -> Archive:
         prompts=parsed["data/prompts.json"],
         entry_shares=parsed["data/entry_shares.json"],
         reactions=parsed["data/reactions.json"],
+        source=source,
+        attachments=parsed[MEMBER_ATTACHMENTS],
+        media_digests=frozenset(media_sizes),
+        media_bytes=media_bytes,
     )
+
+
+def read_archive_bytes(payload: bytes) -> Archive:
+    """`read_archive` for a caller that already holds the whole payload (mainly tests).
+
+    The spool is deliberately left on disk: the returned `Archive.source` points at it and
+    apply streams media out of it later, so unlinking here would leave that field dangling.
+    `export/service.py::_write_scoped_archive` leaves its temp file for the caller in the same
+    way.
+    """
+    with NamedTemporaryFile(prefix="evertold-import-", suffix=".zip", delete=False) as handle:
+        handle.write(payload)
+        path = Path(handle.name)
+    return read_archive(path)

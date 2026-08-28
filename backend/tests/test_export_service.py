@@ -1,6 +1,7 @@
 """`export/service.py`: member order, counts and the manifest must stay in agreement."""
 
 import json
+import logging
 import re
 import zipfile
 from datetime import UTC, date, datetime
@@ -9,9 +10,12 @@ from pathlib import Path
 from factories import make_entry, make_grant, make_journal, make_life_fact, make_person, make_prompt
 from sqlalchemy.orm import Session
 
+from evertold.attachments import blobs
+from evertold.attachments.service import add_attachment
 from evertold.export.manifest import ALL_MEMBERS
 from evertold.export.scope import ExportScope, ScopeKind, resolve
 from evertold.export.service import archive_filename, build_archive
+from evertold.models import EntryStatus
 
 
 def _read_archive(path: Path) -> dict[str, bytes]:
@@ -198,3 +202,169 @@ def test_build_archive_manifest_role_for_viewer_and_steward(db_session: Session)
     finally:
         viewer_path.unlink()
         steward_path.unlink()
+
+
+def test_archive_contains_media_member(db_session: Session, blob_root: Path) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment = add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+
+    path = build_archive(db_session, journaler.id, scope)
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = zf.namelist()
+            assert "data/attachments.json" in names
+            media_name = f"media/{attachment.sha256}"
+            assert media_name in names
+            assert zf.read(media_name) == jpeg
+    finally:
+        path.unlink()
+
+
+def test_archive_media_is_stored_not_deflated(db_session: Session, blob_root: Path) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment = add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+
+    path = build_archive(db_session, journaler.id, scope)
+    try:
+        with zipfile.ZipFile(path) as zf:
+            assert (
+                zf.getinfo(f"media/{attachment.sha256}").compress_type == zipfile.ZIP_STORED
+            )
+            assert zf.getinfo("journal.md").compress_type == zipfile.ZIP_DEFLATED
+    finally:
+        path.unlink()
+
+
+def test_archive_is_byte_identical_across_two_builds(db_session: Session, blob_root: Path) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    pinned = datetime(2026, 1, 1, tzinfo=UTC)
+
+    # Add three attachments with distinct content
+    for i in range(3):
+        jpeg = b"\xff\xd8\xff\xe0" + bytes([i]) * 28
+        add_attachment(db_session, journaler.id, entry.id, [jpeg])
+
+    first = build_archive(db_session, journaler.id, scope, generated_at=pinned)
+    second = build_archive(db_session, journaler.id, scope, generated_at=pinned)
+    try:
+        assert first.read_bytes() == second.read_bytes()
+    finally:
+        first.unlink()
+        second.unlink()
+
+
+def test_archive_media_order_is_sorted_by_digest(db_session: Session, blob_root: Path) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+
+    # Add three attachments with distinct content/sha256
+    for i in range(3):
+        jpeg = b"\xff\xd8\xff\xe0" + bytes([i]) * 28
+        add_attachment(db_session, journaler.id, entry.id, [jpeg])
+
+    path = build_archive(db_session, journaler.id, scope)
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = zf.namelist()
+        media_members = [n for n in names if n.startswith("media/")]
+        # Check that media names are sorted
+        assert media_members == sorted(media_members)
+        # Check that all media members come after all text members
+        non_media = [n for n in names if not n.startswith("media/")]
+        assert non_media == names[: len(non_media)]
+    finally:
+        path.unlink()
+
+
+def test_archive_dedupes_shared_blob(db_session: Session, blob_root: Path) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry1 = make_entry(db_session, journal, status=EntryStatus.published)
+    entry2 = make_entry(db_session, journal, status=EntryStatus.published)
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+
+    # Attach the SAME jpeg bytes to both entries
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    add_attachment(db_session, journaler.id, entry1.id, [jpeg])
+    add_attachment(db_session, journaler.id, entry2.id, [jpeg])
+
+    path = build_archive(db_session, journaler.id, scope)
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = zf.namelist()
+            attachments_json = json.loads(zf.read("data/attachments.json"))
+            manifest_json = json.loads(zf.read("manifest.json"))
+
+        # Two attachment records
+        assert len(attachments_json) == 2
+        # But only one media member (shared blob)
+        media_names = [n for n in names if n.startswith("media/")]
+        assert len(media_names) == 1
+        # Manifest shows the dedup
+        assert manifest_json["media"]["count"] == 1
+        assert manifest_json["media"]["bytes"] == len(jpeg)
+    finally:
+        path.unlink()
+
+
+def test_archive_skips_missing_blob_and_logs(db_session: Session, blob_root: Path, caplog) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment = add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+
+    # Delete the blob file from disk
+    blob_path = blobs.blob_path(blob_root, attachment.sha256)
+    blob_path.unlink()
+
+    caplog.set_level(logging.ERROR, logger="evertold.export.service")
+    path = build_archive(db_session, journaler.id, scope)
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = zf.namelist()
+            # No media member for the missing blob
+            assert f"media/{attachment.sha256}" not in names
+        # Error was logged mentioning the sha256
+        assert attachment.sha256 in caplog.text
+    finally:
+        path.unlink()
+
+
+def test_manifest_reports_media_counts(db_session: Session, blob_root: Path) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+
+    # Add two attachments with distinct blobs
+    jpeg1 = b"\xff\xd8\xff\xe0" + b"\x00" * 100
+    jpeg2 = b"\xff\xd8\xff\xe0" + b"\x01" * 200
+    add_attachment(db_session, journaler.id, entry.id, [jpeg1])
+    add_attachment(db_session, journaler.id, entry.id, [jpeg2])
+
+    path = build_archive(db_session, journaler.id, scope)
+    try:
+        with zipfile.ZipFile(path) as zf:
+            manifest_json = json.loads(zf.read("manifest.json"))
+
+        expected_total = len(jpeg1) + len(jpeg2)
+        assert manifest_json["media"]["count"] == 2
+        assert manifest_json["media"]["bytes"] == expected_total
+        assert manifest_json["format_version"] == 2
+    finally:
+        path.unlink()

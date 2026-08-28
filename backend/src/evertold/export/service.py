@@ -1,5 +1,6 @@
 """Orchestration: `ExportScope` in, a deterministic archive on disk out."""
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -8,8 +9,11 @@ from tempfile import NamedTemporaryFile
 
 from sqlalchemy.orm import Session
 
+from evertold.attachments import blobs
+from evertold.attachments.service import attachment_root
 from evertold.export.archive import write_archive
 from evertold.export.canonical import (
+    attachment_record,
     audience_member_record,
     audience_record,
     dump_json,
@@ -24,6 +28,7 @@ from evertold.export.canonical import (
 )
 from evertold.export.manifest import (
     DATA_MEMBERS,
+    MEDIA_PREFIX,
     MEMBER_JOURNAL_MD,
     MEMBER_MANIFEST,
     build_manifest,
@@ -36,8 +41,10 @@ from evertold.export.markdown import (
 )
 from evertold.export.scope import ExportScope, ScopedRows, resolve
 from evertold.journals.service import NotFoundError
-from evertold.models import EntryStatus, Person, Reaction
+from evertold.models import Attachment, EntryStatus, Person, Reaction
 from evertold.models.base import utcnow
+
+logger = logging.getLogger(__name__)
 
 #: Non-alphanumeric runs collapse to one hyphen, so `"Ruth / O'Neill \"Nan\""` becomes one
 #: clean slug rather than a run of punctuation.
@@ -97,21 +104,52 @@ def _write_scoped_archive(
         ),
         "data/life_facts.json": dump_json([life_fact_record(f) for f in rows.life_facts]),
         "data/entries.json": dump_json([entry_record(e) for e in rows.entries]),
+        "data/attachments.json": dump_json(
+            [attachment_record(a) for a in rows.attachments]
+        ),
         "data/prompts.json": dump_json([prompt_record(p) for p in rows.prompts]),
         "data/entry_shares.json": dump_json([entry_share_record(s) for s in rows.entry_shares]),
         "data/reactions.json": dump_json([reaction_record(r) for r in rows.reactions]),
     }
+
+    root = attachment_root()
+    media: list[tuple[str, Path]] = []
+    media_bytes = 0
+    missing: list[str] = []
+    for sha256 in sorted({a.sha256 for a in rows.attachments}):
+        try:
+            path = blobs.resolve(root, sha256)
+        except blobs.BlobMissingError:
+            # A row with no file. The archive is still worth building — the family's words
+            # are the irreplaceable part — so the member is skipped, the manifest's media
+            # count reflects what is actually inside, and the omission is logged loudly.
+            # `attachments/integrity.py` is where a Steward sees this properly.
+            missing.append(sha256)
+            continue
+        media.append((f"{MEDIA_PREFIX}{sha256}", path))
+        media_bytes += path.stat().st_size
+    if missing:
+        logger.error(
+            "Export for journal %s is missing %d attachment file(s): %s",
+            rows.journal.id, len(missing), ", ".join(missing),
+        )
 
     live_reactions_by_entry: dict[str, list[Reaction]] = {}
     for reaction in rows.reactions:
         if reaction.deleted_at is None:
             live_reactions_by_entry.setdefault(reaction.entry_id, []).append(reaction)
 
+    live_attachments_by_entry: dict[str, list[Attachment]] = {}
+    for attachment in rows.attachments:
+        if attachment.deleted_at is None:
+            live_attachments_by_entry.setdefault(attachment.entry_id, []).append(attachment)
+
     markdown_entries = [
         MarkdownEntry(
             entry,
             rows.questions.get(entry.id),
             reactions=reaction_lines(live_reactions_by_entry.get(entry.id, [])),
+            attachments=tuple(live_attachments_by_entry.get(entry.id, [])),
         )
         for entry in sorted(rows.entries, key=reading_order_key)
     ]
@@ -136,6 +174,7 @@ def _write_scoped_archive(
         "audience_members": len(rows.audience_members),
         "life_facts": len(rows.life_facts),
         "entries": len(rows.entries),
+        "attachments": len(rows.attachments),
         "prompts": len(rows.prompts),
         "entry_shares": len(rows.entry_shares),
         "reactions": len(rows.reactions),
@@ -156,6 +195,7 @@ def _write_scoped_archive(
             includes_drafts=any(entry.status != EntryStatus.published for entry in rows.entries),
             includes_trash=any(entry.deleted_at is not None for entry in rows.entries),
             generated_at=at,
+            media={"count": len(media), "bytes": media_bytes},
         )
     )
 
@@ -168,7 +208,7 @@ def _write_scoped_archive(
     # `with` block only closes the handle `NamedTemporaryFile` opened; the file itself stays.
     with NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
         target = Path(tmp.name)
-    return write_archive(target, members)
+    return write_archive(target, members, media)
 
 
 def archive_filename(rows: ScopedRows, scope: ExportScope, generated_at: datetime) -> str:

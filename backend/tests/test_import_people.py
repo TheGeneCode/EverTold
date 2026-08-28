@@ -1,5 +1,7 @@
 """Matching an archive's people against local people, and resolving a Steward's decisions."""
 
+from pathlib import Path
+
 import pytest
 from factories import make_grant, make_journal, make_person
 from sqlalchemy.orm import Session
@@ -57,6 +59,7 @@ def _archive(
         prompts=[],
         entry_shares=[],
         reactions=[],
+        source=Path("unused-test-archive.zip"),
     )
 
 

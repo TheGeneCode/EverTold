@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from evertold.journals.service import NotFoundError
 from evertold.journals.visibility import visible_entry_filter
 from evertold.models import (
+    Attachment,
     Audience,
     AudienceMember,
     Entry,
@@ -59,6 +60,7 @@ class ScopedRows:
     journal: Journal
     journaler_display_name: str
     entries: list[Entry]
+    attachments: list[Attachment]
     entry_shares: list[EntryShare]
     prompts: list[Prompt]
     life_facts: list[LifeFact]
@@ -134,6 +136,18 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
         raise NotFoundError("We couldn't find that memory.")
 
     entry_ids_found = [entry.id for entry in entries]
+
+    # Scoped by the already-resolved entry set, so it inherits the visibility decision rather
+    # than making a new one — same reasoning as `reactions` below. Tombstoned rows included
+    # (see `canonical.py::attachment_record`'s note): the archive is the family's whole
+    # history, and the owner carve-out above already puts trashed entries in it.
+    attachments = list(
+        session.execute(
+            sa.select(Attachment)
+            .where(Attachment.entry_id.in_(entry_ids_found))
+            .order_by(Attachment.entry_id, Attachment.position, Attachment.created_at)
+        ).scalars()
+    )
 
     entry_shares = list(
         session.execute(
@@ -259,6 +273,7 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
         journal=journal,
         journaler_display_name=journal.journaler_display_name,
         entries=entries,
+        attachments=attachments,
         entry_shares=entry_shares,
         prompts=prompts,
         life_facts=life_facts,

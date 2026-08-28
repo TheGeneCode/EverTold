@@ -22,6 +22,7 @@ from factories import make_entry, make_journal, make_person, make_prompt
 from sqlalchemy.orm import Session
 
 from evertold import db
+from evertold.attachments.service import add_attachment
 from evertold.config import get_settings
 from evertold.export.archive import write_archive
 from evertold.export.canonical import dump_json
@@ -29,12 +30,13 @@ from evertold.export.manifest import ALL_MEMBERS, MEMBER_MANIFEST
 from evertold.export.scope import ExportScope, ScopeKind
 from evertold.export.service import build_archive
 from evertold.importer.plan import Disposition, ImportPlan, ImportPlanError, build_plan
-from evertold.importer.reader import Archive, read_archive
+from evertold.importer.reader import Archive, read_archive_bytes
 from evertold.models import (
     Audience,
     AudienceMember,
     Entry,
     EntryShare,
+    EntryStatus,
     Grant,
     Journal,
     LifeFact,
@@ -93,7 +95,7 @@ def _set_record_fields(
 
 
 def plan_for(session: Session, payload: bytes) -> ImportPlan:
-    return build_plan(session, read_archive(payload))
+    return build_plan(session, read_archive_bytes(payload))
 
 
 def _person_record(
@@ -147,6 +149,7 @@ def _bare_archive(journal: Journal, people: list[dict[str, Any]]) -> Archive:
         prompts=[],
         entry_shares=[],
         reactions=[],
+        source=Path("unused-test-archive.zip"),
     )
 
 
@@ -357,6 +360,72 @@ def test_rev_zero_on_both_sides_with_different_content_is_a_conflict(db_session:
     assert record.reason == "Both versions changed independently."
 
 
+# --- Attachments -----------------------------------------------------------------------
+# `data/attachments.json` was added to `_REV_MEMBERS` (a judgment call the phase 5 handoff
+# flagged for a second look) but had zero direct classification tests before this pass — every
+# case above exercises `_classify_syncable` only through entries. The dispatch is generic
+# (`plan.py::_classify` routes any `_REV_MEMBERS` member the same way), so these are deliberately
+# thin: proving attachments really do get `new`/`identical`/`conflict` like entries do, not
+# re-deriving the whole rev/timestamp matrix a second time.
+
+
+def test_new_attachment_is_new(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        attachment_id = attachment.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        plan = plan_for(target, payload)
+
+    record = next(r for r in plan.records if r.collection == "attachments")
+    assert record.key == attachment_id
+    assert record.disposition == Disposition.new
+
+
+def test_same_instance_reimport_of_attachment_is_identical(db_session: Session) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+
+    plan = plan_for(db_session, payload)
+
+    record = next(r for r in plan.records if r.collection == "attachments")
+    assert record.disposition == Disposition.identical
+
+
+def test_locally_edited_attachment_caption_is_a_conflict(db_session: Session) -> None:
+    """The concrete scenario behind the `ImportPlanOut.from_plan` KeyError this pass also
+    found and fixed (`api/schemas/imports.py` never listed `"attachments"` in the collection
+    it looks record titles up under): editing a caption bumps the row's `rev` via the ordinary
+    sync-stamping listener, so re-importing the older archive copy must classify as a real
+    `conflict`, not silently be dropped or crash the caller building the diff screen. See
+    `test_import_api.py::test_preview_reports_a_conflict_with_a_display_title_for_an_attachment`
+    for the fix pinned at the HTTP boundary."""
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment = add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+
+    attachment.caption = "changed after export"
+    db_session.commit()
+
+    plan = plan_for(db_session, payload)
+
+    record = next(r for r in plan.records if r.collection == "attachments")
+    assert record.key == attachment.id
+    assert record.disposition == Disposition.conflict
+
+
 def test_new_journal_warns_when_journaler_already_has_a_local_journal(
     db_session: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -415,6 +484,7 @@ def test_new_journal_warns_when_journaler_already_has_a_local_journal(
         prompts=[],
         entry_shares=[],
         reactions=[],
+        source=Path("unused-test-archive.zip"),
     )
 
     with caplog.at_level(logging.WARNING, logger="evertold.importer.plan"):

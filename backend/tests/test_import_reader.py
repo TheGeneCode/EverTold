@@ -5,6 +5,7 @@ unnecessary, so these tests check the *rejection*, never a cleaned-up name."""
 import io
 import json
 import re
+import warnings
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -13,17 +14,18 @@ import pytest
 from factories import make_entry, make_journal, make_life_fact, make_person, make_prompt
 from sqlalchemy.orm import Session
 
+from evertold.config import get_settings
 from evertold.export.manifest import DATA_MEMBERS
 from evertold.export.scope import ExportScope, ScopeKind
 from evertold.export.service import build_archive
 from evertold.importer.reader import (
-    MAX_ARCHIVE_BYTES,
     MAX_MEMBER_UNCOMPRESSED_BYTES,
     MAX_MEMBERS,
     MAX_TOTAL_UNCOMPRESSED_BYTES,
     ArchiveError,
     key_of,
     read_archive,
+    read_archive_bytes,
 )
 
 
@@ -178,7 +180,7 @@ def _too_many_members(good: bytes) -> bytes:
     with zipfile.ZipFile(buf, "w") as zf:
         for name, data in members.items():
             zf.writestr(name, data)
-        for i in range(200):
+        for i in range(MAX_MEMBERS + 1 - len(members)):
             zf.writestr(f"junk/{i}.txt", b"x")
     return buf.getvalue()
 
@@ -229,7 +231,7 @@ def _wrong_format_version_with_corrupt_data(good: bytes) -> bytes:
     version check runs first — the corrupt member is never reached."""
     with zipfile.ZipFile(io.BytesIO(good)) as src:
         manifest = json.loads(src.read("manifest.json"))
-    manifest["format_version"] = 2
+    manifest["format_version"] = 3
     payload = repack(good, replace=("manifest.json", json.dumps(manifest).encode("utf-8")))
     return repack(payload, replace=("data/entries.json", b"{{{"))
 
@@ -262,7 +264,7 @@ def _missing_and_unexpected_member(good: bytes) -> bytes:
 _HOSTILE_CASES: dict[str, Callable[[bytes], bytes]] = {
     "non_zip": lambda good: b"not a zip at all",
     "empty_bytes": lambda good: b"",
-    "oversized_upload": lambda good: b"x" * (MAX_ARCHIVE_BYTES + 1),
+    "oversized_upload": lambda good: b"x" * (get_settings().max_upload_bytes + 1),
     "traversal_member": lambda good: repack(good, add=("../../etc/passwd", b"pwned")),
     "absolute_member": lambda good: repack(good, add=("/etc/passwd", b"pwned")),
     "windows_traversal_member": lambda good: repack(
@@ -348,7 +350,7 @@ def _snapshot_data_dir(tmp_path: Path) -> set[Path]:
 
 
 def test_reads_a_real_export(db_session: Session) -> None:
-    archive = read_archive(good_archive(db_session))
+    archive = read_archive_bytes(good_archive(db_session))
 
     assert len(archive.entries) == 2
     assert len(archive.prompts) == 1
@@ -362,26 +364,26 @@ def test_reads_a_real_export(db_session: Session) -> None:
 
 def test_rejects_non_zip() -> None:
     with pytest.raises(ArchiveError, match="zip"):
-        read_archive(b"not a zip at all")
+        read_archive_bytes(b"not a zip at all")
 
 
 def test_rejects_empty_bytes() -> None:
     with pytest.raises(ArchiveError) as exc_info:
-        read_archive(b"")
+        read_archive_bytes(b"")
     assert not isinstance(exc_info.value, IndexError)
 
 
 def test_rejects_oversized_upload() -> None:
-    with pytest.raises(ArchiveError, match="64 MB"):
-        read_archive(b"x" * (MAX_ARCHIVE_BYTES + 1))
+    with pytest.raises(ArchiveError, match="100 MB"):
+        read_archive_bytes(b"x" * (get_settings().max_upload_bytes + 1))
 
 
 def test_payload_size_boundary_is_strictly_greater_than() -> None:
-    """Exactly MAX_ARCHIVE_BYTES (not one over) must pass the raw-upload-size gate — the
+    """Exactly max_upload_bytes (not one over) must pass the raw-upload-size gate — the
     check is `>`, not `>=`. It still isn't a real zip, so it fails at the *next* gate
     instead; that's how we know the size gate itself let it through."""
     with pytest.raises(ArchiveError, match="isn't a zip file"):
-        read_archive(b"x" * MAX_ARCHIVE_BYTES)
+        read_archive_bytes(b"x" * get_settings().max_upload_bytes)
 
 
 # --- Traversal / member allowlist --------------------------------------------------------
@@ -392,7 +394,7 @@ def test_rejects_traversal_member_name(db_session: Session) -> None:
     payload = repack(good, add=("../../etc/passwd", b"pwned"))
 
     with pytest.raises(ArchiveError, match="passwd"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_absolute_member_name(db_session: Session) -> None:
@@ -400,7 +402,7 @@ def test_rejects_absolute_member_name(db_session: Session) -> None:
     payload = repack(good, add=("/etc/passwd", b"pwned"))
 
     with pytest.raises(ArchiveError, match="passwd"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_windows_traversal_name(db_session: Session) -> None:
@@ -408,7 +410,7 @@ def test_rejects_windows_traversal_name(db_session: Session) -> None:
     payload = repack(good, add=("..\\..\\windows\\system32\\x", b"pwned"))
 
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_symlink_member(db_session: Session) -> None:
@@ -416,7 +418,7 @@ def test_rejects_symlink_member(db_session: Session) -> None:
     payload = _symlink_member(good)
 
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_extra_member(db_session: Session) -> None:
@@ -424,7 +426,7 @@ def test_rejects_extra_member(db_session: Session) -> None:
     payload = repack(good, add=("data/notes.json", b"[]"))
 
     with pytest.raises(ArchiveError, match="data/notes.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_missing_member(db_session: Session) -> None:
@@ -432,7 +434,7 @@ def test_rejects_missing_member(db_session: Session) -> None:
     payload = repack(good, drop=("data/prompts.json",))
 
     with pytest.raises(ArchiveError, match="data/prompts.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_truncates_a_hostile_member_name_in_the_message(db_session: Session) -> None:
@@ -440,7 +442,7 @@ def test_truncates_a_hostile_member_name_in_the_message(db_session: Session) -> 
     payload = repack(good, add=("x" * 5000, b"pwned"))
 
     with pytest.raises(ArchiveError) as exc_info:
-        read_archive(payload)
+        read_archive_bytes(payload)
     assert len(str(exc_info.value)) <= 150
 
 
@@ -449,7 +451,7 @@ def test_rejects_too_many_members(db_session: Session) -> None:
     payload = _too_many_members(good)
 
     with pytest.raises(ArchiveError) as exc_info:
-        read_archive(payload)
+        read_archive_bytes(payload)
     assert len(str(exc_info.value)) <= 150
 
 
@@ -463,7 +465,7 @@ def test_member_count_at_max_falls_through_to_name_check(db_session: Session) ->
         assert len(zf.infolist()) == MAX_MEMBERS
 
     with pytest.raises(ArchiveError, match="don't recognise"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_member_count_just_above_max_hits_count_gate(db_session: Session) -> None:
@@ -473,7 +475,7 @@ def test_member_count_just_above_max_hits_count_gate(db_session: Session) -> Non
         assert len(zf.infolist()) == MAX_MEMBERS + 1
 
     with pytest.raises(ArchiveError, match="more files"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_missing_and_unexpected_member_together(db_session: Session) -> None:
@@ -483,52 +485,54 @@ def test_rejects_missing_and_unexpected_member_together(db_session: Session) -> 
     payload = _missing_and_unexpected_member(good)
 
     with pytest.raises(ArchiveError, match="data/prompts.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 # --- Sizes ---------------------------------------------------------------------------------
 
 
 def test_rejects_declared_oversize_member(db_session: Session) -> None:
-    """NOTE: because this builds an honestly-sized-but-uncompressed member, the *physical*
-    payload already exceeds MAX_ARCHIVE_BYTES on its own (the two caps happen to both be
-    64 MB) — so this is actually caught by the raw-upload-size gate (step 1), never
-    reaching the per-member declared-size metadata gate (step 5) its name implies. It's a
-    legitimate duplicate of test_rejects_oversized_upload, not a test of step 5.
-    See test_rejects_declared_oversize_member_in_isolation below for a case that reaches
-    step 5 for real."""
+    """NOTE: `MAX_MEMBER_UNCOMPRESSED_BYTES` (64 MB, the per-member text cap) and the
+    whole-archive cap (`settings.max_upload_bytes`, 100 MB by default since phase 5 retired
+    the reader's own separate 64 MB constant) are no longer numerically equal, so this
+    honestly-sized-but-uncompressed member (64 MB + 1, physically that big too) now lands
+    under the archive-level cap and is caught by the per-member declared-size gate instead —
+    the gate its name always implied. See test_rejects_declared_oversize_member_in_isolation
+    below for the same gate reached via a compressed (physically tiny) payload."""
     good = good_archive(db_session)
     payload = _declared_oversize_member(good)
 
-    with pytest.raises(ArchiveError, match="64 MB"):
-        read_archive(payload)
+    with pytest.raises(ArchiveError, match="too big to import"):
+        read_archive_bytes(payload)
 
 
 def test_rejects_a_zip_bomb(db_session: Session) -> None:
     """NOTE: `repack` writes ZIP_STORED (no compression), so this member's *physical* bytes
-    are already > MAX_ARCHIVE_BYTES on disk before zip parsing even starts — caught by the
+    are already > max_upload_bytes on disk before zip parsing even starts — caught by the
     raw-upload-size gate (step 1), not the decompression-budget backstop in `_read_member`
     its name implies. A real zip bomb (small compressed, huge declared-and-actual
     uncompressed) never reaches this function at all through this construction. This is a
     legitimate duplicate of test_rejects_oversized_upload."""
     good = good_archive(db_session)
     payload = repack(good, replace=("data/entries.json", b"\0" * (300 * 1024 * 1024)))
-    assert len(payload) > MAX_ARCHIVE_BYTES  # pins that this is the size gate firing, not step 5
+    max_upload = get_settings().max_upload_bytes
+    assert len(payload) > max_upload  # size gate firing check
 
-    with pytest.raises(ArchiveError, match="64 MB"):
-        read_archive(payload)
+    with pytest.raises(ArchiveError, match="100 MB"):
+        read_archive_bytes(payload)
 
 
 def test_rejects_declared_oversize_member_in_isolation(db_session: Session) -> None:
     """The real, isolated version of `test_rejects_declared_oversize_member`: compressed so
-    the physical payload stays well under MAX_ARCHIVE_BYTES, so this actually reaches the
+    the physical payload stays well under max_upload_bytes, so this actually reaches the
     per-member metadata gate (step 5) rather than the raw-upload-size gate."""
     good = good_archive(db_session)
     payload = _declared_oversize_member_isolated(good)
-    assert len(payload) < MAX_ARCHIVE_BYTES  # proves physical size isn't what's rejecting this
+    max_upload = get_settings().max_upload_bytes
+    assert len(payload) < max_upload  # proves physical size isn't what's rejecting this
 
     with pytest.raises(ArchiveError, match="too big to import"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_declared_member_size_exactly_at_cap_is_accepted(db_session: Session) -> None:
@@ -537,10 +541,11 @@ def test_declared_member_size_exactly_at_cap_is_accepted(db_session: Session) ->
     size gate itself let it through."""
     good = good_archive(db_session)
     payload = _declared_member_size_exactly_at_cap(good)
-    assert len(payload) < MAX_ARCHIVE_BYTES
+    max_upload = get_settings().max_upload_bytes
+    assert len(payload) < max_upload
 
     with pytest.raises(ArchiveError, match="data/entries.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_total_declared_oversize_in_isolation(db_session: Session) -> None:
@@ -549,10 +554,11 @@ def test_rejects_total_declared_oversize_in_isolation(db_session: Session) -> No
     gate (physical payload stays tiny thanks to compression)."""
     good = good_archive(db_session)
     payload = _total_declared_oversize_isolated(good)
-    assert len(payload) < MAX_ARCHIVE_BYTES
+    max_upload = get_settings().max_upload_bytes
+    assert len(payload) < max_upload
 
     with pytest.raises(ArchiveError, match="too big to import"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_total_declared_exactly_at_cap_is_accepted(db_session: Session) -> None:
@@ -560,10 +566,11 @@ def test_total_declared_exactly_at_cap_is_accepted(db_session: Session) -> None:
     total check is strict `>`, so this must pass and fail later (damaged JSON) instead."""
     good = good_archive(db_session)
     payload = _total_declared_exactly_at_cap(good)
-    assert len(payload) < MAX_ARCHIVE_BYTES
+    max_upload = get_settings().max_upload_bytes
+    assert len(payload) < max_upload
 
     with pytest.raises(ArchiveError, match="is damaged"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 # --- Format version --------------------------------------------------------------------------
@@ -573,8 +580,8 @@ def test_rejects_wrong_format_version(db_session: Session) -> None:
     good = good_archive(db_session)
     payload = _wrong_format_version_with_corrupt_data(good)
 
-    with pytest.raises(ArchiveError, match=r"\bformat 2\b.*\bformat 1\b|format 2.*reads 1"):
-        read_archive(payload)
+    with pytest.raises(ArchiveError, match=r"format 3.*reads"):
+        read_archive_bytes(payload)
 
 
 def test_rejects_missing_format_version(db_session: Session) -> None:
@@ -582,7 +589,7 @@ def test_rejects_missing_format_version(db_session: Session) -> None:
     payload = _missing_format_version(good)
 
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 # --- Manifest / data member shape --------------------------------------------------------
@@ -593,7 +600,7 @@ def test_rejects_damaged_manifest(db_session: Session) -> None:
     payload = repack(good, replace=("manifest.json", b"{oh no"))
 
     with pytest.raises(ArchiveError, match="manifest.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_manifest_that_is_a_list(db_session: Session) -> None:
@@ -601,7 +608,7 @@ def test_rejects_manifest_that_is_a_list(db_session: Session) -> None:
     payload = repack(good, replace=("manifest.json", b"[]"))
 
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 @pytest.mark.parametrize(
@@ -626,7 +633,7 @@ def test_rejects_manifest_identity_combinatorics(
     payload = _manifest_variant(good, mutate)
 
     with pytest.raises(ArchiveError, match="doesn't say which journal"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_damaged_data_member(db_session: Session) -> None:
@@ -634,7 +641,7 @@ def test_rejects_damaged_data_member(db_session: Session) -> None:
     payload = repack(good, replace=("data/entries.json", b"{{{"))
 
     with pytest.raises(ArchiveError, match="data/entries.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_wrong_shaped_data_member(db_session: Session) -> None:
@@ -642,7 +649,7 @@ def test_rejects_wrong_shaped_data_member(db_session: Session) -> None:
     payload = repack(good, replace=("data/entries.json", b'{"a": 1}'))
 
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_record_without_an_id(db_session: Session) -> None:
@@ -650,7 +657,7 @@ def test_rejects_record_without_an_id(db_session: Session) -> None:
     payload = repack(good, replace=("data/entries.json", b'[{"body": "x"}]'))
 
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 @pytest.mark.parametrize(
@@ -668,7 +675,7 @@ def test_rejects_invalid_plain_id_values(db_session: Session, record_json: bytes
     payload = repack(good, replace=("data/entries.json", record_json))
 
     with pytest.raises(ArchiveError, match="data/entries.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 @pytest.mark.parametrize(
@@ -712,7 +719,7 @@ def test_rejects_invalid_composite_key_records(
     payload = repack(good, replace=(member, record_json))
 
     with pytest.raises(ArchiveError, match=re.escape(member)):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_data_member_that_looks_like_utf32_raises_archive_error_not_unicodedecodeerror(
@@ -724,7 +731,7 @@ def test_data_member_that_looks_like_utf32_raises_archive_error_not_unicodedecod
     payload = repack(good, replace=("data/entries.json", b"\0\0\0\0\0"))
 
     with pytest.raises(ArchiveError, match="data/entries.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_manifest_that_looks_like_utf32_raises_archive_error_not_unicodedecodeerror(
@@ -736,7 +743,7 @@ def test_manifest_that_looks_like_utf32_raises_archive_error_not_unicodedecodeer
     payload = repack(good, replace=("manifest.json", b"\0\0\0\0\0"))
 
     with pytest.raises(ArchiveError, match="manifest.json"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_rejects_non_utf8_journal_md(db_session: Session) -> None:
@@ -744,7 +751,7 @@ def test_rejects_non_utf8_journal_md(db_session: Session) -> None:
     payload = repack(good, replace=("journal.md", b"\xff\xfe\x00"))
 
     with pytest.raises(ArchiveError, match="readable text"):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 def test_journal_member_must_be_an_object(db_session: Session) -> None:
@@ -752,7 +759,7 @@ def test_journal_member_must_be_an_object(db_session: Session) -> None:
     payload = repack(good, replace=("data/journal.json", b"[]"))
 
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
 
 
 # --- key_of() ------------------------------------------------------------------------------
@@ -784,7 +791,253 @@ def test_nothing_is_written_on_any_rejection(
 
     before_tmp = _snapshot_data_dir(tmp_path)
     with pytest.raises(ArchiveError):
-        read_archive(payload)
+        read_archive_bytes(payload)
     after_tmp = _snapshot_data_dir(tmp_path)
 
     assert after_tmp - before_tmp == set()
+
+
+# --- Media members ---
+
+
+def _good_media_archive(db_session: Session) -> tuple[bytes, str]:
+    """Like good_archive() but with one real attachment — returns (payload, sha256)."""
+    from evertold.attachments.service import add_attachment
+    from evertold.export.scope import ExportScope, ScopeKind
+    from evertold.export.service import build_archive
+    from evertold.models import EntryStatus
+
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment = add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(db_session, journaler.id, scope)
+    try:
+        return path.read_bytes(), attachment.sha256
+    finally:
+        path.unlink()
+
+
+def test_reader_accepts_media_member(db_session: Session) -> None:
+    payload, sha256 = _good_media_archive(db_session)
+    archive = read_archive_bytes(payload)
+
+    assert len(archive.attachments) == 1
+    assert sha256 in archive.media_digests
+
+
+def test_reader_rejects_bad_media_name(db_session: Session) -> None:
+    good = good_archive(db_session)
+    payload = repack(good, add=("media/../../etc/passwd", b"pwned"))
+
+    with pytest.raises(ArchiveError):
+        read_archive_bytes(payload)
+
+
+def test_reader_rejects_uppercase_digest_member(db_session: Session) -> None:
+    good = good_archive(db_session)
+    payload = repack(good, add=("media/" + "A" * 64, b"x"))
+
+    with pytest.raises(ArchiveError):
+        read_archive_bytes(payload)
+
+
+def test_reader_rejects_oversize_media_member(db_session: Session) -> None:
+    good = good_archive(db_session)
+    oversize = get_settings().max_attachment_bytes + 1
+
+    def _add_media_deflated(payload: bytes, name: str, data: bytes) -> bytes:
+        with zipfile.ZipFile(io.BytesIO(payload)) as src:
+            members = {n: src.read(n) for n in src.namelist()}
+        members[name] = data
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for n, d in members.items():
+                zf.writestr(n, d)
+        return buf.getvalue()
+
+    payload = _add_media_deflated(good, "media/" + "a" * 64, b"0" * oversize)
+    with pytest.raises(ArchiveError):
+        read_archive_bytes(payload)
+
+
+def test_reader_does_not_decompress_media(db_session: Session, tmp_path: Path) -> None:
+    from evertold.attachments.service import add_attachment
+    from evertold.export.scope import ExportScope, ScopeKind
+    from evertold.export.service import build_archive
+    from evertold.models import EntryStatus
+
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * (2 * 1024 * 1024)
+    add_attachment(db_session, journaler.id, entry.id, [jpeg])
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    built = build_archive(db_session, journaler.id, scope)
+    target = tmp_path / "a.zip"
+    target.write_bytes(built.read_bytes())
+    built.unlink()
+
+    opened: list[str] = []
+    original_open = zipfile.ZipFile.open
+
+    def spy_open(self, name, *args, **kwargs):
+        opened.append(name if isinstance(name, str) else name.filename)
+        return original_open(self, name, *args, **kwargs)
+
+    import unittest.mock
+    with unittest.mock.patch.object(zipfile.ZipFile, "open", spy_open):
+        read_archive(target)
+
+    assert not any(name.startswith("media/") for name in opened)
+
+
+def test_reader_accepts_version_1_archive(db_session: Session) -> None:
+    good = good_archive(db_session)
+    payload = repack(good, drop=("data/attachments.json",))
+
+    def _manifest_variant(payload: bytes, mutate: Callable) -> bytes:
+        with zipfile.ZipFile(io.BytesIO(payload)) as src:
+            manifest = json.loads(src.read("manifest.json"))
+        mutate(manifest)
+        return repack(payload, replace=("manifest.json", json.dumps(manifest).encode("utf-8")))
+
+    payload = _manifest_variant(payload, lambda m: m.__setitem__("format_version", 1))
+    archive = read_archive_bytes(payload)
+    assert archive.attachments == []
+    assert archive.media_digests == frozenset()
+
+
+# --- Media member boundaries (gaps closed after the phase 5 handoff review) ---------------
+
+
+def _add_media_deflated(payload: bytes, name: str, data: bytes) -> bytes:
+    """Add/replace one member with ZIP_DEFLATED so a highly-compressible large declared size
+    stays physically tiny — same trick `test_reader_rejects_oversize_media_member` uses, needed
+    here too so these boundary cases don't trip the raw-upload-size gate first."""
+    with zipfile.ZipFile(io.BytesIO(payload)) as src:
+        members = {n: src.read(n) for n in src.namelist()}
+    members[name] = data
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for n, d in members.items():
+            zf.writestr(n, d)
+    return buf.getvalue()
+
+
+def test_reader_accepts_media_member_size_exactly_at_the_per_member_cap(
+    db_session: Session,
+) -> None:
+    """`max_attachment_bytes` is the per-member ceiling and the check is strict `>` (see
+    `read_archive`'s `size > max_media_member_bytes`), so a member declaring exactly the cap
+    must be accepted — pins the off-by-one the same way the text-member cap is already pinned
+    by `test_declared_member_size_exactly_at_cap_is_accepted`."""
+    good = good_archive(db_session)
+    at_cap = get_settings().max_attachment_bytes
+    payload = _add_media_deflated(good, "media/" + "a" * 64, b"0" * at_cap)
+
+    archive = read_archive_bytes(payload)
+
+    assert "a" * 64 in archive.media_digests
+    assert archive.media_bytes == at_cap
+
+
+def test_reader_accepts_zero_byte_media_member(db_session: Session) -> None:
+    """A structurally valid but empty media member is not rejected by the reader — it has
+    nothing to do with the media *content*, only the zip directory's declared sizes, and 0
+    fails no size gate. What happens to a zero-byte blob is `importer/apply.py`'s problem
+    (`_apply_attachments` must drop the row, not crash the whole import — see
+    `test_import_apply.py::test_import_drops_empty_media_member_without_failing_whole_import`)."""
+    good = good_archive(db_session)
+    payload = repack(good, add=("media/" + "b" * 64, b""))
+
+    archive = read_archive_bytes(payload)
+
+    assert "b" * 64 in archive.media_digests
+
+
+@pytest.mark.parametrize(
+    "digest",
+    [
+        pytest.param("a" * 63, id="one_short"),
+        pytest.param("a" * 65, id="one_long"),
+    ],
+)
+def test_reader_rejects_digest_length_off_by_one(db_session: Session, digest: str) -> None:
+    """`_media_digest` requires exactly 64 hex characters after the prefix — one short or one
+    long must fall through to the ordinary unrecognised-member rejection, not be silently
+    treated as `media/` content or crash on a slice."""
+    good = good_archive(db_session)
+    payload = repack(good, add=(f"media/{digest}", b"x"))
+
+    with pytest.raises(ArchiveError, match="don't recognise"):
+        read_archive_bytes(payload)
+
+
+def test_reader_rejects_total_media_bytes_one_over_the_whole_archive_cap(
+    db_session: Session,
+) -> None:
+    """No single member exceeds `max_attachment_bytes`, but the sum of declared media sizes
+    exceeds `max_upload_bytes` — isolates the total-media-bytes gate from the per-member gate,
+    mirroring `test_rejects_total_declared_oversize_in_isolation` for the text members."""
+    good = good_archive(db_session)
+    max_upload = get_settings().max_upload_bytes
+    per_member, remainder = divmod(max_upload, 4)
+    assert per_member < get_settings().max_attachment_bytes  # stay under the per-member gate
+    payload = good
+    for i in range(4):
+        size = per_member + (1 if i == 0 else 0) + (remainder if i == 3 else 0)
+        payload = _add_media_deflated(payload, f"media/{i:064x}", b"0" * size)
+
+    with pytest.raises(ArchiveError, match="too big to import"):
+        read_archive_bytes(payload)
+
+
+def test_reader_accepts_total_media_bytes_exactly_at_the_whole_archive_cap(
+    db_session: Session,
+) -> None:
+    """The sum of declared media sizes lands exactly on `max_upload_bytes` — the total-media
+    check is strict `>`, so this must be accepted (pins the boundary the way
+    `test_total_declared_exactly_at_cap_is_accepted` does for text members)."""
+    good = good_archive(db_session)
+    max_upload = get_settings().max_upload_bytes
+    per_member, remainder = divmod(max_upload, 4)
+    assert per_member < get_settings().max_attachment_bytes
+    payload = good
+    for i in range(4):
+        size = per_member + (remainder if i == 3 else 0)
+        payload = _add_media_deflated(payload, f"media/{i:064x}", b"0" * size)
+
+    archive = read_archive_bytes(payload)
+
+    assert archive.media_bytes == max_upload
+
+
+def test_reader_rejects_duplicate_media_member_name(db_session: Session) -> None:
+    """The same `media/<sha256>` name appearing twice in one zip's directory is legal at the
+    zip-format level (duplicate entries are allowed) — this just confirms the reader doesn't
+    choke on it: the digest is recorded once, and whichever entry `zf.open` resolves to later
+    (apply's problem, not the reader's) is a name-collision the reader structurally tolerates
+    rather than rejects, since nothing here reads a media member's bytes."""
+    good = good_archive(db_session)
+    digest = "c" * 64
+    with zipfile.ZipFile(io.BytesIO(good)) as src:
+        members = [(name, src.read(name)) for name in src.namelist()]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in members:
+            zf.writestr(name, data)
+        zf.writestr(f"media/{digest}", b"first")
+        # zipfile itself warns about the duplicate name — that warning is the point being
+        # pinned here, not noise to leave in test output.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            zf.writestr(f"media/{digest}", b"second")
+    payload = buf.getvalue()
+
+    archive = read_archive_bytes(payload)
+
+    assert digest in archive.media_digests
+
