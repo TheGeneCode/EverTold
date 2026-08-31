@@ -30,6 +30,19 @@ const digestWeekday = (utcNow.getUTCDay() + 6) % 7;
 // stays on desktop-chromium + mobile-iphone, which is where behaviour actually differs.
 const auditOnly = /(ux-rules|a11y|perf)\.spec\.ts/;
 
+// GitHub Actions' `ubuntu-24.04` runner has no GPU device. Left at Playwright's default launch
+// args, Chromium's GPU process still probes for hardware video acceleration on startup and
+// segfaults (`SIGSEGV` in `vaapi_wrapper.cc`, right after logging "drmGetDevices2() has not
+// found any devices") — intermittently, once every few dozen tests. With `workers: 1` in CI
+// every Chromium project shares one browser process for its whole run, so that crash takes
+// the browser down mid-suite: whichever test is mid-`browser.newContext()` at that moment
+// fails with "Target page, context or browser has been closed", for a reason that has nothing
+// to do with what it asserts. `--disable-gpu` skips the GPU process (and its vaapi probe)
+// entirely, which is what actually fixes it — raising timeouts or adding retries cannot, since
+// the browser itself is gone. WebKit (`mobile-iphone`, `iphone-200pct`, `ipad`) never launches
+// a GPU process this way and is unaffected.
+const chromiumLaunchOptions = { args: ['--disable-gpu'] };
+
 // Playwright's default testMatch is `**/*.@(spec|test).?(c|m)[jt]s?(x)` — it claims `.test.ts`
 // as well as `.spec.ts`. But `e2e/*.test.ts` is deliberately Vitest's (see vite.config.ts's
 // `server` project: pure-function unit tests of the e2e helpers themselves, e.g. screens.ts's
@@ -98,7 +111,10 @@ export default defineConfig<{ fontScale: number }>({
 		trace: process.env.CI ? 'retain-on-failure' : 'off'
 	},
 	projects: [
-		{ name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
+		{
+			name: 'desktop-chromium',
+			use: { ...devices['Desktop Chrome'], launchOptions: chromiumLaunchOptions }
+		},
 		{ name: 'mobile-iphone', use: { ...devices['iPhone 13'] } },
 		// UX-PRINCIPLES §1: "respect OS/system font scaling — never lock font size." 200% is the
 		// top of the Android and iOS accessibility sliders, and the scale at which a fixed-height
@@ -108,11 +124,15 @@ export default defineConfig<{ fontScale: number }>({
 			testMatch: auditOnly,
 			use: { ...devices['iPhone 13'], fontScale: 2 }
 		},
-		{ name: 'android-pixel', testMatch: auditOnly, use: { ...devices['Pixel 7'] } },
+		{
+			name: 'android-pixel',
+			testMatch: auditOnly,
+			use: { ...devices['Pixel 7'], launchOptions: chromiumLaunchOptions }
+		},
 		{
 			name: 'android-pixel-200pct',
 			testMatch: auditOnly,
-			use: { ...devices['Pixel 7'], fontScale: 2 }
+			use: { ...devices['Pixel 7'], fontScale: 2, launchOptions: chromiumLaunchOptions }
 		},
 		{ name: 'ipad', testMatch: auditOnly, use: { ...devices['iPad (gen 7)'] } },
 		// A small laptop, not a desktop: 1366×768 is still the commonest non-phone screen, and it
@@ -120,7 +140,11 @@ export default defineConfig<{ fontScale: number }>({
 		{
 			name: 'laptop-small',
 			testMatch: auditOnly,
-			use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } }
+			use: {
+				...devices['Desktop Chrome'],
+				viewport: { width: 1366, height: 768 },
+				launchOptions: chromiumLaunchOptions
+			}
 		}
 	],
 	// e2e runs against uvicorn serving the built SPA — the exact production shape the
