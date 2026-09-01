@@ -217,5 +217,6 @@ fi
 
 # Only now: every image built, every container recreated, and the app is answering.
 echo "$TARGET" > "$STAMP_FILE"
+DEPLOYED="$TARGET"
 write_status ok "deployed $TARGET"
 log "=== auto-update finished (deployed $TARGET) ==="
