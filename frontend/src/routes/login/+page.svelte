@@ -8,6 +8,7 @@
 	import { db } from '$lib/sync/db';
 	import { adoptIdentity } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
+	import PasswordField from '$lib/components/PasswordField.svelte';
 
 	let displayName = $state('');
 	let password = $state('');
@@ -78,17 +79,12 @@
 			/>
 		</label>
 
-		<label class="flex flex-col gap-2">
-			<span>{strings.login.passwordLabel}</span>
-			<input
-				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-				type="password"
-				autocomplete="current-password"
-				bind:value={password}
-				data-testid="login-password"
-				required
-			/>
-		</label>
+		<PasswordField
+			label={strings.login.passwordLabel}
+			bind:value={password}
+			autocomplete="current-password"
+			testid="login-password"
+		/>
 
 		{#if error}
 			<p data-testid="auth-error">{error}</p>

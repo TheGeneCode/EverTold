@@ -12,6 +12,7 @@ import {
 	listPersonGrants,
 	qrUrl,
 	removePerson,
+	renameDevice,
 	restorePerson,
 	revokeDevice,
 	revokeJournal
@@ -160,6 +161,17 @@ describe('api/admin — each wrapper hits the right path, method, and body', () 
 		expect(spy).toHaveBeenCalledWith(
 			'/api/admin/devices/d1',
 			expect.objectContaining({ method: 'DELETE', body: undefined })
+		);
+	});
+
+	it('renameDevice PATCHes /admin/devices/{id} with the new label', async () => {
+		const spy = stubFetch(200, { id: 'd1', label: 'New label' });
+
+		await renameDevice('d1', 'New label');
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/admin/devices/d1',
+			expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ label: 'New label' }) })
 		);
 	});
 

@@ -19,6 +19,7 @@ from evertold.api.schemas.admin import (
     BackupStatusOut,
     BackupTargetOut,
     DeviceOut,
+    DevicePatch,
     EmailJobOut,
     EmailStatusOut,
     GiveJournalIn,
@@ -158,6 +159,7 @@ __all__ = [
     "NewViewerIn",
     "GiveJournalIn",
     "DeviceOut",
+    "DevicePatch",
     "QrIn",
     # auth
     "AuthStatusOut",

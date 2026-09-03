@@ -31,6 +31,7 @@ from evertold.api.schemas import (
     CadenceUpdate,
     DefaultAudienceUpdate,
     DeviceOut,
+    DevicePatch,
     EmailJobOut,
     EmailStatusOut,
     FanoutComposeIn,
@@ -720,6 +721,23 @@ def list_devices(person_id: str, current: StewardDep, db: DbDep) -> list[DeviceO
         )
         for device in service.list_devices(db, person_id)
     ]
+
+
+@router.patch("/devices/{device_session_id}")
+def rename_device(
+    device_session_id: str, payload: DevicePatch, current: StewardDep, db: DbDep
+) -> DeviceOut:
+    """Override the UA-derived label, e.g. to tell two same-model iPhones apart."""
+    device = service.rename_device(db, device_session_id=device_session_id, label=payload.label)
+    logger.info("Steward %s renamed device %s", current.person.id, device_session_id)
+    return DeviceOut(
+        id=device.id,
+        label=device.label,
+        created_at=device.created_at,
+        last_seen_at=device.last_seen_at,
+        revoked_at=device.revoked_at,
+        is_current=device.id == current.session.id,
+    )
 
 
 @router.delete("/devices/{device_session_id}")

@@ -53,6 +53,12 @@ export const strings = {
 		needHelp: (steward: string) => `Need help? Ask ${steward}.`,
 		loading: 'Loading…'
 	},
+	// Shared with both password screens below — only a Steward ever types a password
+	// (README.md § Auth), so this is Steward-facing copy same as `setup`/`login`.
+	passwordField: {
+		show: 'Show password',
+		hide: 'Hide password'
+	},
 	setup: {
 		title: 'Welcome to Evertold',
 		intro: "Let's set up your family's journal. You'll be the helper who looks after it.",
@@ -140,6 +146,10 @@ export const strings = {
 		revoking: 'Signing out…',
 		revokeExplain: 'They will need a new link to get back in.',
 		revokeCurrent: "This is the device you're using right now.",
+		deviceRenameLabel: 'Device name',
+		deviceRename: 'Rename',
+		deviceRenameSaving: 'Saving…',
+		deviceRenamed: 'Renamed',
 		// --- the email screen (`/admin/email`) and the person page's contact block ---
 		emailHeading: 'Email',
 		emailNotConfigured: "Email isn't set up on this server yet.",
@@ -639,7 +649,6 @@ export const strings = {
 		variableHelperTitle: 'Add something about them',
 		variableHelperMissing: (groups: string) =>
 			`Nothing written down about ${groups} yet, so those are not offered.`,
-		variableName: 'their name',
 		variableHometown: 'where they grew up',
 		variableSpouse: 'their husband or wife',
 		variableAgeIn: 'their age in a year…',

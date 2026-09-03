@@ -257,11 +257,11 @@ describe('the variable helper', () => {
 		const box = textarea();
 		box.setSelectionRange(14, 14);
 
-		const chip = screen.getByText(strings.prompts.variableName);
+		const chip = screen.getByText(strings.prompts.variableSpouse);
 		await fireEvent.click(chip);
 
-		expect(textarea().value).toBe('Tell me about {name} today.');
-		await vi.waitFor(() => expect(textarea().selectionStart).toBe(14 + '{name}'.length));
+		expect(textarea().value).toBe('Tell me about {spouse} today.');
+		await vi.waitFor(() => expect(textarea().selectionStart).toBe(14 + '{spouse}'.length));
 	});
 
 	it('refuses an insert that would push the question past the length limit', async () => {
@@ -271,7 +271,7 @@ describe('the variable helper', () => {
 		await type(long);
 		textarea().setSelectionRange(280, 280);
 
-		await fireEvent.click(screen.getByText(strings.prompts.variableName));
+		await fireEvent.click(screen.getByText(strings.prompts.variableSpouse));
 
 		expect(textarea().value).toBe(long);
 	});

@@ -219,6 +219,13 @@ export function revokeDevice(deviceId: string): Promise<void> {
 	return request<void>(`/admin/devices/${deviceId}`, { method: 'DELETE' });
 }
 
+export function renameDevice(deviceId: string, label: string): Promise<AdminDevice> {
+	return request<AdminDevice>(`/admin/devices/${deviceId}`, {
+		method: 'PATCH',
+		body: { label }
+	});
+}
+
 export function listAudiences(journalId: string, fetchFn?: typeof fetch): Promise<AdminAudience[]> {
 	return request<AdminAudience[]>(`/admin/journals/${journalId}/audiences`, { fetchFn });
 }

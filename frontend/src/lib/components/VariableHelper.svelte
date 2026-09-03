@@ -31,8 +31,11 @@
 		readonly token: string;
 	}
 
+	// {name} is deliberately not offered here: the reader is always the person it would name
+	// ("What was Margaret's first job?" handed to Margaret), unlike the other chips, which put
+	// someone else into the sentence. The token itself still resolves for hand-typed or
+	// already-written templates -- see strings.prompts.variableNames.name.
 	const SCALAR_CHIPS: readonly Chip[] = [
-		{ label: strings.prompts.variableName, token: '{name}' },
 		{ label: strings.prompts.variableHometown, token: '{hometown}' },
 		{ label: strings.prompts.variableSpouse, token: '{spouse}' },
 		{ label: strings.prompts.variableAgeIn, token: '{age_in(1972)}' },

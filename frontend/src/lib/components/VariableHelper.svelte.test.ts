@@ -60,7 +60,6 @@ describe('which chips are offered', () => {
 		mount(VariableHelper, { props: { onInsert: vi.fn(), context: NO_COLLECTIONS } });
 
 		for (const label of [
-			strings.prompts.variableName,
 			strings.prompts.variableHometown,
 			strings.prompts.variableSpouse,
 			strings.prompts.variableAgeIn,
@@ -69,6 +68,16 @@ describe('which chips are offered', () => {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
 	});
+
+	// The one person who will ever read the finished question is the person it names, so a chip
+	// that substitutes the reader's own name ("What was Margaret's first job?" handed to Margaret)
+	// is never offered, even though the {name} token itself keeps working for hand-typed or
+	// already-written templates (see strings.prompts.variableNames.name).
+	it("never offers a chip for the reader's own name", () => {
+		mount(VariableHelper, { props: { onInsert: vi.fn(), context: NO_COLLECTIONS } });
+
+		expect(screen.queryByText('their name')).toBeNull();
+	});
 });
 
 describe('what a chip hands back', () => {
@@ -76,10 +85,10 @@ describe('what a chip hands back', () => {
 		const onInsert = vi.fn();
 		mount(VariableHelper, { props: { onInsert, context: WITH_SIBLING } });
 
-		await fireEvent.click(screen.getByText(strings.prompts.variableName));
+		await fireEvent.click(screen.getByText(strings.prompts.variableSpouse));
 		await fireEvent.click(screen.getByText(strings.prompts.variableEachSibling));
 
-		expect(onInsert).toHaveBeenNthCalledWith(1, '{name}');
+		expect(onInsert).toHaveBeenNthCalledWith(1, '{spouse}');
 		expect(onInsert).toHaveBeenNthCalledWith(2, '{each sibling}');
 	});
 

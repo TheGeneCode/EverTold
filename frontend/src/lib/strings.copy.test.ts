@@ -56,7 +56,16 @@ export function walkStrings(
  * denser. The Steward is the person who configures prompts and audiences and needs the real
  * words for them, so these branches are audited for kindness but not for vocabulary.
  */
-const STEWARD_BRANCHES = ['admin', 'setup', 'login', 'install', 'email', 'backups', 'import'];
+const STEWARD_BRANCHES = [
+	'admin',
+	'setup',
+	'login',
+	'install',
+	'email',
+	'backups',
+	'import',
+	'passwordField'
+];
 
 function isStewardFacing(path: string): boolean {
 	return STEWARD_BRANCHES.some((branch) => path.startsWith(branch));

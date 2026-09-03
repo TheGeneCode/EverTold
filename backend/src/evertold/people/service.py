@@ -758,6 +758,14 @@ def get_device(session: Session, device_session_id: str) -> DeviceSession:
     return device
 
 
+def rename_device(session: Session, *, device_session_id: str, label: str) -> DeviceSession:
+    """Steward override of the UA-derived label — see `auth.sessions.device_label`."""
+    device = get_device(session, device_session_id)
+    device.label = label
+    session.commit()
+    return device
+
+
 def list_audiences(session: Session, journal_id: str) -> Sequence[Audience]:
     return (
         session.execute(

@@ -299,5 +299,17 @@ class DeviceOut(BaseModel):
     is_current: bool
 
 
+class DevicePatch(BaseModel):
+    label: str = Field(min_length=1, max_length=100)
+
+    @field_validator("label")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Label can't be blank.")
+        return stripped
+
+
 class QrIn(BaseModel):
     url: str = Field(min_length=1, max_length=2048)

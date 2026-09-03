@@ -12,9 +12,12 @@ import {
 	listPersonGrants,
 	qrUrl,
 	removePerson,
+	renameDevice,
 	restorePerson,
+	revokeDevice,
 	revokeJournal,
 	setDefaultSurface,
+	type AdminDevice,
 	type AdminPerson,
 	type IssuedLink,
 	type PersonGrant
@@ -52,6 +55,7 @@ vi.mock('$lib/api/admin', () => ({
 	issueLink: vi.fn(),
 	qrUrl: vi.fn(),
 	revokeDevice: vi.fn(),
+	renameDevice: vi.fn(),
 	setDefaultSurface: vi.fn()
 }));
 vi.mock('$lib/api/adminEmail', () => ({
@@ -121,6 +125,18 @@ function impact(overrides: Partial<import('$lib/api/admin').RemovalImpact> = {})
 		reads_count: 0,
 		device_count: 0,
 		blocked: null as 'last_steward' | 'self' | null,
+		...overrides
+	};
+}
+
+function device(overrides: Partial<AdminDevice> = {}): AdminDevice {
+	return {
+		id: 'd1',
+		label: 'iPhone',
+		created_at: '2026-07-01T00:00:00Z',
+		last_seen_at: '2026-07-19T10:00:00Z',
+		revoked_at: null,
+		is_current: false,
 		...overrides
 	};
 }
@@ -994,6 +1010,125 @@ describe('a journal of their own', () => {
 
 		expect(await screen.findByTestId('link-url')).toHaveValue(issuedLink().url);
 		expect(screen.queryAllByTestId('give-journal-done')).toHaveLength(0);
+	});
+});
+
+/**
+ * Backlog #11: device labels used to be derived once from a user-agent substring at
+ * claim/login time and were never editable, so two devices of the same kind (e.g. two
+ * iPhones) were permanently indistinguishable on this screen.
+ */
+describe('renaming a device', () => {
+	it('an in-progress edit on one device survives a refresh triggered by a different action', async () => {
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'iPhone' }),
+			device({ id: 'd2', label: 'iPad' })
+		]);
+		vi.mocked(revokeDevice).mockResolvedValue();
+
+		mount(PersonPage);
+		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');
+		expect(nameInputs).toHaveLength(2);
+
+		// Steward starts typing a new label for d1, but has not saved it yet.
+		await fireEvent.input(nameInputs[0], { target: { value: "Grandma's new iPhone" } });
+		expect(nameInputs[0].value).toBe("Grandma's new iPhone");
+
+		// A completely unrelated action on d2 (revoking it) also calls refresh() — `deviceNames`
+		// must not reseed d1 from the server's (now-stale, from the Steward's point of view) label
+		// just because an unrelated row changed.
+		const revokeButtons = await screen.findAllByTestId<HTMLButtonElement>('device-revoke');
+		await fireEvent.click(revokeButtons[1]);
+
+		// Wait for revoke's refresh() to actually finish (its `finally` clears `revoking`) before
+		// checking that it left d1's in-flight edit alone.
+		await expect.poll(() => revokeButtons[1].disabled).toBe(false);
+		expect(nameInputs[0].value).toBe("Grandma's new iPhone");
+	});
+
+	it("a whitespace-only label keeps the save button disabled, matching the backend's strip-and-reject rule", async () => {
+		vi.mocked(listDevices).mockResolvedValue([device({ id: 'd1', label: 'iPhone' })]);
+
+		mount(PersonPage);
+		const nameInput = await screen.findByTestId<HTMLInputElement>('device-name');
+		const saveButton = await screen.findByTestId<HTMLButtonElement>('device-rename-save');
+		expect(saveButton.disabled).toBe(false);
+
+		await fireEvent.input(nameInput, { target: { value: '   ' } });
+
+		expect(saveButton.disabled).toBe(true);
+		expect(renameDevice).not.toHaveBeenCalled();
+	});
+
+	it("renaming one device does not touch another device's pending name", async () => {
+		vi.mocked(listDevices)
+			.mockResolvedValueOnce([
+				device({ id: 'd1', label: 'iPhone' }),
+				device({ id: 'd2', label: 'iPad' })
+			])
+			.mockResolvedValueOnce([
+				device({ id: 'd1', label: 'Renamed' }),
+				device({ id: 'd2', label: 'iPad' })
+			]);
+		vi.mocked(renameDevice).mockResolvedValue(device({ id: 'd1', label: 'Renamed' }));
+
+		mount(PersonPage);
+		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');
+		const saveButtons = await screen.findAllByTestId<HTMLButtonElement>('device-rename-save');
+
+		await fireEvent.input(nameInputs[0], { target: { value: 'Renamed' } });
+		await fireEvent.click(saveButtons[0]);
+
+		await expect.poll(() => nameInputs[0].value).toBe('Renamed');
+		expect(renameDevice).toHaveBeenCalledWith('d1', 'Renamed');
+		expect(renameDevice).not.toHaveBeenCalledWith('d2', expect.anything());
+		expect(nameInputs[1].value).toBe('iPad');
+	});
+
+	it('shows the server detail and re-enables the button when a rename is rejected (e.g. a race that let a blank through)', async () => {
+		vi.mocked(listDevices).mockResolvedValue([device({ id: 'd1', label: 'iPhone' })]);
+		vi.mocked(renameDevice).mockRejectedValue(new ApiError(422, "Label can't be blank."));
+
+		mount(PersonPage);
+		const nameInput = await screen.findByTestId<HTMLInputElement>('device-name');
+		await fireEvent.input(nameInput, { target: { value: 'Something' } });
+		const saveButton = await screen.findByTestId<HTMLButtonElement>('device-rename-save');
+
+		await fireEvent.click(saveButton);
+
+		expect(await screen.findByTestId('admin-error')).toHaveTextContent("Label can't be blank.");
+		expect(saveButton.disabled).toBe(false);
+		expect(screen.queryByTestId('device-renamed')).not.toBeInTheDocument();
+	});
+
+	it('saving the same label the device already has still round-trips through the API and confirms', async () => {
+		vi.mocked(listDevices).mockResolvedValue([device({ id: 'd1', label: 'iPhone' })]);
+		vi.mocked(renameDevice).mockResolvedValue(device({ id: 'd1', label: 'iPhone' }));
+
+		mount(PersonPage);
+		const saveButton = await screen.findByTestId('device-rename-save');
+
+		await fireEvent.click(saveButton);
+
+		expect(renameDevice).toHaveBeenCalledWith('d1', 'iPhone');
+		expect(await screen.findByTestId('device-renamed')).toBeInTheDocument();
+	});
+
+	it('documents that a revoked device still renders an enabled rename control', async () => {
+		// Not necessarily wrong — a Steward may want to label a lost/stolen device for the
+		// history list even after revoking it — but nothing in this component or the backend
+		// route blocks it, so this pins the current (permissive) behaviour rather than leaving
+		// it unverified.
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'Old iPhone', revoked_at: '2026-08-01T00:00:00Z' })
+		]);
+
+		mount(PersonPage);
+
+		expect(await screen.findByTestId('device-revoked')).toBeInTheDocument();
+		const saveButton = await screen.findByTestId<HTMLButtonElement>('device-rename-save');
+		expect(saveButton.disabled).toBe(false);
+		expect(screen.queryByTestId('device-revoke')).not.toBeInTheDocument();
 	});
 });
 

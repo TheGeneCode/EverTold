@@ -20,6 +20,7 @@
 		listPersonGrants,
 		qrUrl,
 		removePerson,
+		renameDevice,
 		restorePerson,
 		revokeDevice,
 		revokeJournal,
@@ -67,6 +68,10 @@
 	let promotedName = $state<string | null>(null);
 	let working = $state(false);
 	let revoking = $state('');
+	let deviceNames = $state<Record<string, string>>({});
+	let renaming = $state('');
+	let renamedId = $state('');
+	let renamedTimer: ReturnType<typeof setTimeout>;
 	let impact = $state<RemovalImpact | null>(null);
 	let removingPerson = $state(false);
 	let restoringPerson = $state(false);
@@ -101,6 +106,19 @@
 			people = allPeople;
 			person = allPeople.find((candidate) => candidate.id === personId) ?? null;
 			links = personLinks;
+			// Seed the rename fields from the server's labels, but only for a row the Steward
+			// hasn't started typing in — comparing against `devices` (the *previous* fetch, still
+			// in scope here) tells an in-flight edit apart from an unedited field. Reseeding
+			// unconditionally would let an unrelated refresh (revoking a different device, say)
+			// silently erase a rename the Steward hasn't saved yet.
+			const previousDevices = devices;
+			deviceNames = Object.fromEntries(
+				personDevices.map((device) => {
+					const previousLabel = previousDevices.find((d) => d.id === device.id)?.label;
+					const edited = previousLabel !== undefined && deviceNames[device.id] !== previousLabel;
+					return [device.id, edited ? deviceNames[device.id] : device.label];
+				})
+			);
 			devices = personDevices;
 			grants = personGrants;
 			impact = personImpact;
@@ -271,6 +289,25 @@
 			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
 		} finally {
 			revoking = '';
+		}
+	}
+
+	async function saveDeviceRename(device: AdminDevice) {
+		renaming = device.id;
+		error = '';
+		try {
+			await renameDevice(device.id, deviceNames[device.id] ?? device.label);
+			await refresh();
+			renamedId = device.id;
+			// Clears itself: a confirmation that never leaves stops reading as confirmation.
+			clearTimeout(renamedTimer);
+			renamedTimer = setTimeout(() => {
+				if (renamedId === device.id) renamedId = '';
+			}, 3000);
+		} catch (caught) {
+			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
+		} finally {
+			renaming = '';
 		}
 	}
 
@@ -639,7 +676,28 @@
 						class="flex flex-col gap-2 rounded-xl border border-neutral-300 p-4"
 						data-testid="device-row"
 					>
-						<span class="text-lg">{device.label}</span>
+						<label class="flex flex-col gap-2">
+							<span class="sr-only">{strings.admin.deviceRenameLabel}</span>
+							<input
+								class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+								type="text"
+								bind:value={deviceNames[device.id]}
+								data-testid="device-name"
+							/>
+						</label>
+						<button
+							class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+							onclick={() => saveDeviceRename(device)}
+							disabled={renaming === device.id || !(deviceNames[device.id] ?? '').trim()}
+							data-testid="device-rename-save"
+						>
+							{renaming === device.id
+								? strings.admin.deviceRenameSaving
+								: strings.admin.deviceRename}
+						</button>
+						{#if renamedId === device.id}
+							<p data-testid="device-renamed">{strings.admin.deviceRenamed}</p>
+						{/if}
 						<span class="text-neutral-700">{deviceStatusLabel(device)}</span>
 						{#if device.is_current}
 							<span>{strings.admin.revokeCurrent}</span>

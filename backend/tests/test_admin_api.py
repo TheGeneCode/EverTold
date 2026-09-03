@@ -17,7 +17,34 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from evertold.models import Audience, AudienceMember, EntryShare, Grant, GrantRole, Journal, Person
+from evertold.auth.tokens import hash_token
+from evertold.models import (
+    Audience,
+    AudienceMember,
+    DeviceSession,
+    EntryShare,
+    Grant,
+    GrantRole,
+    Journal,
+    Person,
+)
+from evertold.models.base import new_id, utcnow
+
+
+def _second_device(app_db: Session, *, person_id: str, revoked: bool = False) -> str:
+    """A second `DeviceSession` for `person_id`, built directly rather than through a real
+    login, so tests that need two devices don't disturb the test client's own session cookie."""
+    device = DeviceSession(
+        person_id=person_id,
+        token_hash=hash_token(f"tok-{new_id()}"),
+        label="Old laptop",
+        last_seen_at=utcnow(),
+        revoked_at=utcnow() if revoked else None,
+    )
+    app_db.add(device)
+    app_db.commit()
+    return device.id
+
 
 _PEOPLE = "/api/admin/people"
 _JOURNALER = "/api/admin/people/journaler"
@@ -258,6 +285,109 @@ def test_revoking_your_own_device_is_flagged_current(client: TestClient) -> None
     assert client.get("/api/auth/me").status_code == 401
 
 
+def test_rename_device_updates_the_label(client: TestClient, app_db: Session) -> None:
+    """Two devices sharing a UA-derived label (two iPhones) must become distinguishable."""
+    steward = steward_client(client)
+    device_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+
+    response = client.patch(
+        f"/api/admin/devices/{device_id}", json={"label": "Grandma's new iPhone"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["label"] == "Grandma's new iPhone"
+    assert client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["label"] == (
+        "Grandma's new iPhone"
+    )
+
+
+def test_rename_device_rejects_a_blank_label(client: TestClient, app_db: Session) -> None:
+    steward = steward_client(client)
+    device_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+
+    response = client.patch(f"/api/admin/devices/{device_id}", json={"label": "  "})
+
+    assert response.status_code == 422
+
+
+def test_rename_device_for_a_nonexistent_device_is_404(client: TestClient) -> None:
+    steward_client(client)
+
+    response = client.patch("/api/admin/devices/nope", json={"label": "Anything"})
+
+    assert response.status_code == 404
+
+
+def test_rename_device_does_not_touch_a_different_devices_label(
+    client: TestClient, app_db: Session
+) -> None:
+    """Two devices on the same person: renaming one must leave the other exactly alone."""
+    steward = steward_client(client)
+    first_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+    second_id = _second_device(app_db, person_id=steward["id"])
+
+    response = client.patch(f"/api/admin/devices/{first_id}", json={"label": "Renamed"})
+
+    assert response.status_code == 200
+    labels = {d["id"]: d["label"] for d in client.get(f"{_PEOPLE}/{steward['id']}/devices").json()}
+    assert labels[first_id] == "Renamed"
+    assert labels[second_id] == "Old laptop"
+
+
+def test_rename_device_accepts_a_label_at_the_100_char_boundary(
+    client: TestClient, app_db: Session
+) -> None:
+    steward = steward_client(client)
+    device_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+    label = "A" * 100
+
+    response = client.patch(f"/api/admin/devices/{device_id}", json={"label": label})
+
+    assert response.status_code == 200
+    assert response.json()["label"] == label
+
+
+def test_rename_device_rejects_a_label_one_char_over_the_boundary(
+    client: TestClient, app_db: Session
+) -> None:
+    steward = steward_client(client)
+    device_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+
+    response = client.patch(f"/api/admin/devices/{device_id}", json={"label": "A" * 101})
+
+    assert response.status_code == 422
+
+
+def test_rename_device_to_its_current_label_succeeds_unchanged(
+    client: TestClient, app_db: Session
+) -> None:
+    """Idempotency: saving the label a device already has is not an error."""
+    steward = steward_client(client)
+    device_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+    current_label = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["label"]
+
+    response = client.patch(f"/api/admin/devices/{device_id}", json={"label": current_label})
+
+    assert response.status_code == 200
+    assert response.json()["label"] == current_label
+
+
+def test_rename_device_is_allowed_on_an_already_revoked_device(
+    client: TestClient, app_db: Session
+) -> None:
+    """Not necessarily wrong (a Steward may want to label a lost device for the history list
+    even after revoking it) but nothing here or in the service blocks it — pinned as the
+    current, permissive behaviour rather than left unverified. Worth a follow-up decision."""
+    steward = steward_client(client)
+    device_id = _second_device(app_db, person_id=steward["id"], revoked=True)
+
+    response = client.patch(f"/api/admin/devices/{device_id}", json={"label": "Old laptop, gone"})
+
+    assert response.status_code == 200
+    assert response.json()["label"] == "Old laptop, gone"
+    assert response.json()["revoked_at"] is not None
+
+
 # --- audiences ------------------------------------------------------------------------
 
 
@@ -447,6 +577,7 @@ _GUARDED_CALLS = [
     ("post", f"{_PEOPLE}/x/links", {"purpose": "claim"}),
     ("get", f"{_PEOPLE}/x/devices", None),
     ("delete", "/api/admin/devices/x", None),
+    ("patch", "/api/admin/devices/x", {"label": "n"}),
     ("get", "/api/admin/journals/x/audiences", None),
     ("post", "/api/admin/journals/x/audiences", {"name": "n"}),
     ("patch", "/api/admin/audiences/x", {"name": "n"}),

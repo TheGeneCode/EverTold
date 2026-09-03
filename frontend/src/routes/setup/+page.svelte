@@ -4,6 +4,7 @@
 	import { ApiError } from '$lib/api/client';
 	import { bootstrap } from '$lib/api/auth';
 	import { strings } from '$lib/strings';
+	import PasswordField from '$lib/components/PasswordField.svelte';
 
 	const MIN_PASSWORD_LENGTH = 12;
 
@@ -55,19 +56,14 @@
 			/>
 		</label>
 
-		<label class="flex flex-col gap-2">
-			<span>{strings.setup.passwordLabel}</span>
-			<input
-				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-				type="password"
-				autocomplete="new-password"
-				bind:value={password}
-				data-testid="setup-password"
-				required
-			/>
-			<!-- Shown always, not only after a failure: help before the mistake, not after. -->
-			<span class="text-neutral-700">{strings.setup.passwordHint}</span>
-		</label>
+		<!-- Hint shown always, not only after a failure: help before the mistake, not after. -->
+		<PasswordField
+			label={strings.setup.passwordLabel}
+			bind:value={password}
+			autocomplete="new-password"
+			testid="setup-password"
+			hint={strings.setup.passwordHint}
+		/>
 
 		<label class="flex flex-col gap-2">
 			<span>{strings.setup.emailLabel}</span>
