@@ -647,14 +647,21 @@ export const strings = {
 			'A question like this becomes one question per person, and that needs a connection. Your words are still here — try again when you are back online.',
 		// The insert-a-variable chips above the box.
 		variableHelperTitle: 'Add something about them',
+		variableHelperTitleSelf: 'Add something about you',
 		variableHelperMissing: (groups: string) =>
 			`Nothing written down about ${groups} yet, so those are not offered.`,
 		variableHometown: 'where they grew up',
+		variableHometownSelf: 'where you grew up',
 		variableSpouse: 'their husband or wife',
+		variableSpouseSelf: 'your husband or wife',
 		variableAgeIn: 'their age in a year…',
+		variableAgeInSelf: 'your age in a year…',
 		variableYearWhenAge: 'the year they turned…',
+		variableYearWhenAgeSelf: 'the year you turned…',
 		variableEachChild: 'for each of their children…',
+		variableEachChildSelf: 'for each of your children…',
 		variableEachSibling: 'for each of their brothers and sisters…',
+		variableEachSiblingSelf: 'for each of your brothers and sisters…',
 		// How a relation is named in prose — used by the empty-group lines above.
 		relationLabels: {
 			sibling: 'brothers and sisters',

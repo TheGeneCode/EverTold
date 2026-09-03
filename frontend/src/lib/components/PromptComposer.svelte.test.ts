@@ -302,6 +302,28 @@ describe('the variable helper', () => {
 	});
 });
 
+describe('voice forwarding', () => {
+	// PromptComposer itself has no first-person/third-person copy -- `voice` passes straight
+	// through to VariableHelper. This is the one test that proves the prop actually makes that
+	// trip rather than being silently dropped between the two components' `$props()`.
+	it('forwards voice="self" to the variable helper', () => {
+		mount(PromptComposer, {
+			props: { onsubmit: vi.fn(), context: contextWithSiblings(0), voice: 'self' }
+		});
+
+		expect(screen.getByText(strings.prompts.variableHelperTitleSelf)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableHometownSelf)).toBeInTheDocument();
+		expect(screen.queryByText(strings.prompts.variableHelperTitle)).toBeNull();
+	});
+
+	it('keeps the third-person default when voice is not passed, for the admin composer', () => {
+		mount(PromptComposer, { props: { onsubmit: vi.fn(), context: contextWithSiblings(0) } });
+
+		expect(screen.getByText(strings.prompts.variableHelperTitle)).toBeInTheDocument();
+		expect(screen.queryByText(strings.prompts.variableHelperTitleSelf)).toBeNull();
+	});
+});
+
 describe('context arriving after mount', () => {
 	it('shows the helper and preview once a null context is replaced', async () => {
 		const { rerender } = mount(PromptComposer, { props: { onsubmit: vi.fn() } });

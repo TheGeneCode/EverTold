@@ -80,6 +80,80 @@ describe('which chips are offered', () => {
 	});
 });
 
+describe('voice', () => {
+	it('defaults to third-person copy, for the Steward writing about someone else', () => {
+		mount(VariableHelper, { props: { onInsert: vi.fn(), context: NO_COLLECTIONS } });
+
+		expect(screen.getByText(strings.prompts.variableHelperTitle)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableHometown)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableSpouse)).toBeInTheDocument();
+	});
+
+	it('switches to first-person copy when voice is self, for the elder writing about themselves', () => {
+		mount(VariableHelper, {
+			props: { onInsert: vi.fn(), context: NO_COLLECTIONS, voice: 'self' }
+		});
+
+		expect(screen.getByText(strings.prompts.variableHelperTitleSelf)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableHometownSelf)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableSpouseSelf)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableAgeInSelf)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableYearWhenAgeSelf)).toBeInTheDocument();
+
+		expect(screen.queryByText(strings.prompts.variableHelperTitle)).toBeNull();
+		expect(screen.queryByText(strings.prompts.variableHometown)).toBeNull();
+	});
+
+	it('names first-person collection chips when voice is self', () => {
+		mount(VariableHelper, {
+			props: { onInsert: vi.fn(), context: WITH_SIBLING, voice: 'self' }
+		});
+
+		expect(screen.getByText(strings.prompts.variableEachSiblingSelf)).toBeInTheDocument();
+		expect(screen.queryByText(strings.prompts.variableEachSibling)).toBeNull();
+	});
+
+	it('relabels every chip when voice flips after mount, not just at first render', async () => {
+		// SCALAR_CHIPS/COLLECTION_CHIPS became `$derived` specifically so a `voice` prop change
+		// reaches the rendered labels -- this proves that actually holds rather than the arrays
+		// having been computed once from the mount-time prop value.
+		const { rerender } = mount(VariableHelper, {
+			props: { onInsert: vi.fn(), context: WITH_SIBLING, voice: 'other' }
+		});
+
+		expect(screen.getByText(strings.prompts.variableHelperTitle)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableEachSibling)).toBeInTheDocument();
+
+		await rerender({ onInsert: vi.fn(), context: WITH_SIBLING, voice: 'self' });
+
+		expect(screen.getByText(strings.prompts.variableHelperTitleSelf)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableEachSiblingSelf)).toBeInTheDocument();
+		expect(screen.queryByText(strings.prompts.variableHelperTitle)).toBeNull();
+		expect(screen.queryByText(strings.prompts.variableEachSibling)).toBeNull();
+	});
+
+	it('recomputes which collection chips are offered when context changes after mount', async () => {
+		// Same reactivity concern, the other input: `available`/`emptyGroups` derive from
+		// `context`, not just `voice`. A journal that starts with nobody down as a sibling and
+		// gains one (e.g. a life fact confirmed mid-session) must show the chip without a remount.
+		const { rerender } = mount(VariableHelper, {
+			props: { onInsert: vi.fn(), context: NO_COLLECTIONS, voice: 'self' }
+		});
+
+		expect(screen.queryByText(strings.prompts.variableEachSiblingSelf)).toBeNull();
+		expect(screen.getByTestId('variable-helper-missing')).toBeInTheDocument();
+
+		await rerender({ onInsert: vi.fn(), context: WITH_SIBLING, voice: 'self' });
+
+		// WITH_SIBLING still has nobody down as a child, so the missing-group line stays --
+		// narrowed to just that one group now that sibling is filled in.
+		expect(screen.getByText(strings.prompts.variableEachSiblingSelf)).toBeInTheDocument();
+		expect(screen.getByTestId('variable-helper-missing')).toHaveTextContent(
+			strings.prompts.relationLabels['child'] ?? ''
+		);
+	});
+});
+
 describe('what a chip hands back', () => {
 	it('reports the token, never the label', async () => {
 		const onInsert = vi.fn();

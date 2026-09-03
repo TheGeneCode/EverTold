@@ -170,6 +170,12 @@
 	{/if}
 
 	<section class="mt-8">
-		<PromptComposer onsubmit={compose} onfanout={fanout} {context} testId="questions-composer" />
+		<PromptComposer
+			onsubmit={compose}
+			onfanout={fanout}
+			{context}
+			voice="self"
+			testId="questions-composer"
+		/>
 	</section>
 {/if}

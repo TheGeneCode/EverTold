@@ -36,6 +36,7 @@
 		onsubmit,
 		onfanout = null,
 		context = null,
+		voice = 'other',
 		label = strings.prompts.composeLabel,
 		placeholder = strings.prompts.composePlaceholder,
 		submitLabel = strings.prompts.composeSubmit,
@@ -46,6 +47,7 @@
 		onfanout?: ((text: string) => Promise<unknown>) | null;
 		/** When null, there is no preview and no variable helper. */
 		context?: FactContext | null;
+		voice?: 'self' | 'other';
 		label?: string;
 		placeholder?: string;
 		submitLabel?: string;
@@ -169,7 +171,7 @@
 
 <form class="flex flex-col gap-3" onsubmit={submit} data-testid={testId}>
 	{#if context !== null}
-		<VariableHelper onInsert={insert} {context} testId={`${testId}-variables`} />
+		<VariableHelper onInsert={insert} {context} {voice} testId={`${testId}-variables`} />
 	{/if}
 
 	<label class="flex flex-col gap-2">

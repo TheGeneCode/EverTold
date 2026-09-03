@@ -196,6 +196,20 @@ describe('the journaler questions screen', () => {
 		expect(screen.queryByTestId('question-row')).toBeNull();
 	});
 
+	it('offers the composer in first-person copy, since the journaler is writing about themselves', async () => {
+		// The bug this covers: VariableHelper always showed third-person copy ("their husband or
+		// wife") on this screen too, which is wrong here -- an elder composing their own question
+		// is not writing about "them". `context` starts null and only becomes non-null once the
+		// mount effect's `refresh()` resolves, so this also exercises that the voice sticks once
+		// the helper actually mounts, not just when props are passed synchronously.
+		mount(QuestionsPage);
+
+		expect(await screen.findByText(strings.prompts.variableHelperTitleSelf)).toBeInTheDocument();
+		expect(screen.getByText(strings.prompts.variableHometownSelf)).toBeInTheDocument();
+		expect(screen.queryByText(strings.prompts.variableHelperTitle)).toBeNull();
+		expect(screen.queryByText(strings.prompts.variableHometown)).toBeNull();
+	});
+
 	it('marks a privately-asked question and leaves a public one alone', async () => {
 		await putPrompt(
 			db,
