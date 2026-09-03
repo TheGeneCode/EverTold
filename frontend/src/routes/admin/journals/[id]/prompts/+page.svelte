@@ -16,6 +16,7 @@
 	import type { Journal } from '$lib/api/journals';
 	import type { Prompt } from '$lib/api/prompts';
 	import { groupByState, movePrompt, reorderable, sourceLabel } from '$lib/admin/prompts';
+	import { reseedValue } from '$lib/admin/reseed';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import { buildContext, type FactContext } from '$lib/prompts/facts';
 	import { strings } from '$lib/strings';
@@ -44,9 +45,11 @@
 	let busy = $state('');
 	let confirmingRetire = $state('');
 
-	// Bound to the cadence form. Seeded from the journal on every refresh so an in-flight edit
-	// is never clobbered by a reload the Steward did not ask for (same rule as the audiences
-	// rename fields).
+	// Bound to the cadence form. Reseeded from the journal only where the field still shows
+	// what the server last said, so an in-flight edit is never clobbered by a reload the
+	// Steward did not ask for — every write on this screen ends in `refresh()`, including
+	// retiring a question or moving one up the pile (same rule as the audiences rename
+	// fields).
 	let cadence = $state<Journal['cadence']>('off');
 	let cadenceN = $state(3);
 	let timezone = $state('UTC');
@@ -73,10 +76,16 @@
 				listJournalPrompts(journalId),
 				listJournalFacts(journalId)
 			]);
+			// `journal` still holds the previous fetch on this line, which is what tells an
+			// in-flight cadence edit apart from an untouched field.
+			cadence = reseedValue(cadence, journal?.cadence, loadedJournal.cadence);
+			cadenceN = reseedValue(
+				cadenceN,
+				journal ? (journal.cadence_n ?? 3) : undefined,
+				loadedJournal.cadence_n ?? 3
+			);
+			timezone = reseedValue(timezone, journal?.timezone, loadedJournal.timezone);
 			journal = loadedJournal;
-			cadence = loadedJournal.cadence;
-			cadenceN = loadedJournal.cadence_n ?? 3;
-			timezone = loadedJournal.timezone;
 			journalerName = nameOf(people, loadedJournal.journaler_person_id);
 			prompts = loadedPrompts.items;
 			promptsTruncated = loadedPrompts.has_more;
@@ -153,15 +162,20 @@
 	async function saveCadence(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		cadenceSaved = false;
-		await run('cadence', () =>
-			setCadence(journalId, {
+		await run('cadence', async () => {
+			const saved = await setCadence(journalId, {
 				// The server stores `cadence_n` only for `every_n_days`; sending it otherwise
 				// would be a value the schema has to discard anyway.
 				cadence,
 				cadence_n: cadence === 'every_n_days' ? cadenceN : null,
 				timezone
-			})
-		);
+			});
+			// Adopt what the server actually stored — it discards `cadence_n` outside
+			// `every_n_days` — so the form does not read as a still-unsaved edit afterwards.
+			cadence = saved.cadence;
+			cadenceN = saved.cadence_n ?? 3;
+			timezone = saved.timezone;
+		});
 		cadenceSaved = error === '';
 	}
 

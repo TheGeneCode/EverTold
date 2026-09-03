@@ -11,6 +11,7 @@
 		type AdminPerson
 	} from '$lib/api/admin';
 	import { eligibleMembers, memberSummary, missingDefaultWarning } from '$lib/admin/audiences';
+	import { reseedRecord } from '$lib/admin/reseed';
 	import { strings } from '$lib/strings';
 
 	interface JournalGroups {
@@ -38,6 +39,12 @@
 
 	async function refresh() {
 		try {
+			// Captured before `journals` is overwritten: these are the names the rename fields
+			// were last seeded from, and `reseedRecord` needs them to tell an in-flight edit
+			// apart from an untouched field. Every action on this screen ends in `refresh()`,
+			// so seeding unconditionally would let a membership toggle in one group erase a
+			// rename the Steward hasn't saved yet in another.
+			const previousAudiences = journals.flatMap((journal) => journal.audiences);
 			people = await listPeople();
 			const journalers = people.filter(
 				(person) => person.role === 'journaler' && person.journal_id
@@ -49,12 +56,12 @@
 					audiences: await listAudiences(journaler.journal_id as string)
 				}))
 			);
-			// Seed the rename fields from the server's names, so an in-flight edit is never
-			// clobbered by a refresh the Steward did not ask for.
-			names = Object.fromEntries(
-				journals.flatMap((journal) =>
-					journal.audiences.map((audience) => [audience.id, audience.name])
-				)
+			names = reseedRecord(
+				names,
+				previousAudiences,
+				journals.flatMap((journal) => journal.audiences),
+				(audience) => audience.id,
+				(audience) => audience.name
 			);
 		} catch (caught) {
 			error = message(caught);
@@ -87,9 +94,14 @@
 	}
 
 	function rename(audience: AdminAudience) {
-		return save(audience.id, () =>
-			updateAudience(audience.id, { name: names[audience.id] ?? audience.name })
-		);
+		return save(audience.id, async () => {
+			const saved = await updateAudience(audience.id, {
+				name: names[audience.id] ?? audience.name
+			});
+			// Adopt what the server actually stored, so a name it normalises does not leave the
+			// field looking like a still-unsaved edit to every later refresh.
+			names = { ...names, [audience.id]: saved.name };
+		});
 	}
 
 	function toggleMember(audience: AdminAudience, personId: string, checked: boolean) {

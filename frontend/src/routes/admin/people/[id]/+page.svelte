@@ -36,6 +36,7 @@
 	import { takeIssued } from '$lib/admin/issued.svelte';
 	import { grantableJournals } from '$lib/admin/grants';
 	import { promotionDelivery, promotionExplain } from '$lib/admin/promotion';
+	import { reseedRecord } from '$lib/admin/reseed';
 	import {
 		exportFirstJournalId,
 		isRemoved,
@@ -107,17 +108,16 @@
 			person = allPeople.find((candidate) => candidate.id === personId) ?? null;
 			links = personLinks;
 			// Seed the rename fields from the server's labels, but only for a row the Steward
-			// hasn't started typing in — comparing against `devices` (the *previous* fetch, still
-			// in scope here) tells an in-flight edit apart from an unedited field. Reseeding
+			// hasn't started typing in — `devices` still holds the *previous* fetch here, which
+			// is what tells an in-flight edit apart from an unedited field. Reseeding
 			// unconditionally would let an unrelated refresh (revoking a different device, say)
 			// silently erase a rename the Steward hasn't saved yet.
-			const previousDevices = devices;
-			deviceNames = Object.fromEntries(
-				personDevices.map((device) => {
-					const previousLabel = previousDevices.find((d) => d.id === device.id)?.label;
-					const edited = previousLabel !== undefined && deviceNames[device.id] !== previousLabel;
-					return [device.id, edited ? deviceNames[device.id] : device.label];
-				})
+			deviceNames = reseedRecord(
+				deviceNames,
+				devices,
+				personDevices,
+				(device) => device.id,
+				(device) => device.label
 			);
 			devices = personDevices;
 			grants = personGrants;
@@ -296,7 +296,12 @@
 		renaming = device.id;
 		error = '';
 		try {
-			await renameDevice(device.id, deviceNames[device.id] ?? device.label);
+			const saved = await renameDevice(device.id, deviceNames[device.id] ?? device.label);
+			// Adopt what the server actually stored: `DevicePatch` strips whitespace, so the
+			// typed text and the stored label can differ. Without this the field would look
+			// like a still-unsaved edit to every later `refresh()` and would sit on the
+			// untrimmed text forever, quietly disagreeing with the server.
+			deviceNames = { ...deviceNames, [device.id]: saved.label };
 			await refresh();
 			renamedId = device.id;
 			// Clears itself: a confirmation that never leaves stops reading as confirmation.

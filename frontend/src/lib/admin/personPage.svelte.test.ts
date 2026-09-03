@@ -1114,6 +1114,44 @@ describe('renaming a device', () => {
 		expect(await screen.findByTestId('device-renamed')).toBeInTheDocument();
 	});
 
+	it('shows what the server stored, not what was typed, when a save is normalised', async () => {
+		// `DevicePatch` on the backend strips whitespace before storing
+		// (`backend/src/evertold/api/schemas/admin.py`'s `_strip` validator), so a label typed
+		// with stray spaces is stored as something other than what the Steward typed.
+		// `saveDeviceRename` adopts the response's label rather than leaving the field on the
+		// typed text: an unadopted field would look like an in-flight edit to `reseedRecord` on
+		// every later refresh, and would sit on the untrimmed text forever.
+		vi.mocked(listDevices)
+			.mockResolvedValueOnce([
+				device({ id: 'd1', label: 'iPhone' }),
+				device({ id: 'd2', label: 'iPad' })
+			])
+			// What renameDevice actually stored: trimmed, not what was sent on the wire.
+			.mockResolvedValue([
+				device({ id: 'd1', label: 'iPhone 15' }),
+				device({ id: 'd2', label: 'iPad' })
+			]);
+		vi.mocked(renameDevice).mockResolvedValue(device({ id: 'd1', label: 'iPhone 15' }));
+		vi.mocked(revokeDevice).mockResolvedValue();
+
+		mount(PersonPage);
+		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');
+		await fireEvent.input(nameInputs[0], { target: { value: '  iPhone 15  ' } });
+		const saveButtons = await screen.findAllByTestId<HTMLButtonElement>('device-rename-save');
+		await fireEvent.click(saveButtons[0]);
+
+		await screen.findByTestId('device-renamed');
+		expect(renameDevice).toHaveBeenCalledWith('d1', '  iPhone 15  ');
+		expect(nameInputs[0].value).toBe('iPhone 15');
+
+		// And it stays agreed with the server: a wholly unrelated refresh (revoking the other
+		// device) must not resurrect the typed text as though it were an unsaved edit.
+		const revokeButtons = await screen.findAllByTestId<HTMLButtonElement>('device-revoke');
+		await fireEvent.click(revokeButtons[1]);
+		await expect.poll(() => revokeButtons[1].disabled).toBe(false);
+		expect(nameInputs[0].value).toBe('iPhone 15');
+	});
+
 	it('documents that a revoked device still renders an enabled rename control', async () => {
 		// Not necessarily wrong — a Steward may want to label a lost/stolen device for the
 		// history list even after revoking it — but nothing in this component or the backend

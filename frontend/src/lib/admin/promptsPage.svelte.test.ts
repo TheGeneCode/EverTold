@@ -1,8 +1,8 @@
-import { render as mount, screen } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptsPage from '../../routes/admin/journals/[id]/prompts/+page.svelte';
 import { listPeople } from '$lib/api/admin';
-import { getJournal, listJournalPrompts } from '$lib/api/adminPrompts';
+import { getJournal, listJournalPrompts, retirePrompt } from '$lib/api/adminPrompts';
 import { listJournalFacts } from '$lib/api/facts';
 import type { Prompt } from '$lib/api/prompts';
 import { strings } from '$lib/strings';
@@ -55,19 +55,21 @@ function prompt(overrides: Partial<Prompt> & Pick<Prompt, 'id'>): Prompt {
 	};
 }
 
+const journalFixture = {
+	id: 'journal-1',
+	journaler_person_id: 'person-jo',
+	journaler_display_name: 'Marjorie',
+	title: "Marjorie's journal",
+	default_audience_id: null,
+	cadence: 'off' as const,
+	cadence_n: null,
+	timezone: 'UTC',
+	created_at: '2026-01-01T00:00:00Z'
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
-	vi.mocked(getJournal).mockResolvedValue({
-		id: 'journal-1',
-		journaler_person_id: 'person-jo',
-		journaler_display_name: 'Marjorie',
-		title: "Marjorie's journal",
-		default_audience_id: null,
-		cadence: 'off',
-		cadence_n: null,
-		timezone: 'UTC',
-		created_at: '2026-01-01T00:00:00Z'
-	});
+	vi.mocked(getJournal).mockResolvedValue(journalFixture);
 	vi.mocked(listPeople).mockResolvedValue([
 		{
 			id: 'person-jo',
@@ -149,5 +151,133 @@ describe('the prompt panel and a truncated pile', () => {
 			strings.admin.promptsTruncated(0)
 		);
 		expect(screen.getByTestId('admin-prompts-empty')).toBeInTheDocument();
+	});
+});
+
+/**
+ * Backlog #15's sibling: `refresh()` reseeds the cadence form, and every write on this screen
+ * ends in `refresh()` — so an unconditional reseed let retiring a question (or moving one up
+ * the pile) silently discard a cadence change the Steward was still typing.
+ */
+describe('the cadence form and an unrelated refresh', () => {
+	it('keeps an in-flight cadence edit when another action reloads the screen', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1' })],
+			has_more: false,
+			next_offset: null
+		});
+		vi.mocked(retirePrompt).mockResolvedValue(
+			// `retire_prompt` (backend) soft-deletes rather than changing `state` — it never produces
+			// a `state: 'retired'` value, which isn't a member of `PromptState` in the first place.
+			prompt({ id: 'p-1', deleted_at: '2026-01-01T00:05:00Z' })
+		);
+
+		mount(PromptsPage);
+		const timezoneInput = await screen.findByTestId<HTMLInputElement>('cadence-timezone');
+		await fireEvent.input(timezoneInput, { target: { value: 'Europe/Oslo' } });
+
+		// Retiring a question is not the cadence form's business, but it runs `refresh()` too.
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire'));
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire-yes'));
+
+		// The announcement only lands once that refresh has finished.
+		await expect
+			.poll(() => screen.getByTestId('admin-prompts-announcement').textContent?.trim())
+			.toBe(strings.adminPrompts.retired);
+		expect(timezoneInput.value).toBe('Europe/Oslo');
+	});
+
+	it('still picks up a cadence the Steward never touched', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1' })],
+			has_more: false,
+			next_offset: null
+		});
+		vi.mocked(retirePrompt).mockResolvedValue(
+			// `retire_prompt` (backend) soft-deletes rather than changing `state` — it never produces
+			// a `state: 'retired'` value, which isn't a member of `PromptState` in the first place.
+			prompt({ id: 'p-1', deleted_at: '2026-01-01T00:05:00Z' })
+		);
+		// The second load sees a timezone changed elsewhere; nothing on this screen edited it.
+		vi.mocked(getJournal).mockResolvedValueOnce(journalFixture);
+		vi.mocked(getJournal).mockResolvedValue({ ...journalFixture, timezone: 'Europe/Berlin' });
+
+		mount(PromptsPage);
+		const timezoneInput = await screen.findByTestId<HTMLInputElement>('cadence-timezone');
+		expect(timezoneInput.value).toBe('UTC');
+
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire'));
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire-yes'));
+
+		await expect
+			.poll(() => screen.getByTestId('admin-prompts-announcement').textContent?.trim())
+			.toBe(strings.adminPrompts.retired);
+		expect(timezoneInput.value).toBe('Europe/Berlin');
+	});
+
+	it('an emptied cadence-n field (NaN) survives an unrelated refresh instead of resetting to the last saved count', async () => {
+		// Svelte turns an emptied `<input type="number">` into NaN, not "" or undefined — the
+		// cadence-n box only renders at all once `cadence` is `every_n_days`.
+		const everyNDays = { ...journalFixture, cadence: 'every_n_days' as const, cadence_n: 3 };
+		vi.mocked(getJournal).mockResolvedValue(everyNDays);
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1' })],
+			has_more: false,
+			next_offset: null
+		});
+		vi.mocked(retirePrompt).mockResolvedValue(
+			// `retire_prompt` (backend) soft-deletes rather than changing `state` — it never produces
+			// a `state: 'retired'` value, which isn't a member of `PromptState` in the first place.
+			prompt({ id: 'p-1', deleted_at: '2026-01-01T00:05:00Z' })
+		);
+
+		mount(PromptsPage);
+		const cadenceNInput = await screen.findByTestId<HTMLInputElement>('cadence-n');
+		expect(cadenceNInput.value).toBe('3');
+
+		await fireEvent.input(cadenceNInput, { target: { value: '' } });
+		expect(cadenceNInput.value).toBe('');
+
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire'));
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire-yes'));
+
+		await expect
+			.poll(() => screen.getByTestId('admin-prompts-announcement').textContent?.trim())
+			.toBe(strings.adminPrompts.retired);
+		expect(cadenceNInput.value).toBe('');
+	});
+
+	it('re-syncs with the server once an edit is reverted back to the value it was last seeded from', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1' })],
+			has_more: false,
+			next_offset: null
+		});
+		vi.mocked(retirePrompt).mockResolvedValue(
+			// `retire_prompt` (backend) soft-deletes rather than changing `state` — it never produces
+			// a `state: 'retired'` value, which isn't a member of `PromptState` in the first place.
+			prompt({ id: 'p-1', deleted_at: '2026-01-01T00:05:00Z' })
+		);
+		// Another Steward (or tab) changes the timezone between the two loads.
+		vi.mocked(getJournal).mockResolvedValueOnce(journalFixture);
+		vi.mocked(getJournal).mockResolvedValue({ ...journalFixture, timezone: 'Europe/Berlin' });
+
+		mount(PromptsPage);
+		const timezoneInput = await screen.findByTestId<HTMLInputElement>('cadence-timezone');
+		expect(timezoneInput.value).toBe('UTC');
+
+		await fireEvent.input(timezoneInput, { target: { value: 'Europe/Oslo' } });
+		// ...then reverted, before ever saving, back to exactly what it was seeded from.
+		await fireEvent.input(timezoneInput, { target: { value: 'UTC' } });
+
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire'));
+		await fireEvent.click(await screen.findByTestId('admin-prompt-retire-yes'));
+
+		await expect
+			.poll(() => screen.getByTestId('admin-prompts-announcement').textContent?.trim())
+			.toBe(strings.adminPrompts.retired);
+		// Once the field matches what it was last seeded from, reseedValue can no longer tell it
+		// apart from an untouched field, so it correctly picks up the server's real value again.
+		expect(timezoneInput.value).toBe('Europe/Berlin');
 	});
 });
