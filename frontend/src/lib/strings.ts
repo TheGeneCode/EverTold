@@ -167,10 +167,15 @@ export const strings = {
 		qrAlt: 'Scan this code to open the journal',
 		devicesHeading: 'Their devices',
 		noDevices: "They haven't opened their link yet.",
+		/** Shown where the device list would be when every row is a signed-out one. */
+		noLiveDevices: 'No device signed in right now.',
+		/** Summary line of the collapsed history disclosure. Count is always >= 1 when shown. */
+		devicesPrevious: (count: number) =>
+			count === 1 ? 'Signed out before (1)' : `Signed out before (${count})`,
 		lastSeenToday: 'Last used today',
 		lastSeenYesterday: 'Last used yesterday',
 		lastSeenOn: (date: string) => `Last used on ${date}`,
-		deviceRevoked: 'Signed out by you',
+		deviceRevoked: 'Signed out',
 		sendingEmail: 'Sending…',
 		revoke: 'Sign this device out',
 		revoking: 'Signing out…',

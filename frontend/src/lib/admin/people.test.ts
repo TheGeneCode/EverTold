@@ -3,6 +3,7 @@ import {
 	deviceStatusLabel,
 	lastSeenLabel,
 	linkStatusLabel,
+	partitionDevices,
 	personLinkSummary,
 	personRelationshipLines,
 	personSummary,
@@ -360,6 +361,74 @@ describe('deviceStatusLabel', () => {
 		expect(deviceStatusLabel(device({ last_seen_at: seen.toISOString() }), now)).toBe(
 			strings.admin.lastSeenToday
 		);
+	});
+});
+
+describe('partitionDevices', () => {
+	it('splits live from revoked', () => {
+		const devices = [
+			device({ id: 'd1', revoked_at: '2026-07-19T00:00:00Z' }),
+			device({ id: 'd2', revoked_at: null }),
+			device({ id: 'd3', revoked_at: '2026-07-18T00:00:00Z' })
+		];
+
+		const result = partitionDevices(devices);
+
+		expect(result.live).toHaveLength(1);
+		expect(result.previous).toHaveLength(2);
+	});
+
+	it('preserves server order within each list', () => {
+		const devices = [
+			device({ id: 'd1', revoked_at: '2026-07-19T00:00:00Z' }),
+			device({ id: 'd2', revoked_at: null }),
+			device({ id: 'd3', revoked_at: '2026-07-18T00:00:00Z' }),
+			device({ id: 'd4', revoked_at: null })
+		];
+
+		const result = partitionDevices(devices);
+
+		expect(result.live.map((d) => d.id)).toEqual(['d2', 'd4']);
+		expect(result.previous.map((d) => d.id)).toEqual(['d1', 'd3']);
+	});
+
+	it('handles an all-live list', () => {
+		const devices = [device({ id: 'd1' }), device({ id: 'd2' })];
+
+		const result = partitionDevices(devices);
+
+		expect(result.live).toHaveLength(2);
+		expect(result.previous).toEqual([]);
+	});
+
+	it('handles an all-revoked list', () => {
+		const devices = [
+			device({ id: 'd1', revoked_at: '2026-07-19T00:00:00Z' }),
+			device({ id: 'd2', revoked_at: '2026-07-18T00:00:00Z' })
+		];
+
+		const result = partitionDevices(devices);
+
+		expect(result.live).toEqual([]);
+		expect(result.previous).toHaveLength(2);
+	});
+
+	it('handles an empty list', () => {
+		const result = partitionDevices([]);
+
+		expect(result.live).toEqual([]);
+		expect(result.previous).toEqual([]);
+	});
+
+	it('does not mutate the array it was given', () => {
+		const original = [
+			device({ id: 'd1', revoked_at: '2026-07-19T00:00:00Z' }),
+			device({ id: 'd2', revoked_at: null })
+		];
+
+		partitionDevices(original);
+
+		expect(original.map((d) => d.id)).toEqual(['d1', 'd2']);
 	});
 });
 

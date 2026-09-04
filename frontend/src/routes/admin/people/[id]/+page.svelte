@@ -46,6 +46,7 @@
 	import {
 		deviceStatusLabel,
 		linkStatusLabel,
+		partitionDevices,
 		personRelationshipLines,
 		writtenJournalId
 	} from '$lib/admin/people';
@@ -128,6 +129,7 @@
 	}
 
 	const grantable = $derived(grantableJournals(people, person, grants));
+	const shownDevices = $derived(partitionDevices(devices));
 
 	const surfaceOptions = [
 		{ value: null, label: strings.admin.surfaceAuto },
@@ -675,41 +677,41 @@
 		{#if devices.length === 0}
 			<p data-testid="device-empty">{strings.admin.noDevices}</p>
 		{:else}
-			<ul class="flex flex-col gap-3">
-				{#each devices as device (device.id)}
-					<li
-						class="flex flex-col gap-2 rounded-xl border border-neutral-300 p-4"
-						data-testid="device-row"
-					>
-						<label class="flex flex-col gap-2">
-							<span class="sr-only">{strings.admin.deviceRenameLabel}</span>
-							<input
-								class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-								type="text"
-								bind:value={deviceNames[device.id]}
-								data-testid="device-name"
-							/>
-						</label>
-						<button
-							class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
-							onclick={() => saveDeviceRename(device)}
-							disabled={renaming === device.id || !(deviceNames[device.id] ?? '').trim()}
-							data-testid="device-rename-save"
+			{#if shownDevices.live.length === 0}
+				<p data-testid="device-none-live">{strings.admin.noLiveDevices}</p>
+			{:else}
+				<ul class="flex flex-col gap-3">
+					{#each shownDevices.live as device (device.id)}
+						<li
+							class="flex flex-col gap-2 rounded-xl border border-neutral-300 p-4"
+							data-testid="device-row"
 						>
-							{renaming === device.id
-								? strings.admin.deviceRenameSaving
-								: strings.admin.deviceRename}
-						</button>
-						{#if renamedId === device.id}
-							<p data-testid="device-renamed">{strings.admin.deviceRenamed}</p>
-						{/if}
-						<span class="text-neutral-700">{deviceStatusLabel(device)}</span>
-						{#if device.is_current}
-							<span>{strings.admin.revokeCurrent}</span>
-						{/if}
-						{#if device.revoked_at}
-							<span data-testid="device-revoked">{strings.admin.deviceRevoked}</span>
-						{:else}
+							<label class="flex flex-col gap-2">
+								<span class="sr-only">{strings.admin.deviceRenameLabel}</span>
+								<input
+									class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+									type="text"
+									bind:value={deviceNames[device.id]}
+									data-testid="device-name"
+								/>
+							</label>
+							<button
+								class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
+								onclick={() => saveDeviceRename(device)}
+								disabled={renaming === device.id || !(deviceNames[device.id] ?? '').trim()}
+								data-testid="device-rename-save"
+							>
+								{renaming === device.id
+									? strings.admin.deviceRenameSaving
+									: strings.admin.deviceRename}
+							</button>
+							{#if renamedId === device.id}
+								<p data-testid="device-renamed">{strings.admin.deviceRenamed}</p>
+							{/if}
+							<span class="text-neutral-700">{deviceStatusLabel(device)}</span>
+							{#if device.is_current}
+								<span>{strings.admin.revokeCurrent}</span>
+							{/if}
 							<button
 								class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 								onclick={() => signOutDevice(device.id)}
@@ -719,10 +721,34 @@
 								{revoking === device.id ? strings.admin.revoking : strings.admin.revoke}
 							</button>
 							<span class="text-neutral-700">{strings.admin.revokeExplain}</span>
-						{/if}
-					</li>
-				{/each}
-			</ul>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+
+			{#if shownDevices.previous.length > 0}
+				<details class="rounded-xl border border-neutral-300 p-4">
+					<summary
+						class="flex min-h-touch items-center text-lg font-semibold"
+						data-testid="device-previous-disclose"
+					>
+						{strings.admin.devicesPrevious(shownDevices.previous.length)}
+					</summary>
+					<ul class="mt-4 flex flex-col gap-3">
+						{#each shownDevices.previous as device (device.id)}
+							<li
+								class="flex flex-col gap-1 rounded-xl border border-neutral-300 p-4"
+								data-testid="device-previous-row"
+							>
+								<span class="text-lg">{device.label}</span>
+								<span class="text-neutral-700" data-testid="device-revoked">
+									{strings.admin.deviceRevoked}
+								</span>
+							</li>
+						{/each}
+					</ul>
+				</details>
+			{/if}
 		{/if}
 	</section>
 

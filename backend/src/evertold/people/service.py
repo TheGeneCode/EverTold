@@ -663,9 +663,7 @@ def removal_impact(session: Session, *, person_id: str, actor_person_id: str) ->
         entry_count=entry_count,
         reader_count=reader_count,
         reads_count=sum(1 for entry in journals if entry.relation == "reads"),
-        device_count=sum(
-            1 for device in list_devices(session, person_id) if device.revoked_at is None
-        ),
+        device_count=live_device_count(session, person_id),
         blocked=_removal_block(session, person=person, actor_person_id=actor_person_id),
     )
 
@@ -716,26 +714,33 @@ def set_default_surface(session: Session, *, person_id: str, surface: str | None
     return person
 
 
-def has_live_device(session: Session, person_id: str) -> bool:
-    """Whether this person can already open Evertold on a device of their own.
+def live_device_count(session: Session, person_id: str) -> int:
+    """How many devices this person can open Evertold on right now.
 
     "Live" is `revoked_at IS NULL` and nothing else — deliberately **not** also
     `sessions.py::is_expired`. An elder's session window is long and `last_seen_at` moves on
     every request, so a session that has merely gone quiet is still the phone in their hand;
     counting it as gone would hand the Steward a one-time link nobody needs.
-    `removal_impact`'s `device_count` counts exactly this way, and the two must not drift.
+
+    The single source for every "how many devices" answer: `has_live_device`,
+    `removal_impact`'s `device_count`, and `api/admin.py::_admin_person_out`'s. They used to
+    be three expressions and the third counted revoked rows too, which is `BACKLOG.md` item 8
+    on the people list — a Steward with one phone reading "7 devices".
     """
-    return (
-        session.execute(
-            sa.select(DeviceSession.id)
-            .where(
-                DeviceSession.person_id == person_id,
-                DeviceSession.revoked_at.is_(None),
-            )
-            .limit(1)
-        ).scalar_one_or_none()
-        is not None
-    )
+    return session.execute(
+        sa.select(sa.func.count(DeviceSession.id)).where(
+            DeviceSession.person_id == person_id,
+            DeviceSession.revoked_at.is_(None),
+        )
+    ).scalar_one()
+
+
+def has_live_device(session: Session, person_id: str) -> bool:
+    """Whether this person can already open Evertold on a device of their own.
+
+    See `live_device_count` for what "live" means and why.
+    """
+    return live_device_count(session, person_id) > 0
 
 
 def list_devices(session: Session, person_id: str) -> Sequence[DeviceSession]:

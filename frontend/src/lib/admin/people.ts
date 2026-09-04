@@ -87,6 +87,30 @@ export function deviceStatusLabel(device: AdminDevice, now: Date = new Date()): 
 	return device.revoked_at !== null ? strings.admin.deviceRevoked : lastSeenLabel(device, now);
 }
 
+/** A device list split for display: what the person can use now, and what is history. */
+export interface PartitionedDevices {
+	live: AdminDevice[];
+	previous: AdminDevice[];
+}
+
+/**
+ * Split the device list into live devices and signed-out history.
+ *
+ * A revoked row can never come back and cannot be renamed or revoked again, so it belongs
+ * behind a disclosure rather than inline — `BACKLOG.md` item 8. The server keeps returning
+ * every row (it is the audit view, and `sync_op.device_session_id` means none of them can
+ * ever be deleted); this is a presentation split and nothing more.
+ *
+ * Order is preserved from the server, which sorts newest-created first
+ * (`people/service.py::list_devices`), so each list stays newest-first.
+ */
+export function partitionDevices(devices: readonly AdminDevice[]): PartitionedDevices {
+	return {
+		live: devices.filter((device) => device.revoked_at === null),
+		previous: devices.filter((device) => device.revoked_at !== null)
+	};
+}
+
 // Journalers first — they are why the family is here — then viewers, then the Steward, who
 // needs their own row least often.
 const ROLE_ORDER: Record<AdminPerson['role'], number> = { journaler: 0, viewer: 1, steward: 2 };

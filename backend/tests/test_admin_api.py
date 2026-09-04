@@ -388,6 +388,95 @@ def test_rename_device_is_allowed_on_an_already_revoked_device(
     assert response.json()["revoked_at"] is not None
 
 
+def test_device_count_ignores_a_revoked_device(client: TestClient, app_db: Session) -> None:
+    """`device_count` used to be `len(list_devices(...))`, which counts revoked rows too —
+    `BACKLOG.md` item 8: a Steward reading "2 devices" for a person holding one working phone."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    person_id = grandma["person"]["id"]
+    grandma_client = TestClient(client.app, base_url="https://testserver")
+    grandma_client.post("/api/auth/claim", json={"token": grandma["link"]["url"].split("#")[-1]})
+    _second_device(app_db, person_id=person_id, revoked=True)
+
+    people = client.get(_PEOPLE).json()
+
+    listed = next(person for person in people if person["id"] == person_id)
+    assert listed["device_count"] == 1
+
+
+def test_device_count_matches_removal_impact(client: TestClient, app_db: Session) -> None:
+    """The people list and the removal-impact screen must never disagree about how many
+    devices a person can use — they share `live_device_count` for exactly this reason."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    person_id = grandma["person"]["id"]
+    grandma_client = TestClient(client.app, base_url="https://testserver")
+    grandma_client.post("/api/auth/claim", json={"token": grandma["link"]["url"].split("#")[-1]})
+    _second_device(app_db, person_id=person_id, revoked=True)
+
+    people = client.get(_PEOPLE).json()
+    listed = next(person for person in people if person["id"] == person_id)
+    impact = client.get(f"{_PEOPLE}/{person_id}/removal-impact").json()
+
+    assert listed["device_count"] == impact["device_count"]
+
+
+def test_device_count_is_zero_for_a_person_who_has_never_claimed_a_link(
+    client: TestClient,
+) -> None:
+    """No `DeviceSession` row exists at all yet — the `COUNT` boundary at zero, distinct from
+    the all-revoked case below where rows exist but none is live."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    person_id = grandma["person"]["id"]
+
+    people = client.get(_PEOPLE).json()
+    listed = next(person for person in people if person["id"] == person_id)
+    impact = client.get(f"{_PEOPLE}/{person_id}/removal-impact").json()
+
+    assert listed["device_count"] == 0
+    assert impact["device_count"] == 0
+
+
+def test_device_count_counts_every_live_device(client: TestClient, app_db: Session) -> None:
+    """More than one live device (a phone and a laptop, say) must both count — pins `COUNT`,
+    not merely `EXISTS`, at the boundary just above 1."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    person_id = grandma["person"]["id"]
+    grandma_client = TestClient(client.app, base_url="https://testserver")
+    grandma_client.post("/api/auth/claim", json={"token": grandma["link"]["url"].split("#")[-1]})
+    _second_device(app_db, person_id=person_id, revoked=False)
+
+    people = client.get(_PEOPLE).json()
+    listed = next(person for person in people if person["id"] == person_id)
+
+    assert listed["device_count"] == 2
+
+
+def test_device_count_is_zero_when_every_device_is_revoked(
+    client: TestClient, app_db: Session
+) -> None:
+    """Every device gone — not just one revoked among several live, which the tests above
+    already cover — must read as 0, the same as never having claimed at all."""
+    steward_client(client)
+    grandma = _create_grandma(client)
+    person_id = grandma["person"]["id"]
+    grandma_client = TestClient(client.app, base_url="https://testserver")
+    grandma_client.post("/api/auth/claim", json={"token": grandma["link"]["url"].split("#")[-1]})
+    primary_device_id = client.get(f"{_PEOPLE}/{person_id}/devices").json()[0]["id"]
+    revoke_response = client.delete(f"/api/admin/devices/{primary_device_id}")
+    _second_device(app_db, person_id=person_id, revoked=True)
+
+    people = client.get(_PEOPLE).json()
+    listed = next(person for person in people if person["id"] == person_id)
+    impact = client.get(f"{_PEOPLE}/{person_id}/removal-impact").json()
+
+    assert revoke_response.status_code == 200
+    assert listed["device_count"] == 0
+    assert impact["device_count"] == 0
+
+
 # --- audiences ------------------------------------------------------------------------
 
 

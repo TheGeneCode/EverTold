@@ -1152,11 +1152,9 @@ describe('renaming a device', () => {
 		expect(nameInputs[0].value).toBe('iPhone 15');
 	});
 
-	it('documents that a revoked device still renders an enabled rename control', async () => {
-		// Not necessarily wrong — a Steward may want to label a lost/stolen device for the
-		// history list even after revoking it — but nothing in this component or the backend
-		// route blocks it, so this pins the current (permissive) behaviour rather than leaving
-		// it unverified.
+	it('a revoked device offers no rename control', async () => {
+		// A signed-out row is frozen history — it cannot be renamed or revoked again — so it
+		// renders behind the disclosure with no controls at all, unlike a live row.
 		vi.mocked(listDevices).mockResolvedValue([
 			device({ id: 'd1', label: 'Old iPhone', revoked_at: '2026-08-01T00:00:00Z' })
 		]);
@@ -1164,9 +1162,153 @@ describe('renaming a device', () => {
 		mount(PersonPage);
 
 		expect(await screen.findByTestId('device-revoked')).toBeInTheDocument();
-		const saveButton = await screen.findByTestId<HTMLButtonElement>('device-rename-save');
-		expect(saveButton.disabled).toBe(false);
+		expect(screen.queryByTestId('device-name')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('device-rename-save')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('device-revoke')).not.toBeInTheDocument();
+	});
+});
+
+describe('device list', () => {
+	it('renders a live device inline and a revoked one behind the disclosure', async () => {
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'iPhone', revoked_at: null }),
+			device({ id: 'd2', label: 'Old iPad', revoked_at: '2026-08-01T00:00:00Z' })
+		]);
+
+		mount(PersonPage);
+
+		expect(await screen.findAllByTestId('device-row')).toHaveLength(1);
+		expect(screen.getByTestId('device-previous-disclose')).toHaveTextContent(
+			'Signed out before (1)'
+		);
+		expect(screen.getAllByTestId('device-previous-row')).toHaveLength(1);
+	});
+
+	it('hides the disclosure when nothing is revoked', async () => {
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'iPhone', revoked_at: null }),
+			device({ id: 'd2', label: 'iPad', revoked_at: null })
+		]);
+
+		mount(PersonPage);
+
+		expect(await screen.findAllByTestId('device-row')).toHaveLength(2);
+		expect(screen.queryByTestId('device-previous-disclose')).not.toBeInTheDocument();
+	});
+
+	it('shows noLiveDevices when every row is revoked', async () => {
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'Old iPhone', revoked_at: '2026-08-01T00:00:00Z' })
+		]);
+
+		mount(PersonPage);
+
+		expect(await screen.findByTestId('device-none-live')).toHaveTextContent(
+			strings.admin.noLiveDevices
+		);
+		expect(screen.queryByTestId('device-row')).not.toBeInTheDocument();
+		expect(screen.getByTestId('device-previous-disclose')).toBeInTheDocument();
+	});
+
+	it('still shows the never-had-a-device empty state', async () => {
+		vi.mocked(listDevices).mockResolvedValue([]);
+
+		mount(PersonPage);
+
+		expect(await screen.findByTestId('device-empty')).toHaveTextContent(strings.admin.noDevices);
+		expect(screen.queryByTestId('device-previous-disclose')).not.toBeInTheDocument();
+	});
+
+	it('pluralises the disclosure summary for more than one signed-out device', async () => {
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'iPhone', revoked_at: null }),
+			device({ id: 'd2', label: 'Old iPad', revoked_at: '2026-08-01T00:00:00Z' }),
+			device({ id: 'd3', label: 'Old laptop', revoked_at: '2026-08-02T00:00:00Z' }),
+			device({ id: 'd4', label: 'Old Android', revoked_at: '2026-08-03T00:00:00Z' })
+		]);
+
+		mount(PersonPage);
+
+		expect(await screen.findByTestId('device-previous-disclose')).toHaveTextContent(
+			'Signed out before (3)'
+		);
+		expect(screen.getAllByTestId('device-previous-row')).toHaveLength(3);
+	});
+
+	it('names each signed-out device by its label inside the disclosure', async () => {
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'Grandma’s old iPad', revoked_at: '2026-08-01T00:00:00Z' }),
+			device({ id: 'd2', label: 'Lost laptop', revoked_at: '2026-08-02T00:00:00Z' })
+		]);
+
+		mount(PersonPage);
+
+		const rows = await screen.findAllByTestId('device-previous-row');
+		expect(rows[0]).toHaveTextContent('Grandma’s old iPad');
+		expect(rows[1]).toHaveTextContent('Lost laptop');
+		// Both rows say why they're there, not just their name.
+		expect(rows[0]).toHaveTextContent(strings.admin.deviceRevoked);
+		expect(rows[1]).toHaveTextContent(strings.admin.deviceRevoked);
+	});
+
+	it('keeps the server order within each list even when live and revoked rows are interleaved', async () => {
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'Newest revoked', revoked_at: '2026-08-03T00:00:00Z' }),
+			device({ id: 'd2', label: 'Newest live', revoked_at: null }),
+			device({ id: 'd3', label: 'Older revoked', revoked_at: '2026-08-01T00:00:00Z' }),
+			device({ id: 'd4', label: 'Older live', revoked_at: null })
+		]);
+
+		mount(PersonPage);
+
+		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');
+		expect(nameInputs.map((input) => input.value)).toEqual(['Newest live', 'Older live']);
+		const previousRows = screen.getAllByTestId('device-previous-row');
+		expect(previousRows[0]).toHaveTextContent('Newest revoked');
+		expect(previousRows[1]).toHaveTextContent('Older revoked');
+	});
+
+	it('an in-flight rename edit vanishes cleanly, with no crash, when the device is revoked out from under it', async () => {
+		// Named as an open risk in the phase 1 handoff: `deviceNames` is keyed off the full
+		// `devices` array and `reseedRecord` only reseeds unedited rows, but the live list now
+		// renders a *subset* of `devices`. If a Steward is mid-edit on a device that another
+		// session revokes before they save, the row moves out of the editable list entirely on
+		// the next refresh — this pins that the page does not crash, does not leave a ghost
+		// input for the now-revoked device, and shows the revoked row using the server's label
+		// rather than the Steward's unsaved typed text.
+		vi.mocked(listDevices)
+			.mockResolvedValueOnce([
+				device({ id: 'd1', label: 'iPhone', revoked_at: null }),
+				device({ id: 'd2', label: 'iPad', revoked_at: null })
+			])
+			// Someone else revoked d1 between the first load and the refresh triggered below;
+			// d2 is now revoked too, as a direct result of the click below.
+			.mockResolvedValueOnce([
+				device({ id: 'd1', label: 'iPhone', revoked_at: '2026-08-05T00:00:00Z' }),
+				device({ id: 'd2', label: 'iPad', revoked_at: '2026-08-05T00:00:01Z' })
+			]);
+		vi.mocked(revokeDevice).mockResolvedValue();
+
+		mount(PersonPage);
+		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');
+		expect(nameInputs).toHaveLength(2);
+
+		// Steward starts typing a new label for d1 but never saves it.
+		await fireEvent.input(nameInputs[0], { target: { value: 'Unsaved edit' } });
+
+		// Revoking d2 triggers refresh(), which is when d1's revocation (from elsewhere) is
+		// first observed by this page.
+		const revokeButtons = await screen.findAllByTestId<HTMLButtonElement>('device-revoke');
+		await fireEvent.click(revokeButtons[1]);
+
+		await expect.poll(() => screen.queryAllByTestId('device-row')).toHaveLength(0);
+		expect(screen.queryByTestId('device-name')).not.toBeInTheDocument();
+		const previousRows = screen.getAllByTestId('device-previous-row');
+		expect(previousRows).toHaveLength(2);
+		// The revoked row shows what the server actually has, not the Steward's abandoned typed
+		// text — there is no control left through which "Unsaved edit" could ever be sent.
+		expect(screen.queryByText('Unsaved edit')).not.toBeInTheDocument();
+		expect(previousRows.some((row) => row.textContent?.includes('iPhone'))).toBe(true);
 	});
 });
 

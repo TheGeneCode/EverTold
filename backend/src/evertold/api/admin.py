@@ -195,7 +195,7 @@ def _admin_person_out(db: Session, person: Person) -> AdminPersonOut:
         journal_id=(
             written.journal.id if written else (journals[0].journal.id if journals else None)
         ),
-        device_count=len(service.list_devices(db, person.id)),
+        device_count=service.live_device_count(db, person.id),
         latest_link_state=link_state(links[0]) if links else None,
         **all_preferences(person),
     )
