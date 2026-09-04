@@ -32,10 +32,11 @@ from evertold.auth.links import LinkUnusableError, issue_link, redeem_link
 from evertold.auth.passwords import hash_password, needs_rehash, verify_password
 from evertold.auth.ratelimit import RateLimit, client_bucket, limiter
 from evertold.auth.sessions import (
+    adopt_or_create_session,
     clear_session_cookie,
-    create_device_session,
     device_label,
     revoke_session,
+    set_device_cookie,
     set_session_cookie,
 )
 from evertold.config import get_settings
@@ -88,12 +89,21 @@ def _enforce_password_reset_rate_limit(request: Request, prefix: str) -> None:
         raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
 
 
-def _sign_in(
-    db: Session, response: Response, person: Person, *, user_agent: str | None
-) -> PersonOut:
-    """Mint a session for `person` and put its cookie on the response."""
-    _, raw_token = create_device_session(db, person, label=device_label(user_agent))
+def _sign_in(db: Session, request: Request, response: Response, person: Person) -> PersonOut:
+    """Sign `person` in on the browser behind `request`, and put both cookies on `response`.
+
+    Reuses this browser's existing row where there is one — see
+    `auth/sessions.py::adopt_or_create_session`. The device cookie is re-set on every sign-in
+    so its two-year window rolls forward for a browser in regular use.
+    """
+    _, raw_token, raw_device_key = adopt_or_create_session(
+        db,
+        person,
+        label=device_label(request.headers.get("user-agent")),
+        device_key=request.cookies.get(get_settings().device_cookie_name),
+    )
     set_session_cookie(response, raw_token, is_steward=person.is_steward)
+    set_device_cookie(response, raw_device_key)
     return PersonOut.model_validate(person)
 
 
@@ -147,7 +157,7 @@ def bootstrap(
 
     db.commit()
     logger.info("Bootstrapped the first Steward %s", person.id)
-    return _sign_in(db, response, person, user_agent=request.headers.get("user-agent"))
+    return _sign_in(db, request, response, person)
 
 
 @router.post("/login")
@@ -184,7 +194,7 @@ def login(
         db.commit()
         logger.info("Re-hashed the password for person %s under the current policy", person.id)
 
-    return _sign_in(db, response, person, user_agent=request.headers.get("user-agent"))
+    return _sign_in(db, request, response, person)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -316,10 +326,13 @@ def reset_password(
         # Same idiom `people/service.py::remove_person` uses: `revoke_session` commits per
         # call and is idempotent. User decision (2026-09-03): a reset revokes every other
         # live session, because it is also the recovery path after a suspected compromise.
+        # `password_reset` is an adoptable reason (`auth/sessions.py::ADOPTABLE_REASONS`), so
+        # the `_sign_in` below immediately re-adopts the resetting browser's own row — one row
+        # for the Steward — while every other device stays revoked and locked out.
         revoke_session(db, device, reason=RevokeReason.password_reset)
 
     logger.info("Password reset for Steward %s; other sessions revoked", person.id)
-    return _sign_in(db, response, person, user_agent=request.headers.get("user-agent"))
+    return _sign_in(db, request, response, person)
 
 
 @router.get("/help-contact")
@@ -415,29 +428,41 @@ def claim(
         )
 
     # The browser redeeming this link may already be signed in — a Viewer given a journal of
-    # their own is the case this exists for (`FUTURE-IDEAS.md` item 1). Its cookie is about to
-    # be overwritten either way, so that row becomes unreachable; without this it also stays
-    # *live*, and elder sessions never expire, so the Steward's device list grows a phantom
-    # device per re-claim and phase 1's `has_live_device` keeps counting it.
+    # their own is the case this exists for (`FUTURE-IDEAS.md` item 1). Resolved BEFORE any
+    # cookie is written: afterwards the cookie no longer names the row being replaced.
     #
-    # Resolved before `create_device_session` and before `set_session_cookie`: after either,
-    # the cookie no longer names the row being replaced.
-    #
-    # Same person only. A different person's session on this browser is the shared-tablet case:
-    # the SPA already handles the handover by wiping the mirror (`sync/session.ts::adoptIdentity`),
-    # and signing somebody else out from inside a claim is not this route's decision to make.
+    # Same person only. A different person's session on this browser is the shared-tablet
+    # case: the SPA already handles the handover by wiping the mirror
+    # (`sync/session.ts::adoptIdentity`), and signing somebody else out from inside a claim is
+    # not this route's decision to make.
     existing = resolve_current_person(request, db)
     returning = existing is not None and existing.person.id == person.id
-    if returning and existing is not None:
+
+    _session, raw_token, raw_device_key = adopt_or_create_session(
+        db,
+        person,
+        label=device_label(request.headers.get("user-agent")),
+        device_key=request.cookies.get(get_settings().device_cookie_name),
+    )
+
+    # Adoption usually IS the replacement — same browser, same person, same row, rotated in
+    # place. The guard is for the case where the two identifiers disagree: a browser that
+    # signed in before device keys existed, or one whose keyed row a Steward revoked (and so
+    # could not be adopted). Its old row is about to become unreachable when the cookie below
+    # is overwritten, and elder sessions never expire, so leaving it live would grow the
+    # Steward's device list a phantom — the thing `BACKLOG.md` item 8 is about.
+    #
+    # `_session.id` is the load-bearing half of the condition: without it, a claim on a
+    # browser whose row was just adopted would revoke the very row it is about to hand back,
+    # and the elder would land on `/needs-link` holding a dead cookie.
+    if returning and existing is not None and existing.session.id != _session.id:
         logger.info(
             "Claim replaced device session %s for person %s", existing.session.id, person.id
         )
         revoke_session(db, existing.session, reason=RevokeReason.claim_replaced)
 
-    _, raw_token = create_device_session(
-        db, person, label=device_label(request.headers.get("user-agent"))
-    )
     set_session_cookie(response, raw_token, is_steward=person.is_steward)
+    set_device_cookie(response, raw_device_key)
 
     is_journaler = token.purpose is LinkPurpose.claim
     journaler_name = None

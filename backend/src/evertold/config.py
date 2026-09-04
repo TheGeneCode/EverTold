@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # database file ONLY and will never carry these; see docs/ops/BACKUPS.md.
     attachments_dir: Path | None = None
     session_cookie_name: str = "evertold_session"
+    # The browser's persistent device key lives here, in its own cookie, so that signing out
+    # (which clears only the session cookie) still leaves the browser recognisable when it
+    # signs back in — `BACKLOG.md` item 8. Deliberately NOT cleared by logout.
+    device_cookie_name: str = "evertold_device"
     # The only hard-delete path for entries. Off in v1; nothing schedules it.
     purge_enabled: bool = False
     # Bounded deliberately: 0 or a negative value would make "trash" mean "delete now",
@@ -44,6 +48,10 @@ class Settings(BaseSettings):
     # last_seen_at is only rewritten once it is older than this, so renewal costs at most
     # one write per device per interval instead of one per authenticated request.
     session_touch_interval_minutes: int = Field(default=60, ge=1, le=10_080)
+    # How long a browser stays recognisable as itself. Refreshed on every sign-in, so an
+    # actively used browser never ages out; two years is simply how long an idle one keeps
+    # its row. Bounded like the session TTLs: 0 would forget every browser instantly.
+    device_key_ttl_days: int = Field(default=730, ge=1, le=3650)
     link_token_ttl_days: int = Field(default=14, ge=1, le=365)
     # Off only for plain-http local development; the container always serves via the
     # Cloudflare Tunnel over https.

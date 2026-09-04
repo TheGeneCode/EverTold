@@ -13,9 +13,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from evertold.auth.sessions import create_device_session as _real_create_device_session
 from evertold.config import get_settings
-from evertold.models import AudienceMember, DeviceSession, Grant, GrantRole, LinkPurpose
+from evertold.models import (
+    AudienceMember,
+    DeviceSession,
+    Grant,
+    GrantRole,
+    LinkPurpose,
+    RevokeReason,
+)
 from evertold.models.base import utcnow
 from evertold.people import service as people_service
 
@@ -135,7 +141,7 @@ def test_claim_rolls_back_the_token_when_the_session_cannot_be_created(
     def boom(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("no session for you")
 
-    monkeypatch.setattr("evertold.api.auth.create_device_session", boom)
+    monkeypatch.setattr("evertold.api.auth.adopt_or_create_session", boom)
 
     with pytest.raises(RuntimeError):
         _claim(client, raw)
@@ -372,6 +378,9 @@ def test_claim_journal_title_for_a_steward_who_writes(client: TestClient, app_db
 def test_reclaim_on_the_same_device_leaves_one_live_session(
     client: TestClient, app_db: Session
 ) -> None:
+    """Phase 3: a re-claim on the same browser *adopts* its existing row in place rather
+    than revoking it and minting a successor — see `auth/sessions.py::adopt_or_create_session`
+    and the `_session.id` guard in the `claim` route."""
     make_person(app_db, name="Sam", steward=True)
     person = make_person(app_db, name="P")
     make_journal(app_db, person)
@@ -386,11 +395,8 @@ def test_reclaim_on_the_same_device_leaves_one_live_session(
         .scalars()
         .all()
     )
-    assert len(sessions) == 2
-    live = [s for s in sessions if s.revoked_at is None]
-    revoked = [s for s in sessions if s.revoked_at is not None]
-    assert len(live) == 1
-    assert len(revoked) == 1
+    assert len(sessions) == 1
+    assert sessions[0].revoked_at is None
 
 
 def test_reclaim_reports_returning(client: TestClient, app_db: Session) -> None:
@@ -540,8 +546,8 @@ def test_reclaiming_an_invite_link_while_signed_in_as_the_same_person_reports_re
     """`test_reclaim_reports_returning` only exercises a `claim`-purpose (journaler) link.
     `returning` is derived from person identity alone, not from the token's purpose — a
     Viewer re-opening an invite link on a browser that already holds their session must get
-    the same "welcome back" treatment, and the old session must be the one that gets
-    replaced, not left live alongside a new one."""
+    the same "welcome back" treatment, and (Phase 3) the browser's existing row is adopted
+    in place rather than left live alongside a new one."""
     make_person(app_db, name="Sam", steward=True)
     grandma = make_person(app_db, name="Grandma")
     journal = make_journal(app_db, grandma, title="Grandma's journal")
@@ -573,8 +579,8 @@ def test_reclaiming_an_invite_link_while_signed_in_as_the_same_person_reports_re
         .scalars()
         .all()
     )
-    assert len(sessions) == 2
-    assert len([s for s in sessions if s.revoked_at is None]) == 1
+    assert len(sessions) == 1
+    assert sessions[0].revoked_at is None
 
 
 def test_claiming_from_a_fresh_device_does_not_disturb_a_live_session_elsewhere(
@@ -652,24 +658,21 @@ def test_concurrent_claims_of_the_same_token_only_one_succeeds(
     assert len(sessions) == 1
 
 
-def test_concurrent_reclaim_of_two_different_links_can_mint_two_live_sessions(
-    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch
+def test_concurrent_reclaim_of_two_different_links_leaves_one_row(
+    client: TestClient, app_db: Session
 ) -> None:
-    """The comment above `existing = resolve_current_person(request, db)` in `claim()`
-    promises the old session "becomes unreachable" on a re-claim so the Steward's device
-    list never grows a phantom entry — but nothing in the route serializes two concurrent
-    claims for the same person on the same browser (two tabs, a double-tap that fires before
-    the first response lands, or a client retry racing the original request).
+    """Phase 3 closes the race this test used to document as "QA-found, unfixed": under the
+    old `revoke_session` + `create_device_session` pair, two concurrent re-claims for the
+    same person on the same browser could both read the same pre-race session as `existing`
+    and each mint their *own* new row, leaving two live sessions for one browser.
 
-    Both requests can read the *same* pre-race session as `existing` before either commits
-    its `revoke_session` + `create_device_session` pair. `revoke_session` is idempotent, so
-    revoking the same old row twice is harmless — but idempotent revocation of the *old*
-    session does nothing to stop each request from minting its *own* new one. The barrier
-    below forces exactly that worst-case interleaving (both threads land inside
-    `create_device_session` before either returns) instead of hoping OS scheduling
-    reproduces it. Net result: two live sessions for one person on one browser — the exact
-    "phantom device" outcome the ordering comment says this code prevents, reached by a path
-    the tests above never exercise. QA-found, unfixed."""
+    `claim` now calls `adopt_or_create_session` once, which finds this browser's existing
+    adoptable row and rotates it **in place** — an UPDATE keyed on the row's `id`, not an
+    INSERT — so two concurrent callers can only ever race to update the same row, never to
+    mint two. Exercised under real thread concurrency (`start` barrier at the request
+    boundary, matching `test_concurrent_claims_of_the_same_token_only_one_succeeds` — gating
+    a function *inside* `adopt_or_create_session`'s own still-open transaction would just
+    deadlock the two threads against SQLite's write lock)."""
     make_person(app_db, name="Sam", steward=True)
     person = make_person(app_db, name="P")
     make_journal(app_db, person)
@@ -679,18 +682,12 @@ def test_concurrent_reclaim_of_two_different_links_can_mint_two_live_sessions(
     _, raw_a = make_link(app_db, person)
     _, raw_b = make_link(app_db, person)
 
-    barrier = threading.Barrier(2, timeout=5)
-
-    def gated_create(*args: object, **kwargs: object) -> tuple[DeviceSession, str]:
-        barrier.wait()
-        return _real_create_device_session(*args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr("evertold.api.auth.create_device_session", gated_create)
-
+    start = threading.Barrier(2, timeout=5)
     statuses: list[int] = []
     statuses_lock = threading.Lock()
 
     def _hit(raw_token: str) -> None:
+        start.wait()
         response = _claim(client, raw_token)
         with statuses_lock:
             statuses.append(response.status_code)
@@ -713,6 +710,47 @@ def test_concurrent_reclaim_of_two_different_links_can_mint_two_live_sessions(
         .all()
     )
     live = [s for s in sessions if s.revoked_at is None]
-    # Documents the race: `test_reclaim_on_the_same_device_leaves_one_live_session`'s
-    # "exactly one live session" invariant does not hold under concurrent redemption.
-    assert len(live) == 2
+    assert len(live) == 1
+
+
+def test_claim_replaces_a_pre_device_key_session_and_sets_a_device_key(
+    client: TestClient, app_db: Session
+) -> None:
+    """Handoff risk area 2: a browser whose session predates device keys. `login_as` mints
+    a `DeviceSession` with `device_key_hash IS NULL` and no device cookie, exactly what a
+    Phase-2 (pre-Phase-3) browser looks like today. Such a row can never be found by
+    `_adoptable_session`, which matches on a real key hash, so `adopt_or_create_session`
+    always mints a fresh row for it — and the claim route's `existing.session.id !=
+    _session.id` guard must then fire and revoke the old NULL-key row as
+    `claim_replaced`, leaving the new row carrying a real device key."""
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    login_as(client, app_db, person)
+    app_db.expire_all()
+    old_device = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .one()
+    )
+    assert old_device.device_key_hash is None
+
+    _, raw = make_link(app_db, person)
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    assert response.json()["returning"] is True
+    app_db.expire_all()
+    sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .all()
+    )
+    assert len(sessions) == 2
+    old = next(s for s in sessions if s.id == old_device.id)
+    assert old.revoked_at is not None
+    assert old.revoked_reason is RevokeReason.claim_replaced
+    new = next(s for s in sessions if s.id != old_device.id)
+    assert new.revoked_at is None
+    assert new.device_key_hash is not None
+    assert client.get(_ME).status_code == 200

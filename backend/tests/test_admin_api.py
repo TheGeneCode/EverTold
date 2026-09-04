@@ -5,6 +5,7 @@ happy paths.
 """
 
 from factories import (
+    STEWARD_PASSWORD,
     login_as,
     make_entry,
     make_grant,
@@ -298,6 +299,32 @@ def test_revoking_your_own_device_is_flagged_current(client: TestClient) -> None
     assert response.status_code == 200
     assert response.json()["is_current"] is True
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_revoked_device_is_not_reused_on_next_login(client: TestClient, app_db: Session) -> None:
+    """A device the Steward explicitly revoked from the admin screen must not silently come
+    back to life on the next login — `RevokeReason.steward` is excluded from
+    `auth/sessions.py::ADOPTABLE_REASONS`."""
+    steward = steward_client(client)
+    device_id = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()[0]["id"]
+
+    revoke = client.delete(f"/api/admin/devices/{device_id}")
+    assert revoke.status_code == 200
+
+    login = client.post(
+        "/api/auth/login",
+        json={"display_name": steward["display_name"], "password": STEWARD_PASSWORD},
+    )
+    assert login.status_code == 200
+
+    devices = client.get(f"{_PEOPLE}/{steward['id']}/devices").json()
+    assert len(devices) == 2
+    revoked = next(d for d in devices if d["id"] == device_id)
+    assert revoked["revoked_at"] is not None
+    app_db.expire_all()
+    assert app_db.get(DeviceSession, device_id).revoked_reason is RevokeReason.steward
+    live = next(d for d in devices if d["id"] != device_id)
+    assert live["revoked_at"] is None
 
 
 def test_rename_device_updates_the_label(client: TestClient, app_db: Session) -> None:

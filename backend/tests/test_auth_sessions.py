@@ -16,10 +16,20 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from evertold import db
+from evertold.auth import sessions as sessions_module
 from evertold.auth.deps import CurrentPerson, get_current_steward, resolve_current_person
 from evertold.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from evertold.auth.ratelimit import RateLimit, RateLimiter, client_bucket
-from evertold.auth.sessions import device_label, is_expired, revoke_session, should_touch
+from evertold.auth.sessions import (
+    _adoptable_session,
+    adopt_or_create_session,
+    create_device_session,
+    device_label,
+    is_expired,
+    revoke_session,
+    should_touch,
+)
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.models import DeviceSession, LinkPurpose, Person, RevokeReason
@@ -40,6 +50,19 @@ def _bootstrap(client: TestClient, *, name: str = "Sam", password: str = _PASSWO
 def _session_cookie(response) -> str | None:  # noqa: ANN001 — httpx Response
     """The raw `Set-Cookie` header for the session cookie, if the response set one."""
     name = get_settings().session_cookie_name
+    return next(
+        (
+            value
+            for key, value in response.headers.multi_items()
+            if key.lower() == "set-cookie" and value.startswith(f"{name}=")
+        ),
+        None,
+    )
+
+
+def _device_cookie(response) -> str | None:  # noqa: ANN001 — httpx Response
+    """The raw `Set-Cookie` header for the device cookie, if the response set one."""
+    name = get_settings().device_cookie_name
     return next(
         (
             value
@@ -449,10 +472,14 @@ def test_live_session_has_no_revoke_reason(client: TestClient, app_db: Session) 
     assert device.revoked_reason is None
 
 
-def test_device_key_hash_defaults_to_null(client: TestClient, app_db: Session) -> None:
-    _bootstrap(client)
+def test_device_key_hash_defaults_to_null_for_a_keyless_session(app_db: Session) -> None:
+    """`create_device_session` is the minting primitive seeders call directly, with no
+    browser and so no device key — Phase 3's `device_key_hash` kwarg must default to null
+    rather than requiring every caller to pass one. A real sign-in through `/bootstrap`
+    always carries a device key now (`test_the_device_key_is_stored_hashed_only`)."""
+    person = make_person(app_db, name="Grandma")
 
-    device = app_db.execute(select(DeviceSession)).scalars().one()
+    device, _raw_token = create_device_session(app_db, person, label="test device")
 
     assert device.device_key_hash is None
 
@@ -468,6 +495,270 @@ def test_revoked_reason_check_rejects_an_unknown_value(client: TestClient, app_d
             {"id": device.id},
         )
         app_db.commit()
+
+
+# --- device reuse ---------------------------------------------------------------------
+
+
+def test_signing_out_and_back_in_reuses_one_row(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    client.post(_LOGOUT)
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    devices = app_db.execute(select(DeviceSession)).scalars().all()
+    assert len(devices) == 1
+    assert devices[0].revoked_at is None
+    assert devices[0].revoked_reason is None
+
+
+def test_reuse_keeps_a_stewards_rename(client: TestClient, app_db: Session) -> None:
+    steward = steward_client(client)
+    device_id = app_db.execute(select(DeviceSession)).scalars().one().id
+    rename = client.patch(f"/api/admin/devices/{device_id}", json={"label": "Sam's laptop"})
+    assert rename.status_code == 200
+
+    client.post(_LOGOUT)
+    client.post(_LOGIN, json={"display_name": steward["display_name"], "password": _PASSWORD})
+
+    app_db.expire_all()
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+    assert device.label == "Sam's laptop"
+
+
+def test_reuse_keeps_the_row_id(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+    app_db.expire_all()
+    original = app_db.execute(select(DeviceSession)).scalars().one()
+    original_id = original.id
+    original_created_at = original.created_at
+    original_last_seen_at = original.last_seen_at
+
+    client.post(_LOGOUT)
+    client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    app_db.expire_all()
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+    assert device.id == original_id
+    assert device.created_at == original_created_at
+    assert device.last_seen_at > original_last_seen_at
+
+
+def test_reuse_issues_a_fresh_session_token(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    first = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+    first_token = first.cookies[get_settings().session_cookie_name]
+
+    client.post(_LOGOUT)
+    second = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+    second_token = second.cookies[get_settings().session_cookie_name]
+
+    assert first_token != second_token
+    stale_client = TestClient(client.app, base_url="https://testserver")
+    stale_client.cookies.set(get_settings().session_cookie_name, first_token)
+    assert stale_client.get(_ME).status_code == 401
+
+
+def test_a_different_browser_gets_its_own_row(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    other_browser = TestClient(client.app, base_url="https://testserver")
+    other_browser.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    app_db.expire_all()
+    devices = app_db.execute(select(DeviceSession)).scalars().all()
+    assert len(devices) == 2
+    assert all(device.revoked_at is None for device in devices)
+
+
+def test_a_second_person_on_one_browser_gets_their_own_row(
+    client: TestClient, app_db: Session
+) -> None:
+    steward = steward_client(client)
+    steward_device = app_db.execute(select(DeviceSession)).scalars().one()
+
+    created = client.post("/api/admin/people/journaler", json={"display_name": "Grandma"})
+    assert created.status_code == 201
+    grandma_id = created.json()["person"]["id"]
+    token = created.json()["link"]["url"].split("#")[-1]
+
+    claim_response = client.post("/api/auth/claim", json={"token": token})
+
+    assert claim_response.status_code == 200
+    app_db.expire_all()
+    devices = app_db.execute(select(DeviceSession)).scalars().all()
+    assert len(devices) == 2
+    assert {device.person_id for device in devices} == {steward["id"], grandma_id}
+    refreshed_steward_device = app_db.get(DeviceSession, steward_device.id)
+    assert refreshed_steward_device.revoked_at is None
+    assert refreshed_steward_device.label == steward_device.label
+
+
+def test_a_steward_revoked_device_is_not_resurrected(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    device_id = app_db.execute(select(DeviceSession)).scalars().one().id
+
+    revoke = client.delete(f"/api/admin/devices/{device_id}")
+    assert revoke.status_code == 200
+
+    login = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+    assert login.status_code == 200
+
+    app_db.expire_all()
+    devices = app_db.execute(select(DeviceSession)).scalars().all()
+    assert len(devices) == 2
+    revoked = next(device for device in devices if device.id == device_id)
+    assert revoked.revoked_at is not None
+    assert revoked.revoked_reason is RevokeReason.steward
+    live = next(device for device in devices if device.id != device_id)
+    assert live.revoked_at is None
+
+
+def test_password_reset_leaves_the_resetting_browser_one_row(
+    client: TestClient, app_db: Session
+) -> None:
+    """Distinct from `test_password_reset_records_password_reset_reason`: this pins that the
+    resetting browser's row is *adopted back* (same id), not merely re-created."""
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+    app_db.expire_all()
+    resetting_device_id = app_db.execute(select(DeviceSession)).scalars().one().id
+
+    other_browser = TestClient(client.app, base_url="https://testserver")
+    other_browser.cookies.set(get_settings().device_cookie_name, "other-browsers-key")
+    other_browser.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    sam = app_db.execute(select(Person).where(Person.display_name == "Sam")).scalar_one()
+    _, raw = make_link(app_db, sam, purpose=LinkPurpose.password_reset)
+
+    response = client.post(
+        "/api/auth/reset", json={"token": raw, "password": "new-correct-horse-9"}
+    )
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    resetting_device = app_db.get(DeviceSession, resetting_device_id)
+    assert resetting_device.revoked_at is None
+    assert resetting_device.revoked_reason is None
+
+    other_row = (
+        app_db.execute(
+            select(DeviceSession).where(
+                DeviceSession.person_id == sam.id, DeviceSession.id != resetting_device_id
+            )
+        )
+        .scalars()
+        .one()
+    )
+    assert other_row.revoked_at is not None
+    assert other_row.revoked_reason is RevokeReason.password_reset
+
+
+def test_logout_does_not_clear_the_device_cookie(client: TestClient) -> None:
+    _bootstrap(client)
+
+    response = client.post(_LOGOUT)
+
+    assert response.status_code == 204
+    assert _device_cookie(response) is None
+
+
+def test_the_device_cookie_is_not_a_credential(client: TestClient, app_db: Session) -> None:
+    response = _bootstrap(client)
+    raw_device_key = response.cookies[get_settings().device_cookie_name]
+
+    stranger = TestClient(client.app, base_url="https://testserver")
+    stranger.cookies.set(get_settings().device_cookie_name, raw_device_key)
+
+    assert stranger.get(_ME).status_code == 401
+    app_db.expire_all()
+    assert app_db.query(DeviceSession).count() == 1
+
+
+def test_a_device_cookie_cannot_attach_to_another_persons_row(
+    client: TestClient, app_db: Session
+) -> None:
+    make_steward(app_db, name="Alice", password=_PASSWORD)
+    make_steward(app_db, name="Bob", password=_PASSWORD)
+
+    login_a = client.post(_LOGIN, json={"display_name": "Alice", "password": _PASSWORD})
+    device_key = login_a.cookies[get_settings().device_cookie_name]
+    app_db.expire_all()
+    row_a = app_db.execute(select(DeviceSession)).scalars().one()
+    row_a_id, row_a_label = row_a.id, row_a.label
+
+    forged = TestClient(client.app, base_url="https://testserver")
+    forged.cookies.set(get_settings().device_cookie_name, device_key)
+    login_b = forged.post(_LOGIN, json={"display_name": "Bob", "password": _PASSWORD})
+
+    assert login_b.status_code == 200
+    app_db.expire_all()
+    devices = app_db.execute(select(DeviceSession)).scalars().all()
+    assert len(devices) == 2
+    row_a_after = app_db.get(DeviceSession, row_a_id)
+    assert row_a_after.revoked_at is None
+    assert row_a_after.label == row_a_label
+
+
+def test_a_garbage_device_cookie_is_harmless(client: TestClient, app_db: Session) -> None:
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    client.cookies.set(get_settings().device_cookie_name, "not-a-real-key")
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+    assert device.device_key_hash == hash_token("not-a-real-key")
+
+
+def test_a_claim_on_a_signed_in_same_person_browser_stays_at_one_row(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+    created = client.post("/api/admin/people/journaler", json={"display_name": "Grandma"})
+    assert created.status_code == 201
+    person_id = created.json()["person"]["id"]
+    first_token = created.json()["link"]["url"].split("#")[-1]
+
+    elder_client = TestClient(client.app, base_url="https://testserver")
+    assert elder_client.post("/api/auth/claim", json={"token": first_token}).status_code == 200
+
+    grandma = app_db.get(Person, person_id)
+    _, second_token = make_link(app_db, grandma, purpose=LinkPurpose.claim)
+
+    second = elder_client.post("/api/auth/claim", json={"token": second_token})
+
+    assert second.status_code == 200
+    app_db.expire_all()
+    devices = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person_id))
+        .scalars()
+        .all()
+    )
+    assert len(devices) == 1
+    assert elder_client.get(_ME).status_code == 200
+
+
+def test_the_device_key_is_stored_hashed_only(client: TestClient, app_db: Session) -> None:
+    response = _bootstrap(client)
+    raw_device_key = response.cookies[get_settings().device_cookie_name]
+
+    app_db.expire_all()
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+
+    assert device.device_key_hash == hash_token(raw_device_key)
+    assert raw_device_key not in (
+        device.token_hash,
+        device.device_key_hash,
+        device.id,
+        device.label,
+    )
 
 
 # --- status, cookie flags, Steward dependency --------------------------------------
@@ -1035,3 +1326,187 @@ def test_empty_string_cookie_value_is_treated_as_no_cookie(
     assert len(records) == 1
     assert records[0].levelno == logging.DEBUG
     assert "no session cookie" in records[0].getMessage()
+
+
+# --- device-session-per-browser phase 3: QA follow-up ---------------------------------
+# The handoff's own "Highest-risk areas for QA" list, worked through directly.
+
+
+def test_device_cookie_flags(client: TestClient) -> None:
+    """Mirrors `test_session_cookie_flags`, not repeated for the device cookie by the
+    phase's own tests (handoff risk area 4)."""
+    header = _device_cookie(_bootstrap(client))
+
+    assert header is not None
+    assert "HttpOnly" in header
+    assert "SameSite=lax" in header
+    assert "Secure" in header
+    assert "Path=/" in header
+    ttl = get_settings().device_key_ttl_days
+    assert f"Max-Age={int(timedelta(days=ttl).total_seconds())}" in header
+
+
+def test_adoptable_session_picks_the_newest_row_under_the_same_key(app_db: Session) -> None:
+    """Two adoptable rows can coexist under one device key: a Steward's revoke leaves its
+    row in place and a later sign-in mints a successor beside it under the same key
+    (`_adoptable_session`'s own docstring). It must return the successor — the newest
+    `created_at` — not the older, already-superseded row."""
+    person = make_person(app_db, name="Grandma")
+    key_hash = hash_token("shared-key")
+    older = DeviceSession(
+        person_id=person.id,
+        token_hash=hash_token("old-token"),
+        label="old",
+        device_key_hash=key_hash,
+        created_at=utcnow() - timedelta(days=1),
+    )
+    newer = DeviceSession(
+        person_id=person.id,
+        token_hash=hash_token("new-token"),
+        label="new",
+        device_key_hash=key_hash,
+        created_at=utcnow(),
+    )
+    app_db.add_all([older, newer])
+    app_db.commit()
+    revoke_session(app_db, older, reason=RevokeReason.signed_out)
+    revoke_session(app_db, newer, reason=RevokeReason.signed_out)
+
+    found = _adoptable_session(app_db, person_id=person.id, key_hash=key_hash)
+
+    assert found is not None
+    assert found.id == newer.id
+
+
+def test_person_removed_revoked_row_is_not_adopted(app_db: Session) -> None:
+    """Handoff risk area 1: a row revoked for a *non*-adoptable reason racing a fresh
+    sign-in. `person_removed` is the other reason `ADOPTABLE_REASONS` deliberately
+    excludes alongside `steward`; only the HTTP-level test covers `steward`
+    (`test_a_steward_revoked_device_is_not_resurrected`) — this exercises
+    `adopt_or_create_session` directly for `person_removed`."""
+    person = make_person(app_db, name="Grandma")
+    device = DeviceSession(
+        person_id=person.id,
+        token_hash=hash_token("old-token"),
+        label="old device",
+        device_key_hash=hash_token("shared-key"),
+    )
+    app_db.add(device)
+    app_db.commit()
+    revoke_session(app_db, device, reason=RevokeReason.person_removed)
+
+    row, _raw_token, raw_device_key = adopt_or_create_session(
+        app_db, person, label="new device", device_key="shared-key"
+    )
+
+    assert row.id != device.id
+    assert raw_device_key == "shared-key"
+    app_db.expire_all()
+    old = app_db.get(DeviceSession, device.id)
+    assert old.revoked_at is not None
+    assert old.revoked_reason is RevokeReason.person_removed
+
+
+def test_adopt_or_create_session_treats_an_empty_device_key_as_none(app_db: Session) -> None:
+    """`api/auth.py` reads the device cookie via `request.cookies.get(name)`, which returns
+    `""` (not `None`) for a client sending an explicit empty cookie value — the same
+    falsy-but-not-`None` shape `auth/deps.py::resolve_current_person` already treats as "no
+    cookie" for the session cookie (`test_empty_string_cookie_value_is_treated_as_no_cookie`
+    above). `device_key or new_device_key()` must fold `""` the same way, not hash an empty
+    string into a real `device_key_hash`."""
+    person = make_person(app_db, name="Grandma")
+
+    row, _raw_token, raw_device_key = adopt_or_create_session(
+        app_db, person, label="test device", device_key=""
+    )
+
+    assert raw_device_key != ""
+    assert row.device_key_hash == hash_token(raw_device_key)
+    assert row.device_key_hash != hash_token("")
+
+
+def test_a_truncated_device_cookie_is_harmless(client: TestClient, app_db: Session) -> None:
+    """A cookie value cut short (proxy truncation, manual tampering, a copy-paste that
+    dropped characters) hashes to something that matches no row — same harmless-but-untested
+    shape as `test_a_garbage_device_cookie_is_harmless`, called out by name in the QA
+    request ("a forged or truncated cookie")."""
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    bootstrap_response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+    full_key = bootstrap_response.cookies[get_settings().device_cookie_name]
+    truncated = full_key[: len(full_key) // 2]
+
+    forged = TestClient(client.app, base_url="https://testserver")
+    forged.cookies.set(get_settings().device_cookie_name, truncated)
+    login = forged.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    assert login.status_code == 200
+    app_db.expire_all()
+    devices = app_db.execute(select(DeviceSession)).scalars().all()
+    assert len(devices) == 2
+    assert all(device.revoked_at is None for device in devices)
+
+
+def test_a_concurrent_steward_revoke_is_not_clobbered_by_a_racing_login(
+    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Handoff risk area 1, the race case: a Steward-revoked row racing a fresh login.
+
+    `adopt_or_create_session` used to read `_adoptable_session` (a SELECT), then rotate
+    the row it found via plain ORM attribute assignment and commit — a read-then-write. A
+    Steward's revoke committing in the gap between that read and the login's write would
+    have been silently overwritten (or, depending on SQLAlchemy's change-tracking, left
+    the revoke's *fields* intact but still rotated `token_hash`, handing the browser a
+    "successful" login for a row that was actually dead — QA-found).
+
+    The rotation is now a single conditional `UPDATE ... WHERE <still adoptable>` (same
+    idiom as `auth/links.py::redeem_link`), so a concurrent revoke that commits first
+    makes this `UPDATE` affect zero rows, and `adopt_or_create_session` falls through to
+    minting a fresh row instead. Reproduced deterministically (no thread-timing gamble) by
+    making the concurrent revoke a side effect of the read itself, in a genuinely separate
+    `db.session_scope()` — the same interleaving a login request that started microseconds
+    before the admin revoke committed would see."""
+    make_steward(app_db, name="Sam", password=_PASSWORD)
+    client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+    app_db.expire_all()
+    device_id = app_db.execute(select(DeviceSession)).scalars().one().id
+
+    real_adoptable_session = sessions_module._adoptable_session
+
+    def _read_then_race_a_steward_revoke(
+        session: Session, **kwargs: object
+    ) -> DeviceSession | None:
+        result = real_adoptable_session(session, **kwargs)
+        with db.session_scope() as other_session:
+            row = other_session.get(DeviceSession, device_id)
+            assert row is not None
+            revoke_session(other_session, row, reason=RevokeReason.steward)
+        return result
+
+    monkeypatch.setattr(sessions_module, "_adoptable_session", _read_then_race_a_steward_revoke)
+
+    response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})
+
+    # The login still succeeds overall...
+    assert response.status_code == 200
+    new_token = response.cookies[get_settings().session_cookie_name]
+
+    app_db.expire_all()
+    old_device = app_db.get(DeviceSession, device_id)
+    # ...but the Steward's revoke of the original row survives untouched...
+    assert old_device.revoked_at is not None
+    assert old_device.revoked_reason is RevokeReason.steward
+
+    # ...because the login minted a genuinely NEW row rather than reusing the dead one.
+    all_devices = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == old_device.person_id))
+        .scalars()
+        .all()
+    )
+    assert len(all_devices) == 2
+    new_device = next(d for d in all_devices if d.id != device_id)
+    assert new_device.revoked_at is None
+
+    # ...so the cookie the successful login handed the browser genuinely authenticates.
+    fresh_client = TestClient(client.app, base_url="https://testserver")
+    fresh_client.cookies.set(get_settings().session_cookie_name, new_token)
+    assert fresh_client.get(_ME).status_code == 200

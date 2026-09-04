@@ -574,7 +574,7 @@ def test_reset_password_rolls_back_everything_when_sign_in_fails_with_no_other_d
     """Phase-1 handoff's highest-risk area #2: `person.password_hash` is set on the ORM
     object before any commit fires, so the *first* commit that actually happens is what
     ties the new password to the consumed token. With zero other live devices, that first
-    commit is `_sign_in`'s `create_device_session` call — if it raises before committing,
+    commit is `_sign_in`'s `adopt_or_create_session` call — if it raises before committing,
     nothing so far should be durable: `redeem_link`'s `used_at` stamp and the password
     change must both roll back together on request teardown, exactly like `claim`'s own
     `test_claim_rolls_back_the_token_when_the_session_cannot_be_created`."""
@@ -586,7 +586,7 @@ def test_reset_password_rolls_back_everything_when_sign_in_fails_with_no_other_d
         raise RuntimeError("no session for you")
 
     with monkeypatch.context() as patch:
-        patch.setattr("evertold.api.auth.create_device_session", boom)
+        patch.setattr("evertold.api.auth.adopt_or_create_session", boom)
         with pytest.raises(RuntimeError):
             client.post(_RESET, json={"token": raw, "password": "new-correct-horse-9"})
 
@@ -620,7 +620,7 @@ def test_reset_password_leaves_password_and_revocation_durable_when_sign_in_then
         raise RuntimeError("sign-in blew up")
 
     with monkeypatch.context() as patch:
-        patch.setattr("evertold.api.auth.create_device_session", boom)
+        patch.setattr("evertold.api.auth.adopt_or_create_session", boom)
         with pytest.raises(RuntimeError):
             client.post(_RESET, json={"token": raw, "password": "new-correct-horse-9"})
 
@@ -632,3 +632,32 @@ def test_reset_password_leaves_password_and_revocation_durable_when_sign_in_then
 
     new_login = client.post(_LOGIN, json={"display_name": "Sam", "password": "new-correct-horse-9"})
     assert new_login.status_code == 200
+
+
+# --- Highest-risk area: resetting browser with no prior device cookie at all -------
+
+
+def test_reset_password_with_no_prior_device_cookie_mints_a_fresh_device_key(
+    client: TestClient, app_db: Session, mailbox
+) -> None:
+    """Handoff risk area 3: the resetting browser might never have carried a device
+    cookie at all — a Steward opening their reset email in a brand-new browser, or one
+    with cookies cleared. `adopt_or_create_session`'s `device_key or new_device_key()`
+    must mint fresh rather than erroring, and the reset must still set both cookies and
+    leave the browser signed in."""
+    sam = make_steward(app_db, name="Sam", password="old-password")
+    sam.email = "sam@example.com"
+    app_db.commit()
+    assert get_settings().device_cookie_name not in client.cookies
+    _, raw = make_link(app_db, sam, purpose=LinkPurpose.password_reset)
+
+    response = client.post(_RESET, json={"token": raw, "password": "new-correct-horse-9"})
+
+    assert response.status_code == 200
+    assert _session_cookie(response) is not None
+    assert get_settings().device_cookie_name in response.cookies
+    app_db.expire_all()
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+    assert device.device_key_hash is not None
+    assert device.revoked_at is None
+    assert client.get(_ME).status_code == 200

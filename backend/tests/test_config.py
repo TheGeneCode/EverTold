@@ -375,6 +375,53 @@ def test_trusted_proxy_and_csp_report_only_default_off(monkeypatch: pytest.Monke
     assert settings.csp_report_only is False
 
 
+# --- device-session-per-browser phase 3: device_key_ttl_days ------------------------------
+# Same `ge=1, le=3650` shape as `session_ttl_days`/`steward_session_ttl_days`, and the same
+# gap the db_optimize precedent above closed: nothing pinned the edges, the off-by-one past
+# them, or the default before this pass.
+
+
+def test_device_key_ttl_days_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_DEVICE_KEY_TTL_DAYS", raising=False)
+
+    assert Settings().device_key_ttl_days == 730
+
+
+@pytest.mark.parametrize("bad_value", ["0", "-1", "3651", "not-a-number"])
+def test_device_key_ttl_days_out_of_range_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, bad_value: str
+) -> None:
+    """0 or negative would forget every browser instantly (same reasoning the field's own
+    comment gives for `session_ttl_days`); one step past the 3650-day ceiling must still be
+    refused, not silently accepted."""
+    monkeypatch.setenv("EVERTOLD_DEVICE_KEY_TTL_DAYS", bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("good_value", ["1", "730", "3650"])
+def test_device_key_ttl_days_accepts_the_supported_range(
+    monkeypatch: pytest.MonkeyPatch, good_value: str
+) -> None:
+    """Complements the rejection test: proves the edges themselves (1 and 3650) are
+    accepted, not just that one step past each is rejected."""
+    monkeypatch.setenv("EVERTOLD_DEVICE_KEY_TTL_DAYS", good_value)
+
+    assert Settings().device_key_ttl_days == int(good_value)
+
+
+def test_device_cookie_name_defaults_and_is_distinct_from_the_session_cookie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("EVERTOLD_DEVICE_COOKIE_NAME", raising=False)
+
+    settings = Settings()
+
+    assert settings.device_cookie_name == "evertold_device"
+    assert settings.device_cookie_name != settings.session_cookie_name
+
+
 # --- ops-backups-deploy phase 3: log_level and per-minute rate-limit bounds --------------
 
 
