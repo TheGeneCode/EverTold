@@ -20,8 +20,18 @@ from test_models import EXPECTED_TABLES
 from alembic import command
 from evertold import db
 from evertold.config import get_settings
-from evertold.models import Base, Entry, Journal, Person, Prompt, PromptSource, PromptState
+from evertold.models import (
+    Base,
+    DeviceSession,
+    Entry,
+    Journal,
+    Person,
+    Prompt,
+    PromptSource,
+    PromptState,
+)
 from evertold.models.base import new_id, utcnow
+from evertold.models.misc import SyncOp
 from evertold.sync.revision import soft_delete
 
 
@@ -1258,3 +1268,87 @@ def test_widen_linkpurpose_round_trips_and_the_column_width_actually_changes(
     engine = db.get_engine()
     cols_after_reupgrade = {c["name"]: c for c in sa.inspect(engine).get_columns("link_token")}
     assert cols_after_reupgrade["purpose"]["type"].length == 14
+
+
+# --- 89987affba45: device_session.device_key_hash and .revoked_reason ---------------
+
+
+def test_device_session_revoke_reason_check_appears_exactly_once(
+    migrated_engine: sa.Engine,
+) -> None:
+    """`89987affba45`'s own docstring describes the exact bug `c9a2f61d8e34` hit and that
+    `test_migration_visibility_check_appears_exactly_once` guards against: `create_constraint
+    =True` under batch mode would emit the `revokereason` CHECK twice (once from `add_column`'s
+    ad-hoc table, once from the Enum's event firing again on the rebuild), and a later
+    `drop_constraint` would then remove only one of the two, leaving the downgrade's rebuilt
+    table with a CHECK over a column it no longer has. That failure mode was never pinned for
+    this migration specifically -- `compare_metadata` cannot see it (it doesn't diff CHECK
+    constraints), so, like the visibility test, this reads the live `sqlite_master` DDL
+    directly and counts the named constraint."""
+    with migrated_engine.connect() as conn:
+        create_sql = conn.execute(
+            sa.text(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'device_session'"
+            )
+        ).scalar_one()
+    assert create_sql.count("revokereason") == 1
+
+
+def test_device_session_migration_round_trip_preserves_sync_op_fk(
+    migrated_engine: sa.Engine,
+) -> None:
+    """The handoff calls out that the FK-parent rebuild path -- `device_session` is
+    `sync_op.device_session_id`'s parent, so the migration's `recreate="always"` batch rebuild
+    has to survive a real child row pointing at it -- was "verified by hand against a scratch DB
+    seeded with a real sync_op row", not by an automated test. This is that automated test: a
+    `device_session` with a live child `sync_op` row must survive downgrade-then-reupgrade with
+    the FK intact and `PRAGMA foreign_key_check` clean, matching
+    `test_widen_linkpurpose_round_trips_and_the_column_width_actually_changes`'s pattern for a
+    different migration."""
+    with db.session_scope() as session:
+        person = Person(display_name="Nan")
+        session.add(person)
+        session.flush()
+        device = DeviceSession(person_id=person.id, token_hash="t" * 64, label="Test device")
+        session.add(device)
+        session.flush()
+        op = SyncOp(id=new_id(), device_session_id=device.id)
+        session.add(op)
+        session.commit()
+        device_id, op_id = device.id, op.id
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "c59162d149e7")
+    engine = db.get_engine()
+    columns = {c["name"] for c in sa.inspect(engine).get_columns("device_session")}
+    assert "revoked_reason" not in columns
+    assert "device_key_hash" not in columns
+    with engine.connect() as conn:
+        assert (
+            conn.execute(
+                sa.text("SELECT device_session_id FROM sync_op WHERE id = :id"), {"id": op_id}
+            ).scalar_one()
+            == device_id
+        )
+        assert conn.execute(sa.text("PRAGMA foreign_key_check")).fetchall() == []
+
+    db.reset_engine()
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            sa.text(
+                "SELECT device_session_id, device_key_hash, revoked_reason FROM sync_op "
+                "JOIN device_session ON device_session.id = sync_op.device_session_id "
+                "WHERE sync_op.id = :id"
+            ),
+            {"id": op_id},
+        ).one()
+        assert row.device_session_id == device_id
+        # New columns come back NULL -- lost on downgrade, nothing to backfill on reupgrade,
+        # the same lossy-only-for-the-new-columns shape as
+        # test_removed_at_and_retired_at_do_not_survive_a_single_migration_round_trip.
+        assert row.device_key_hash is None
+        assert row.revoked_reason is None
+        assert conn.execute(sa.text("PRAGMA foreign_key_check")).fetchall() == []

@@ -42,7 +42,7 @@ from evertold.config import get_settings
 from evertold.db import get_session
 from evertold.mail.producers import enqueue_link_delivery
 from evertold.mail.transport import get_transport
-from evertold.models import Journal, LinkPurpose, LinkToken, Person
+from evertold.models import Journal, LinkPurpose, LinkToken, Person, RevokeReason
 from evertold.people import service as people_service
 
 logger = logging.getLogger(__name__)
@@ -193,7 +193,7 @@ def logout(
     response: Response,
     db: Annotated[Session, Depends(get_session)],
 ) -> None:
-    revoke_session(db, current.session)
+    revoke_session(db, current.session, reason=RevokeReason.signed_out)
     clear_session_cookie(response)
 
 
@@ -316,7 +316,7 @@ def reset_password(
         # Same idiom `people/service.py::remove_person` uses: `revoke_session` commits per
         # call and is idempotent. User decision (2026-09-03): a reset revokes every other
         # live session, because it is also the recovery path after a suspected compromise.
-        revoke_session(db, device)
+        revoke_session(db, device, reason=RevokeReason.password_reset)
 
     logger.info("Password reset for Steward %s; other sessions revoked", person.id)
     return _sign_in(db, response, person, user_agent=request.headers.get("user-agent"))
@@ -432,7 +432,7 @@ def claim(
         logger.info(
             "Claim replaced device session %s for person %s", existing.session.id, person.id
         )
-        revoke_session(db, existing.session)
+        revoke_session(db, existing.session, reason=RevokeReason.claim_replaced)
 
     _, raw_token = create_device_session(
         db, person, label=device_label(request.headers.get("user-agent"))

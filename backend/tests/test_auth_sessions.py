@@ -9,10 +9,11 @@ import threading
 from datetime import timedelta
 
 import pytest
-from factories import login_as, make_person, make_steward
+from factories import login_as, make_link, make_person, make_steward, steward_client
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from evertold.auth.deps import CurrentPerson, get_current_steward, resolve_current_person
@@ -21,7 +22,7 @@ from evertold.auth.ratelimit import RateLimit, RateLimiter, client_bucket
 from evertold.auth.sessions import device_label, is_expired, revoke_session, should_touch
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
-from evertold.models import DeviceSession, Person
+from evertold.models import DeviceSession, LinkPurpose, Person, RevokeReason
 from evertold.models.base import utcnow
 
 _PASSWORD = "correct-horse-battery"
@@ -351,7 +352,9 @@ def test_session_is_not_touched_within_the_interval(client: TestClient, app_db: 
 def test_revoked_session_is_rejected(client: TestClient, app_db: Session) -> None:
     person = make_person(app_db, name="Grandma")
     login_as(client, app_db, person)
-    revoke_session(app_db, app_db.execute(select(DeviceSession)).scalars().one())
+    revoke_session(
+        app_db, app_db.execute(select(DeviceSession)).scalars().one(), reason=RevokeReason.steward
+    )
 
     response = client.get(_ME)
 
@@ -366,8 +369,105 @@ def test_logout_revokes_and_clears_the_cookie(client: TestClient, app_db: Sessio
 
     assert response.status_code == 204
     app_db.expire_all()
-    assert app_db.execute(select(DeviceSession)).scalars().one().revoked_at is not None
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+    assert device.revoked_at is not None
+    assert device.revoked_reason is RevokeReason.signed_out
     assert client.get(_ME).status_code == 401
+
+
+# --- revoke_session reason provenance -----------------------------------------------
+
+
+def test_password_reset_records_password_reset_reason(client: TestClient, app_db: Session) -> None:
+    sam = make_steward(app_db, name="Sam", password=_PASSWORD)
+    login_as(client, app_db, sam, token="device-a")
+    other_device = TestClient(client.app, base_url="https://testserver")
+    login_as(other_device, app_db, sam, token="device-b")
+    _, raw = make_link(app_db, sam, purpose=LinkPurpose.password_reset)
+
+    response = client.post(
+        "/api/auth/reset", json={"token": raw, "password": "new-correct-horse-9"}
+    )
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    sessions = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == sam.id))
+        .scalars()
+        .all()
+    )
+    revoked = [s for s in sessions if s.revoked_at is not None]
+    live = [s for s in sessions if s.revoked_at is None]
+    assert len(revoked) == 2
+    assert all(s.revoked_reason is RevokeReason.password_reset for s in revoked)
+    # The browser doing the reset gets a fresh live row, as today.
+    assert len(live) == 1
+    assert live[0].revoked_reason is None
+
+
+def test_remove_person_records_person_removed_reason(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    created = client.post("/api/admin/people/journaler", json={"display_name": "Grandma"})
+    assert created.status_code == 201
+    person_id = created.json()["person"]["id"]
+    grandma = app_db.get(Person, person_id)
+    login_as(TestClient(client.app, base_url="https://testserver"), app_db, grandma)
+
+    response = client.delete(f"/api/admin/people/{person_id}")
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    device = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person_id))
+        .scalars()
+        .one()
+    )
+    assert device.revoked_reason is RevokeReason.person_removed
+
+
+def test_re_revoking_keeps_the_first_reason(app_db: Session) -> None:
+    person = make_person(app_db, name="Grandma")
+    device = DeviceSession(person_id=person.id, token_hash=hash_token("t"), label="test device")
+    app_db.add(device)
+    app_db.commit()
+
+    revoke_session(app_db, device, reason=RevokeReason.steward)
+    first_revoked_at = device.revoked_at
+
+    revoke_session(app_db, device, reason=RevokeReason.person_removed)
+
+    assert device.revoked_reason is RevokeReason.steward
+    assert device.revoked_at == first_revoked_at
+
+
+def test_live_session_has_no_revoke_reason(client: TestClient, app_db: Session) -> None:
+    _bootstrap(client)
+
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+
+    assert device.revoked_at is None
+    assert device.revoked_reason is None
+
+
+def test_device_key_hash_defaults_to_null(client: TestClient, app_db: Session) -> None:
+    _bootstrap(client)
+
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+
+    assert device.device_key_hash is None
+
+
+def test_revoked_reason_check_rejects_an_unknown_value(client: TestClient, app_db: Session) -> None:
+    """Proves the enum CHECK actually reached the database, not just Python."""
+    _bootstrap(client)
+    device = app_db.execute(select(DeviceSession)).scalars().one()
+
+    with pytest.raises(IntegrityError):
+        app_db.execute(
+            text("UPDATE device_session SET revoked_reason = 'whatever' WHERE id = :id"),
+            {"id": device.id},
+        )
+        app_db.commit()
 
 
 # --- status, cookie flags, Steward dependency --------------------------------------

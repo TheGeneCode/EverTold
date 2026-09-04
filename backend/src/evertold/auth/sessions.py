@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
-from evertold.models import DeviceSession, Person
+from evertold.models import DeviceSession, Person, RevokeReason
 from evertold.models.base import utcnow
 
 logger = logging.getLogger(__name__)
@@ -104,12 +104,24 @@ def touch_session(session: Session, device_session: DeviceSession) -> None:
     session.commit()
 
 
-def revoke_session(session: Session, device_session: DeviceSession) -> None:
-    """Revoke a session. Idempotent: re-revoking does not move `revoked_at`."""
+def revoke_session(
+    session: Session, device_session: DeviceSession, *, reason: RevokeReason
+) -> None:
+    """Revoke a session, recording why. Idempotent: re-revoking moves neither field.
+
+    `reason` is required and keyword-only on purpose. `adopt_or_create_session` reuses a row
+    only for the reasons that represent something the *person* did, so a new call site that
+    silently defaulted would quietly widen what gets resurrected.
+
+    Idempotence covering `revoked_reason` too is load-bearing: a device a Steward signed out
+    and later swept again by `remove_person` must keep reading `steward`, or Phase 3's rule
+    would resurrect a device the Steward deliberately killed.
+    """
     if device_session.revoked_at is None:
         device_session.revoked_at = utcnow()
+        device_session.revoked_reason = reason
         session.commit()
-        logger.info("Revoked device session %s", device_session.id)
+        logger.info("Revoked device session %s (%s)", device_session.id, reason.value)
 
 
 def set_session_cookie(response: Response, raw_token: str, *, is_steward: bool) -> None:

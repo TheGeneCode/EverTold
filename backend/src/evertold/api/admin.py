@@ -75,7 +75,16 @@ from evertold.mail import queue as mail_queue
 from evertold.mail.prefs import TOGGLE_BY_KIND, all_preferences
 from evertold.mail.producers import enqueue_link_delivery
 from evertold.mail.transport import get_transport
-from evertold.models import EmailJob, EmailJobStatus, Grant, Journal, LinkPurpose, LinkToken, Person
+from evertold.models import (
+    EmailJob,
+    EmailJobStatus,
+    Grant,
+    Journal,
+    LinkPurpose,
+    LinkToken,
+    Person,
+    RevokeReason,
+)
 from evertold.models.base import utcnow
 from evertold.ops import backup_status as backup_status_service
 from evertold.people import service
@@ -750,7 +759,7 @@ def revoke_device(device_session_id: str, current: StewardDep, db: DbDep) -> Dev
     """
     device = service.get_device(db, device_session_id)
     is_current = device.id == current.session.id
-    revoke_session(db, device)
+    revoke_session(db, device, reason=RevokeReason.steward)
     return DeviceOut(
         id=device.id,
         label=device.label,

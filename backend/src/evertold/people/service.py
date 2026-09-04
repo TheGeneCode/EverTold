@@ -33,6 +33,7 @@ from evertold.models import (
     Journal,
     LinkPurpose,
     Person,
+    RevokeReason,
 )
 from evertold.models.base import utcnow
 
@@ -472,7 +473,7 @@ def remove_person(session: Session, *, person_id: str, actor_person_id: str) -> 
     for device in list_devices(session, person_id):
         # revoke_session commits per call and is idempotent; re-revoking does not move
         # `revoked_at`.
-        revoke_session(session, device)
+        revoke_session(session, device, reason=RevokeReason.person_removed)
 
     for purpose in (LinkPurpose.claim, LinkPurpose.invite):
         _invalidate_unused(session, person_id=person_id, purpose=purpose)

@@ -27,6 +27,7 @@ from evertold.models import (
     GrantRole,
     Journal,
     Person,
+    RevokeReason,
 )
 from evertold.models.base import new_id, utcnow
 
@@ -257,6 +258,20 @@ def test_revoke_device_kills_the_session_immediately(client: TestClient, app_db:
     assert revoked.status_code == 200
     assert revoked.json()["is_current"] is False
     assert grandma_client.get("/api/auth/me").status_code == 401
+
+
+def test_revoke_device_records_steward_reason(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma = _create_grandma(client)
+    grandma_client = TestClient(client.app, base_url="https://testserver")
+    grandma_client.post("/api/auth/claim", json={"token": grandma["link"]["url"].split("#")[-1]})
+    device_id = client.get(f"{_PEOPLE}/{grandma['person']['id']}/devices").json()[0]["id"]
+
+    response = client.delete(f"/api/admin/devices/{device_id}")
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    assert app_db.get(DeviceSession, device_id).revoked_reason is RevokeReason.steward
 
 
 def test_revoke_device_is_idempotent(client: TestClient, app_db: Session) -> None:

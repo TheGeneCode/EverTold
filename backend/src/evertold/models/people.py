@@ -76,6 +76,23 @@ class Person(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
+class RevokeReason(StrEnum):
+    """Why a `DeviceSession` was revoked. Recorded because it is not recoverable later.
+
+    `auth/sessions.py::adopt_or_create_session` reads it: a browser signing back in reuses
+    the row it left behind, but only when that row was revoked by something the person
+    themself did. `steward` and `person_removed` are the Steward's deliberate acts and are
+    never resurrected — the device list has to keep saying what the Steward actually did
+    (user decision, 2026-09-04; `BACKLOG.md` item 8).
+    """
+
+    signed_out = "signed_out"  # the person used Sign out
+    steward = "steward"  # a Steward's "Sign this device out"
+    password_reset = "password_reset"  # the reset sweep in api/auth.py::reset_password
+    claim_replaced = "claim_replaced"  # a claim redemption replaced this browser's session
+    person_removed = "person_removed"  # people/service.py::remove_person swept every session
+
+
 class DeviceSession(Base):
     __tablename__ = "device_session"
 
@@ -86,6 +103,18 @@ class DeviceSession(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # SHA-256 of the raw device-key cookie this browser carries — the same hashed-at-rest
+    # discipline as `token_hash`, and never logged. NOT unique: two people signing in on one
+    # family tablet each get their own row under the same key, and a Steward-revoked row keeps
+    # its key while its successor takes the same one. Nullable because every row minted before
+    # this column existed was never handed a key, and because a browser that refuses the
+    # cookie still gets a session.
+    #
+    # This is NOT a credential. `auth/deps.py::resolve_current_person` never reads it; it only
+    # names which row a *successful password login* should reuse.
+    device_key_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Null while the session is live, and null on rows revoked before this column existed.
+    revoked_reason: Mapped[RevokeReason | None] = mapped_column(enum_type(RevokeReason))
 
 
 class LinkPurpose(StrEnum):

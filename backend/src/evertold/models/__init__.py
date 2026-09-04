@@ -20,7 +20,7 @@ from evertold.models.misc import (
     Relation,
     SyncOp,
 )
-from evertold.models.people import DeviceSession, LinkPurpose, LinkToken, Person
+from evertold.models.people import DeviceSession, LinkPurpose, LinkToken, Person, RevokeReason
 from evertold.models.prompt import (
     Prompt,
     PromptSource,
@@ -62,6 +62,7 @@ __all__ = [
     "Relation",
     "ReservoirPrompt",
     "RevCounter",
+    "RevokeReason",
     "SyncMixin",
     "SyncOp",
     "UTCDateTime",
