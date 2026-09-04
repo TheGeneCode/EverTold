@@ -34,6 +34,17 @@ export function removalBlockedReason(impact: RemovalImpact | null): string | nul
 }
 
 /**
+ * Whether removal is blocked for a reason that can never change from this screen.
+ *
+ * `self` is permanent — the Steward viewing their own page cannot stop being themselves, unlike
+ * `last_steward`, which a second Steward could lift. Showing the disclosure for a block that can
+ * never lift teaches nothing; the whole "take out of the family" section should not render at all.
+ */
+export function removalPermanentlyBlocked(impact: RemovalImpact | null): boolean {
+	return impact !== null && impact.blocked === 'self';
+}
+
+/**
  * Every consequence that applies, heaviest first.
  *
  * The journal comes first and always: the user's requirement for this screen is that removing

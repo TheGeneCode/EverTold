@@ -42,6 +42,7 @@
 		exportFirstJournalId,
 		isRemoved,
 		removalBlockedReason,
+		removalPermanentlyBlocked,
 		removalWarnings
 	} from '$lib/admin/removal';
 	import {
@@ -152,6 +153,8 @@
 	const blockedReason = $derived(removalBlockedReason(impact));
 
 	const exportFirst = $derived(exportFirstJournalId(impact));
+
+	const hideRemovalSection = $derived(!removed && removalPermanentlyBlocked(impact));
 
 	async function chooseSurface(surface: 'admin' | 'journal' | 'feed' | null) {
 		error = '';
@@ -760,75 +763,77 @@
 		{/if}
 	</section>
 
-	<section class="flex flex-col gap-4">
-		<h2 class="text-xl font-semibold">
-			{removed ? strings.admin.removedHeading : strings.admin.removeHeading}
-		</h2>
+	{#if !hideRemovalSection}
+		<section class="flex flex-col gap-4">
+			<h2 class="text-xl font-semibold">
+				{removed ? strings.admin.removedHeading : strings.admin.removeHeading}
+			</h2>
 
-		{#if removed && person}
-			<p>{strings.admin.removedExplain}</p>
-			<p class="text-neutral-700">{strings.admin.restoreNote}</p>
-			<button
-				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
-				onclick={putBackInFamily}
-				disabled={restoringPerson}
-				data-testid="person-restore"
-			>
-				{restoringPerson
-					? strings.admin.restoreWorking
-					: strings.admin.restoreButton(person.display_name)}
-			</button>
-		{:else if person}
-			<p>{strings.admin.removeExplain(person.display_name)}</p>
+			{#if removed && person}
+				<p>{strings.admin.removedExplain}</p>
+				<p class="text-neutral-700">{strings.admin.restoreNote}</p>
+				<button
+					class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
+					onclick={putBackInFamily}
+					disabled={restoringPerson}
+					data-testid="person-restore"
+				>
+					{restoringPerson
+						? strings.admin.restoreWorking
+						: strings.admin.restoreButton(person.display_name)}
+				</button>
+			{:else if person}
+				<p>{strings.admin.removeExplain(person.display_name)}</p>
 
-			{#if blockedReason}
-				<p class="text-lg" data-testid="person-remove-blocked">{blockedReason}</p>
-			{:else}
-				<!-- A plain disclosure, like every other control on this screen. The warnings live
+				{#if blockedReason}
+					<p class="text-lg" data-testid="person-remove-blocked">{blockedReason}</p>
+				{:else}
+					<!-- A plain disclosure, like every other control on this screen. The warnings live
 					 INSIDE it, above the button: §7 forbids modal confirmations, so the only place
 					 the consequences can be read is next to the thing that causes them. -->
-				<details class="rounded-xl border border-neutral-300 p-4">
-					<summary
-						class="flex min-h-touch items-center text-lg font-semibold"
-						data-testid="person-remove-disclose"
-					>
-						{strings.admin.removeDisclose}
-					</summary>
-
-					{#if warnings.length > 0}
-						<div class="mt-4 flex flex-col gap-2 rounded-xl border-2 border-neutral-800 p-4">
-							<h3 class="text-lg font-semibold">{strings.admin.removeWritesHeading}</h3>
-							<ul class="flex flex-col gap-2" data-testid="person-remove-warnings">
-								{#each warnings as warning (warning)}
-									<li>{warning}</li>
-								{/each}
-							</ul>
-						</div>
-					{/if}
-
-					{#if exportFirst}
-						<p class="mt-4">{strings.admin.removeExportFirst}</p>
-						<a
-							class="mt-2 flex min-h-touch items-center underline"
-							href={resolve('/admin/journals/[id]/export', { id: exportFirst })}
-							data-testid="person-remove-export"
+					<details class="rounded-xl border border-neutral-300 p-4">
+						<summary
+							class="flex min-h-touch items-center text-lg font-semibold"
+							data-testid="person-remove-disclose"
 						>
-							{strings.admin.removeExportAction}
-						</a>
-					{/if}
+							{strings.admin.removeDisclose}
+						</summary>
 
-					<button
-						class="mt-4 min-h-touch-lg w-full rounded-xl border-2 border-neutral-800 text-lg disabled:opacity-60"
-						onclick={takeOutOfFamily}
-						disabled={removingPerson}
-						data-testid="person-remove"
-					>
-						{removingPerson
-							? strings.admin.removeWorking
-							: strings.admin.removeButton(person.display_name)}
-					</button>
-				</details>
+						{#if warnings.length > 0}
+							<div class="mt-4 flex flex-col gap-2 rounded-xl border-2 border-neutral-800 p-4">
+								<h3 class="text-lg font-semibold">{strings.admin.removeWritesHeading}</h3>
+								<ul class="flex flex-col gap-2" data-testid="person-remove-warnings">
+									{#each warnings as warning (warning)}
+										<li>{warning}</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
+
+						{#if exportFirst}
+							<p class="mt-4">{strings.admin.removeExportFirst}</p>
+							<a
+								class="mt-2 flex min-h-touch items-center underline"
+								href={resolve('/admin/journals/[id]/export', { id: exportFirst })}
+								data-testid="person-remove-export"
+							>
+								{strings.admin.removeExportAction}
+							</a>
+						{/if}
+
+						<button
+							class="mt-4 min-h-touch-lg w-full rounded-xl border-2 border-neutral-800 text-lg disabled:opacity-60"
+							onclick={takeOutOfFamily}
+							disabled={removingPerson}
+							data-testid="person-remove"
+						>
+							{removingPerson
+								? strings.admin.removeWorking
+								: strings.admin.removeButton(person.display_name)}
+						</button>
+					</details>
+				{/if}
 			{/if}
-		{/if}
-	</section>
+		</section>
+	{/if}
 </main>

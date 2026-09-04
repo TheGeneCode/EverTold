@@ -1,4 +1,4 @@
-import { fireEvent, render as mount, screen } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PersonPage from '../../routes/admin/people/[id]/+page.svelte';
 import { goto } from '$app/navigation';
@@ -799,14 +799,16 @@ describe('what they do here', () => {
  * re-entry guards, and failure paths for both remove and restore.
  */
 describe('taking somebody out of the family', () => {
-	it('shows the self-blocked reason and renders neither the disclosure nor the button', async () => {
+	it('renders no "take out of the family" section at all when the block is self (issue #17)', async () => {
 		vi.mocked(fetchRemovalImpact).mockResolvedValue(impact({ blocked: 'self' }));
 
 		mount(PersonPage);
 
-		expect(await screen.findByTestId('person-remove-blocked')).toHaveTextContent(
-			strings.admin.removeBlockedSelf
+		// The heading renders until the impact fetch resolves and `hideRemovalSection` flips.
+		await waitFor(() =>
+			expect(screen.queryByText(strings.admin.removeHeading)).not.toBeInTheDocument()
 		);
+		expect(screen.queryByTestId('person-remove-blocked')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('person-remove-disclose')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('person-remove')).not.toBeInTheDocument();
 	});

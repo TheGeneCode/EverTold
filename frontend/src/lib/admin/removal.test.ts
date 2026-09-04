@@ -4,6 +4,7 @@ import {
 	isRemoved,
 	livePeople,
 	removalBlockedReason,
+	removalPermanentlyBlocked,
 	removalWarnings,
 	removedPeople
 } from './removal';
@@ -148,6 +149,15 @@ describe('removalBlockedReason', () => {
 		);
 		expect(removalBlockedReason(makeImpact({ blocked: null }))).toBeNull();
 		expect(removalBlockedReason(null)).toBeNull();
+	});
+});
+
+describe('removalPermanentlyBlocked', () => {
+	it('is true only for a self block — last_steward can still lift', () => {
+		expect(removalPermanentlyBlocked(makeImpact({ blocked: 'self' }))).toBe(true);
+		expect(removalPermanentlyBlocked(makeImpact({ blocked: 'last_steward' }))).toBe(false);
+		expect(removalPermanentlyBlocked(makeImpact({ blocked: null }))).toBe(false);
+		expect(removalPermanentlyBlocked(null)).toBe(false);
 	});
 });
 
