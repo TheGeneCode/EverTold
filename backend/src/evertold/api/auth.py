@@ -456,10 +456,20 @@ def claim(
     # browser whose row was just adopted would revoke the very row it is about to hand back,
     # and the elder would land on `/needs-link` holding a dead cookie.
     if returning and existing is not None and existing.session.id != _session.id:
-        logger.info(
-            "Claim replaced device session %s for person %s", existing.session.id, person.id
-        )
-        revoke_session(db, existing.session, reason=RevokeReason.claim_replaced)
+        # `existing.session` was loaded by `resolve_current_person` before
+        # `adopt_or_create_session` ran (and possibly committed) above; `evertold.db` builds
+        # its sessionmaker with `expire_on_commit=False`, so nothing has refreshed this
+        # object since. A Steward's revoke of this exact row landing in that gap must not be
+        # clobbered back to `claim_replaced` — refresh from the database first, so
+        # `revoke_session`'s own idempotency check (`revoked_at is None`) sees the row's true
+        # current state rather than the stale snapshot read earlier in this request.
+        # QA-found (device-session-per-browser phase 4).
+        db.refresh(existing.session)
+        if existing.session.revoked_at is None:
+            logger.info(
+                "Claim replaced device session %s for person %s", existing.session.id, person.id
+            )
+            revoke_session(db, existing.session, reason=RevokeReason.claim_replaced)
 
     set_session_cookie(response, raw_token, is_steward=person.is_steward)
     set_device_cookie(response, raw_device_key)

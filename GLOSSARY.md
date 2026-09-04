@@ -99,6 +99,9 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Invite link** — a claim link that also carries a role + journal grant for a new Viewer.
 - **Device session** — a long-lived, per-device login (cookie). Listed and revocable by
   the Steward. Elder devices never see a login screen again.
+- **Device key** — the random value in a browser's persistent `evertold_device` cookie,
+  stored server-side only as a hash. It identifies a *browser*, so one browser keeps one
+  **device session** row across sign-outs. Not a credential: it proves nothing on its own.
 - **Grant** — a person's access to a journal (viewer or steward level). A **grant payload**
   is the role + journal pair an invite link carries, applied at the moment the link is
   claimed rather than when it is issued.

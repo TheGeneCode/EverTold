@@ -154,10 +154,17 @@ describe('api/admin — each wrapper hits the right path, method, and body', () 
 		);
 	});
 
-	it('revokeDevice DELETEs /admin/devices/{id} with no body and resolves undefined on 204', async () => {
-		const spy = stubFetch(204);
+	it('revokeDevice DELETEs /admin/devices/{id} with no body and resolves the DeviceOut, is_current included', async () => {
+		const spy = stubFetch(200, {
+			id: 'd1',
+			label: 'iPhone',
+			created_at: '2026-07-01T00:00:00Z',
+			last_seen_at: '2026-07-19T10:00:00Z',
+			revoked_at: '2026-07-20T00:00:00Z',
+			is_current: true
+		});
 
-		await expect(revokeDevice('d1')).resolves.toBeUndefined();
+		await expect(revokeDevice('d1')).resolves.toMatchObject({ id: 'd1', is_current: true });
 		expect(spy).toHaveBeenCalledWith(
 			'/api/admin/devices/d1',
 			expect.objectContaining({ method: 'DELETE', body: undefined })

@@ -215,8 +215,8 @@ export function listDevices(personId: string, fetchFn?: typeof fetch): Promise<A
 	return request<AdminDevice[]>(`/admin/people/${personId}/devices`, { fetchFn });
 }
 
-export function revokeDevice(deviceId: string): Promise<void> {
-	return request<void>(`/admin/devices/${deviceId}`, { method: 'DELETE' });
+export function revokeDevice(deviceId: string): Promise<AdminDevice> {
+	return request<AdminDevice>(`/admin/devices/${deviceId}`, { method: 'DELETE' });
 }
 
 export function renameDevice(deviceId: string, label: string): Promise<AdminDevice> {

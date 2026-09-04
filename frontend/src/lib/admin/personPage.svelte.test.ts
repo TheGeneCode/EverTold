@@ -1,6 +1,7 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PersonPage from '../../routes/admin/people/[id]/+page.svelte';
+import { goto } from '$app/navigation';
 import { ApiError } from '$lib/api/client';
 import {
 	fetchRemovalImpact,
@@ -39,6 +40,7 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/state', () => ({ page: { params: { id: 'person-1' } } }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('$lib/admin/issued.svelte', () => ({ takeIssued: vi.fn() }));
 vi.mock('$lib/api/admin', () => ({
@@ -1024,7 +1026,9 @@ describe('renaming a device', () => {
 			device({ id: 'd1', label: 'iPhone' }),
 			device({ id: 'd2', label: 'iPad' })
 		]);
-		vi.mocked(revokeDevice).mockResolvedValue();
+		vi.mocked(revokeDevice).mockResolvedValue(
+			device({ id: 'd2', label: 'iPad', is_current: false })
+		);
 
 		mount(PersonPage);
 		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');
@@ -1132,7 +1136,9 @@ describe('renaming a device', () => {
 				device({ id: 'd2', label: 'iPad' })
 			]);
 		vi.mocked(renameDevice).mockResolvedValue(device({ id: 'd1', label: 'iPhone 15' }));
-		vi.mocked(revokeDevice).mockResolvedValue();
+		vi.mocked(revokeDevice).mockResolvedValue(
+			device({ id: 'd2', label: 'iPad', is_current: false })
+		);
 
 		mount(PersonPage);
 		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');
@@ -1165,6 +1171,29 @@ describe('renaming a device', () => {
 		expect(screen.queryByTestId('device-name')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('device-rename-save')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('device-revoke')).not.toBeInTheDocument();
+	});
+
+	it('signing out the current device leaves for /login instead of refreshing in place', async () => {
+		// The just-revoked session is also the cookie authenticating this page's own requests, so
+		// a plain `refresh()` after revoking it would 401 and — before this fix — that 401 was
+		// swallowed into the generic error banner, leaving the Steward stranded on a page whose
+		// own session no longer exists instead of being sent to /login.
+		vi.mocked(listDevices).mockResolvedValue([
+			device({ id: 'd1', label: 'iPhone', is_current: true })
+		]);
+		vi.mocked(revokeDevice).mockResolvedValue(
+			device({ id: 'd1', label: 'iPhone', is_current: true, revoked_at: '2026-08-05T00:00:00Z' })
+		);
+
+		mount(PersonPage);
+		const revokeButton = await screen.findByTestId<HTMLButtonElement>('device-revoke');
+		await fireEvent.click(revokeButton);
+
+		await expect.poll(() => vi.mocked(goto).mock.calls.length).toBeGreaterThan(0);
+		expect(goto).toHaveBeenCalledWith('/login', { replaceState: true });
+		// Must not fall through to the generic refresh/error path for the now-dead session.
+		expect(listDevices).toHaveBeenCalledTimes(1);
+		expect(screen.queryByTestId('admin-error')).not.toBeInTheDocument();
 	});
 });
 
@@ -1287,7 +1316,9 @@ describe('device list', () => {
 				device({ id: 'd1', label: 'iPhone', revoked_at: '2026-08-05T00:00:00Z' }),
 				device({ id: 'd2', label: 'iPad', revoked_at: '2026-08-05T00:00:01Z' })
 			]);
-		vi.mocked(revokeDevice).mockResolvedValue();
+		vi.mocked(revokeDevice).mockResolvedValue(
+			device({ id: 'd2', label: 'iPad', is_current: false })
+		);
 
 		mount(PersonPage);
 		const nameInputs = await screen.findAllByTestId<HTMLInputElement>('device-name');

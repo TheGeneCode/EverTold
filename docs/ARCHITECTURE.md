@@ -58,7 +58,7 @@ frequency.
 
 ```
 person            id, display_name, is_steward, email?, email_verified_at?, created_at
-device_session    id, person_id, token_hash, label ("Mary's iPad"), created_at, last_seen_at, revoked_at?
+device_session    id, person_id, token_hash, device_key_hash?, label ("Mary's iPad"), created_at, last_seen_at, revoked_at?, revoked_reason?
 link_token        id, person_id, token_hash, purpose (claim|invite), grant_payload JSON,
                   expires_at, used_at?, created_by
 journal           id, journaler_person_id, title, default_audience_id?, cadence
@@ -202,6 +202,16 @@ sequenceDiagram
 - **Device sessions:** long-lived sliding cookie (~13 months, renewed on use), one row per
   device, labeled, listed and revocable by the Steward. Logout exists but is buried (elder
   devices shouldn't find it accidentally).
+- **One row per browser, not per sign-in:** a second cookie carries a random *device key*,
+  stored only as `hash_token(...)` in `device_session.device_key_hash` and never cleared by
+  logout. On a successful sign-in `auth/sessions.py::adopt_or_create_session` rotates the row
+  that key already names — new token, revocation cleared, label kept — instead of minting a
+  fresh one, which is what stops the Steward's device list growing by one per sign-in
+  (`BACKLOG.md` item 8). Reuse is scoped to the same person (the shared-tablet rule) and to
+  rows the *person* revoked; a Steward's deliberate "Sign this device out"
+  (`revoked_reason = steward`) is never resurrected. The device key is **not** a credential:
+  `auth/deps.py::resolve_current_person` never reads it, and it only names which row a login
+  that has already proved a password should reuse.
 - **Viewer invites:** claim link + `grant_payload` (role, journal, audiences). On first
   open: "You're in — you're viewing Mary's journal." Optional email capture afterwards,
   never required.

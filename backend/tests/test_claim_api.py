@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from evertold import db
+from evertold.api import auth as auth_module
 from evertold.config import get_settings
 from evertold.models import (
     AudienceMember,
@@ -754,3 +756,65 @@ def test_claim_replaces_a_pre_device_key_session_and_sets_a_device_key(
     assert new.revoked_at is None
     assert new.device_key_hash is not None
     assert client.get(_ME).status_code == 200
+
+
+def test_claim_replace_does_not_clobber_a_concurrent_steward_revoke(
+    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Handoff risk area: "a claim redeemed on a browser whose row was just adopted", the
+    race variant. `claim()` resolves `existing = resolve_current_person(...)` (loading
+    `existing.session` into `db`'s identity map) *before* calling `adopt_or_create_session`,
+    then — when the browser's old pre-device-key row could not be adopted — revokes that
+    stale-in-Python `existing.session` object directly:
+    `revoke_session(db, existing.session, reason=RevokeReason.claim_replaced)`.
+
+    `evertold.db` builds its sessionmaker with `expire_on_commit=False`, so nothing
+    refreshes `existing.session` between that early read and the final revoke — unlike
+    `adopt_or_create_session`'s own rotation, which was hardened into a conditional
+    `UPDATE ... WHERE <still adoptable>` specifically to survive this shape of race
+    (`test_a_concurrent_steward_revoke_is_not_clobbered_by_a_racing_login`). This claim-route
+    revoke is still a plain read-then-write (`revoke_session` gates on the in-memory
+    `revoked_at is None`, then blindly assigns and commits) — so a Steward revoke that lands
+    in the gap is not merely lost, it is overwritten: `revoked_reason` flips from `steward`
+    back to `claim_replaced`, erasing the audit trail of what actually happened.
+
+    Reproduced deterministically the same way the login race was: the concurrent revoke is
+    injected as a side effect of `adopt_or_create_session` itself, in a genuinely separate
+    `db.session_scope()`, landing exactly in the window between `resolve_current_person`'s
+    read and the claim route's final `revoke_session` call."""
+    make_person(app_db, name="Sam", steward=True)
+    person = make_person(app_db, name="P")
+    make_journal(app_db, person)
+    login_as(client, app_db, person)
+    app_db.expire_all()
+    old_device_id = (
+        app_db.execute(select(DeviceSession).where(DeviceSession.person_id == person.id))
+        .scalars()
+        .one()
+        .id
+    )
+
+    real_adopt_or_create_session = auth_module.adopt_or_create_session
+
+    def _adopt_then_race_a_steward_revoke(session: Session, *args: object, **kwargs: object):
+        result = real_adopt_or_create_session(session, *args, **kwargs)
+        with db.session_scope() as other_session:
+            row = other_session.get(DeviceSession, old_device_id)
+            assert row is not None
+            row.revoked_at = utcnow()
+            row.revoked_reason = RevokeReason.steward
+            other_session.commit()
+        return result
+
+    monkeypatch.setattr(auth_module, "adopt_or_create_session", _adopt_then_race_a_steward_revoke)
+
+    _, raw = make_link(app_db, person)
+    response = _claim(client, raw)
+
+    assert response.status_code == 200
+    app_db.expire_all()
+    old_device = app_db.get(DeviceSession, old_device_id)
+    assert old_device.revoked_at is not None
+    # The Steward's revoke must survive: it must NOT be overwritten to "claim_replaced" by
+    # the claim route's own after-the-fact cleanup of the (already dead) old row.
+    assert old_device.revoked_reason is RevokeReason.steward

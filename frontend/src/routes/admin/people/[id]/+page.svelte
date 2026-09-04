@@ -7,6 +7,7 @@
 	// mints and mails the link itself, and this page deliberately never receives the raw URL
 	// for that flow — see `sendLinkByEmail`'s own docstring.
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import {
@@ -285,7 +286,14 @@
 		revoking = deviceId;
 		error = '';
 		try {
-			await revokeDevice(deviceId);
+			const revoked = await revokeDevice(deviceId);
+			if (revoked.is_current) {
+				// The session cookie authenticating this very page was just revoked, so `refresh()`
+				// below would 401 — same as `SettingsSheet`'s own `signOut()`, leave for `/login`
+				// instead of letting that failure paint over the revoke with a generic error banner.
+				await goto(resolve('/login'), { replaceState: true });
+				return;
+			}
 			await refresh();
 		} catch (caught) {
 			error = caught instanceof ApiError ? caught.detail : strings.errors.generic;
