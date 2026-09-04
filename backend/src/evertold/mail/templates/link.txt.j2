@@ -2,6 +2,8 @@
 {% block body %}
 {% if purpose == 'claim' %}
 {{ copy.CLAIM_BODY }}
+{% elif purpose == 'password_reset' %}
+{{ copy.RESET_BODY }}
 {% else %}
 {{ copy.INVITE_BODY.format(journaler=journaler) }}
 {% endif %}

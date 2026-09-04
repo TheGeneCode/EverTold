@@ -56,6 +56,15 @@ def claim_url(raw_token: str) -> str:
     return f"{get_settings().public_base_url.rstrip('/')}/join#{raw_token}"
 
 
+def reset_password_url(raw_token: str) -> str:
+    """The URL a password-reset email hands over.
+
+    Same fragment placement as `claim_url` and for the same reason: the token must never reach
+    an access log, a proxy log, or a `Referer` header.
+    """
+    return f"{get_settings().public_base_url.rstrip('/')}/reset-password#{raw_token}"
+
+
 def issue_link(
     session: Session,
     *,
@@ -79,7 +88,12 @@ def issue_link(
     session.add(token)
     session.commit()
     logger.info("Issued a %s link %s for person %s", purpose.value, token.id, person.id)
-    return IssuedLink(token=token, raw_token=raw_token, url=claim_url(raw_token))
+    url = (
+        reset_password_url(raw_token)
+        if purpose is LinkPurpose.password_reset
+        else claim_url(raw_token)
+    )
+    return IssuedLink(token=token, raw_token=raw_token, url=url)
 
 
 def _invalidate_unused(session: Session, *, person_id: str, purpose: LinkPurpose) -> None:

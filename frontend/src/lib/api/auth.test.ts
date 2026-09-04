@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bootstrap, claim, fetchAuthStatus, login, logout, saveMyEmail } from '$lib/api/auth';
+import {
+	bootstrap,
+	claim,
+	fetchAuthStatus,
+	forgotPassword,
+	login,
+	logout,
+	resetPassword,
+	saveMyEmail
+} from '$lib/api/auth';
 
 /**
  * Only `fetchAuthStatus` takes an injectable `fetchFn`; every other wrapper calls
@@ -60,6 +69,31 @@ describe('api/auth — each wrapper hits the right path, method, and body', () =
 		expect(spy).toHaveBeenCalledWith(
 			'/api/auth/claim',
 			expect.objectContaining({ method: 'POST', body: JSON.stringify({ token: 'a-raw-token' }) })
+		);
+	});
+
+	it('forgotPassword POSTs /auth/forgot with display_name', async () => {
+		const spy = stubFetch(204);
+
+		await forgotPassword('Sam');
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/auth/forgot',
+			expect.objectContaining({ method: 'POST', body: JSON.stringify({ display_name: 'Sam' }) })
+		);
+	});
+
+	it('resetPassword POSTs /auth/reset with token and password', async () => {
+		const spy = stubFetch();
+
+		await resetPassword({ token: 'a-reset-token', password: 'correct-horse-battery' });
+
+		expect(spy).toHaveBeenCalledWith(
+			'/api/auth/reset',
+			expect.objectContaining({
+				method: 'POST',
+				body: JSON.stringify({ token: 'a-reset-token', password: 'correct-horse-battery' })
+			})
 		);
 	});
 });

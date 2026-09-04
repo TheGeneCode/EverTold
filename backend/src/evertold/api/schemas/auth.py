@@ -93,6 +93,21 @@ class ClaimUnusableOut(BaseModel):
     steward_name: str
 
 
+class ForgotPasswordIn(BaseModel):
+    display_name: str = Field(max_length=100)
+
+
+class ForgotPasswordOut(BaseModel):
+    """Always the same shape, regardless of whether `display_name` matched anyone, whether
+    they have an email on file, or whether mail is configured — see
+    `strategy-steward-password-reset.md`'s Stack Decisions on non-enumeration."""
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=1, max_length=512)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=1024)
+
+
 class HelpContactOut(BaseModel):
     """Who an elder calls when they are stuck (UX-PRINCIPLES §14).
 

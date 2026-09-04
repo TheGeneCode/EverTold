@@ -286,8 +286,9 @@ def test_openapi_component_schema_count_and_names_are_stable(client):
     schema, and the multipart-upload route's auto-generated `Body_upload_attachment_*` request
     schema; 108 after phase 6's `GET /admin/attachments/integrity` added
     `AttachmentIntegrityOut`; 109 after backlog #11's `PATCH /admin/devices/{id}` added
-    `DevicePatch`.
+    `DevicePatch`; 112 after the Steward password-reset backend added `ForgotPasswordIn`,
+    `ForgotPasswordOut`, and `ResetPasswordIn` for `POST /auth/forgot` and `POST /auth/reset`.
     """
     schemas = client.app.openapi()["components"]["schemas"]
-    assert len(schemas) == 109
+    assert len(schemas) == 112
     assert len(schemas) == len(set(schemas))

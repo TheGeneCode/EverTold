@@ -19,13 +19,16 @@ from evertold.api.schemas import (
     ClaimIn,
     ClaimOut,
     ClaimUnusableOut,
+    ForgotPasswordIn,
+    ForgotPasswordOut,
     HelpContactOut,
     LoginIn,
     MePatch,
     PersonOut,
+    ResetPasswordIn,
 )
 from evertold.auth.deps import CurrentPersonDep, resolve_current_person
-from evertold.auth.links import LinkUnusableError, redeem_link
+from evertold.auth.links import LinkUnusableError, issue_link, redeem_link
 from evertold.auth.passwords import hash_password, needs_rehash, verify_password
 from evertold.auth.ratelimit import RateLimit, client_bucket, limiter
 from evertold.auth.sessions import (
@@ -37,6 +40,8 @@ from evertold.auth.sessions import (
 )
 from evertold.config import get_settings
 from evertold.db import get_session
+from evertold.mail.producers import enqueue_link_delivery
+from evertold.mail.transport import get_transport
 from evertold.models import Journal, LinkPurpose, LinkToken, Person
 from evertold.people import service as people_service
 
@@ -65,6 +70,18 @@ def _enforce_rate_limit(request: Request, prefix: str) -> None:
     """
     limit = RateLimit(
         max_attempts=get_settings().login_attempts_per_hour, window=timedelta(hours=1)
+    )
+    if not limiter.check(client_bucket(request, prefix), limit):
+        logger.warning("Rate-limited a %s attempt", prefix)
+        raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
+
+
+def _enforce_password_reset_rate_limit(request: Request, prefix: str) -> None:
+    """Mirrors `_enforce_rate_limit`, on its own setting: `/forgot` and `/reset` must not
+    share a budget with login/bootstrap, and re-using `login_attempts_per_hour` would couple
+    two features' tuning."""
+    limit = RateLimit(
+        max_attempts=get_settings().password_reset_attempts_per_hour, window=timedelta(hours=1)
     )
     if not limiter.check(client_bucket(request, prefix), limit):
         logger.warning("Rate-limited a %s attempt", prefix)
@@ -208,6 +225,101 @@ def patch_me(
         db.commit()
         logger.info("Updated contact details on person %s", current.person.id)
     return PersonOut.model_validate(current.person)
+
+
+_RESET_UNUSABLE = "That link can't be used."
+
+
+@router.post("/forgot", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(
+    payload: ForgotPasswordIn,
+    request: Request,
+    db: Annotated[Session, Depends(get_session)],
+) -> ForgotPasswordOut:
+    """Request a password-reset link. Always answers the same way.
+
+    No caller — including one who typed a real Steward's name — learns from this response
+    whether that name matched, whether the match has an email on file, or whether mail is
+    configured. All three are folded into one silent no-op, the same "one outcome, several
+    causes" shape `LinkUnusableError` already uses for claim.
+    """
+    _enforce_password_reset_rate_limit(request, "forgot")
+
+    # `Person.display_name` carries no uniqueness constraint (models/people.py), so nothing
+    # stops two live Stewards sharing a name. `.limit(1)` keeps this a same-shape 202 no
+    # matter how many rows match: unbounded, `scalar_one_or_none()` raises
+    # `MultipleResultsFound` on a duplicate — an unhandled 500 that would itself be an
+    # oracle (and a crash), defeating the one point of this route. QA-found.
+    person = db.execute(
+        select(Person)
+        .where(
+            Person.display_name == payload.display_name,
+            Person.is_steward.is_(True),
+            Person.removed_at.is_(None),
+        )
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if person is not None and person.email and get_transport() is not None:
+        issued = issue_link(
+            db, person=person, purpose=LinkPurpose.password_reset, created_by=person
+        )
+        enqueue_link_delivery(
+            db, person=person, issued=issued, journaler_display_name=person.display_name
+        )
+        logger.info("Queued a password-reset link for person %s", person.id)
+
+    return ForgotPasswordOut()
+
+
+@router.post("/reset")
+def reset_password(
+    payload: ResetPasswordIn,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_session)],
+) -> PersonOut:
+    """Redeem a password-reset link: set the new password, revoke every other live session
+    for this Steward, and sign this browser in — the same shape `claim()` returns.
+
+    Every rejection (unknown/used/expired token, a token of the wrong purpose, or a person
+    who is no longer a live Steward) answers the same `400` with `_RESET_UNUSABLE` — nothing
+    here may tell an unauthenticated caller which case occurred.
+    """
+    _enforce_password_reset_rate_limit(request, "reset")
+
+    try:
+        token = redeem_link(db, payload.token)
+    except LinkUnusableError as exc:
+        raise HTTPException(status_code=400, detail=_RESET_UNUSABLE) from exc
+
+    person = people_service.get_person(db, token.person_id)
+    if (
+        token.purpose is not LinkPurpose.password_reset
+        or not person.is_steward
+        or person.removed_at is not None
+    ):
+        # `redeem_link` already stamped `used_at` on the (uncommitted) session; raising
+        # here rolls that stamp back with the rest of the transaction on teardown, exactly
+        # as `redeem_link`'s own docstring describes for a failed caller-side mint. The
+        # token is not "spent for nothing" — it was never valid for this route to begin
+        # with.
+        logger.warning("Rejected a reset redemption for the wrong purpose or person")
+        raise HTTPException(status_code=400, detail=_RESET_UNUSABLE)
+
+    # Set before any commit happens below, so the first commit that fires (the loop's, or
+    # `_sign_in`'s if there are no other live devices) durably ties the new password to the
+    # now-consumed token in one transaction — see `redeem_link`'s docstring.
+    person.password_hash = hash_password(payload.password)
+
+    for device in people_service.list_devices(db, person.id):
+        # Same idiom `people/service.py::remove_person` uses: `revoke_session` commits per
+        # call and is idempotent. User decision (2026-09-03): a reset revokes every other
+        # live session, because it is also the recovery path after a suspected compromise.
+        revoke_session(db, device)
+
+    logger.info("Password reset for Steward %s; other sessions revoked", person.id)
+    return _sign_in(db, response, person, user_agent=request.headers.get("user-agent"))
 
 
 @router.get("/help-contact")

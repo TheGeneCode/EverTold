@@ -69,6 +69,11 @@ INVITE_BODY = (
     "It works once, so open it on the device you'll use."
 )
 INVITE_ACTION = "Open the journal"
+RESET_SUBJECT = "Reset your Evertold password"
+RESET_BODY = (
+    "This link lets you set a new password. It works once, so open it on the device you'll use."
+)
+RESET_ACTION = "Set a new password"
 LINK_EXPIRY = "The link stops working after two weeks. Ask {steward} for a new one if it does."
 
 

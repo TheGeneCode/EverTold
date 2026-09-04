@@ -1090,3 +1090,171 @@ def test_offline_sql_generation_across_the_full_chain_cannot_complete(
             command.upgrade(cfg, "base:head", sql=True)
     finally:
         get_settings.cache_clear()
+
+
+def test_widened_linkpurpose_check_accepts_password_reset(
+    migrated_engine: sa.Engine,
+) -> None:
+    """The LinkPurpose enum now includes 'password_reset'; the link_token CHECK constraint
+    must admit it. Inserting a password_reset link succeeds; a bogus purpose still raises."""
+    link_id = new_id()
+    person_id = new_id()
+    with migrated_engine.begin() as conn:
+        # Insert a person first (FK dependency)
+        conn.execute(
+            sa.text(
+                "INSERT INTO person (id, display_name, is_steward, created_at) "
+                "VALUES (:id, :name, 0, :created_at)"
+            ),
+            {
+                "id": person_id,
+                "name": "Test Person",
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+
+        # Insert a password_reset link: must succeed
+        conn.execute(
+            sa.text(
+                "INSERT INTO link_token "
+                "(id, person_id, token_hash, purpose, grant_payload, expires_at, created_by, "
+                "created_at) "
+                "VALUES (:id, :person_id, :hash, :purpose, '{}', :expires_at, :created_by, "
+                ":created_at)"
+            ),
+            {
+                "id": link_id,
+                "person_id": person_id,
+                "hash": "a" * 64,
+                "purpose": "password_reset",
+                "expires_at": "2026-02-01T00:00:00+00:00",
+                "created_by": person_id,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+
+    # Verify the insert succeeded by reading it back
+    with migrated_engine.connect() as conn:
+        stored = conn.execute(
+            sa.text("SELECT purpose FROM link_token WHERE id = :id"), {"id": link_id}
+        ).scalar_one()
+    assert stored == "password_reset"
+
+    # Attempt to insert a bogus purpose: must raise CHECK constraint violation
+    with migrated_engine.begin() as conn, pytest.raises(sa.exc.IntegrityError):
+        conn.execute(
+            sa.text(
+                "INSERT INTO link_token "
+                "(id, person_id, token_hash, purpose, grant_payload, expires_at, created_by, "
+                "created_at) "
+                "VALUES (:id, :person_id, :hash, :purpose, '{}', :expires_at, :created_by, "
+                ":created_at)"
+            ),
+            {
+                "id": new_id(),
+                "person_id": person_id,
+                "hash": "b" * 64,
+                "purpose": "bogus",
+                "expires_at": "2026-02-01T00:00:00+00:00",
+                "created_by": person_id,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+
+
+def test_widen_linkpurpose_downgrade_refuses_with_password_reset_rows(
+    migrated_engine: sa.Engine,
+) -> None:
+    """Mirrors `test_migration_downgrade_refuses_with_template_rows`'s shape: a live
+    password_reset row cannot survive the restored two-value CHECK, so `c59162d149e7`'s
+    downgrade must refuse loudly rather than silently delete it."""
+    link_id = new_id()
+    person_id = new_id()
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO person (id, display_name, is_steward, created_at) "
+                "VALUES (:id, :name, 0, :created_at)"
+            ),
+            {"id": person_id, "name": "Test Person", "created_at": "2026-01-01T00:00:00+00:00"},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO link_token "
+                "(id, person_id, token_hash, purpose, grant_payload, expires_at, created_by, "
+                "created_at) "
+                "VALUES (:id, :person_id, :hash, 'password_reset', '{}', :expires_at, "
+                ":created_by, :created_at)"
+            ),
+            {
+                "id": link_id,
+                "person_id": person_id,
+                "hash": "c" * 64,
+                "expires_at": "2026-02-01T00:00:00+00:00",
+                "created_by": person_id,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    # Anchored to the revision before this migration rather than a relative `-1`, matching
+    # the other downgrade tests in this file.
+    with pytest.raises(RuntimeError, match="password_reset"):
+        command.downgrade(cfg, "f00f825dde4d")
+
+
+def test_widen_linkpurpose_round_trips_and_the_column_width_actually_changes(
+    migrated_engine: sa.Engine,
+) -> None:
+    """The phase-1 handoff flags its own column-width fix as "new reasoning ... worth
+    double-checking" and says it was only verified by hand against a scratch copy of the
+    dev DB. This automates that check: the `link_token.purpose` column is really
+    VARCHAR(14) at head (not just the CHECK constraint), reverts to VARCHAR(6) on
+    downgrade, and the whole thing survives a downgrade-then-reupgrade round trip with no
+    password_reset rows in the way."""
+    engine = migrated_engine
+    cols_at_head = {c["name"]: c for c in sa.inspect(engine).get_columns("link_token")}
+    assert cols_at_head["purpose"]["type"].length == 14
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "f00f825dde4d")
+
+    engine = db.get_engine()
+    cols_after_downgrade = {c["name"]: c for c in sa.inspect(engine).get_columns("link_token")}
+    assert cols_after_downgrade["purpose"]["type"].length == 6
+
+    # The restored two-value CHECK really is back, not just the column width.
+    person_id = new_id()
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO person (id, display_name, is_steward, created_at) "
+                "VALUES (:id, :name, 0, :created_at)"
+            ),
+            {"id": person_id, "name": "Test Person", "created_at": "2026-01-01T00:00:00+00:00"},
+        )
+    with engine.begin() as conn, pytest.raises(sa.exc.IntegrityError):
+        conn.execute(
+            sa.text(
+                "INSERT INTO link_token "
+                "(id, person_id, token_hash, purpose, grant_payload, expires_at, created_by, "
+                "created_at) VALUES (:id, :person_id, :hash, 'password_reset', '{}', "
+                ":expires_at, :created_by, :created_at)"
+            ),
+            {
+                "id": new_id(),
+                "person_id": person_id,
+                "hash": "d" * 64,
+                "expires_at": "2026-02-01T00:00:00+00:00",
+                "created_by": person_id,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            },
+        )
+
+    db.reset_engine()
+    command.upgrade(cfg, "head")
+    engine = db.get_engine()
+    cols_after_reupgrade = {c["name"]: c for c in sa.inspect(engine).get_columns("link_token")}
+    assert cols_after_reupgrade["purpose"]["type"].length == 14

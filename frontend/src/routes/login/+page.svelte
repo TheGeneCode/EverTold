@@ -99,4 +99,12 @@
 			{working ? strings.login.working : strings.login.submit}
 		</button>
 	</form>
+
+	<a
+		class="text-center text-neutral-700 underline"
+		href={resolve('/forgot-password')}
+		data-testid="login-forgot-link"
+	>
+		{strings.login.forgotLink}
+	</a>
 </main>

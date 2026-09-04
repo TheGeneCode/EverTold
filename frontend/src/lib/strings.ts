@@ -11,6 +11,8 @@ export const strings = {
 		setup: 'Welcome — Evertold',
 		login: 'Sign in — Evertold',
 		join: 'Your invitation — Evertold',
+		forgotPassword: 'Reset your password — Evertold',
+		resetPassword: 'Choose a new password — Evertold',
 		admin: 'Your family — Evertold',
 		groups: 'Groups — Evertold',
 		install: 'Put it on their phone — Evertold',
@@ -75,7 +77,35 @@ export const strings = {
 		passwordLabel: 'Your password',
 		submit: 'Sign in',
 		working: 'Signing in…',
-		failed: "That name and password don't match."
+		failed: "That name and password don't match.",
+		forgotLink: 'Forgot your password?'
+	},
+	forgotPassword: {
+		title: 'Reset your password',
+		intro:
+			"Type the name you sign in with. If it belongs to a helper account with an email on file, we'll send a link to set a new password.",
+		nameLabel: 'Your name',
+		submit: 'Send reset link',
+		working: 'Sending…',
+		confirmationTitle: "We've sent it, if we can",
+		confirmationBody:
+			"If that name belongs to a helper account with an email on file, a reset link is on its way. It works once, so open it on the device you'll use. Emails can take up to 5 minutes to send.",
+		noEmailTitle: "No email on file, or can't get email right now?",
+		noEmailBody:
+			"Ask whoever manages this Evertold to run the password reset command from the server — it's in the README under Auth.",
+		backToLogin: 'Back to sign in'
+	},
+	resetPassword: {
+		title: 'Choose a new password',
+		passwordLabel: 'New password',
+		passwordHint: 'At least 12 characters.',
+		submit: 'Set my password',
+		working: 'Setting your password…',
+		missingToken: "This link is missing its key — it won't work pasted in by hand.",
+		unusableTitle: "That link can't be used",
+		unusableBody:
+			"It may have already been used, or it's expired. Ask for a new one from the sign-in page, or — if email isn't reaching you — ask whoever manages this Evertold to run the password reset command from the server.",
+		requestNewLink: 'Request a new link'
 	},
 	admin: {
 		title: 'Your family',

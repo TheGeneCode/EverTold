@@ -18,6 +18,7 @@ from evertold.auth.links import (
     link_state,
     links_for,
     redeem_link,
+    reset_password_url,
 )
 from evertold.auth.tokens import hash_token
 from evertold.models import LinkPurpose, LinkToken
@@ -186,3 +187,53 @@ def test_concurrent_redemption_of_the_same_token_never_succeeds_twice(
 
         with pytest.raises(LinkUnusableError):
             redeem_link(racer, issued.raw_token)
+
+
+def test_password_reset_link_url_points_to_reset_password_not_join(
+    db_session: Session,
+) -> None:
+    """Regression test for the phase-1 handoff's own QA-found fix #1: before `issue_link`
+    branched on purpose, every link's URL was built via `claim_url`, so a password-reset
+    link would have mailed `/join#token` — the claim page — instead of
+    `/reset-password#token`."""
+    person = make_person(db_session, name="Sam", steward=True)
+    issued = issue_link(
+        db_session, person=person, purpose=LinkPurpose.password_reset, created_by=person
+    )
+
+    assert issued.url.endswith(f"/reset-password#{issued.raw_token}")
+    assert "/join#" not in issued.url
+
+
+def test_reset_password_url_builds_the_expected_fragment_url() -> None:
+    url = reset_password_url("some-raw-token")
+
+    assert url.endswith("/reset-password#some-raw-token")
+
+
+def test_password_reset_link_invalidation_is_scoped_to_its_own_purpose(
+    db_session: Session,
+) -> None:
+    """`_invalidate_unused` filters by `(person_id, purpose)`. A fresh password_reset link
+    must not burn an unrelated live claim link for the same person, and a same-purpose
+    re-issue must still burn its own predecessor exactly as it does for claim links."""
+    person = make_person(db_session, name="Grandma")
+    claim_issued = issue_link(
+        db_session, person=person, purpose=LinkPurpose.claim, created_by=person
+    )
+
+    first_reset_issued = issue_link(
+        db_session, person=person, purpose=LinkPurpose.password_reset, created_by=person
+    )
+
+    db_session.expire_all()
+    assert db_session.get(LinkToken, claim_issued.token.id).used_at is None
+
+    second_reset_issued = issue_link(
+        db_session, person=person, purpose=LinkPurpose.password_reset, created_by=person
+    )
+
+    db_session.expire_all()
+    assert db_session.get(LinkToken, first_reset_issued.token.id).used_at is not None
+    assert db_session.get(LinkToken, second_reset_issued.token.id).used_at is None
+    assert db_session.get(LinkToken, claim_issued.token.id).used_at is None

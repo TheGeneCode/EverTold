@@ -13,7 +13,14 @@ export type BootRoute =
  * would undo that guarantee for exactly the visitor it exists to stop: a stranger who found the
  * URL after a family already claimed the instance.
  */
-const PUBLIC_PATHS = ['/join', '/unsubscribe', '/needs-link', '/login'] as const;
+const PUBLIC_PATHS = [
+	'/join',
+	'/unsubscribe',
+	'/needs-link',
+	'/login',
+	'/forgot-password',
+	'/reset-password'
+] as const;
 
 export type LandingRoute = '/admin' | '/home' | '/feed' | '/';
 

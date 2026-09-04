@@ -49,11 +49,22 @@ class UnknownEmailKindError(ValueError):
 
 
 def _link_action_text(context: dict[str, Any]) -> str:
-    return copy.CLAIM_ACTION if context["purpose"] == "claim" else copy.INVITE_ACTION
+    if context["purpose"] == "claim":
+        return copy.CLAIM_ACTION
+    if context["purpose"] == "password_reset":
+        return copy.RESET_ACTION
+    return copy.INVITE_ACTION
 
 
 def _link_subject(context: dict[str, Any]) -> str:
-    template = copy.CLAIM_SUBJECT if context["purpose"] == "claim" else copy.INVITE_SUBJECT
+    if context["purpose"] == "claim":
+        template = copy.CLAIM_SUBJECT
+    elif context["purpose"] == "password_reset":
+        template = copy.RESET_SUBJECT
+    else:
+        template = copy.INVITE_SUBJECT
+    # RESET_SUBJECT has no `{journaler}` placeholder; `str.format` ignores an unused
+    # keyword argument, so this call stays correct for all three purposes.
     return template.format(journaler=context["journaler"])
 
 

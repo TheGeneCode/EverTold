@@ -152,7 +152,11 @@ const SUCCESS_COPY_ALLOWLIST: Record<string, string> = {
 	'editor.savingSaved': 'the live autosave chip shown while writing, not the publish confirmation',
 	'editor.savedShared': 'the live autosave chip shown while writing, not the publish confirmation',
 	'facts.confirmed':
-		"the Steward's confirmation after approving a suggested fact — already plain and terse, §22 admin density"
+		"the Steward's confirmation after approving a suggested fact — already plain and terse, §22 admin density",
+	'forgotPassword.confirmationTitle':
+		'a non-enumeration confirmation (does not reveal whether the account/email exists) for security; deliberately evasive rather than naming what happened to the family',
+	'forgotPassword.confirmationBody':
+		'a non-enumeration confirmation that explains next steps without revealing account/email state, following the same security principle as confirmationTitle'
 };
 
 describe('walkStrings', () => {

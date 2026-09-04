@@ -91,6 +91,7 @@ class DeviceSession(Base):
 class LinkPurpose(StrEnum):
     claim = "claim"
     invite = "invite"
+    password_reset = "password_reset"
 
 
 class LinkToken(Base):

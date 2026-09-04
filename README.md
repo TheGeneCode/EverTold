@@ -238,6 +238,7 @@ introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` fo
 | `EVERTOLD_LINK_TOKEN_TTL_DAYS` | optional | `14` | How long an unused claim or invite link stays valid. |
 | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` | optional | `10` | Fixed-window limit on login and bootstrap attempts per client address. Counters are in-process and reset on restart. |
 | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for redeeming claim links. |
+| `EVERTOLD_PASSWORD_RESET_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for `/auth/forgot` and `/auth/reset`, each on its own bucket. |
 | `EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE` | optional | `120` | Fixed-window limit on `/api/sync/pull` and `/api/sync/push`, bucketed per device session (falling back to client address when unauthenticated) rather than per address — a whole household behind one NAT must never throttle itself. |
 | `EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE` | optional | `60` | The same per-session limit for `/api/search`. |
 | `EVERTOLD_ATTACHMENTS_DIR` | optional | `<data_dir>/attachments` | Where attachment blobs (photos, voice recordings) live, content-addressed by sha256. Rides the same NAS bind mount and restic snapshot as the database with no ops change — but Litestream does **not** cover this path, only the SQLite file; see `docs/ops/BACKUPS.md`. |
@@ -321,6 +322,8 @@ knowledge in this repo.
 | `GET` | `/api/auth/status` | none | `{"setup_complete": bool, "signed_in": bool}`. Never `401` — the SPA calls it before it knows anything. |
 | `POST` | `/api/auth/bootstrap` | none | Create the first Steward and sign them in. `409` once one exists. |
 | `POST` | `/api/auth/login` | none | Steward password login. `401` on failure, `429` when rate-limited. |
+| `POST` | `/api/auth/forgot` | none | Request a password-reset link by Steward name. Always `202` with the same body, whether or not the name matched — see below. `429` when rate-limited. |
+| `POST` | `/api/auth/reset` | none | Redeem a reset link and set a new password; revokes every other live session for that Steward and signs this device in. `400` for any unusable/wrong-purpose/ineligible token, `429` when rate-limited. |
 | `POST` | `/api/auth/logout` | session | Revoke this device session and clear the cookie → `204`. |
 | `GET` | `/api/auth/me` | session | The signed-in person. |
 | `PATCH` | `/api/auth/me` | session | Self-edit contact details (`email`, `phone`); only fields you send change, and an explicit `null` clears one. |
@@ -342,8 +345,16 @@ story for v1. Expiry is computed, not stored: a session is live while
 `last_seen_at + window > now`, and the window is short for a Steward and ~13 months for
 everyone else, because an elder device must never be shown a login screen.
 
-**There is no self-service password reset** — a deliberate v1 omission. A Steward who
-forgets their password writes a new hash into their row by hand:
+**Password reset** is self-service by email: `/forgot-password` takes a display name and,
+if it matches a live Steward who has an email on file and mail is configured, queues a
+reset link — but the response is identical either way (`202`, same body), so no caller,
+including one who typed a real Steward's name, learns from it whether that name matched,
+whether the match has an email on file, or whether mail is configured. Opening the link
+lands on `/reset-password`, which sets the new password, revokes every other live session
+for that Steward (a reset is also the recovery path after a suspected compromise), and
+signs the browser in directly. When a Steward has no email on file or the SMTP relay is
+down, the floor below still works — a family member with `docker exec` access writes a new
+hash into their row by hand:
 
 ```sh
 cd backend && uv run python -c "

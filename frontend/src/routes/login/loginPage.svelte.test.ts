@@ -1,0 +1,32 @@
+import { render as mount, screen } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import LoginPage from './+page.svelte';
+import { strings } from '$lib/strings';
+
+/**
+ * This route had zero test coverage before the "Forgot your password?" link was added, and no
+ * e2e spec exercises it either — these are just enough mocks to mount the page and check the
+ * one new element, not a full test of the sign-in flow.
+ */
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$lib/api/auth', () => ({ login: vi.fn() }));
+vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
+vi.mock('$lib/session', () => ({ decideLandingRoute: vi.fn(() => '/admin') }));
+vi.mock('$lib/sync/db', () => ({ db: {} }));
+vi.mock('$lib/sync/session', () => ({ adoptIdentity: vi.fn() }));
+
+describe('the login page — forgot-password link', () => {
+	it('renders a link to /forgot-password with the right copy, outside the sign-in form', () => {
+		mount(LoginPage);
+
+		const link = screen.getByTestId('login-forgot-link');
+		expect(link).toHaveAttribute('href', '/forgot-password');
+		expect(link).toHaveTextContent(strings.login.forgotLink);
+
+		// Not nested inside the sign-in <form> — an Enter keypress while filling in the password
+		// field must submit the login form, not activate this link.
+		const form = screen.getByTestId('login-submit').closest('form');
+		expect(form?.contains(link)).toBe(false);
+	});
+});

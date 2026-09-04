@@ -62,6 +62,14 @@ export function saveMyEmail(email: string | null): Promise<Person> {
 	return request<Person>('/auth/me', { method: 'PATCH', body: { email } });
 }
 
+export function forgotPassword(display_name: string): Promise<void> {
+	return request<void>('/auth/forgot', { method: 'POST', body: { display_name } });
+}
+
+export function resetPassword(input: { token: string; password: string }): Promise<Person> {
+	return request<Person>('/auth/reset', { method: 'POST', body: input });
+}
+
 /** Mirrors `HelpContactOut` — what the elder-facing help footer renders. */
 export interface HelpContact {
 	steward_name: string;

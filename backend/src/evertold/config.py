@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     login_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     claim_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
+    password_reset_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     # Sync is called on every reconnect by every device, so this is a ceiling on abuse, not a
     # quota: a normal phone coming back online makes a handful of calls, and an elder's
     # offline draft flushing after a week makes a few more. Per device session, not per

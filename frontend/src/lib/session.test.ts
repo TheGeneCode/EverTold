@@ -168,6 +168,14 @@ describe('decideBootRoute — phase 7: a signed-out deep link has somewhere kind
 			to: '/setup'
 		});
 	});
+
+	it('does not bounce a fresh, signed-out load of /reset-password#token to /needs-link — the emailed link must open the reset form, not the "ask your Steward" screen', () => {
+		expect(decideBootRoute(status(true, false), '/reset-password')).toEqual({ kind: 'stay' });
+	});
+
+	it('does not bounce a fresh, signed-out load of /forgot-password to /needs-link', () => {
+		expect(decideBootRoute(status(true, false), '/forgot-password')).toEqual({ kind: 'stay' });
+	});
 });
 
 describe('decideBootRoute — PUBLIC_PATHS boundary shapes (phase 7)', () => {

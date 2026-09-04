@@ -49,10 +49,13 @@ from evertold.api.schemas.auth import (
     ClaimIn,
     ClaimOut,
     ClaimUnusableOut,
+    ForgotPasswordIn,
+    ForgotPasswordOut,
     HelpContactOut,
     LoginIn,
     MePatch,
     PersonOut,
+    ResetPasswordIn,
 )
 from evertold.api.schemas.common import (
     normalize_optional_email,
@@ -170,6 +173,9 @@ __all__ = [
     "ClaimIn",
     "ClaimOut",
     "ClaimUnusableOut",
+    "ForgotPasswordIn",
+    "ForgotPasswordOut",
+    "ResetPasswordIn",
     "HelpContactOut",
     # common
     "normalize_optional_email",
