@@ -46,6 +46,22 @@ export const SCREENS: readonly Screen[] = [
 	},
 	{ id: 'login', path: '/login', persona: 'public', ready: 'login-submit', elderFacing: true },
 	{
+		id: 'forgot-password',
+		path: '/forgot-password',
+		persona: 'public',
+		ready: 'forgot-name',
+		elderFacing: true
+	},
+	{
+		id: 'reset-password',
+		path: '/reset-password',
+		persona: 'public',
+		// No token in the URL on a bare visit, so the screen settles into 'missing' rather than
+		// 'form' — same reachable state a Steward hits from a stale or already-used link.
+		ready: 'reset-request-new',
+		elderFacing: true
+	},
+	{
 		id: 'join',
 		path: '/join',
 		persona: 'public',

@@ -99,7 +99,11 @@
 		<h1 class="text-2xl font-semibold" data-testid="reset-unusable">
 			{strings.resetPassword.missingToken}
 		</h1>
-		<a class="underline" href={resolve('/forgot-password')} data-testid="reset-request-new">
+		<a
+			class="flex min-h-touch items-center underline"
+			href={resolve('/forgot-password')}
+			data-testid="reset-request-new"
+		>
 			{strings.resetPassword.requestNewLink}
 		</a>
 	{:else if phase === 'unusable'}
@@ -107,7 +111,11 @@
 			{strings.resetPassword.unusableTitle}
 		</h1>
 		<p>{strings.resetPassword.unusableBody}</p>
-		<a class="underline" href={resolve('/forgot-password')} data-testid="reset-request-new">
+		<a
+			class="flex min-h-touch items-center underline"
+			href={resolve('/forgot-password')}
+			data-testid="reset-request-new"
+		>
 			{strings.resetPassword.requestNewLink}
 		</a>
 	{/if}

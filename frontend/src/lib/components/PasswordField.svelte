@@ -20,7 +20,7 @@
 
 <label class="flex flex-col gap-2">
 	<span>{label}</span>
-	<div class="flex items-stretch gap-2">
+	<div class="flex flex-wrap items-stretch gap-2">
 		<input
 			class="min-h-touch min-w-0 flex-1 rounded-xl border border-neutral-400 px-4 text-lg"
 			type={revealed ? 'text' : 'password'}

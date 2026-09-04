@@ -64,7 +64,11 @@
 		<p>{strings.forgotPassword.noEmailBody}</p>
 	</section>
 
-	<a class="text-center underline" href={resolve('/login')} data-testid="forgot-back-to-login">
+	<a
+		class="flex min-h-touch items-center justify-center underline"
+		href={resolve('/login')}
+		data-testid="forgot-back-to-login"
+	>
 		{strings.forgotPassword.backToLogin}
 	</a>
 </main>

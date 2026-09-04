@@ -101,7 +101,7 @@
 	</form>
 
 	<a
-		class="text-center text-neutral-700 underline"
+		class="flex min-h-touch items-center justify-center text-neutral-700 underline"
 		href={resolve('/forgot-password')}
 		data-testid="login-forgot-link"
 	>
