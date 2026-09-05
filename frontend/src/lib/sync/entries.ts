@@ -79,37 +79,68 @@ export async function createEntry(journalId: string, draft: EntryDraft): Promise
 	return entry;
 }
 
-export async function patchEntry(entryId: string, patch: EntryDraft): Promise<Entry> {
-	const current = await getMirrorEntry(db, entryId);
-	if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
+/**
+ * Serializes read-modify-write mirror ops against the same entry.
+ *
+ * `patchEntry`, `simpleOp` and `setVisibility` all follow the same shape: read the current
+ * mirror row, merge a patch, write it back. Two of them fired in quick succession for the same
+ * entry — e.g. picking a custom audience, then immediately tapping Save — would otherwise race
+ * each other's read: the second call can read the mirror *before* the first call's write has
+ * landed, silently discarding whatever the first call changed once the second call's own write
+ * lands on top. Chaining each call onto the previous one for the same entry id forces them to
+ * apply in the order they were made, the same way `viewer.ts`'s helpers order writes on the
+ * wire push path to avoid a device conflicting with itself.
+ */
+const entryLocks = new Map<string, Promise<unknown>>();
 
-	const updated: Entry = { ...current, ...patch, updated_at: new Date().toISOString() };
-	await putEntry(db, updated);
-	await enqueue(db, {
-		entity_id: entryId,
-		action: 'update',
-		payload: { ...patch },
-		// The rev this edit was based on. `enqueue` keeps the FIRST one it sees across
-		// coalesced updates, which is what makes the server's conflict check meaningful.
-		// rev 0 (never stamped) sends null: there is no server version to race.
-		base_rev: current.rev === 0 ? null : current.rev
-	});
-	void engine.syncNow();
-	return updated;
+function serialized<T>(entryId: string, op: () => Promise<T>): Promise<T> {
+	const previous = entryLocks.get(entryId) ?? Promise.resolve();
+	const run = previous.then(op, op);
+	entryLocks.set(
+		entryId,
+		run.then(
+			() => {},
+			() => {}
+		)
+	);
+	return run;
 }
 
-async function simpleOp(
+export function patchEntry(entryId: string, patch: EntryDraft): Promise<Entry> {
+	return serialized(entryId, async () => {
+		const current = await getMirrorEntry(db, entryId);
+		if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
+
+		const updated: Entry = { ...current, ...patch, updated_at: new Date().toISOString() };
+		await putEntry(db, updated);
+		await enqueue(db, {
+			entity_id: entryId,
+			action: 'update',
+			payload: { ...patch },
+			// The rev this edit was based on. `enqueue` keeps the FIRST one it sees across
+			// coalesced updates, which is what makes the server's conflict check meaningful.
+			// rev 0 (never stamped) sends null: there is no server version to race.
+			base_rev: current.rev === 0 ? null : current.rev
+		});
+		void engine.syncNow();
+		return updated;
+	});
+}
+
+function simpleOp(
 	entryId: string,
 	action: 'publish' | 'trash' | 'restore',
 	patch: Partial<Entry>
 ): Promise<Entry> {
-	const current = await getMirrorEntry(db, entryId);
-	if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
-	const updated: Entry = { ...current, ...patch };
-	await putEntry(db, updated);
-	await enqueue(db, { entity_id: entryId, action, payload: {} });
-	void engine.syncNow();
-	return updated;
+	return serialized(entryId, async () => {
+		const current = await getMirrorEntry(db, entryId);
+		if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
+		const updated: Entry = { ...current, ...patch };
+		await putEntry(db, updated);
+		await enqueue(db, { entity_id: entryId, action, payload: {} });
+		void engine.syncNow();
+		return updated;
+	});
 }
 
 export function publishEntry(entryId: string): Promise<Entry> {
@@ -124,24 +155,26 @@ export function restoreEntry(entryId: string): Promise<Entry> {
 	return simpleOp(entryId, 'restore', { deleted_at: null });
 }
 
-export async function setVisibility(
+export function setVisibility(
 	entryId: string,
 	visibility: Visibility,
 	targets: { audience_ids?: string[]; person_ids?: string[] } = {}
 ): Promise<Entry> {
-	const current = await getMirrorEntry(db, entryId);
-	if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
-	const updated: Entry = { ...current, visibility };
-	await putEntry(db, updated);
-	await enqueue(db, {
-		entity_id: entryId,
-		action: 'set_visibility',
-		payload: {
-			visibility,
-			audience_ids: targets.audience_ids ?? [],
-			person_ids: targets.person_ids ?? []
-		}
+	return serialized(entryId, async () => {
+		const current = await getMirrorEntry(db, entryId);
+		if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
+		const updated: Entry = { ...current, visibility };
+		await putEntry(db, updated);
+		await enqueue(db, {
+			entity_id: entryId,
+			action: 'set_visibility',
+			payload: {
+				visibility,
+				audience_ids: targets.audience_ids ?? [],
+				person_ids: targets.person_ids ?? []
+			}
+		});
+		void engine.syncNow();
+		return updated;
 	});
-	void engine.syncNow();
-	return updated;
 }

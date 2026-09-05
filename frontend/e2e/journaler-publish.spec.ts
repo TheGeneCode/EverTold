@@ -151,9 +151,10 @@ test('tapping Save immediately after the pre-save toggle still ends up private',
 
 		// Deliberately no wait between these two: `VisibilityOverride.apply()` is fired
 		// fire-and-forget from the toggle handler, and nothing in SaveBar disables Save while
-		// it is in flight (see QA findings — the outbox ordering between `set_visibility` and
-		// `publish` is not actually guaranteed). This pins the outcome a real elder needs to be
-		// able to rely on even so: tap toggle, tap Save, end up private, not shared.
+		// it is in flight. `sync/entries.ts`'s `serialized()` (BACKLOG.md #18) is what makes the
+		// outbox ordering between `set_visibility` and `publish` actually guaranteed now, rather
+		// than a race — this pins the outcome a real elder needs to be able to rely on: tap
+		// toggle, tap Save, end up private, not shared.
 		await app.getByTestId('visibility-toggle').click();
 		await app.getByTestId('entry-save').click();
 

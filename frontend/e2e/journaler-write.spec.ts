@@ -102,3 +102,77 @@ test('an unpublished entry is badged as a draft in My Journal', async ({ browser
 		await journaler.dispose();
 	}
 });
+
+test('coming back to Write picks up the unfinished story and says so', async ({
+	browser,
+	page
+}) => {
+	const journaler = await signInAsNewJournaler(browser, page, 'Resume');
+	try {
+		const app = journaler.page;
+		const body = `Half a memory about the orchard — ${uniqueName('resume')}`;
+
+		await app.getByTestId('home-write').click();
+		await writeBody(app, body);
+
+		// Leave and come back the way an elder does: a tab tap, then the Write tab again.
+		await app.getByTestId('tab-journal').click();
+		await app.getByTestId('tab-write').click();
+
+		await expect(app.getByTestId('entry-body')).toHaveValue(body);
+		await expect(app.getByTestId('resume-draft-notice')).toBeVisible();
+
+		// The ✕ sits in the notice's top-right corner, not stacked below the sentence — it must
+		// be positioned out of normal flow, sharing the paragraph's top edge rather than trailing
+		// below its bottom.
+		const notice = await app.getByTestId('resume-draft-notice').boundingBox();
+		const text = await app.getByTestId('resume-draft-notice').locator('p').boundingBox();
+		const dismiss = await app.getByTestId('resume-draft-dismiss').boundingBox();
+		expect(notice && text && dismiss).toBeTruthy();
+		expect(dismiss!.y).toBeLessThan(text!.y + text!.height);
+		expect(dismiss!.x + dismiss!.width).toBeGreaterThan(notice!.x + notice!.width - 40);
+
+		// The escape hatch really reaches a blank page, and the banner goes with it.
+		await app.getByTestId('resume-draft-new').click();
+		await expect(app.getByTestId('entry-body')).toHaveValue('');
+		await expect(app.getByTestId('resume-draft-notice')).toBeHidden();
+	} finally {
+		await journaler.dispose();
+	}
+});
+
+test('ticking "don\'t show me this again" still leaves a way to start a new story', async ({
+	browser,
+	page
+}) => {
+	const journaler = await signInAsNewJournaler(browser, page, 'Suppress');
+	try {
+		const app = journaler.page;
+		const body = `A half-told story — ${uniqueName('suppress')}`;
+
+		await app.getByTestId('home-write').click();
+		await writeBody(app, body);
+
+		await app.getByTestId('tab-journal').click();
+		await app.getByTestId('tab-write').click();
+		await expect(app.getByTestId('resume-draft-notice')).toBeVisible();
+
+		// `.click()`, not `.check()`: ticking the box removes the banner — and the checkbox with
+		// it — immediately, so `.check()`'s post-click "is it now checked" verification would
+		// keep retrying against a node Svelte has already unmounted until the test times out.
+		await app.getByTestId('resume-draft-never').click();
+		await expect(app.getByTestId('resume-draft-notice')).toBeHidden();
+
+		// The banner is gone for good, but the link under the heading is not — a Journaler who
+		// has learned what Write does must still be able to reach a blank page.
+		await expect(app.getByTestId('resume-draft-new')).toBeVisible();
+
+		await app.reload();
+		await expect(app.getByTestId('entry-body')).toHaveValue(body);
+		await expect(app.getByTestId('resume-draft-notice')).toBeHidden();
+		await app.getByTestId('resume-draft-new').click();
+		await expect(app.getByTestId('entry-body')).toHaveValue('');
+	} finally {
+		await journaler.dispose();
+	}
+});

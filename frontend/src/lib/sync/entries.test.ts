@@ -180,21 +180,25 @@ describe('mirror-first entry facade', () => {
 });
 
 /**
- * QA finding (see SaveBar/VisibilityOverride review): nothing serializes a visibility change
- * against a publish tapped moments later. `VisibilityOverride.apply()` is fired
- * fire-and-forget (`void apply(...)`) from the toggle handler, and SaveBar's Save button has
- * no dependency on it -- so a writer who taps the privacy toggle and then Save, before the
- * toggle's own mirror read/write/enqueue chain has settled, is racing two independent op
+ * Regression coverage for BACKLOG.md #18's mirror-level half: nothing used to serialize a
+ * visibility change against a publish tapped moments later. `VisibilityOverride.apply()` is
+ * fired fire-and-forget (`void apply(...)`) from the toggle handler, and SaveBar's Save button
+ * had no dependency on it -- so a writer who tapped the privacy toggle and then Save, before
+ * the toggle's own mirror read/write/enqueue chain had settled, was racing two independent op
  * chains into the outbox with no lock between them.
  *
- * `claim()` (outbox.ts) hands ops to the server in `seq` order, so whichever chain's
- * `enqueue()` call happens to run first wins the lower `seq` -- and that is a question of
- * which chain's *preceding* awaits (a mirror read, then a mirror write) happen to resolve
- * first, not a question of which button was tapped first. This test forces that adverse
- * interleaving deterministically (real IndexedDB latency varies; `fake-indexeddb` does not,
- * so the delay has to be injected) to pin the current, unguarded behavior.
+ * `patchEntry`, `simpleOp` (publish/trash/restore) and `setVisibility` now all funnel through
+ * `serialized()`, a per-entity call chain: a second call for the same entry id queues behind
+ * the first's full read-write-enqueue cycle instead of racing its read. This test forces the
+ * adverse interleaving that used to flip the outcome (real IndexedDB latency varies;
+ * `fake-indexeddb` does not, so the delay has to be injected) and asserts the ops now land in
+ * call order regardless.
+ *
+ * This closes the *local* half of #18. The pull-vs-local half — a `syncPull` response landing
+ * mid-sequence via `mirror.ts`'s `applyPull`, which writes to the same row outside this lock —
+ * is still open; see BACKLOG.md #18.
  */
-describe('visibility-change vs. publish ordering (undocumented race, see QA findings)', () => {
+describe('visibility-change vs. publish ordering', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		await db.entries.clear();
@@ -202,7 +206,7 @@ describe('visibility-change vs. publish ordering (undocumented race, see QA find
 		await db.meta.clear();
 	});
 
-	it('a publish op can reach the outbox with a lower seq than a set_visibility op tapped first', async () => {
+	it('a set_visibility call always reaches the outbox before a publish tapped moments later', async () => {
 		await putEntry(db, makeEntry({ id: 'entry-1', status: 'draft', visibility: 'standing' }));
 
 		// The toggle's read is the slow one here -- standing in for any real-device hiccup
@@ -215,16 +219,106 @@ describe('visibility-change vs. publish ordering (undocumented race, see QA find
 
 		// The writer taps the visibility toggle...
 		const visibilityWrite = setVisibility('entry-1', 'private', {});
-		// ...then taps Save before the toggle's chain has resolved. Neither SaveBar nor
-		// VisibilityOverride awaits or disables anything that would prevent this.
+		// ...then taps Save before the toggle's chain has resolved. `serialized()` is what now
+		// makes this safe: publishEntry's own read-write cycle queues behind the toggle's,
+		// artificial delay or not.
 		const publishWrite = publishEntry('entry-1');
 		await Promise.all([visibilityWrite, publishWrite]);
 
 		const ops = await db.outbox.orderBy('seq').toArray();
-		// BUG: publish lands first even though the toggle was tapped first. A server that
-		// applies ops in seq order would publish the entry under its old (shared) visibility
-		// before the privacy change ever lands -- exactly the exposure BACKLOG #2 set out to
-		// close.
-		expect(ops.map((op) => op.action)).toEqual(['publish', 'set_visibility']);
+		expect(ops.map((op) => op.action)).toEqual(['set_visibility', 'publish']);
+		// And the mirror itself carries both changes, not whichever call's write happened to
+		// land last.
+		expect(await getEntry('entry-1')).toMatchObject({ visibility: 'private', status: 'published' });
+	});
+
+	it('three interleaved calls for the same entry apply in invocation order and all persist', async () => {
+		await putEntry(
+			db,
+			makeEntry({ id: 'entry-1', status: 'draft', visibility: 'standing', body: 'Original.' })
+		);
+
+		// Only the first call's read is slow -- same technique as the two-call test above, forcing
+		// the adverse interleaving where the last-invoked call's read could otherwise land first.
+		vi.mocked(getMirrorEntry).mockImplementationOnce(async (mirrorDb, id) => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return mirrorDb.entries.get(id);
+		});
+
+		const patch = patchEntry('entry-1', { body: 'Edited.' });
+		const visibility = setVisibility('entry-1', 'private', {});
+		const publish = publishEntry('entry-1');
+		await Promise.all([patch, visibility, publish]);
+
+		const ops = await db.outbox.orderBy('seq').toArray();
+		expect(ops.map((op) => op.action)).toEqual(['update', 'set_visibility', 'publish']);
+		// Every field each call touched survives -- not just whichever call wrote last.
+		expect(await getEntry('entry-1')).toMatchObject({
+			body: 'Edited.',
+			visibility: 'private',
+			status: 'published'
+		});
+	});
+
+	it('calls for different entry ids are not serialized against each other', async () => {
+		await putEntry(db, makeEntry({ id: 'entry-1', body: 'Original 1.' }));
+		await putEntry(db, makeEntry({ id: 'entry-2', body: 'Original 2.' }));
+
+		// entry-1's read is slow; entry-2's is untouched. If the lock were keyed globally rather
+		// than per entity id, entry-2's write would queue behind entry-1's delay too.
+		vi.mocked(getMirrorEntry).mockImplementationOnce(async (mirrorDb, id) => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return mirrorDb.entries.get(id);
+		});
+
+		const order: string[] = [];
+		const slow = patchEntry('entry-1', { body: 'Slow.' }).then(() => order.push('entry-1'));
+		const fast = patchEntry('entry-2', { body: 'Fast.' }).then(() => order.push('entry-2'));
+		await Promise.all([slow, fast]);
+
+		expect(order).toEqual(['entry-2', 'entry-1']);
+		expect((await getEntry('entry-1'))?.body).toBe('Slow.');
+		expect((await getEntry('entry-2'))?.body).toBe('Fast.');
+	});
+
+	it('concurrent patchEntry calls for the same entry still coalesce to one outbox op', async () => {
+		await putEntry(db, makeEntry({ id: 'entry-1', rev: 4 }));
+
+		// Fired concurrently, not awaited one at a time -- exercises enqueue()'s coalescing
+		// through the serialized() queue rather than relying on the caller to await between
+		// calls the way the plain "repeated patches coalesce" test above does.
+		await Promise.all([
+			patchEntry('entry-1', { body: 'One.' }),
+			patchEntry('entry-1', { body: 'Two.' }),
+			patchEntry('entry-1', { body: 'Three.' })
+		]);
+
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(1);
+		expect(ops[0].payload).toMatchObject({ body: 'Three.' });
+		expect(ops[0].base_rev).toBe(4);
+		expect((await getEntry('entry-1'))?.body).toBe('Three.');
+	});
+
+	it('a call that fails does not strand a later call for the same entry id', async () => {
+		await putEntry(db, makeEntry({ id: 'entry-1', body: 'Original.' }));
+
+		// Simulates a transient read failure on the FIRST queued call only (e.g. an IndexedDB
+		// hiccup) -- distinct from the "entry not in mirror" rejection, which never enqueues a
+		// prior write for the lock to have chained off of in the first place.
+		vi.mocked(getMirrorEntry).mockImplementationOnce(async () => {
+			throw new Error('simulated transient read failure');
+		});
+
+		const failing = patchEntry('entry-1', { body: 'Should not land.' });
+		const following = patchEntry('entry-1', { body: 'Should land.' });
+
+		await expect(failing).rejects.toThrow('simulated transient read failure');
+		await expect(following).resolves.toMatchObject({ body: 'Should land.' });
+		expect((await getEntry('entry-1'))?.body).toBe('Should land.');
+		// The failed call's own op must never have reached the outbox.
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(1);
+		expect(ops[0].payload).toMatchObject({ body: 'Should land.' });
 	});
 });

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyTextSize, readTextSize, writeTextSize } from '$lib/journaler/prefs';
+import {
+	applyTextSize,
+	readResumeNoticeSuppressed,
+	readTextSize,
+	suppressResumeNotice,
+	writeTextSize
+} from '$lib/journaler/prefs';
 
 /**
  * The unit suite runs in the `node` environment (see vite.config.ts): there is no DOM and no
@@ -52,6 +58,59 @@ describe('writeTextSize', () => {
 			}
 		});
 		expect(() => writeTextSize('xl')).not.toThrow();
+	});
+});
+
+describe('readResumeNoticeSuppressed', () => {
+	it('defaults to false (show the banner) when nothing is stored', () => {
+		vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+		expect(readResumeNoticeSuppressed()).toBe(false);
+	});
+
+	it('returns true only when the stored value is exactly "off"', () => {
+		vi.stubGlobal('localStorage', { getItem: () => 'off', setItem: () => {} });
+		expect(readResumeNoticeSuppressed()).toBe(true);
+	});
+
+	it('treats any other stored value as not suppressed, same as readTextSize does for xl', () => {
+		vi.stubGlobal('localStorage', { getItem: () => 'true', setItem: () => {} });
+		expect(readResumeNoticeSuppressed()).toBe(false);
+	});
+
+	it('survives a storage whose getItem throws, defaulting to false — fail-safe is explaining, not hiding', () => {
+		vi.stubGlobal('localStorage', {
+			getItem: () => {
+				throw new Error('site data blocked');
+			},
+			setItem: () => {}
+		});
+		expect(readResumeNoticeSuppressed()).toBe(false);
+	});
+});
+
+describe('suppressResumeNotice', () => {
+	it('stores the "off" sentinel under its own key', () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('localStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => void store.set(key, value)
+		});
+
+		suppressResumeNotice();
+
+		expect(store.get('evertold.resumeNoticeOff')).toBe('off');
+		// Distinct key from the text-size preference — writing one must not disturb the other.
+		expect(store.has('evertold.textSize')).toBe(false);
+	});
+
+	it('survives a storage whose setItem throws', () => {
+		vi.stubGlobal('localStorage', {
+			getItem: () => null,
+			setItem: () => {
+				throw new Error('quota exceeded / private mode');
+			}
+		});
+		expect(() => suppressResumeNotice()).not.toThrow();
 	});
 });
 

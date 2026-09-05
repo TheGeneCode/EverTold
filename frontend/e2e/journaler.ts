@@ -103,7 +103,7 @@ export async function warmShell(page: Page, path = '/home'): Promise<void> {
 /**
  * Type a body into the editor and wait for the chip to confirm it reached the server.
  *
- * "Shared ✓" and not "Saved": since the sync engine landed, an autosave only proves the text
+ * "Safe ✓" and not "Saved": since the sync engine landed, an autosave only proves the text
  * is in the outbox. Waiting on the chip rather than a fixed timeout is what keeps these specs
  * honest about both the debounce (`createAutosave`, 1200ms) and the push, instead of racing
  * them.
@@ -116,12 +116,18 @@ export async function writeBody(page: Page, body: string): Promise<void> {
 /**
  * The offline counterpart to `writeBody`: write a whole story with no network.
  *
- * Waits for "Saved on this device" rather than "Shared ✓" — offline that is the true and final
+ * Waits for "Saved on this device" rather than "Safe ✓" — offline that is the true and final
  * state of the write, and it is the chip the elder is meant to see. Waiting on it also proves
  * the op reached the durable outbox before the test cuts to the next step.
+ *
+ * `/write?new=1`, not `/write`: this helper always means "compose a brand-new offline entry".
+ * Since `/write` now resumes the newest unfinished draft (mirror-only, so it works offline
+ * too), a caller invoking this twice in one session without publishing in between — see
+ * `offline.spec.ts`'s "two entries written offline" — would otherwise land back on the first
+ * draft and overwrite it instead of creating a second one.
  */
 export async function writeOffline(page: Page, body: string): Promise<void> {
-	await page.goto('/write');
+	await page.goto('/write?new=1');
 	await page.getByTestId('entry-body').fill(body);
 	await expect(page.getByTestId('save-status')).toHaveText(strings.editor.savedLocally);
 }

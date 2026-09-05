@@ -686,8 +686,10 @@ does reach a Viewer as a tombstone, because for them it really is gone.
 Journaler screens never call `/api/entries` directly any more; they render from the mirror, so
 offline is the same code path rather than a degraded mode. Writes are durable in the outbox
 before any network call, which is why the editor has no unsaved-changes prompt: the chip reads
-"Saved on this device — will share when online", then "Shared ✓" once the push lands. Being
-offline is a status, never an error dialog.
+"Saved on this device — will be safe when online", then "Safe ✓" once the push lands — meaning
+the write reached the server, not that the entry is now visible to family (that's a separate
+audience decision, `publish.confirmShared`/`makeShared`). Being offline is a status, never an
+error dialog.
 
 ### Search API
 
@@ -979,7 +981,7 @@ claiming a link ends there, and at first load the claimer was still signed out.
 | Route | What it is for |
 |---|---|
 | `/home` | The Journaler's landing screen: a greeting, today's question with one tap to answer it, and one big "Write something" action. With no connection the greeting is dropped rather than the screen — the question card and the writing action still work. |
-| `/write` | The editor, for a story that does not exist yet. `?prompt=<id>` opens it as the answer to that question, which is shown above the title and links the entry to it. |
+| `/write` | The editor. Resumes the most recently worked-on unfinished story, if there is one, with a dismissible banner explaining why; `/write?new=1` always opens a blank story instead. `?prompt=<id>` opens (or resumes) it as the answer to that question, which is shown above the title and links the entry to it. |
 | `/entries/[id]/edit` | The same editor, opened on a story already written. |
 | `/questions` | My questions: everything still waiting to be asked, where each came from, and a box to write your own. Read straight from the local mirror — questions *and* life facts — so the list, the variable chips, and the live preview all work offline. |
 | `/journal` | My Journal: every story newest-written first, each with its badge. `?view=trash` shows the trash instead. |
@@ -1011,7 +1013,11 @@ screen is navigated away from, and when the app is switched away from on a phone
 mirrored to `localStorage` **before** each request goes out, so a save that never lands is
 recovered on the next load rather than lost. A failed save says so quietly and keeps trying —
 it never interrupts with a dialog. The first keystroke (not opening the screen) is what creates
-the story, so opening `/write` and backing out leaves nothing behind.
+the story, so opening a genuinely blank `/write` and backing out leaves nothing behind. Coming
+back to `/write` while a draft is unfinished resumes it instead of starting another one — the
+"Start a new story instead" link stays on screen for as long as a draft is resumed, so Write
+can still mean a blank page even after the banner explaining the resume has been dismissed for
+good.
 
 **When did this happen?** A memory rarely comes with a date attached, so the editor asks in
 five ways and accepts any of them: *I'm not sure* (the default), a particular day, a year,

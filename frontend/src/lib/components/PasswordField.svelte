@@ -30,7 +30,7 @@
 			required
 		/>
 		<button
-			class="min-h-touch shrink-0 rounded-xl border border-neutral-400 px-4 text-lg aria-pressed:border-neutral-800 aria-pressed:bg-neutral-800 aria-pressed:text-white"
+			class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg aria-pressed:border-neutral-800 aria-pressed:bg-neutral-800 aria-pressed:text-white"
 			type="button"
 			aria-pressed={revealed}
 			onclick={() => (revealed = !revealed)}

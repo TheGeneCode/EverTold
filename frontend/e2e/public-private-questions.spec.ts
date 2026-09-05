@@ -83,7 +83,7 @@ test('a public question reaches the family; a private one does not', async ({ br
 		const answerBody = 'A little something only for the one who asked.';
 		await writeBody(mary.page, answerBody);
 		await mary.page.getByTestId('entry-title').fill(answerTitle);
-		// Two waits, not one: once the body has settled the chip already reads "Shared ✓", so
+		// Two waits, not one: once the body has settled the chip already reads "Safe ✓", so
 		// waiting on "Saving…" first pins this assertion to the title's own edit, not the body's
 		// (see `viewer.ts::writeStory`).
 		await expect(mary.page.getByTestId('save-status')).toHaveText(strings.editor.savingPending);

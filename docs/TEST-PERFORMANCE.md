@@ -1,0 +1,535 @@
+# Test performance — the gate is outgrowing the workflow
+
+Things that make the **verification loop** slow or unrunnable, not things that are wrong with
+the product. Product defects live in `docs/BACKLOG.md`; new capability lives in
+`docs/FUTURE-IDEAS.md`.
+
+Ordered by severity, and severity here means *what it costs a working session* — wall-clock
+per phase, and whether the step can complete at all inside `/implement-plan` — not what it
+costs to fix. Workflow-breaking items first (a gate that cannot finish is a gate that gets
+skipped), then compounding costs that grow with every commit, then fixed overheads, then
+policy.
+
+Every entry names the mechanism, the file and the measured number, so the fix does not start
+with a re-diagnosis.
+
+## Issue numbering
+
+**Next issue number: T7**
+
+`T`-prefixed IDs are a separate namespace from `BACKLOG.md`'s numbers — the two documents
+number independently and will not collide. Issue numbers are permanent IDs. Do not reuse a
+number when an issue is closed or removed. When adding an issue, use the number shown above,
+then increment it immediately.
+
+---
+
+## Measurement baseline
+
+Verified against the tree at `e217440` (2026-09-04), measured 2026-09-05 on the Windows dev
+box: 16 cores, Git Bash, `pytest -n auto` therefore 16 xdist workers.
+
+| Step | Measured | Notes |
+|---|---|---|
+| `lint-api` | ~1s | clean |
+| `test-api` (`-n auto`) | **3m24s** | 3429 tests, 1 skipped, green |
+| `test-api` (serial, no `-n`) | **18m08s** | same suite; 5.3x speedup from xdist, ~33% scaling efficiency |
+| `lint-web` | 1m13s | prettier+eslint 58s, svelte-check 15s |
+| `test-web` | 36s | 1935 tests across 123 files |
+| `build-web` | ~20s | shared dependency of both Playwright recipes |
+| `test-e2e` | **15m18s** | 290 tests, 2 workers; **1 failed** (see T3) |
+| `test-matrix` | **8m12s** | 195 tests, 5 device profiles, green |
+| `audit` | ~45s | **estimated, not measured** — network-bound |
+| **`just check` total** | **~30 min** | if nothing flakes; ~45 min with one e2e re-run |
+
+Two honesty notes on the baseline: the `test-e2e` figure was taken while a separate 2m21s
+pytest group ran on the same box, so it is mildly inflated — call it ~14m. And `audit` is the
+one row above that was estimated rather than timed.
+
+### Growth — what actually changed
+
+Nothing became slower per-test. The suite grew on **two multiplying axes at once**:
+
+| Date | backend test files | migrations | e2e specs |
+|---|---|---|---|
+| 2026-07-20 | 22 | 3 | 1 |
+| 2026-08-13 | 98 | 9 | 23 |
+| 2026-09-04 | 138 | 19 | 36 |
+
+Backend test files 6.3x and migrations 6.3x. Those two multiply (T1). E2e specs 36x, now run
+across 7 Playwright projects (T3, T5).
+
+Current ratios: ~42k LOC of source against ~94.6k LOC of tests (**2.25:1**; backend alone is
+22.8k vs 59.2k, **2.6:1**), 5,849 tests total. That ratio is a *consequence* of the workflow,
+not an accident — see the next section, and T6.
+
+---
+
+## How `/implement-plan` interacts with all of this
+
+This section is why the items below are ranked the way they are. Three mechanisms in
+`~/.claude/commands/implement-plan.md` and `~/.claude/hooks/implement_guard.py` turn suite
+runtime into session runtime super-linearly.
+
+**1. There is a hard 10-minute ceiling on any single verification command.**
+
+`implement_guard.py` registers a `PreToolUse` hook on `Agent|Bash` that **denies
+`run_in_background: true`** whenever an `implement-checkpoint-*.md` is in flight, and tells
+the caller to "raise `timeout` (up to 600000 ms)" instead. 600000 ms is the Bash tool's hard
+maximum. So while a plan is being implemented, every verification command must finish inside
+**600 seconds**, synchronously, or it is killed.
+
+Against the baseline above:
+
+| Command | Time | Fits in the 600s ceiling? |
+|---|---|---|
+| `just test-api` (`-n auto`) | 3m24s | ✅ 34% of budget |
+| `just test-matrix` | 8m12s | ⚠️ 82% of budget — one slow day and it dies |
+| `just test-e2e` | 15m18s | ❌ **cannot complete** |
+| `just check` | ~30m | ❌ **cannot complete** |
+| serial `pytest` (no `-n auto`) | 18m08s | ❌ **cannot complete** |
+
+This is the single most important fact in this document. `just check` — the recipe the
+justfile calls "Pre-commit gate" — **cannot be executed by the workflow that is supposed to
+run it.** An agent that tries either burns 10 minutes and gets a timeout with no result, or
+quietly substitutes a narrower command. Neither is the gate the recipe claims to be. T2 is
+this item.
+
+**2. Every phase pays the suite cost at least twice.**
+
+`/implement-plan` Step 4 runs the plan's Verification commands. Step 5 then spawns
+`qa-boundary-tester` with `run_in_background: false`, and the user-global CLAUDE.md instructs
+that agent to "run the project's build/tests + linter (0 warnings)". So the tests run once
+inline and again inside the subagent, minimum — more if Step 4 fails and is fixed, or if the
+QA agent's new tests fail on first run. A phase whose verification block costs 5 minutes costs
+10–15 minutes of pure test execution before anything is committed.
+
+`/implement-queue` then multiplies that by the number of phases, unattended, committing after
+each. A six-phase feature at 12 minutes of testing per phase is over an hour of the session
+spent watching tests, with the model idle and blocked (backgrounding denied) for all of it.
+
+**3. The QA step is also the growth engine.**
+
+`qa-boundary-tester`'s stated deliverable is "a **complete test suite** with one or more tests
+for every cell" of an exhaustive boundary matrix, written into the project's framework. Every
+phase therefore *permanently* adds tests, and — because the matrix is built per function
+rather than per layer — many of those land as API-level tests holding a DB fixture when the
+boundary being checked is a pure function (T6). This is why the ratio is 2.25:1 and why
+2014 of 2946 backend test functions request a migrating fixture.
+
+The loop is self-reinforcing: more tests → slower phases → more of the session spent in Step 4
+and Step 5 → and Step 5 adds more tests. Nothing here is *wrong* — the code quality is the
+return on that investment — but the cost side has no brake, and T1 makes each new migration
+raise the price of every test written before it.
+
+**Consequence for prioritisation.** T1 and T2 are not "nice speedups." T1 removes a cost that
+compounds with every future migration, and T2 is the difference between a gate that runs and
+a gate that cannot. Both are worth doing before the next multi-phase feature; the rest can
+follow.
+
+---
+
+## P0 — The gate cannot run inside the workflow that runs it
+
+### T2. `just check` exceeds `/implement-plan`'s hard 600s command ceiling by 3x
+
+`justfile:323` defines `check: lint-api test-api lint-web test-web test-e2e test-matrix audit`
+and comments it "Pre-commit gate". Measured end-to-end it is ~30 minutes. `implement_guard.py`
+denies backgrounding during a plan and caps a synchronous Bash call at 600000 ms, so this
+recipe — and `test-e2e` alone, at 15m18s — is unrunnable from `/implement-plan` or
+`/implement-queue`. `test-matrix` at 8m12s clears the bar by 1m48s, which is not margin.
+
+The repo has already reached this conclusion once, on the CI side, and did not carry it back
+to the local gate. `.github/workflows/e2e.yml:3-4` says, in its own words: *"Deliberately not
+on push: the two Playwright suites run for tens of minutes and a gate that slow gets switched
+off."* E2e runs nightly on a schedule there, split across two parallel runner jobs. Meanwhile
+`just check` still bundles both Playwright recipes into the local pre-commit path, where the
+600s ceiling makes them impossible rather than merely slow.
+
+The phase plans themselves already work around this by hand: every `## Verification` block in
+`plans/complete/` names *narrow* commands (`uv run pytest tests/test_admin_grants.py -x -q`,
+`npx playwright test e2e/admin-grants.spec.ts e2e/viewer-no-leak.spec.ts`) rather than
+`just check`. So the workflow is already doing the right thing informally, per-plan, with no
+shared definition of what "enough" means — which means it is re-decided, differently, in every
+plan.
+
+**Fix:** split the gate into tiers that map onto the ceiling. `check-fast` = `lint-api` +
+`test-api` + `lint-web` + `test-web` ≈ **5m15s**, comfortably inside 600s, and the default for
+per-change and per-phase verification. `check-full` = everything, for pre-push and for the
+human. Then make the split authoritative: point CLAUDE.md § Workflow at `check-fast` as the
+implement-plan/QA command so plans stop hand-rolling their own scope, and leave `check-full`
+mirroring what CI already enforces. Consider a `check-e2e-smoke` tier naming the handful of
+specs that cover the touched surface, since that is what plans are approximating today.
+
+**Tradeoff:** e2e regressions surface at pre-push or from the nightly CI run rather than at
+phase-commit time. That is a real coverage-latency loss — but it is the latency the project
+already accepted for CI, and the current arrangement does not actually buy the earlier signal,
+since the command cannot complete.
+
+> **plan-feature prompt**
+>
+> Split the `check` recipe in `justfile` into tiers sized for the 600-second ceiling that
+> `~/.claude/hooks/implement_guard.py` imposes on any single Bash command during
+> `/implement-plan` (backgrounding is denied while a plan checkpoint is in flight, so every
+> verification command must finish synchronously inside 10 minutes).
+>
+> Measured on 2026-09-05: `lint-api` ~1s, `test-api` 3m24s, `lint-web` 1m13s, `test-web` 36s,
+> `test-e2e` 15m18s, `test-matrix` 8m12s, `audit` ~45s, full `check` ~30m.
+>
+> Define at least `check-fast` (lint-api + test-api + lint-web + test-web, target under 6
+> minutes) and `check-full` (the current `check`, unchanged in coverage). Consider a
+> `check-e2e-smoke` tier that takes a spec list, since every `## Verification` block under
+> `plans/complete/` currently hand-picks narrow pytest and Playwright invocations to work
+> around this same ceiling — look at several of them and design the tier around what they
+> actually do.
+>
+> Update `CLAUDE.md` § Workflow to name which tier `/implement-plan` Step 4 and the
+> `qa-boundary-tester` handoff should run, and update `README.md` where it documents the
+> gate. Keep `.github/workflows/ci.yml` enforcing the full set — the tiers are about local
+> and in-workflow runs, and CI must not get weaker. Do not change what any test asserts.
+
+---
+
+## P1 — Costs that compound with every commit
+
+### T1. Every DB-backed test replays all 19 Alembic migrations from scratch
+
+`backend/tests/conftest.py`'s `run_migrations()` calls `upgrade_to_head()`, and it is reached
+from `_app_client()` (via the `client` and `spa_client` fixtures), from `db_session`, and from
+`instance`. Decomposed on this box:
+
+```
+upgrade_to_head : 193.0 ms   ← 88% of fixture cost
+create_app      :   1.5 ms
+TestClient life :  25.1 ms
+TOTAL fixture   : 219.6 ms
+```
+
+**2014 of 2946 backend test functions (68%) request one of those fixtures.** 2014 × 193ms =
+**6.5 minutes of pure schema replay**, 36% of the 18m08s serial run. It is also a plausible
+part of why xdist only returns 5.3x on 16 cores: 2014 tests each writing a fresh SQLite file
+through 19 DDL steps is disk contention, not CPU work.
+
+The compounding is the real problem. Cost ≈ tests × migrations, and both grew 6.3x since July.
+**Every new migration now adds ~10ms × 2014 tests ≈ 20 seconds to the serial suite,
+permanently**, and the project is adding roughly two migrations a week.
+
+Verified alternative: migrate once into a template `.db` (319,488 bytes at head) and copy it
+per test. Measured **1.31 ms vs 193 ms — 147x**, and flat as migrations accumulate.
+
+**Fix:** build the migrated database once per session (a session-scoped fixture, or an xdist-
+safe `tmp_path_factory` variant so all 16 workers share one template), then `shutil.copy2` it
+into each test's `EVERTOLD_DATA_DIR`. `backend/tests/test_migrations.py` must keep using the
+real `upgrade_to_head`/`command.upgrade`/`command.downgrade` path — it is the module that
+actually tests migrations, including the round-trip and backfill cases — and so must the
+`instance` fixture's users if any of them assert on migration behaviour rather than just
+needing a schema.
+
+**Tradeoff, stated honestly:** the conftest docstring currently justifies per-test migration as
+"catches model↔migration drift". That guarantee moves from 2014 tests to one —
+`test_migration_matches_metadata` in `test_migrations.py`, which is where it already lives and
+is already asserted. Drift is a property of the schema, not of each test, so paying for it 2014
+times buys nothing the single test does not already catch. The genuine loss is narrower: a
+migration that succeeds on an empty DB but corrupts state would still be caught, but a *stale
+template* (built before a newly added migration) would silently serve the old schema — so the
+template must be keyed on the head revision, not cached across runs.
+
+> **plan-feature prompt**
+>
+> Replace per-test Alembic replay in `backend/tests/conftest.py` with a session-scoped template
+> database that is copied per test.
+>
+> Measured 2026-09-05: `upgrade_to_head()` costs 193ms and is 88% of the ~220ms fixture setup;
+> 2014 of 2946 backend test functions request a migrating fixture (`client`, `db_session`,
+> `spa_client`, `instance`, `app_db`, `blob_root`), totalling ~6.5 minutes of the 18m08s serial
+> run. Copying a pre-migrated 320KB SQLite file instead measures 1.31ms — 147x cheaper — and
+> does not grow as migrations are added (there are 19 now, growing ~2/week, each currently
+> adding ~20s to the serial suite forever).
+>
+> Migrate once into a template file and `shutil.copy2` it into each test's `EVERTOLD_DATA_DIR`.
+> It must be xdist-safe: `just test-api` runs `-n auto` (16 workers here), so use
+> `tmp_path_factory`'s shared-root pattern or an equivalent lock so exactly one worker builds
+> the template and the rest wait and reuse it. Key the template on the current head revision so
+> a newly added migration can never be served a stale schema.
+>
+> `backend/tests/test_migrations.py` must keep exercising the real
+> `upgrade_to_head`/`command.upgrade`/`command.downgrade` path unchanged — it is the module that
+> tests migrations, including downgrade round-trips and the unsubscribe-token backfill. Audit
+> the other fixture users for any test that asserts on migration behaviour rather than merely
+> needing a schema, and leave those on the real path too.
+>
+> Update the conftest docstrings: the "every test builds its schema the way production does"
+> rationale becomes "one test does" (`test_migration_matches_metadata`), and the reasoning for
+> that change should be written down, not silently dropped. Report before/after timings for both
+> `uv run pytest -q` and `just test-api`. No test's assertions may change.
+
+### T3. The e2e suite is capped at 2 workers by shared-backend contention, and flakes anyway
+
+`frontend/playwright.config.ts:89` pins `workers: process.env.CI ? 1 : 2`, with a long comment
+explaining why: one uvicorn process serves the API and every SPA asset from a single SQLite
+file, so at 8 workers the suite failed 19 of 193, at 4 it failed 2, at 2 it is green. The
+`webServer` block boots exactly one backend on port 8173 with one `EVERTOLD_DATA_DIR`.
+
+That cap was tuned when the suite was 193 tests. It is now **290** in `test-e2e` plus **195**
+in `test-matrix`, and the times have grown with it: 15m18s and 8m12s. The config's own note
+that "8 and 4 workers both took 4.8m … 2 workers finishes in 7.5m" is stale by roughly double.
+
+The cap does not even buy stability. The measured run failed
+`reactions.spec.ts:141` on `getByTestId('join-greeting')` at `e2e/viewer.ts:120` — a shared
+helper, i.e. a spec dying in setup for a reason unrelated to what it asserts, which is exactly
+the signature the config comment describes. `BACKLOG.md` item 18 independently documents the
+same class from the product side (a pull-vs-local race, "flakes under parallel-worker load —
+roughly 1 run in 16"), and lists three `ux-rules.spec.ts` failures that pass in isolation. So
+some of this is genuine product raciness worth keeping, and some is pure infrastructure
+contention manufacturing noise on top of it — and today they are indistinguishable, which is
+the worst property of the current setup.
+
+A flake costs a **15-minute re-run**, which is why the real cost of `just check` is bimodal at
+~30 or ~45 minutes.
+
+**Fix:** give each Playwright worker its own backend and its own data directory instead of
+capping workers. Playwright exposes `test.info().parallelIndex` / `TEST_PARALLEL_INDEX` for
+exactly this; the backend is already fully parameterised by `EVERTOLD_DATA_DIR`,
+`EVERTOLD_PUBLIC_BASE_URL` and a port, and `global-setup.ts` already knows how to bootstrap an
+instance. With per-worker isolation the worker count can rise to 8, which should take
+`test-e2e` from ~15m to roughly 4–5m *and* remove the contention class of failure — leaving
+`BACKLOG.md` #18's genuine race visible instead of buried in noise.
+
+**Tradeoff:** this is the most implementation work in this document. `globalSetup` currently
+bootstraps one Steward once, and its "the instance has spent its one bootstrap" assumption is
+load-bearing in several places (see the `onboarding-drill` exclusion and its separate config) —
+N instances means N bootstraps and a per-worker fixture handoff. It also multiplies local
+resource use by the worker count. Worth sequencing *after* T2, which reduces how often anyone
+runs this suite in the first place.
+
+> **plan-feature prompt**
+>
+> Give each Playwright worker its own backend instance so `frontend/playwright.config.ts` can
+> lift `workers` above 2.
+>
+> Today one uvicorn process on port 8173 with one `EVERTOLD_DATA_DIR` serves every worker, and
+> `workers` is pinned to 2 (CI: 1) because of the resulting contention — see the long comment at
+> `playwright.config.ts:70-89`. That cap was tuned at 193 tests; the suite is now 290 in
+> `test-e2e` (measured 15m18s on 2026-09-05) and 195 in `test-matrix` (8m12s).
+>
+> The cap does not deliver stability either: that measured run failed `reactions.spec.ts:141`
+> waiting on `getByTestId('join-greeting')` at `e2e/viewer.ts:120` — a shared helper failing in
+> setup, the same contention signature the config comment describes. `docs/BACKLOG.md` item 18
+> documents a genuine product-side race with the same symptom, so a goal of this work is to make
+> infrastructure contention stop masquerading as product raciness.
+>
+> Use `TEST_PARALLEL_INDEX` / `test.info().parallelIndex` to give each worker its own port and
+> its own `EVERTOLD_DATA_DIR`. The backend is already fully parameterised by
+> `EVERTOLD_DATA_DIR`, `EVERTOLD_PUBLIC_BASE_URL` and a port, and by the rate-limit env vars the
+> current `webServer` block already sets. The hard part is `e2e/global-setup.ts`: it bootstraps
+> one Steward once, and "this instance has spent its one bootstrap" is assumed in several places
+> — including why `onboarding-drill.spec.ts` needs its own `playwright.drill.config.ts`. Work
+> out whether bootstrap becomes per-worker setup or stays global with per-worker seeding, and
+> say which and why.
+>
+> Verify by running `just test-e2e` at the new worker count at least three times and reporting
+> pass/fail and wall-clock for each; a single green run is not evidence on a suite with a known
+> ~1-in-16 flake. Do not weaken any assertion or raise any timeout to make this pass — if a spec
+> still fails with isolated backends, that is a real finding and belongs in `docs/BACKLOG.md`.
+
+---
+
+## P2 — Fixed overheads that can be removed without losing coverage
+
+### T4. The backend suite has no markers, so it cannot be sliced
+
+There are no custom pytest markers anywhere in `backend/tests/` — only `parametrize`,
+`usefixtures`, `skipif` and one `filterwarnings`. `pyproject.toml`'s `[tool.pytest.ini_options]`
+declares none. Every run is therefore all-or-nothing, and plans work around it by naming
+individual test files by hand in their `## Verification` blocks.
+
+One group is disproportionately expensive. `test_nas_scripts_functional.py`,
+`test_ops_compose.py`, `test_ops_deploy_scripts.py`, `test_nas_checkpoint_script.py` and
+`test_schemas_package.py` together are **158 tests in 138.8s** — 4.6% of the test count for
+**12.8% of the serial runtime**, at 0.88s/test against a 0.32s suite average. They are
+subprocess-heavy (25 `subprocess.` call sites, plus `bash -n` syntax checks and a fresh-
+interpreter import test that alone costs 13.8s) and they test shell scripts, compose files and
+deploy scripts — artefacts that Python or Svelte feature work cannot break.
+
+They are also a known flake source in exactly this configuration: the `qa-boundary-tester`
+memory `qa-boundary-tester-msys-bash-xdist-timeout` records
+`test_nas_update_script_and_smoke_script_are_syntactically_valid` timing out under `-n auto` on
+this box from MSYS fork/exec contention, passing in isolation every time.
+
+**Fix:** register markers in `pyproject.toml` and apply them — at minimum `ops` for that group.
+`check-fast` (T2) deselects `ops`; `check-full` and CI run everything. Consider a `slow` marker
+driven by the measured `--durations` list rather than by intuition.
+
+**Tradeoff:** a change under `scripts/` or to compose files must remember to run the `ops` set.
+Make that structural rather than remembered: CI runs the full suite unconditionally, so the
+exposure is one push cycle, and a plan touching those paths should name the marker in its
+Verification block.
+
+> **plan-feature prompt**
+>
+> Add pytest markers to `backend/` so the suite can be sliced, and register them in
+> `pyproject.toml`'s `[tool.pytest.ini_options]` (there are currently no custom markers at all —
+> only `parametrize`, `usefixtures`, `skipif` and one `filterwarnings`).
+>
+> The concrete target is an `ops` marker for `tests/test_nas_scripts_functional.py`,
+> `tests/test_ops_compose.py`, `tests/test_ops_deploy_scripts.py`,
+> `tests/test_nas_checkpoint_script.py` and `tests/test_schemas_package.py`: measured
+> 2026-09-05, that group is 158 tests in 138.8s — 4.6% of the tests for 12.8% of the 18m08s
+> serial runtime, at 0.88s/test versus a 0.32s average. They shell out (25 `subprocess.` call
+> sites) to check bash scripts, compose files and deploy scripts, which Python and Svelte feature
+> work cannot break. They are also the known MSYS/xdist flake source recorded in the
+> `qa-boundary-tester` memory `qa-boundary-tester-msys-bash-xdist-timeout`.
+>
+> Before settling the grouping, run `uv run pytest --durations=50` and use the measured numbers
+> rather than intuition — if a `slow` marker is justified by that data, propose it too.
+>
+> Wire the markers into the justfile tiers (coordinate with T2 in `docs/TEST-PERFORMANCE.md` if
+> that has landed): the fast tier deselects `ops`, the full tier and
+> `.github/workflows/ci.yml` must keep running everything unconditionally. Document in
+> `CLAUDE.md` § Workflow that a plan touching `scripts/`, `docker-compose*.yml` or deploy config
+> names the `ops` set in its Verification block. Report before/after timings for both tiers.
+
+### T5. The device matrix re-runs locally what CI already runs nightly
+
+`test-matrix` runs `ux-rules`, `a11y` and `perf` across five extra device profiles: **195
+tests, 8m12s**. Counting all seven Playwright projects, those three audit specs execute
+**39 × 7 = 273 times**, against 106 × 2 = 212 executions for the entire functional suite. The
+audit sweep is now larger than the functional coverage it supports.
+
+`.github/workflows/e2e.yml` already runs `test-e2e` and `test-matrix` nightly as two parallel
+matrix jobs. So the 8m12s spent locally is duplicating a run that happens anyway, on a machine
+that is not the one the developer is waiting on.
+
+**Fix:** drop `test-matrix` from the local default gate (it lands in `check-full` per T2, not in
+the per-phase path) and rely on the nightly job, which is the arrangement the e2e workflow
+already chose deliberately. If a local pass is still wanted, cut to the two profiles that
+actually find distinct bugs — a 200% font-scale pass, where fixed-height controls clip their
+labels, and one tablet width — and drop `laptop-small`, whose 1366×768 viewport is the least
+likely of the five to reveal anything the desktop project does not.
+
+**Tradeoff:** a11y and font-scale regressions are caught the next morning instead of the same
+hour. Given the suite is *already* nightly-only in CI, removing the local duplicate loses
+nothing that is not already lost; trimming profiles is the part that costs real coverage, so do
+that only if the nightly job is kept at the full five.
+
+> **plan-feature prompt**
+>
+> Remove the local duplication of the device matrix and decide what, if anything, should run
+> on a developer's machine.
+>
+> `just test-matrix` runs `ux-rules.spec.ts`, `a11y.spec.ts` and `perf.spec.ts` across five
+> device profiles: 195 tests, measured 8m12s on 2026-09-05. Across all seven Playwright
+> projects those three specs execute 273 times, versus 212 executions for the whole functional
+> suite. `.github/workflows/e2e.yml` already runs both `test-e2e` and `test-matrix` nightly as
+> two parallel jobs, and its header comment explains the reasoning: "a gate that slow gets
+> switched off."
+>
+> Take `test-matrix` out of the local per-change path (into the full tier from T2 in
+> `docs/TEST-PERFORMANCE.md`, if that has landed) while keeping the nightly CI job at the full
+> five profiles, so no coverage is actually lost. Then assess — with evidence from git history
+> of which profiles have ever caught a distinct failure — whether a trimmed local subset is
+> worth keeping at all; the 200% font-scale profiles are the strongest candidates and
+> `laptop-small` (1366×768) the weakest.
+>
+> Update the `testMatch`/`auditOnly` comments in `frontend/playwright.config.ts` and the
+> justfile recipe comments to reflect where each suite is expected to run, so the next person
+> does not re-derive this. Do not delete any spec or weaken any assertion.
+
+---
+
+## P3 — Policy, not a defect
+
+### T6. Boundary tests hold a database fixture when the boundary is a pure function
+
+A pure-function module (`tests/test_agemath.py`) runs 22 tests in 0.29s — **13ms/test**.
+Fixture-backed modules run at 460–970ms/test (`test_admin_api.py`: 60 tests in 27.5s, ~85% of it
+setup; `test_auth_sessions.py`: 100 tests in 96.8s). That is **40–70x** per assertion.
+
+68% of backend test functions take a migrating fixture. T1 will cut the constant, but it will
+not change the shape: an exhaustive boundary matrix driven through a FastAPI `TestClient` and a
+real SQLite file will always cost orders of magnitude more per cell than the same matrix driven
+against the function under test.
+
+This is the direct output of `/implement-plan` Step 5, whose agent is instructed to write "one
+test per matrix cell" for every input dimension of recently-changed code. The instruction says
+nothing about which layer to assert at, so the matrix is built wherever the changed function
+happens to live — often behind an endpoint.
+
+**Fix:** this is a workflow-instruction change, not a code change, and it should not be a
+retro-fit of existing tests. Add a rule to `CLAUDE.md` § Workflow (which `qa-boundary-tester`
+reads, per its Step 3) that the exhaustive cells of a boundary matrix belong on the pure
+function, with the endpoint carrying one representative test per branch — validation rejection,
+authorisation refusal, success — rather than the full matrix. Refactor existing tests only when
+a module is being touched anyway.
+
+**Tradeoff:** endpoint-level tests catch wiring bugs that pure-function tests cannot — a
+validator that is correct but never called, a schema that drops a field. That is exactly why the
+rule keeps one representative case per branch at the endpoint rather than removing endpoint
+coverage. The risk is that "representative" gets interpreted loosely; the QA agent's own memory
+directory already contains entries about vacuous passes, so the rule should be written with an
+explicit anti-pattern rather than as a bare preference.
+
+> **plan-feature prompt**
+>
+> Establish and document a layering rule for boundary tests, then apply it to the next module
+> that is touched rather than retro-fitting the whole suite.
+>
+> Measured 2026-09-05: pure-function tests run at 13ms each (`tests/test_agemath.py`, 22 tests
+> in 0.29s); tests holding a DB fixture run at 460–970ms each, ~85% of it fixture setup. 2014 of
+> 2946 backend test functions request a migrating fixture. The backend test:source ratio is
+> 2.6:1 (59.2k LOC of tests against 22.8k of source).
+>
+> The cause is `/implement-plan` Step 5: `~/.claude/agents/qa-boundary-tester.md` instructs the
+> agent to write "one test per matrix cell" for every input dimension, and says nothing about
+> which layer to assert at — so exhaustive matrices land behind endpoints whenever the changed
+> function does.
+>
+> Add a rule to `CLAUDE.md` § Workflow (which that agent reads during its Step 3 stack
+> detection) stating that exhaustive boundary cells belong on the pure function, while the
+> endpoint keeps one representative test per branch — validation rejection, authorisation
+> refusal, success. Write it with an explicit anti-pattern, not as a bare preference: endpoint
+> tests exist to catch wiring bugs a pure-function test cannot (a correct validator that is
+> never called, a schema that silently drops a field), so the rule must not read as permission
+> to drop endpoint coverage.
+>
+> Then demonstrate it on one real module — pick a recently-touched one with a large
+> parametrized matrix behind a `client` fixture, move the exhaustive cells down to the function
+> under test, keep the per-branch endpoint tests, and report the before/after test count and
+> module runtime. Coverage of every branch must be preserved; this is a relocation, not a
+> deletion.
+>
+> Note for the plan: this interacts with T1 in `docs/TEST-PERFORMANCE.md`. If T1 has landed, the
+> per-test constant is much lower and the argument rests on the ratio rather than the absolute
+> numbers — re-measure before writing the rule.
+>
+> Do not touch `docs/BACKLOG.md` item 18 or any test that exists to reproduce a known race.
+
+---
+
+## Sequencing
+
+T1 and T2 are independent of each other and of everything else; both are low-risk and both
+should land before the next multi-phase feature, because T1 stops a cost that compounds per
+migration and T2 makes the gate runnable at all. T4 is a small follow-on to T2 (the tiers need
+something to deselect). T5 is a one-line justfile change once T2 defines the tiers. T3 is the
+largest piece of work and is worth doing after T2, which reduces how often anyone runs the e2e
+suite in the first place. T6 is a standing policy change with no deadline.
+
+Doing T1 + T2 alone takes the per-phase verification loop from ~30 minutes to about
+**4 minutes** (`check-fast` at ~5m15s today, minus T1's share of `test-api`), with no coverage
+lost — only moved to pre-push and to CI runs that already happen.
+
+## Deliberately not doing
+
+- **Reducing `expect.timeout` or Playwright retries.** The 15s expect timeout is documented in
+  `playwright.config.ts` as headroom over the editor's 1.2s autosave debounce under contention;
+  a satisfied assertion returns immediately, so it costs nothing on a green run. Fix the
+  contention (T3), not the timeout.
+- **Lowering the argon2 work factor in tests.** `PasswordHasher()` defaults measure ~49ms to
+  hash and ~50ms to verify, and only Steward passwords use it — with 75 password-related call
+  sites across 19 files it is well under 10 seconds of the whole suite. Weakening a real
+  security parameter for that is a bad trade, and the "burn a full verification so login timing
+  stays flat" property in `auth/passwords.py` is worth keeping honest in tests.
+- **Trimming the test suite for its own sake.** The 2.25:1 ratio is the return on the
+  qa-boundary-tester workflow and is not itself a defect. T6 changes where new tests are
+  written, not how many.

@@ -859,7 +859,7 @@ export const strings = {
 		trashOpen: 'Open the trash',
 		refreshHeading: 'Refresh from the server',
 		refreshExplain:
-			'Fetches a fresh copy of everything from the server. Nothing you have written is lost — anything not yet shared is sent first.',
+			'Fetches a fresh copy of everything from the server. Nothing you have written is lost — anything still only on this device is sent first.',
 		refresh: 'Refresh now',
 		refreshWorking: 'Refreshing…',
 		refreshDone: 'All up to date.',
@@ -881,19 +881,21 @@ export const strings = {
 		savingSaved: 'Saved',
 		// §13 truth-telling: what actually happened, in the writer's terms. "Saved" alone
 		// would be a half-truth while the text is still only on this phone.
-		savedLocally: 'Saved on this device — will share when online',
-		savedShared: 'Shared ✓',
+		savedLocally: 'Saved on this device — will be safe when online',
+		// "Safe", not "Shared": this only means the write reached the server, nothing about who
+		// can read it. `publish.confirmShared`/`makeShared` are the actual audience decision —
+		// an entry can sit here at "Safe ✓" while its audience is Private.
+		savedShared: 'Safe ✓',
 		// §13: quiet failure. This is a chip, never a dialog, and it promises a retry. No
 		// longer on the chip path — a failed *network* save is the ordinary offline state
 		// now — but kept so phase 5's e2e can assert it is never shown while offline.
 		savingFailed: "We couldn't save that yet. We'll keep trying.",
-		// Spoken, not seen. The visible chip is terse and uses a glyph ("Shared ✓"); a screen
+		// Spoken, not seen. The visible chip is terse and uses a glyph ("Safe ✓"); a screen
 		// reader wants a sentence, and reads a bare ✓ as "check mark". These strings are what
 		// the sr-only live region carries — see journaler/saveAnnouncement.ts for the cadence
 		// rule that decides *when* they are spoken (UX-AUDIT Findings #6).
-		announceShared: 'Your story is saved and shared with your family.',
-		announceSavedLocally:
-			'Saved on this device. It will share with your family when you are back online.',
+		announceShared: "Your story is saved, and it's safe on the server now.",
+		announceSavedLocally: 'Saved on this device. It will be safe when you are back online.',
 		announceStillSaving: 'Still saving your story. Nothing is lost.',
 		back: 'Back'
 	},
@@ -962,6 +964,16 @@ export const strings = {
 		restore: 'Put this back',
 		restored: 'Put back in your journal.',
 		backToJournal: 'Back to My Journal'
+	},
+	// The banner `/write` shows when it has picked up an unfinished story rather than opening a
+	// blank page. §13: it says plainly what happened and that nothing was lost, and it is a
+	// status strip, never a dialog — §11 bans the unsaved-changes modal outright.
+	resumeDraft: {
+		notice: (date: string) =>
+			`You were writing this on ${date} and it's not safe on the server yet. Pick up where you left off — nothing was lost.`,
+		dismiss: 'Close this message',
+		neverAgain: "Don't show me this again",
+		startNew: 'Start a new story instead'
 	},
 	conflicts: {
 		// §13: warm, blameless, and it says plainly that nothing was lost. Never the word

@@ -175,7 +175,7 @@ async function composeEntry(page: Page, title: string, body: string): Promise<vo
  *
  * Both halves of that are deliberate.
  *
- * **Body first** because `writeBody` waits on "Shared ✓", which is the debounce *and* the push
+ * **Body first** because `writeBody` waits on "Safe ✓", which is the debounce *and* the push
  * settling — so the entry exists server-side with a known `rev` before the second field is
  * touched. Typing the title first instead leaves its blur-flush in flight while the body's
  * autosave is queued behind it, and the second op then carries a `base_rev` the first op has
@@ -185,7 +185,7 @@ async function composeEntry(page: Page, title: string, body: string): Promise<vo
  * provoking it so that a family-loop failure means the family loop is broken.
  *
  * **Two waits for the title** because the chip belongs to the whole entry: once the body has
- * settled it already reads "Shared ✓", so asserting that alone would pass instantly against
+ * settled it already reads "Safe ✓", so asserting that alone would pass instantly against
  * the *previous* save and let the spec move on with the title still inside its 1.2s debounce.
  * Waiting for "Saving…" first pins the assertion to this edit.
  */

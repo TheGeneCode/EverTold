@@ -304,8 +304,10 @@ sequenceDiagram
   "what is new" needs no server round trip and no per-entry set. It deliberately survives
   `wipeMirror`, which would otherwise re-announce months of family writing as new after a
   re-pull.
-- **UI truth-telling:** subtle state chip — "Saved on this device · will share when online" →
-  "Shared ✓". Never a blocking error for being offline.
+- **UI truth-telling:** subtle state chip — "Saved on this device · will be safe when online" →
+  "Safe ✓" — meaning the write reached the server, not that the entry is visible to family (that
+  is `publish.confirmShared`/`makeShared`, a separate audience decision). Never a blocking error
+  for being offline.
 
 ## PWA shell
 

@@ -95,7 +95,7 @@ export default defineConfig<{ fontScale: number }>({
 	// autosave debounce (`createAutosave`, DEFAULT_DELAY_MS) before the round-trip to the
 	// server even starts. One uvicorn process serves both the API and every SPA asset from a
 	// single SQLite file, so under `fullyParallel` that margin is the first thing to go: the
-	// failures land on `save-status` ("Saving…" never reaching "Shared ✓") and on `admin-people`
+	// failures land on `save-status` ("Saving…" never reaching "Safe ✓") and on `admin-people`
 	// (the people list still "Loading…"), always inside a shared helper, so a whole spec dies at
 	// setup for a reason that has nothing to do with what it asserts. Raising the ceiling costs
 	// nothing when the suite is green — a satisfied assertion returns the moment it is true —

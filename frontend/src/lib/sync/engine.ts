@@ -117,7 +117,7 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 
 			for (const result of results) {
 				// The server's row is authoritative the moment it answers; writing it back
-				// now means the chip can flip to "Shared" without waiting for the pull.
+				// now means the chip can flip to "Safe" without waiting for the pull.
 				if (result.entry !== null) await putEntry(db, result.entry);
 				// A conflict copy is a real entry the Journaler must see. Phase 5 renders the
 				// notice; putting it in the mirror here is what makes that possible.
@@ -142,7 +142,7 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 
 			// Deliberately no "short batch means drained" shortcut: the editor enqueues while
 			// this loop awaits the network, and the elder's last keystroke landing in the very
-			// next claim is what lets the chip reach "Shared ✓" without a tab switch. The loop
+			// next claim is what lets the chip reach "Safe ✓" without a tab switch. The loop
 			// still terminates — `claim()` returns nothing once every row is acked or held.
 		}
 	}
