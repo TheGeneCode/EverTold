@@ -328,6 +328,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "filelock" },
     { name = "httpx2" },
     { name = "hypothesis" },
     { name = "pip-audit" },
@@ -354,6 +355,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "filelock", specifier = ">=3.13" },
     { name = "httpx2", specifier = ">=2.7.0" },
     { name = "hypothesis", specifier = ">=6.100" },
     { name = "pip-audit", specifier = ">=2.7" },

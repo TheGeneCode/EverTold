@@ -319,5 +319,47 @@ audit:
     cd backend && uv run pip-audit --strict -r /tmp/evertold-pip-audit-reqs.txt --progress-spinner off; status=$?; rm -f /tmp/evertold-pip-audit-reqs.txt; exit $status
     cd frontend && npm audit --audit-level=high
 
-# Pre-commit gate (extended in later phases)
-check: lint-api test-api lint-web test-web test-e2e test-matrix audit
+# --- Verification tiers ------------------------------------------------------------------
+# Three tiers, sized by what can actually finish where they run. `~/.claude/hooks/
+# implement_guard.py` denies backgrounding while an /implement-plan checkpoint is in flight and
+# tells the caller to raise `timeout` instead — and 600000 ms is the Bash tool's hard maximum.
+# So an agent-run gate has a hard 10-minute ceiling per command; a human at a terminal has
+# none. Measured 2026-09-05 on the 16-core Windows dev box: lint-api ~1s, test-api 3m24s,
+# lint-web 1m13s, test-web 36s, build-web ~20s, test-e2e 15m18s, test-matrix 8m12s, audit ~45s.
+# The full analysis is docs/TEST-PERFORMANCE.md §T2; backend/tests/test_ci_workflow.py keeps
+# these three definitions from drifting back over the ceiling.
+
+# The per-change gate: both stacks' lint and unit tests, no browser. ~5m15s, comfortably inside
+# the 600s ceiling, so this is what /implement-plan Step 4 and the qa-boundary-tester handoff
+# run (CLAUDE.md §Workflow). Same four recipes ci.yml runs on every push, in the same order:
+# lint before tests, so formatting drift fails in seconds instead of after four minutes.
+check-fast: lint-api test-api lint-web test-web
+
+# Playwright, narrowed to the specs a change actually touches:
+#   just check-e2e-smoke e2e/revoke.spec.ts e2e/auth.spec.ts
+# This is what every `## Verification` block under plans/complete/ was hand-rolling as a bare
+# `npx playwright test <specs>`. The difference is that the two projects are pinned here exactly
+# as `test-e2e` pins them: bare `npx playwright test` runs all seven projects, so an audit spec
+# (ux-rules / a11y / perf) handed to it silently fans out across the five device-matrix profiles
+# too — 3.5x the work for the same assertions, and the contention `test-e2e`'s comment above
+# describes. Budget ~3s per test per project plus ~20s for build-web, and keep the list short
+# enough to stay under 600s: roughly three functional specs, or one audit spec.
+#
+# At least one spec is required (`+specs`, not `*specs`) on purpose — with no argument Playwright
+# runs the whole suite, which is the 15-minute command this tier exists to avoid. Arguments reach
+# Playwright verbatim, so `-g` filters and other flags work too; note that an extra `--project=`
+# *adds* a project rather than replacing the two below.
+check-e2e-smoke +specs: build-web
+    cd frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone "$@"
+
+# The whole gate, ~30 minutes: everything in check-fast plus both Playwright halves and the
+# dependency audit. This is the human's pre-push gate — it cannot complete inside
+# /implement-plan's 600s ceiling and must not be attempted from there. Coverage is deliberately
+# identical to what `check` has always been, and ci.yml (per push) plus e2e.yml (nightly)
+# together enforce the same set on the server.
+check-full: lint-api test-api lint-web test-web test-e2e test-matrix audit
+
+# The historical name, kept as an alias: README.md, docs/UX-AUDIT.md and several completed plans
+# say `just check`, and backend/tests/test_ci_workflow.py pins the name. An alias keeps all of
+# them true without changing a single assertion or one minute of coverage.
+check: check-full

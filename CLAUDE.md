@@ -67,7 +67,22 @@ usability, elder usability wins.
 - Tests: `pytest` (backend, `-n auto` for full runs once the suite is subprocess/IO-bound),
   Vitest (frontend units: sync/outbox logic, template personalization preview), Playwright
   (e2e including offline-mode and iPhone-viewport scenarios).
+- **Verification tiers** (defined in `justfile`, rationale in `docs/TEST-PERFORMANCE.md` §T2):
+  `just check-fast` is lint + unit tests on both stacks (~5 min, no browser);
+  `just check-e2e-smoke <specs>` runs Playwright against named specs only;
+  `just check-full` (alias: `just check`) is the whole ~30-minute gate.
+- `/implement-plan` runs **`just check-fast`** exactly once per phase, in Step 5b after the
+  qa-boundary-tester handoff, plus **`just check-e2e-smoke <specs>`** when the plan names the
+  specs the change could break. Step 4 and the QA agent run only the test files they touched.
+  Never `just check-full`, `just test-e2e` or `just test-matrix` from inside a plan run:
+  backgrounding is denied while a plan checkpoint is in flight and a synchronous Bash call is
+  capped at 600s, so those are killed before they finish, with no result. `just check-full` is
+  the human's pre-push gate.
+- A plan's `## Verification` block should name these tiers rather than hand-rolling raw
+  `uv run pytest` / `npx playwright test` invocations; add narrow commands only for a spec or
+  test file the tiers do not reach.
 - After code changes, hand verification to the qa-boundary-tester agent per user-global
-  workflow; trivial edits just build + test.
+  workflow with a `QA mode:` line (`unit` for pure functions, `wiring` for endpoints/pages/sync
+  ops, `race` for shared state, `review` for docs/config); trivial edits just build + test.
 - Keep `README.md`, `.env.example`, and `docs/` current as features land. Maintain
   `GLOSSARY.md` as vocabulary emerges.

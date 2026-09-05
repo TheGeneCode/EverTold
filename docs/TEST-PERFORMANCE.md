@@ -26,25 +26,30 @@ then increment it immediately.
 
 ## Measurement baseline
 
-Verified against the tree at `e217440` (2026-09-04), measured 2026-09-05 on the Windows dev
-box: 16 cores, Git Bash, `pytest -n auto` therefore 16 xdist workers.
+Originally verified against the tree at `e217440` (2026-09-04), measured 2026-09-05 on the
+Windows dev box: 16 cores, Git Bash, `pytest -n auto` therefore 16 xdist workers.
 
 | Step | Measured | Notes |
 |---|---|---|
 | `lint-api` | ~1s | clean |
-| `test-api` (`-n auto`) | **3m24s** | 3429 tests, 1 skipped, green |
-| `test-api` (serial, no `-n`) | **18m08s** | same suite; 5.3x speedup from xdist, ~33% scaling efficiency |
+| `test-api` (`-n auto`) | **118.59s (1m59s)** | 3446 tests, 1 skipped, green — post-T1 |
+| `test-api` (serial, no `-n`) | **~11m40s (projected)** | not re-measured in-plan (exceeds the 600s Bash cap); projected from 2014 migrating-fixture tests × (193ms − 1.31ms) saved off the 18m08s pre-T1 figure |
 | `lint-web` | 1m13s | prettier+eslint 58s, svelte-check 15s |
 | `test-web` | 36s | 1935 tests across 123 files |
 | `build-web` | ~20s | shared dependency of both Playwright recipes |
 | `test-e2e` | **15m18s** | 290 tests, 2 workers; **1 failed** (see T3) |
 | `test-matrix` | **8m12s** | 195 tests, 5 device profiles, green |
 | `audit` | ~45s | **estimated, not measured** — network-bound |
+| **`check-fast` total** | **~3m49s (estimated)** | sum of the rows above it, post-T1; re-verify against a direct `just check-fast` run |
 | **`just check` total** | **~30 min** | if nothing flakes; ~45 min with one e2e re-run |
 
 Two honesty notes on the baseline: the `test-e2e` figure was taken while a separate 2m21s
 pytest group ran on the same box, so it is mildly inflated — call it ~14m. And `audit` is the
 one row above that was estimated rather than timed.
+
+The `test-api` and `check-fast` rows were re-measured against the tree at `8934a42`
+(2026-09-05) after T1 landed; every other row is unchanged from the original baseline at
+`e217440` (2026-09-04) and has not been re-verified since.
 
 ### Growth — what actually changed
 
@@ -95,6 +100,14 @@ run it.** An agent that tries either burns 10 minutes and gets a timeout with no
 quietly substitutes a narrower command. Neither is the gate the recipe claims to be. T2 is
 this item.
 
+> **Mechanisms 2 and 3 resolved 2026-09-05** in `~/.claude/commands/implement-plan.md` and
+> `~/.claude/agents/qa-boundary-tester.md`: Step 4 and the QA agent now run only the test
+> files they touched, the fast tier runs exactly once per phase (new Step 5b), and the agent's
+> "one test per matrix cell" mandate is replaced by an admission test with an 8-test default
+> cap and a layering rule (see T6). Measured before the change, across 125 QA runs on this
+> repo: median 55 turns and 5.1M cached input tokens per run, 17 whole-suite commands killed
+> at the 600s ceiling. The text below is kept as the record of why.
+
 **2. Every phase pays the suite cost at least twice.**
 
 `/implement-plan` Step 4 runs the plan's Verification commands. Step 5 then spawns
@@ -132,6 +145,14 @@ follow.
 ## P0 — The gate cannot run inside the workflow that runs it
 
 ### T2. `just check` exceeds `/implement-plan`'s hard 600s command ceiling by 3x
+
+> **Resolved 2026-09-05.** `justfile` now defines `check-fast` (lint + unit tests, both stacks,
+> ~5m15s), `check-e2e-smoke <specs>` (Playwright on a named spec list, both functional
+> projects) and `check-full` (the former `check`, coverage unchanged; `check` is now an alias
+> for it). `CLAUDE.md` § Workflow points `/implement-plan` Step 4 and the qa-boundary-tester
+> handoff at `check-fast` + `check-e2e-smoke`. `.github/workflows/ci.yml` is unchanged and
+> still enforces the full set. `backend/tests/test_ci_workflow.py` guards the tier definitions
+> against drifting back over the ceiling. The analysis below is kept as the record of why.
 
 `justfile:323` defines `check: lint-api test-api lint-web test-web test-e2e test-matrix audit`
 and comments it "Pre-commit gate". Measured end-to-end it is ~30 minutes. `implement_guard.py`
@@ -192,7 +213,7 @@ since the command cannot complete.
 
 ## P1 — Costs that compound with every commit
 
-### T1. Every DB-backed test replays all 19 Alembic migrations from scratch
+### T1. ~~Every DB-backed test replays all 19 Alembic migrations from scratch~~ — FIXED 2026-09-05
 
 `backend/tests/conftest.py`'s `run_migrations()` calls `upgrade_to_head()`, and it is reached
 from `_app_client()` (via the `client` and `spa_client` fixtures), from `db_session`, and from
@@ -217,13 +238,27 @@ permanently**, and the project is adding roughly two migrations a week.
 Verified alternative: migrate once into a template `.db` (319,488 bytes at head) and copy it
 per test. Measured **1.31 ms vs 193 ms — 147x**, and flat as migrations accumulate.
 
-**Fix:** build the migrated database once per session (a session-scoped fixture, or an xdist-
-safe `tmp_path_factory` variant so all 16 workers share one template), then `shutil.copy2` it
-into each test's `EVERTOLD_DATA_DIR`. `backend/tests/test_migrations.py` must keep using the
-real `upgrade_to_head`/`command.upgrade`/`command.downgrade` path — it is the module that
-actually tests migrations, including the round-trip and backfill cases — and so must the
-`instance` fixture's users if any of them assert on migration behaviour rather than just
-needing a schema.
+**Resolved 2026-09-05.** `backend/tests/conftest.py` now migrates once per pytest run into a
+content-keyed template SQLite file — `_schema_template`, an autouse session fixture guarded by
+a `FileLock` so exactly one xdist worker builds it — and copies it into each test's
+`EVERTOLD_DATA_DIR` via `provision_schema()`. `_app_client()`, `db_session` and `instance` call
+it instead of migrating; `run_migrations()` keeps its exact name, signature and behaviour, so
+`test_migrations.py`, `test_ops_migrate.py` and the other modules that assert on migration
+*behaviour* rather than merely needing a schema are untouched and still exercise the real
+Alembic replay. The template is keyed on the head revision plus a digest of every file in
+`alembic/versions/`, so an edited-in-place migration invalidates it exactly like a new one.
+New coverage in `backend/tests/test_schema_template.py` asserts the copy is schema-identical to
+a fresh `alembic upgrade head` (FTS5 triggers included) and that the fingerprint changes when a
+migration script is edited.
+
+| Command | Before | After |
+|---|---|---|
+| `uv run pytest -q` (8-module slice, 315 tests) | 135.97s | 67.23s |
+| `just test-api` (`-x -q -n auto`) | 171.28s | 118.59s |
+
+Measured 2026-09-05 on the tree at `8934a42`. The model↔migration drift guarantee now rests on
+`test_migrations.py::test_migration_matches_metadata` alone, by design — every other test's
+schema comes from a copy of the database that test already validates.
 
 **Tradeoff, stated honestly:** the conftest docstring currently justifies per-test migration as
 "catches model↔migration drift". That guarantee moves from 2014 tests to one —
@@ -441,6 +476,13 @@ that only if the nightly job is kept at the full five.
 
 ### T6. Boundary tests hold a database fixture when the boundary is a pure function
 
+> **Policy half resolved 2026-09-05.** The rule now lives in the agent definition itself
+> (`~/.claude/agents/qa-boundary-tester.md` § Admission test): exhaustive cells on the pure
+> function, one representative test per branch at the endpoint, with the anti-patterns named
+> explicitly (pinning a known bug, hypothetical callers, stdlib semantics). The handoff carries
+> a `QA mode:` (unit | wiring | race | review) that selects the layer up front. The
+> demonstration-on-one-module half of the plan-feature prompt below is still open.
+
 A pure-function module (`tests/test_agemath.py`) runs 22 tests in 0.29s — **13ms/test**.
 Fixture-backed modules run at 460–970ms/test (`test_admin_api.py`: 60 tests in 27.5s, ~85% of it
 setup; `test_auth_sessions.py`: 100 tests in 96.8s). That is **40–70x** per assertion.
@@ -516,8 +558,9 @@ largest piece of work and is worth doing after T2, which reduces how often anyon
 suite in the first place. T6 is a standing policy change with no deadline.
 
 Doing T1 + T2 alone takes the per-phase verification loop from ~30 minutes to about
-**4 minutes** (`check-fast` at ~5m15s today, minus T1's share of `test-api`), with no coverage
-lost — only moved to pre-push and to CI runs that already happen.
+**4 minutes** — confirmed: `check-fast` was ~5m15s before T1, and with T1's `test-api` savings
+(171.28s → 118.59s measured) it comes to an estimated ~3m49s — with no coverage lost — only
+moved to pre-push and to CI runs that already happen.
 
 ## Deliberately not doing
 

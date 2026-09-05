@@ -58,6 +58,20 @@ _FORBIDDEN_DIRECT_COMMANDS = (
     "npx playwright test",
 )
 
+# A recipe declaration split into its parameters (before the `:`) and its dependencies (after).
+# `check-e2e-smoke +specs: build-web` therefore yields deps `["build-web"]`, not `["+specs"]`.
+# Only bare dependency names are understood: `just` also allows `(dep arg)` call syntax, which
+# nothing in this justfile uses — test_recipe_dependencies_parse pins that assumption.
+_RECIPE_LINE = re.compile(
+    r"^(?P<name>[a-z][a-z0-9-]*)(?:\s+[^:\n]*)?:(?P<deps>[^\n]*)$",
+    re.MULTILINE,
+)
+
+# Recipes no agent-run tier may reach, transitively or otherwise. Each is minutes long on its
+# own (test-e2e 15m18s, test-matrix 8m12s as of 2026-09-05) and `implement_guard.py` kills any
+# single Bash command at 600s while a plan checkpoint is in flight.
+_OVER_CEILING = frozenset({"test-e2e", "test-matrix", "check", "check-full", "drill-onboarding"})
+
 
 def _justfile_recipes() -> set[str]:
     """Every recipe name declared in the repo-root `justfile`."""
@@ -87,6 +101,29 @@ def _invoked_recipes(text: str) -> set[str]:
     return {
         match["name"] for line in _uncommented_lines(text) for match in _JUST_CALL.finditer(line)
     }
+
+
+def _recipe_deps() -> dict[str, list[str]]:
+    """Every recipe name in the justfile mapped to its declared dependencies, in order."""
+    text = JUSTFILE.read_text(encoding="utf-8")
+    return {
+        match["name"]: match["deps"].split()
+        for match in _RECIPE_LINE.finditer(text)
+        if match["name"] != "set"
+    }
+
+
+def _transitive_deps(name: str, deps: dict[str, list[str]]) -> set[str]:
+    """Every recipe reachable from `name`, excluding `name` itself. Cycle-safe."""
+    seen: set[str] = set()
+    stack = list(deps.get(name, []))
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(deps.get(current, []))
+    return seen
 
 
 def test_workflow_files_exist() -> None:
@@ -349,3 +386,203 @@ def test_node_pin_substring_check_does_not_verify_setup_node_with_block_scoping(
     )
     assert "setup-node" in bogus_workflow
     assert "node-version-file: frontend/.nvmrc" in bogus_workflow
+
+
+# --- Verification-tier guards --------------------------------------------------------------
+# `just check` used to be a single ~30-minute recipe, unrunnable inside /implement-plan's 600s
+# ceiling (docs/TEST-PERFORMANCE.md §T2). It is now three tiers — check-fast, check-e2e-smoke,
+# check-full — plus `check` as a back-compat alias. These tests keep the split from drifting:
+# check-fast must never grow a slow dependency, check-full must never lose one, and check must
+# keep meaning check-full.
+
+
+def test_recipe_dependencies_parse() -> None:
+    """The anti-vacuity guard for `_RECIPE_LINE`, mirroring `test_justfile_recipes_parse`'s
+    role for `_RECIPE`. Every tier test below is built on `_recipe_deps()`; if the regex ever
+    stops matching, those tests would go vacuously true instead of failing loudly."""
+    deps = _recipe_deps()
+
+    assert len(deps) >= 30, (
+        f"only {len(deps)} recipes parsed out of {JUSTFILE} — _RECIPE_LINE has stopped "
+        f"matching and every dependency test in this module is now vacuous: {sorted(deps)}"
+    )
+    assert set(deps) == _justfile_recipes(), (
+        "_RECIPE_LINE and _RECIPE disagree on which names are recipes: "
+        f"{set(deps) ^ _justfile_recipes()}"
+    )
+    assert deps["check-ops"] == ["compose-check", "prod-profile-check", "smoke"]
+    assert deps["test-e2e"] == ["build-web"]
+
+
+def test_verification_tiers_exist() -> None:
+    """The three tiers plus the back-compat alias must all be real justfile recipes."""
+    assert {"check-fast", "check-e2e-smoke", "check-full", "check"} <= _justfile_recipes()
+
+
+def test_check_is_an_alias_for_check_full() -> None:
+    """`check` must keep meaning exactly `check-full` — README.md, docs/UX-AUDIT.md and
+    completed plans under plans/complete/ all say `just check` and rely on that meaning."""
+    assert _recipe_deps()["check"] == ["check-full"]
+
+
+def test_check_full_still_runs_the_whole_gate() -> None:
+    """Tiering was allowed to change *where* coverage runs, never to drop any of it — a
+    recipe quietly missing from check-full would silently shrink the human pre-push gate."""
+    assert _recipe_deps()["check-full"] == [
+        "lint-api",
+        "test-api",
+        "lint-web",
+        "test-web",
+        "test-e2e",
+        "test-matrix",
+        "audit",
+    ]
+
+
+def test_check_fast_stays_inside_the_600s_ceiling() -> None:
+    """check-fast is what /implement-plan Step 4 runs synchronously; `implement_guard.py`
+    denies backgrounding while a plan checkpoint is in flight and caps a Bash call at 600s.
+    Nothing in _OVER_CEILING may be reachable from check-fast, directly or transitively — a
+    transitively added test-e2e (e.g. through a future shared dependency) must be caught just
+    as loudly as a direct one."""
+    deps = _recipe_deps()
+
+    assert deps["check-fast"] == ["lint-api", "test-api", "lint-web", "test-web"]
+
+    reachable = _transitive_deps("check-fast", deps)
+    over_ceiling = reachable & _OVER_CEILING
+    assert not over_ceiling, (
+        f"check-fast can reach {sorted(over_ceiling)}, which implement_guard.py's 600s cap on "
+        "a synchronous Bash call during /implement-plan cannot survive — narrow the dependency "
+        "instead of raising this ceiling"
+    )
+
+
+def test_check_e2e_smoke_requires_a_spec_and_pins_both_projects() -> None:
+    """A bare `just check-e2e-smoke` must fail fast (`+specs`, not `*specs`) rather than
+    silently running the entire 15-minute Playwright suite, and the recipe must pin the same
+    two functional projects `test-e2e` pins rather than letting a spec fan out across the
+    five-profile device matrix too."""
+    text = JUSTFILE.read_text(encoding="utf-8")
+    assert "check-e2e-smoke +specs: build-web" in text
+    assert "--project=desktop-chromium" in text
+    assert "--project=mobile-iphone" in text
+    assert '"$@"' in text
+
+
+def test_recipe_line_regex_reads_params_and_deps_apart() -> None:
+    """`+specs` is a parameter, not a dependency, and the indented body line must never be
+    mistaken for a declaration — proving `_RECIPE_LINE` splits `check-e2e-smoke +specs:
+    build-web` the same way a human reading `name params: dependencies` would."""
+    text = 'check-e2e-smoke +specs: build-web\n    cd frontend && npx playwright test "$@"\n'
+    matches = list(_RECIPE_LINE.finditer(text))
+    assert len(matches) == 1
+    assert matches[0]["name"] == "check-e2e-smoke"
+    assert matches[0]["deps"].split() == ["build-web"]
+
+
+def test_recipe_line_regex_deps_corrupted_by_a_quoted_colon_default() -> None:
+    """Known, currently-harmless gap in `_RECIPE_LINE`'s deps capture group, named as
+    unverified risk #1 in the implementation handoff: `_RECIPE`'s params-vs-rest split stops
+    at the *first* colon on the line (proven by
+    `test_recipe_regex_matches_across_quoted_default_containing_a_colon`), and `_RECIPE_LINE`
+    shares that exact same greedy-up-to-first-colon structure for its own params group. So a
+    hypothetical future recipe with a quoted default containing a colon (that sibling test's
+    own docstring names this shape: `drill target="http://host:port":`) has its `deps` group
+    truncated at the colon *inside* the quoted string, not the recipe's real trailing colon —
+    capturing a garbage fragment of the URL as a bogus "dependency" instead of the recipe's
+    actual (here, absent) dependency list.
+
+    This is harmless today only because no real justfile recipe has such a default, and
+    because the resulting garbage string can never coincidentally equal a real recipe name, so
+    it can never falsely satisfy or falsely trip an `_OVER_CEILING` membership check. It is
+    pinned here, not fixed, because fixing it (e.g. requiring the params group to balance
+    quotes) is out of scope for a guard whose only current job is three specific recipes that
+    don't hit this shape — see `_RECIPE_LINE`'s own comment: "Only bare dependency names are
+    understood."
+    """
+    text = 'drill target="http://example.com:8080":\n    echo run\n'
+    matches = list(_RECIPE_LINE.finditer(text))
+    assert len(matches) == 1
+    assert matches[0]["name"] == "drill"
+    # The correct answer would be an empty deps list; this pins what actually comes out.
+    assert matches[0]["deps"].split() == ['//example.com:8080":']
+
+
+def test_transitive_deps_catches_an_indirectly_reachable_over_ceiling_recipe() -> None:
+    """Unverified risk #1 (second half) from the implementation handoff: every test built on
+    `_OVER_CEILING` so far only ever exercises it against the real justfile, where every
+    currently-slow recipe happens to be a *direct* dependency of whatever names it. That
+    leaves the actual claim behind `_transitive_deps` — that a slow recipe hidden two or more
+    hops away is caught just as loudly as a direct one — unproven. A synthetic, hand-built
+    deps dict closes that gap without touching the real justfile at all.
+    """
+    deps = {
+        "check-fast": ["helper-a"],
+        "helper-a": ["helper-b"],
+        "helper-b": ["test-e2e"],
+        "test-e2e": [],
+    }
+    reachable = _transitive_deps("check-fast", deps)
+    assert reachable == {"helper-a", "helper-b", "test-e2e"}
+    assert reachable & _OVER_CEILING == {"test-e2e"}, (
+        "a transitively (not directly) reachable over-ceiling recipe must still trip the "
+        "intersection check"
+    )
+
+
+def test_check_fast_transitive_deps_are_free_of_audit() -> None:
+    """Unverified risk #3 from the implementation handoff: `audit` is deliberately absent from
+    `_OVER_CEILING` (it is network-bound and advisory-database-backed, not merely slow — see
+    the `audit` recipe's own comment), so the intersection check in
+    `test_check_fast_stays_inside_the_600s_ceiling` would not catch `audit` sneaking into
+    check-fast's transitive closure through some future shared dependency; that test's direct
+    `deps["check-fast"] == [...]` equality only catches `audit` being added *directly*. This is
+    a separate, explicit assertion against the literal name, proving check-fast is free of
+    `audit` beyond the direct four-recipe list already asserted elsewhere.
+    """
+    deps = _recipe_deps()
+    reachable = _transitive_deps("check-fast", deps)
+    assert "audit" not in reachable, (
+        "check-fast can reach `audit` transitively — a network-bound, advisory-database-backed "
+        "check has no business running inside /implement-plan's synchronous 600s gate"
+    )
+
+
+def test_check_e2e_smoke_forwards_extra_args_after_both_pinned_projects() -> None:
+    """Unverified risk #2 from the implementation handoff: `check-e2e-smoke`'s header comment
+    claims an extra `--project=` flag the caller passes *adds* a project rather than replacing
+    the two pinned ones. That is Playwright's own CLI argument-parsing behavior (every
+    `--project` flag accumulates into one filter list), and this text-based, no-subprocess
+    module cannot invoke `npx playwright test` to independently confirm it — doing so is
+    explicitly out of scope here (the plan's own live proof used
+    `check-e2e-smoke e2e/revoke.spec.ts`, one spec, no extra `--project=`, and is not repeated
+    by this suite).
+
+    What this DOES prove at the text level is the structural precondition the claim depends
+    on: the two pinned `--project=` flags sit *before* `"$@"` on the same command line, as
+    literal tokens Playwright sees ahead of anything the caller forwards — not inside a string
+    the shell could re-split, and not after a `--` that would make Playwright stop parsing
+    options. If a future edit moved `"$@"` ahead of the pinned flags, or interposed a `--`
+    between them, the reasoning behind the "adds" claim would change even though the comment
+    might not — this test would catch that structural drift, though not a change in
+    Playwright's own multi-`--project` semantics.
+    """
+    text = JUSTFILE.read_text(encoding="utf-8")
+    match = re.search(
+        r"^check-e2e-smoke \+specs: build-web\n(?P<body>(?:^[ \t].*\n?)+)",
+        text,
+        re.MULTILINE,
+    )
+    assert match is not None, "check-e2e-smoke recipe body not found in justfile"
+    body = match["body"]
+    assert body.count("npx playwright test") == 1, (
+        f"expected exactly one playwright invocation in check-e2e-smoke's body, got: {body!r}"
+    )
+    project_a = body.index("--project=desktop-chromium")
+    project_b = body.index("--project=mobile-iphone")
+    args_forward = body.index('"$@"')
+    assert project_a < project_b < args_forward, (
+        'the pinned --project flags must precede "$@" on check-e2e-smoke\'s command line so '
+        f"forwarded args land after both, not between or before them: {body!r}"
+    )

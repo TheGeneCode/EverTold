@@ -1,15 +1,20 @@
+import hashlib
+import os
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
+from filelock import FileLock
 from sqlalchemy.orm import Session
 
 from evertold import db
 from evertold.auth.ratelimit import limiter
 from evertold.config import get_settings
-from evertold.migrations import upgrade_to_head
+from evertold.migrations import alembic_config, upgrade_to_head
 
 SPA_SHELL = "<html><body>spa-shell</body></html>"
 SPA_ASSET = "console.log(1)"
@@ -75,12 +80,139 @@ def mailbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     get_settings.cache_clear()
 
 
+_TEMPLATE_DB: Path | None = None
+"""The session's pre-migrated SQLite file, set by `_schema_template`, read by
+`provision_schema`.
+
+A module global rather than a fixture argument because `_app_client()` is a plain context
+manager that test_spa_serving.py, test_main_scheduler.py, test_dev_seed_api.py,
+test_dev_mailbox_api.py and test_dev_run_jobs_api.py import and call with no arguments across
+~34 sites. Threading a path through would mean editing all of them for no gain."""
+
+
+def _versions_digest(versions_dir: Path) -> str:
+    """SHA-256 over every migration script in `versions_dir`, name and bytes, sorted."""
+    digest = hashlib.sha256()
+    for path in sorted(versions_dir.glob("*.py")):
+        digest.update(path.name.encode("utf-8"))
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _schema_fingerprint() -> str:
+    """Identity of the schema a template must contain: head revision + migration digest.
+
+    The head revision alone answers "was a migration added". The digest also answers "was a
+    migration edited in place", which this repo does routinely -- `justfile::lint-api` puts
+    `alembic` in scope precisely because migrations are hand-edited after autogenerate, and one
+    had already slipped through when the scope was `src tests` alone. A stale template is the
+    single silent failure mode of copying instead of migrating, so the key is deliberately
+    stronger than the head revision by itself.
+    """
+    cfg = alembic_config()
+    head = ScriptDirectory.from_config(cfg).get_current_head()
+    versions = Path(cfg.get_main_option("script_location")) / "versions"
+    return f"{head}-{_versions_digest(versions)[:12]}"
+
+
+def _build_template(target: Path, scratch: Path) -> None:
+    """Migrate a throwaway data dir to head and publish the result at `target`.
+
+    Runs inside its own `MonkeyPatch` context and restores the settings cache and the engine
+    afterwards. This executes during *session* setup, when no test's own `monkeypatch.setenv`
+    is in force, so leaking either one would hand the first test a live connection to this
+    scratch database instead of its own.
+    """
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("EVERTOLD_DATA_DIR", str(scratch))
+        get_settings.cache_clear()
+        db.reset_engine()
+        try:
+            upgrade_to_head()
+        finally:
+            db.reset_engine()
+    get_settings.cache_clear()
+
+    # `alembic/env.py::run_migrations_online` disposes its engine in a `finally`, so the last
+    # connection is already closed and SQLite has checkpointed and deleted the sidecars.
+    # Asserted rather than assumed: a template published beside a live WAL would be copied
+    # without it and would silently lose the tail of the migration run.
+    for sidecar in ("evertold.db-wal", "evertold.db-shm"):
+        assert not (scratch / sidecar).exists(), f"template was built with a live {sidecar}"
+
+    # Publish atomically. Readers take no lock of their own -- the filename is content-keyed,
+    # so the only thing that must hold is that `target` is never observable half-written.
+    os.replace(scratch / "evertold.db", target)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema_template(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """Migrate once per pytest run; every test copies the result.
+
+    `just test-api` runs `-n auto` (16 workers on this box), so exactly one worker may build:
+    the rest block on the lock and reuse what it published.
+    """
+    global _TEMPLATE_DB
+    base = tmp_path_factory.getbasetemp()
+    # Under xdist each worker's basetemp is `<run>/popen-gwN`, so `.parent` is the one
+    # directory they share for this run. In a serial run `getbasetemp()` is already that
+    # per-run directory and `.parent` would be `pytest-of-<user>/`, which pytest never prunes
+    # -- a template dropped there would outlive the run and accumulate one file per
+    # fingerprint forever.
+    root = base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
+    target = root / f"schema-{_schema_fingerprint()}.db"
+    with FileLock(f"{target}.lock"):
+        if not target.exists():
+            _build_template(target, tmp_path_factory.mktemp("schema-build"))
+    _TEMPLATE_DB = target
+    yield target
+    _TEMPLATE_DB = None
+
+
+def provision_schema() -> None:
+    """Install the head schema into the current EVERTOLD_DATA_DIR by copying the template.
+
+    What every fixture in this file calls instead of migrating. Measured on the dev box:
+    1.31 ms against `upgrade_to_head()`'s 193 ms, and -- unlike the replay -- flat as
+    migrations accumulate rather than growing ~10 ms per migration per test.
+
+    Caller must have set EVERTOLD_DATA_DIR and called `get_settings.cache_clear()` first,
+    exactly as `run_migrations()` requires.
+
+    What this trades away, written down rather than dropped. The rationale this replaces was
+    "tests build their schema the same way `scripts/entrypoint.sh` does rather than via
+    `create_all`, which catches model<->migration drift". That guarantee is not weakened, it
+    just stops being paid for 2014 times: drift is a property of the schema, not of each test,
+    and `test_migrations.py::test_migration_matches_metadata` already asserts it once against a
+    database built by the real `upgrade_to_head()`. Every test still gets the FTS5 table and
+    triggers, because the template is built by that same function -- raw SQL `create_all`
+    cannot produce, carried in the copied file. Where "every test builds its schema the way
+    production does" was true before, "one test does" is true now, and that one test is the one
+    that was ever actually asserting it.
+
+    The genuinely new failure mode is a *stale* template -- a schema built before a migration
+    was added or edited -- which is why `_schema_fingerprint()` keys the file on the head
+    revision and a digest of every migration script, and why it lives in the per-run tmp root
+    instead of a cache that survives the run.
+    """
+    if _TEMPLATE_DB is None:  # pragma: no cover - the autouse session fixture always sets it
+        raise RuntimeError(
+            "provision_schema() called before the `_schema_template` session fixture ran"
+        )
+    database = Path(get_settings().database_url.removeprefix("sqlite:///"))
+    database.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(_TEMPLATE_DB, database)
+
+
 def run_migrations() -> None:
     """Upgrade the current EVERTOLD_DATA_DIR database to head, exactly as prod boot does.
 
-    Tests build their schema the same way `scripts/entrypoint.sh` does rather than via
-    `create_all`, which both catches model<->migration drift and gives the suite the
-    FTS5 table and triggers (raw SQL that `create_all` cannot produce).
+    The real Alembic replay, kept intact. No fixture in this file calls it any more -- they
+    call `provision_schema()` -- so it is now reserved for the tests that assert on migration
+    *behaviour* rather than merely needing a schema, all of which call it directly in a test
+    body or from their own module-local fixture: test_migrations.py (model<->migration parity,
+    downgrade round-trips, the unsubscribe-token backfill), test_ops_migrate.py,
+    test_health.py, test_auth.py, test_dev_seed.py and the three import modules.
     """
     upgrade_to_head()
 
@@ -91,10 +223,13 @@ def _app_client() -> Iterator[TestClient]:
 
     Settings are `lru_cache`d and the engine is a module global, so both must be cleared
     around every client — otherwise a test silently reuses the previous test's data dir.
+
+    Schema comes from the session template (`provision_schema`), not a per-client Alembic
+    replay -- see that function for what the change trades away.
     """
     get_settings.cache_clear()
     db.reset_engine()
-    run_migrations()
+    provision_schema()
     from evertold.main import create_app
 
     try:
@@ -128,12 +263,13 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
 
 @pytest.fixture
 def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
-    """A real app session — migrated schema, WAL engine, before_flush stamping listener."""
+    """A real app session — head schema copied from the session template, WAL engine,
+    before_flush stamping listener."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     get_settings.cache_clear()
     db.reset_engine()
     try:
-        run_migrations()
+        provision_schema()
         with db.session_scope() as session:
             yield session
     finally:
@@ -172,7 +308,7 @@ def spa_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
 
 @pytest.fixture
 def instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A migrated, isolated instance: EVERTOLD_DATA_DIR under tmp_path.
+    """An isolated instance at the head schema: EVERTOLD_DATA_DIR under tmp_path.
 
     Settings cache cleared, engine reset both before and after so no test leaks an open
     handle onto tmp_path. Shared by the checkpoint store and CLI test modules.
@@ -180,8 +316,7 @@ def instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     get_settings.cache_clear()
     db.reset_engine()
-    (tmp_path / "data").mkdir(parents=True)
-    upgrade_to_head()
+    provision_schema()
     yield tmp_path / "data"
     db.reset_engine()
     get_settings.cache_clear()

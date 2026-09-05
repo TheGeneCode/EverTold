@@ -1,5 +1,28 @@
 # Notes for future plans
 
+- **Two independent `alembic upgrade head` runs in the same process can emit different
+  `CREATE TABLE` SQL text for the same table** — FOREIGN KEY/UNIQUE constraint clauses on
+  multi-constraint tables (`link_token`, `prompt`, `device_session` in this schema) come out
+  in a different order each time, confirmed with two bare `upgrade_to_head()` calls and no
+  copying involved. A test comparing schemas via raw `sqlite_master.sql` text (rather than via
+  `alembic.autogenerate.compare_metadata`, which normalizes this) must sort each `CREATE
+  TABLE`'s top-level comma-separated clauses before comparing — see
+  `backend/tests/test_schema_template.py::_normalize_table_sql`. Index/trigger/view SQL was not
+  observed to have this problem. (replace-per-test-alembic-replay.md)
+- **`backend/tests/conftest.py::provision_schema()` is now how a fixture gets a
+  head-schema SQLite file without paying for a migration replay** (`shutil.copy2` from a
+  session-scoped template keyed on the head revision + a digest of every `alembic/versions/*.py`
+  file). Only `run_migrations()` (raw `upgrade_to_head()`) still exercises real Alembic — reserve
+  it for tests that assert on migration *behavior* (round-trips, backfills, `alembic_version`
+  after a specific step), not merely needing a schema. A future fixture that needs a migrated
+  database should call `provision_schema()`, not add a third way to build one.
+  (replace-per-test-alembic-replay.md)
+- **A schema-identity test must not compare a `db_session`-opened database against a bare
+  `run_migrations()`/`provision_schema()` one.** Opening a real app session runs
+  `db.py::_set_sqlite_pragmas`'s `PRAGMA optimize=0x10002` on connect, which can populate
+  `sqlite_stat1` as a side effect of *using* the database — unrelated to how its schema was
+  built. Compare two databases that were never opened through a live app session, or the
+  asymmetry shows up as a spurious extra-table diff. (replace-per-test-alembic-replay.md)
 - **A domain module that must read attributes off an object validated by `api/schemas` (a
   Pydantic model) without importing it should define a leaf `Protocol` module under its own
   package, not import the Pydantic model directly.** `sync/ops.py::OpEnvelope` is the pattern:
@@ -107,3 +130,12 @@
   should reuse this shape (a `DataDirFile`-backed HMAC key + a pure derivation function) rather
   than reintroducing a plaintext or one-shot-random column. (backend-hardening-log-hygiene-
   batch-phase-02.md)
+- **A plan's `## Verification` block names a justfile tier, not a hand-rolled command line:
+  `just check-fast` for lint + unit tests on both stacks, `just check-e2e-smoke <specs>` for
+  the Playwright specs the change can break, and narrow `uv run pytest tests/test_x.py` only
+  for a file those tiers do not reach.** `just check-full` (and `just test-e2e`, and
+  `just test-matrix` on a slow day) cannot complete inside the 600s cap `implement_guard.py`
+  imposes on a synchronous Bash call while a plan checkpoint is in flight — an agent that tries
+  burns ten minutes and gets a timeout instead of a result. Before this split every completed
+  plan re-decided its own scope, which is why no two `## Verification` blocks under
+  `plans/complete/` agree. (`docs/TEST-PERFORMANCE.md` §T2)
