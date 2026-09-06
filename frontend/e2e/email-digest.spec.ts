@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { claimAsJournaler } from './journaler';
 import { createJournaler, createViewerLink, signInAsSteward, uniqueName } from './steward';
 import { claimViewerOn, publishEntry, reloadUntil } from './viewer';

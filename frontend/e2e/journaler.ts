@@ -18,8 +18,10 @@ export interface JournalerSession {
  * the resulting failures look like product bugs rather than harness bugs. It is the same rule
  * `claim.spec.ts` follows, and the empty cookie jar *is* the test.
  *
- * Each call makes its own uniquely named Journaler, so specs stay parallel-safe against the
- * single SQLite file both Playwright projects share.
+ * Each call makes its own uniquely named Journaler, so specs stay parallel-safe. Each worker now
+ * has its own backend and its own SQLite file (`e2e/instances.ts`), but the two Playwright
+ * projects (desktop-chromium, mobile-iphone) still share a worker's instance across the run,
+ * which is why names still have to stay unique.
  */
 export async function signInAsNewJournaler(
 	browser: Browser,

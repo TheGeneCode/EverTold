@@ -82,7 +82,7 @@ jobs:
           path: |
             frontend/playwright-report
             frontend/test-results
-            !frontend/test-results/e2e-data
+            !frontend/test-results/e2e-data-*
             !frontend/test-results/drill-data
           retention-days: 7
           if-no-files-found: ignore

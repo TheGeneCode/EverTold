@@ -25,8 +25,9 @@ export interface Family {
 /**
  * The setup every viewer spec starts from: three identities in three cookie jars.
  *
- * `prefix` keeps one run's fixtures apart from another's — both Playwright projects share one
- * uvicorn server and one SQLite file with `fullyParallel` on, so nothing here may be named
+ * `prefix` keeps one run's fixtures apart from another's. Each worker now has its own backend and
+ * its own SQLite file (`e2e/instances.ts`), but the two Playwright projects (desktop-chromium,
+ * mobile-iphone) still share a worker's instance across the run, so nothing here may be named
  * anything a sibling test might also choose.
  */
 export async function aFamily(browser: Browser, page: Page, prefix: string): Promise<Family> {

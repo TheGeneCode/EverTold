@@ -1,22 +1,17 @@
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { backendCommand, backendEnv, makeInstance } from './e2e/instances';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+// A different port from the main suite's 8180-block so the drill can run while those servers are
+// up — and, more importantly, its own database: bootstrap only ever succeeds once, and the main
+// suite's globalSetup has already spent its instances'. `test-results/drill-data`, not
+// `e2e-data-N`, so `just drill-onboarding`'s `rm -rf` still names the right directory.
+const drill = makeInstance(0, 8174, 'drill-data');
 
-// A different port from playwright.config.ts's 8173 so the drill can run while the main e2e
-// server is up — the two must never share a database, since bootstrap only ever succeeds once.
 // Exported so onboarding-drill.spec.ts can assert claim links point here without a second copy
 // of the literal.
-export const origin = 'http://127.0.0.1:8174';
+export const origin = drill.origin;
 
-const staticDir = path.join(here, 'build');
-// Its own directory, never e2e-data: the main suite's global-setup.ts has already spent that
-// instance's one bootstrap, so a drill that touched it would find /setup already claimed and
-// prove nothing about the screen it exists to test.
-const dataDir = path.join(here, 'test-results', 'drill-data');
-
-export default defineConfig<{ fontScale: number }>({
+export default defineConfig<{ fontScale: number }, { instanceOrigins: string[] }>({
 	testDir: 'e2e',
 	testMatch: /onboarding-drill\.spec\.ts/,
 	// The drill is a sequence (bootstrap, then create people, then claim, then write), not a
@@ -34,7 +29,10 @@ export default defineConfig<{ fontScale: number }>({
 	// No globalSetup, deliberately: the drill's first assertion IS the bootstrap. A
 	// pre-bootstrapped instance would make the whole spec vacuous.
 	use: {
-		baseURL: origin
+		// One instance, and `workers: 1`, so parallelIndex is always 0 and e2e/fixtures.ts's
+		// `baseURL` override resolves to this drill server. Set here for the same reason the main
+		// config sets it: `fixtures.ts` must not know which config booted it.
+		instanceOrigins: [drill.origin]
 	},
 	// Both defined, but never run together: there is no `globalSetup` here (the drill's own
 	// first assertion is the bootstrap), and this `webServer` — unlike playwright.config.ts's —
@@ -48,31 +46,17 @@ export default defineConfig<{ fontScale: number }>({
 		{ name: 'mobile-iphone', use: { ...devices['iPhone 13'] } }
 	],
 	webServer: {
-		// Unlike playwright.config.ts, this does NOT wipe test-results/drill-data itself: that
+		// Unlike the main config's array this stays a single object: the drill is one sequential
+		// instance by construction. It does NOT wipe test-results/drill-data itself — that
 		// command string is `rm -rf`, a Git Bash/Unix command, and Playwright spawns
 		// webServer.command through the OS's own shell (cmd.exe on Windows), where it does not
-		// exist. The wipe instead lives in the justfile's `drill-onboarding` recipe, which already
-		// runs under Git Bash for every other just recipe in this repo.
-		command:
-			'uv run --project ../backend alembic -c ../backend/alembic.ini upgrade head && ' +
-			'uv run --project ../backend uvicorn evertold.main:app --port 8174',
-		port: 8174,
+		// exist. The wipe lives in the justfile's `drill-onboarding` recipe, which already runs
+		// under Git Bash like every other just recipe in this repo.
+		command: backendCommand(drill.port),
+		port: drill.port,
 		reuseExistingServer: false,
-		env: {
-			EVERTOLD_STATIC_DIR: staticDir,
-			EVERTOLD_DATA_DIR: dataDir,
-			EVERTOLD_PUBLIC_BASE_URL: origin,
-			// Same reasoning as playwright.config.ts: WebKit (mobile-iphone) does not treat
-			// 127.0.0.1 as a secure context, so a Secure session cookie is silently dropped there
-			// over plain http.
-			EVERTOLD_COOKIE_SECURE: '0',
-			// Same reasoning as playwright.config.ts: the drill signs in and claims from one shared
-			// 127.0.0.1 address, and the production defaults (10/hour each) are sized for a family,
-			// not repeated local runs of this drill.
-			EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR: '500',
-			EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR: '500'
-			// No mail/digest block and no EVERTOLD_DEV_SEED_API: the drill sends no mail and seeds
-			// no bulk data — Grandma writes exactly one entry, by hand, like a real elder would.
-		}
+		// No mail/digest block and no EVERTOLD_DEV_SEED_API: the drill sends no mail and seeds no
+		// bulk data — Grandma writes exactly one entry, by hand, like a real elder would.
+		env: backendEnv(drill)
 	}
 });

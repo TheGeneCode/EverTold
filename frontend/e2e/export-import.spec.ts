@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { claimAsJournaler, openOnlyEntry, writeBody } from './journaler';
 import { createJournaler, signInAsSteward, uniqueName } from './steward';
 import { aFamily, publishEntry, reloadUntil } from './viewer';

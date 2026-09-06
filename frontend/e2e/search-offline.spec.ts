@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { warmShell } from './journaler';
 import { uniqueName } from './steward';
 import { aFamily, publishEntry, reloadUntil } from './viewer';

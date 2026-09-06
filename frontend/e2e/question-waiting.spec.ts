@@ -1,4 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { claimJournalerOn, warmShell } from './journaler';
 import { createJournaler, createViewerLink, signInAsSteward, uniqueName } from './steward';
 import { aFamily, claimViewerOn, reloadUntil, type Family } from './viewer';

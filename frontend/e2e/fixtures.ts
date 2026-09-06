@@ -37,8 +37,66 @@ export async function scan(page: Page): Promise<string[]> {
  * The `page` override must come *after* the `fontScale` option declaration below and must call
  * `use(page)` exactly once.
  */
-export const test = base.extend<{ fontScale: number }>({
+export const test = base.extend<
+	{ fontScale: number },
+	{ instanceOrigins: string[]; instanceOrigin: string }
+>({
 	fontScale: [1, { option: true }],
+
+	/**
+	 * Every backend this run booted, in worker order — set by each config from `e2e/instances.ts`
+	 * (`playwright.config.ts` passes all of them, `playwright.drill.config.ts` passes its single
+	 * drill instance). An option rather than a direct import so the two configs can differ
+	 * without this file knowing about either.
+	 */
+	instanceOrigins: [[], { option: true, scope: 'worker' }],
+
+	/**
+	 * This worker's own backend.
+	 *
+	 * Worker-scoped, not test-scoped, and keyed on `workerInfo.parallelIndex` rather than
+	 * `test.info()`: `onboarding-drill.spec.ts` creates its Steward context inside
+	 * `test.beforeAll`, where no test-scoped fixture exists. Playwright guarantees
+	 * `0 ≤ parallelIndex < workers` and re-uses the slot when it replaces a crashed worker, so an
+	 * instance — and its SQLite file — stays with the same index for the whole run.
+	 */
+	instanceOrigin: [
+		async ({ instanceOrigins }, use, workerInfo) => {
+			const origin = instanceOrigins[workerInfo.parallelIndex];
+			if (!origin) {
+				throw new Error(
+					`worker ${workerInfo.parallelIndex} has no backend: use.instanceOrigins lists ` +
+						`${instanceOrigins.length} (${instanceOrigins.join(', ') || 'none'}). ` +
+						'`workers`, the `webServer` array and this list are all built from ' +
+						'e2e/instances.ts — a `--workers` flag that disagrees with it is the usual cause. ' +
+						'Set E2E_WORKERS instead.'
+				);
+			}
+			await use(origin);
+		},
+		{ scope: 'worker' }
+	],
+
+	/**
+	 * Point every context this test creates at this worker's own backend.
+	 *
+	 * Overriding the built-in `baseURL` option — rather than setting `use.baseURL` in the config,
+	 * which is one static value for the whole run — is what makes per-worker isolation reach the
+	 * places these specs actually navigate from. Playwright's `_setupArtifacts` fixture is
+	 * declared `auto: 'all-hooks-included'` and copies the resolved context options into *every*
+	 * context and request context created while a test or one of its hooks is running, so this
+	 * one override covers all three shapes the suite uses: the `page` fixture, the many direct
+	 * `browser.newContext()` calls (`newScaledContext`, `auth.spec.ts`, `email-digest.spec.ts`,
+	 * `onboarding-drill.spec.ts`'s `beforeAll`, …), and the `request` fixture that
+	 * `health.spec.ts`, `pwa.spec.ts`, `perf.spec.ts` and `edge-states.spec.ts` post to.
+	 *
+	 * It is also why every spec must import `test` from this file and not from
+	 * `@playwright/test`: the base `test` has no such override. `e2e/harness.test.ts` pins that.
+	 */
+	baseURL: async ({ instanceOrigin }, use) => {
+		await use(instanceOrigin);
+	},
+
 	page: async ({ page, fontScale }, use) => {
 		await applyFontScale(page, fontScale);
 		await use(page);
@@ -74,8 +132,9 @@ async function applyFontScale(target: Page | BrowserContext, scale: number): Pro
  * The running project's `fontScale`, read from the project config rather than the fixture.
  *
  * `newScaledContext` below is called from plain helpers (`claimAsJournaler`, `claimAsViewer`,
- * `buildElderPages`) that have no fixtures in scope and are also used by specs running on the
- * base `test`. `test.info()` is available to all of them and knows which project is running.
+ * `buildElderPages`). Every spec now imports `test` from this file (`e2e/harness.test.ts` pins
+ * that), but these helpers still take a bare `Browser`/`Page` and have no fixtures in scope;
+ * `test.info()` is available to all of them and knows which project is running.
  */
 function projectFontScale(): number {
 	return (test.info().project.use as { fontScale?: number }).fontScale ?? 1;
@@ -92,6 +151,10 @@ function projectFontScale(): number {
  * elder's screens at 200%, was running at 100% and finding nothing. Phase 1's manual pass on
  * real hardware found the tab bar unusable at that scale (docs/UX-AUDIT.md, finding 2) on
  * screens these projects were reporting green.
+ *
+ * The context still inherits the worker's `baseURL` from the override above — Playwright's
+ * `_setupArtifacts` fixture applies it to every context created during a test, this one
+ * included — which is why a relative `goto` on the pages it creates reaches the right backend.
  */
 export async function newScaledContext(browser: Browser): Promise<BrowserContext> {
 	const context = await browser.newContext();

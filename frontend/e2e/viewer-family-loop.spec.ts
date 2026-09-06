@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { uniqueName } from './steward';
 import { aFamily, answerPileQuestion, askFollowUp, publishEntry, reloadUntil } from './viewer';
 import { strings } from '../src/lib/strings';

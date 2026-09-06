@@ -1,4 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { aConflictedJournaler } from './conflict';
 import { signInAsNewJournaler, warmShell, writeOffline } from './journaler';
 import { uniqueName } from './steward';

@@ -38,8 +38,8 @@ export const SCREENS: readonly Screen[] = [
 		id: 'setup',
 		path: '/setup',
 		persona: 'public',
-		// Bootstrap succeeds once per instance and global-setup.ts has already consumed it by the
-		// time any spec runs, so this can only ever be visited already-claimed.
+		// Bootstrap succeeds once per instance and global-setup.ts has already consumed this
+		// instance's by the time any spec runs, so this can only ever be visited already-claimed.
 		ready: 'setup-submit',
 		elderFacing: true,
 		dynamic: true

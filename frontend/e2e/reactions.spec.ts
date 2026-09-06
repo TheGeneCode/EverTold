@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { aFamily, publishEntry, reloadUntil, signInAsNewViewer } from './viewer';
 import { openOnlyEntry, warmShell } from './journaler';
 import { uniqueName } from './steward';

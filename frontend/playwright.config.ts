@@ -1,17 +1,5 @@
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-// One origin for the whole suite: Playwright navigates to it, and the backend builds claim
-// link URLs from it. They must agree — a claim link pointing anywhere else is unopenable.
-const origin = 'http://127.0.0.1:8173';
-
-// Absolute paths so the backend resolves them the same way no matter which
-// directory uvicorn is launched from.
-const staticDir = path.join(here, 'build');
-const dataDir = path.join(here, 'test-results', 'e2e-data');
+import { INSTANCES, ORIGINS, WORKERS, backendCommand, backendEnv } from './e2e/instances';
 
 // `run_digest_tick`'s window ends at `EVERTOLD_DIGEST_WEEKDAY`/`_HOUR` (instance timezone,
 // which defaults to UTC — see `config.py`), today or the most recent match. That upper bound
@@ -56,37 +44,29 @@ const chromiumUse = { channel: 'chromium' as const, launchOptions: { args: ['--d
 // of undefined (reading 'config')` — which aborts the whole run before a single spec executes.
 // Pinning the suffix is what keeps the two runners' claims on this directory disjoint.
 //
-// `onboarding-drill.spec.ts` is excluded too, deliberately: it needs a genuinely fresh,
-// never-bootstrapped instance (its own assertion IS the bootstrap), which this suite's
-// `globalSetup` has already spent. Run under this config it can only fail — '/' no longer
-// routes to '/setup' once a Steward exists. It has its own config, `playwright.drill.config.ts`,
-// and its own `just drill-onboarding` recipe.
+// `onboarding-drill.spec.ts` is excluded too, deliberately: it needs an instance nobody has
+// bootstrapped, and Playwright has no way to pin a spec to a `parallelIndex` — every instance
+// here is spent the moment `globalSetup` runs. It has its own config,
+// `playwright.drill.config.ts`, and its own `just drill-onboarding` recipe.
 const playwrightOnly = /^(?!.*onboarding-drill\.spec\.ts$).*\.spec\.ts$/;
 
-export default defineConfig<{ fontScale: number }>({
+export default defineConfig<{ fontScale: number }, { instanceOrigins: string[] }>({
 	testDir: 'e2e',
 	testMatch: playwrightOnly,
 	fullyParallel: true,
-	// Playwright's default is `cpus / 2` — 8 on a 16-core box, all of them driving one uvicorn
-	// process that serves the API *and* every SPA asset out of a single SQLite file. That is the
-	// bottleneck, not the browsers: at 8 workers the suite failed 19 of 193 here, at 4 it failed
-	// 2, and at 2 it is green. The cap costs far less than it looks — 8 and 4 workers both took
-	// 4.8m, i.e. the extra parallelism was pure thrash, and 2 workers finishes in 7.5m.
+	// One backend per worker: its own port, its own EVERTOLD_DATA_DIR, its own SQLite file
+	// (see e2e/instances.ts and the `webServer` array below). Until that landed, all of them
+	// shared one uvicorn process serving the API *and* every SPA asset out of a single database,
+	// and `workers` was capped at 2 (CI: 1) because of it — at 8 workers the suite failed 19 of
+	// 193, at 4 it failed 2, at 2 it was green.
 	//
-	// It is worth being precise about why the failures were so lopsided. Contention alone would
-	// merely slow a test down; what turns a slow request into a failed spec is the sync engine's
+	// It is worth keeping why those failures were so lopsided. Contention alone would merely
+	// slow a request down; what turned a slow request into a failed spec is the sync engine's
 	// backoff (src/lib/sync/engine.ts). One push timing out under load doubles the retry delay
 	// (1s → 60s), so `save-status` stays on "Saved on this device — will share when online" long
-	// past any timeout this suite could reasonably set. Raising timeouts cannot fix that; only
-	// not overloading the server can.
-	//
-	// 2 was tuned on that 16-core box, which is headroom this workflow's runner doesn't have:
-	// a private repo's `ubuntu-latest` is 2 vCPUs total, shared between both Playwright workers
-	// *and* the uvicorn process they're hammering. That is the same contention above, just with
-	// the ceiling lowered — every nightly run since e2e.yml went in has landed 2-3 spurious
-	// `save-status`/sync-timeout failures for exactly this reason. CI gets 1 worker; local dev
-	// keeps 2.
-	workers: process.env.CI ? 1 : 2,
+	// past any timeout this suite could reasonably set. Raising timeouts could never have fixed
+	// that; only not overloading the server can — which is now what isolation does.
+	workers: WORKERS,
 	// Belt-and-suspenders for whatever timing noise survives single-worker CI (a slow runner tick,
 	// GC pause, etc.) — not a substitute for the fix above. A spec that fails twice in a row is
 	// still reported as a failure.
@@ -106,11 +86,14 @@ export default defineConfig<{ fontScale: number }>({
 	// the nightly workflow uploads an artifact. `open: 'never'` keeps the reporter from
 	// trying to spawn a browser on a headless runner at the end of the run.
 	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-	// Bootstraps the Steward once, before any spec, so the parallel specs never race for the
-	// one bootstrap this instance will ever accept. See e2e/global-setup.ts.
+	// Bootstraps a Steward on every instance before any spec runs; see e2e/global-setup.ts.
 	globalSetup: './e2e/global-setup.ts',
 	use: {
-		baseURL: origin,
+		// Deliberately no `baseURL`: it is supplied per worker by e2e/fixtures.ts's `baseURL`
+		// override, from this list. Leaving the static one unset means a spec that imports `test`
+		// from '@playwright/test' by mistake fails loudly on its first relative `goto` instead of
+		// quietly sharing worker 0's backend with everybody else.
+		instanceOrigins: ORIGINS,
 		// CI only: traces are expensive to record and only ever read after an unattended
 		// failure. Locally you have the browser in front of you.
 		trace: process.env.CI ? 'retain-on-failure' : 'off'
@@ -152,50 +135,15 @@ export default defineConfig<{ fontScale: number }>({
 			}
 		}
 	],
-	// e2e runs against uvicorn serving the built SPA — the exact production shape the
-	// container uses — not the Vite dev server.
-	webServer: {
-		// Migrate before serving, exactly as scripts/entrypoint.sh does in production.
-		// Without this the e2e server runs on an empty database: health degrades to a null
-		// schema_revision and any future entry-driven scenario would have no tables at all.
-		command:
-			'uv run --project ../backend alembic -c ../backend/alembic.ini upgrade head && ' +
-			'uv run --project ../backend uvicorn evertold.main:app --port 8173',
-		port: 8173,
+	// e2e runs against uvicorn serving the built SPA — the exact production shape the container
+	// uses — not the Vite dev server. One per worker; Playwright boots them in order before
+	// globalSetup runs, so every instance is listening by the time anything is bootstrapped.
+	webServer: INSTANCES.map((instance) => ({
+		command: backendCommand(instance.port),
+		port: instance.port,
 		reuseExistingServer: false,
 		env: {
-			EVERTOLD_STATIC_DIR: staticDir,
-			EVERTOLD_DATA_DIR: dataDir,
-			// Without this the backend falls back to its default (localhost:8000) and every
-			// claim link it mints points at a port nothing is listening on.
-			EVERTOLD_PUBLIC_BASE_URL: origin,
-			// The suite runs over plain http. Chromium treats 127.0.0.1 as a secure context and
-			// keeps a `Secure` cookie anyway, but WebKit — which is what the mobile-iphone
-			// project runs — does not, so the session cookie was silently dropped and every
-			// signed-in assertion failed there for a reason that had nothing to do with the
-			// product. The `Secure` attribute itself is pinned in backend/tests.
-			EVERTOLD_COOKIE_SECURE: '0',
-			// The rate limiter buckets by `request.client.host` (backend/src/evertold/auth/
-			// ratelimit.py) — correct in production, where that is one family's real address,
-			// but here both Playwright projects run from 127.0.0.1 and share one bucket. Every
-			// spec that signs in adds an attempt to that shared bucket, and the production
-			// default (10/hour) is sized for a family, not ~25 e2e specs across two projects
-			// hitting the same address. Raised for this webServer only; the default and its
-			// production behaviour are untouched and covered in backend/tests.
-			EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR: '500',
-			// Same reasoning, different bucket: claim redemption has its own limit
-			// (`claim_attempts_per_hour`, also 10/hour by default), and every journaler spec
-			// claims a fresh link. Once the suite grew past ten claims per run the eleventh got
-			// a 429 — which the claim page renders as its ordinary "this link has already been
-			// used" copy, so the failure looked like a broken claim flow rather than a limit.
-			EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR: '500',
-			// The third bucket with the same story (`unsubscribe_attempts_per_hour`, 30/hour by
-			// default). `/unsubscribe` POSTs on mount, and it is an elder-facing screen — so every
-			// audit walk in `ux-rules.spec.ts` and `a11y.spec.ts` visits it once per screen sweep,
-			// on each of the seven projects, from the one shared 127.0.0.1 bucket. Past 30 the
-			// endpoint returns 429, which the page renders as its ordinary "that link may be from
-			// an old email" copy — so the failure looked like a broken screen rather than a limit.
-			EVERTOLD_UNSUBSCRIBE_ATTEMPTS_PER_HOUR: '500',
+			...backendEnv(instance),
 			// email-digest.spec.ts's setup, all five together: mail is on, writing to the dev
 			// file mailbox rather than a real relay, and that mailbox is readable over
 			// `GET /api/dev/mailbox` (also gates `POST /api/dev/run-jobs`, which the spec calls
@@ -205,7 +153,7 @@ export default defineConfig<{ fontScale: number }>({
 			EVERTOLD_MAIL_ENABLED: '1',
 			EVERTOLD_DEV_MAILBOX: '1',
 			EVERTOLD_DEV_MAILBOX_API: '1',
-			// e2e server only: mounts POST /api/dev/bulk-entries so edge-states.spec.ts can
+			// e2e servers only: mounts POST /api/dev/bulk-entries so edge-states.spec.ts can
 			// provoke a 500-entry journal without 500 sequential writes. The production proof
 			// this route cannot exist outside e2e is test_dev_seed_api.py's 404-with-flag-off
 			// test, not this file.
@@ -218,5 +166,5 @@ export default defineConfig<{ fontScale: number }>({
 			EVERTOLD_DIGEST_WEEKDAY: String(digestWeekday),
 			EVERTOLD_DIGEST_HOUR: '23'
 		}
-	}
+	}))
 });

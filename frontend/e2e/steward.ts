@@ -6,10 +6,12 @@ export const STEWARD_PASSWORD = 'correct-horse-battery';
 /**
  * Sign the Steward in.
  *
- * The Steward already exists: `e2e/global-setup.ts` bootstraps them once before any spec
- * runs. That is deliberate — both Playwright projects share one uvicorn server and one
- * SQLite file with `fullyParallel` on, and bootstrap can only ever succeed once, so specs
- * racing for it left whoever lost stranded on /setup holding a 409.
+ * The Steward already exists: `e2e/global-setup.ts` bootstraps them once, on every worker's own
+ * backend, before any spec runs. That is deliberate — with `fullyParallel` on, bootstrap can
+ * only ever succeed once per instance, so specs racing for it left whoever lost stranded on
+ * /setup holding a 409. Each worker now has its own backend and its own SQLite file
+ * (`e2e/instances.ts`), but the two Playwright *projects* (desktop-chromium, mobile-iphone)
+ * still share a worker's instance across the run, which is why names still have to stay unique.
  */
 export async function signInAsSteward(page: Page): Promise<void> {
 	await page.goto('/login');
@@ -56,7 +58,10 @@ export async function createJournaler(page: Page, name: string): Promise<string>
 	return page.getByTestId('link-url').inputValue();
 }
 
-/** A name unique to this run, so the two projects cannot collide in one shared database. */
+/**
+ * A name unique to this run — each worker has its own SQLite file now, but the two Playwright
+ * projects still share a worker's instance across the run, so they can still collide.
+ */
 export function uniqueName(prefix: string): string {
 	return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }

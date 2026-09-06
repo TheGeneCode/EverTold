@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { claimAsJournaler, warmShell, writeBody } from './journaler';
 import { createJournaler, journalIdFromPersonPage, signInAsSteward, uniqueName } from './steward';
 import type { LifeFact } from '../src/lib/api/facts';

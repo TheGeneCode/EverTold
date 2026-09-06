@@ -222,6 +222,9 @@ serve-prod: build-web
 # once here and again in `test-matrix`, and stacking all seven into one `fullyParallel`
 # run against the single uvicorn+SQLite server. That contention, not any product fault,
 # is what failed 134 of 319 tests; the same suite is green when the two halves run apart.
+# The split itself is still right — seven projects in one `fullyParallel` run is browser load,
+# not just server load — but the "single uvicorn+SQLite server" half of that reasoning is now
+# frontend/e2e/instances.ts's job: each worker boots its own backend.
 test-e2e: build-web
     cd frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone
 
@@ -325,8 +328,11 @@ audit:
 # tells the caller to raise `timeout` instead — and 600000 ms is the Bash tool's hard maximum.
 # So an agent-run gate has a hard 10-minute ceiling per command; a human at a terminal has
 # none. Measured 2026-09-05 on the 16-core Windows dev box: lint-api ~1s, test-api 3m24s,
-# lint-web 1m13s, test-web 36s, build-web ~20s, test-e2e 15m18s, test-matrix 8m12s, audit ~45s.
-# The full analysis is docs/TEST-PERFORMANCE.md §T2; backend/tests/test_ci_workflow.py keeps
+# lint-web 1m13s, test-web 36s, build-web ~20s, audit ~45s.
+# test-e2e and test-matrix re-measured 2026-09-05 after per-worker-instance isolation (T3):
+# test-e2e 15m18s -> 5.1-5.3m (was 2 workers, now 6), test-matrix 8m12s -> 3.4m. Both stay in
+# _OVER_CEILING below — one comfortable run on this box is not evidence for every box.
+# The full analysis is docs/TEST-PERFORMANCE.md §T2/§T3; backend/tests/test_ci_workflow.py keeps
 # these three definitions from drifting back over the ceiling.
 
 # The per-change gate: both stacks' lint and unit tests, no browser. ~5m15s, comfortably inside
@@ -349,8 +355,12 @@ check-fast: lint-api test-api lint-web test-web
 # runs the whole suite, which is the 15-minute command this tier exists to avoid. Arguments reach
 # Playwright verbatim, so `-g` filters and other flags work too; note that an extra `--project=`
 # *adds* a project rather than replacing the two below.
+#
+# `E2E_WORKERS=2` because every worker now boots its own uvicorn (`frontend/e2e/instances.ts`)
+# and Playwright starts them sequentially — the full worker count's startup would dominate a
+# two-spec run. The full count is what `test-e2e` and `test-matrix` get.
 check-e2e-smoke +specs: build-web
-    cd frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone "$@"
+    cd frontend && E2E_WORKERS=2 npx playwright test --project=desktop-chromium --project=mobile-iphone "$@"
 
 # The whole gate, ~30 minutes: everything in check-fast plus both Playwright halves and the
 # dependency audit. This is the human's pre-push gate — it cannot complete inside

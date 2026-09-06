@@ -37,8 +37,8 @@ Windows dev box: 16 cores, Git Bash, `pytest -n auto` therefore 16 xdist workers
 | `lint-web` | 1m13s | prettier+eslint 58s, svelte-check 15s |
 | `test-web` | 36s | 1935 tests across 123 files |
 | `build-web` | ~20s | shared dependency of both Playwright recipes |
-| `test-e2e` | **15m18s** | 290 tests, 2 workers; **1 failed** (see T3) |
-| `test-matrix` | **8m12s** | 195 tests, 5 device profiles, green |
+| `test-e2e` | ~~15m18s~~ → **5.1–5.3m** | 290 tests, was 2 workers/1 failed, now 6 workers isolated per T3; 3 runs 2026-09-05: 265p/2f, 264p/3f, 264p/3f — real failures, see `docs/BACKLOG.md` #18, #19 |
+| `test-matrix` | ~~8m12s~~ → **3.4m** | 195 tests, 5 device profiles, green (was green at the old figure too) |
 | `audit` | ~45s | **estimated, not measured** — network-bound |
 | **`check-fast` total** | **~3m49s (estimated)** | sum of the rows above it, post-T1; re-verify against a direct `just check-fast` run |
 | **`just check` total** | **~30 min** | if nothing flakes; ~45 min with one e2e re-run |
@@ -48,8 +48,10 @@ pytest group ran on the same box, so it is mildly inflated — call it ~14m. And
 one row above that was estimated rather than timed.
 
 The `test-api` and `check-fast` rows were re-measured against the tree at `8934a42`
-(2026-09-05) after T1 landed; every other row is unchanged from the original baseline at
-`e217440` (2026-09-04) and has not been re-verified since.
+(2026-09-05) after T1 landed. The `test-e2e` and `test-matrix` rows were re-measured again on
+2026-09-05, on the same 16-core dev box, after the per-worker-instance change landed (T3) —
+see T3 for the full three-run detail. Every other row is unchanged from the original baseline
+at `e217440` (2026-09-04) and has not been re-verified since.
 
 ### Growth — what actually changed
 
@@ -298,7 +300,49 @@ template must be keyed on the head revision, not cached across runs.
 > that change should be written down, not silently dropped. Report before/after timings for both
 > `uv run pytest -q` and `just test-api`. No test's assertions may change.
 
-### T3. The e2e suite is capped at 2 workers by shared-backend contention, and flakes anyway
+### T3. ~~The e2e suite is capped at 2 workers by shared-backend contention, and flakes anyway~~ — RESOLVED 2026-09-05
+
+> **Resolved 2026-09-05.** `frontend/e2e/instances.ts` now gives every Playwright worker its own
+> uvicorn (`8180 + parallelIndex`) and its own `EVERTOLD_DATA_DIR`; `workers` is
+> `E2E_WORKERS ?? (CI ? 1 : 6)`. Bootstrap stayed centralized in `global-setup.ts`, which now
+> fans a Steward out over every instance in the table instead of booting one; it still refuses
+> the run if `config.workers !== INSTANCES.length`, so the instance table, `workers`, and the
+> `webServer` array can never drift apart silently. `onboarding-drill.spec.ts` kept its own
+> `playwright.drill.config.ts` and un-bootstrapped instance on 8174 — Playwright cannot pin a
+> spec to a specific `parallelIndex`, so the drill's "nobody has bootstrapped this yet" premise
+> cannot share the fanned-out `globalSetup`, isolation or no.
+>
+> Three consecutive `just test-e2e` runs at 6 workers (2026-09-05, same 16-core dev box as the
+> original 15m18s baseline): **run 1 — 265 passed, 2 failed, 23 skipped, 5.1m; run 2 — 264
+> passed, 3 failed, 23 skipped, 5.3m; run 3 — 264 passed, 3 failed, 23 skipped, 5.3m.** All three
+> failures are real, not the contention class this fix targeted: `search.spec.ts:52` and `:78`
+> (mobile-iphone) failed because of an outbox-claim lifetime bug unrelated to search
+> (`docs/BACKLOG.md` #19), and `prompt-loop.spec.ts:116` (desktop-chromium, 2/3 runs) is the same
+> unguarded-`applyPull` shape as `docs/BACKLOG.md` #18, now with a reproduction on `db.prompts`
+> instead of `db.entries`. Item 18's own ~1-in-16 flake did not reproduce in these three runs —
+> consistent with, but not proof of, the old serialization having been its trigger; item 18
+> stays open. No assertion, timeout, or product line was changed to obtain these results.
+>
+> `just test-matrix` (the five device-matrix projects, same isolation since it shares
+> `playwright.config.ts`) went from 8m12s to **3.4m, green** (183 passed, 12 skipped).
+> `just drill-onboarding` stayed green (5 passed, 10.6s) — its first test still finds an
+> un-bootstrapped `/setup`, confirming `makeInstance(0, 8174, 'drill-data')` and the `INSTANCES`
+> table stayed disjoint (`e2e/harness.test.ts` pins this).
+>
+> The sequential `webServer` boot cost for 6 instances was ~20s (first uvicorn up at :40:40,
+> sixth at :41:00) — real but small next to the ~10-minute cut in wall-clock.
+>
+> **What remains open:** the outbox-claim bug (#19) and the `applyPull` mirror race (#18,
+> extended) are real product defects this change made visible rather than caused — see both
+> entries for fix direction. CI stays at **1** worker
+> (`e2e/instances.ts:34-38`): `ubuntu-latest` is 2 vCPUs total for a private repo, and giving
+> each worker its own backend does not create vCPUs the runner doesn't have — parallelizing
+> there would add contention, not remove it. `test-e2e` and `test-matrix` stay in
+> `backend/tests/test_ci_workflow.py`'s `_OVER_CEILING` set: one comfortable run on this box does
+> not establish they fit the 600s ceiling everywhere, and the ceiling is a hard kill either way.
+>
+> The analysis and the original `plan-feature` prompt below are kept as the record of what was
+> asked and why.
 
 `frontend/playwright.config.ts:89` pins `workers: process.env.CI ? 1 : 2`, with a long comment
 explaining why: one uvicorn process serves the API and every SPA asset from a single SQLite
