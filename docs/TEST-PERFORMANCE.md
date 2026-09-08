@@ -584,21 +584,60 @@ that only if the nightly job is kept at the full five.
 
 ## P3 — Policy, not a defect
 
-### T6. Boundary tests hold a database fixture when the boundary is a pure function
+### T6. ~~Boundary tests hold a database fixture when the boundary is a pure function~~ — RESOLVED 2026-09-08
 
-> **Policy half resolved 2026-09-05.** The rule now lives in the agent definition itself
-> (`~/.claude/agents/qa-boundary-tester.md` § Admission test): exhaustive cells on the pure
-> function, one representative test per branch at the endpoint, with the anti-patterns named
-> explicitly (pinning a known bug, hypothetical callers, stdlib semantics). The handoff carries
-> a `QA mode:` (unit | wiring | race | review) that selects the layer up front. The
-> demonstration-on-one-module half of the plan-feature prompt below is still open.
+> **Resolved 2026-09-08.** The policy half was resolved 2026-09-05 in the agent definition
+> itself (`~/.claude/agents/qa-boundary-tester.md` § Admission test): exhaustive cells on the
+> pure function, one representative test per branch at the endpoint, with the anti-patterns
+> named explicitly (pinning a known bug, hypothetical callers, stdlib semantics). The handoff
+> carries a `QA mode:` (unit | wiring | race | review) that selects the layer up front.
+>
+> The remaining half — a `CLAUDE.md` § Workflow rule and a real demonstration — landed
+> 2026-09-08. `CLAUDE.md` § Workflow now carries a **Test layering** bullet stating the same
+> rule for `/implement-plan` Step 4 and any hand-written test: exhaustive cells on the pure
+> function/model, one representative test per branch at the endpoint, with the anti-pattern
+> (a multi-cell `parametrize` behind `client`) named explicitly.
+>
+> The demonstration: `backend/tests/test_admin_prompts.py` held 13 tests behind `client` +
+> `app_db` asserting only on `PromptComposeIn`'s pure text-validation rule
+> (`_strip_required_text` plus its 1–280 bound). Eleven relocated verbatim to a new pure module,
+> `backend/tests/test_schemas_prompts.py`, which imports `PromptComposeIn` directly and asserts
+> with `model_validate` — no `client`, no `db_session`, no fixture file. Two stayed at the
+> endpoint: `test_compose_strips_surrounding_whitespace` (the wiring case — it proves the
+> validator is actually bound to the route and the stripped value survives into the response
+> body, which a schema-only test cannot catch) and `test_compose_rejects_blank_text` (the
+> validation-rejection representative). The demonstration also **added** a branch that was
+> missing before this change: `compose_journal_prompt` is `StewardDep`-guarded like the listing
+> and fan-out routes, but had no authorisation-refusal test; `test_compose_rejects_a_non_steward`
+> is that test, modelled on `test_api_admin_fanout_rejects_non_steward`.
+>
+> | Module | Before | After |
+> |---|---|---|
+> | `tests/test_admin_prompts.py` | 40 tests, 7.55s | 30 tests, 6.31s |
+> | `tests/test_schemas_prompts.py` | — | 16 tests, 0.86s |
+> | both, combined | 40 tests, 7.55s | 46 tests, 6.13s |
+>
+> The test count *rises* (40 → 46) while combined runtime *falls* (7.55s → 6.13s): this is a
+> relocation plus a coverage gain (the added authorisation-refusal branch), not a deletion.
+> Every cell asserted by the five deleted endpoint tests is asserted by a
+> `test_schemas_prompts.py` test on the same input value.
 
 A pure-function module (`tests/test_agemath.py`) runs 22 tests in 0.29s — **13ms/test**.
 Fixture-backed modules run at 460–970ms/test (`test_admin_api.py`: 60 tests in 27.5s, ~85% of it
 setup; `test_auth_sessions.py`: 100 tests in 96.8s). That is **40–70x** per assertion.
 
-68% of backend test functions take a migrating fixture. T1 will cut the constant, but it will
-not change the shape: an exhaustive boundary matrix driven through a FastAPI `TestClient` and a
+These are the pre-T1 figures the issue was originally diagnosed against, kept here as the
+record of what was diagnosed (this document's convention, per T1/T3/T4/T5). T1 landed
+2026-09-05, between the diagnosis and the fix, so the absolute numbers above no longer hold.
+Re-measured 2026-09-08, `uv run pytest -q -p no:randomly`: `test_admin_prompts.py` runs at
+**~189ms/test** (40 tests, 7.55s, before this plan's own thinning) against `test_agemath.py`'s
+unchanged **~24ms/test** (22 tests, 0.54s) — the fixture constant fell 3–5x under T1. The
+argument for this rule therefore rests on the surviving **~8–14x ratio**, not the pre-T1
+40–70x absolutes: a matrix driven through `TestClient` and a real SQLite file still costs an
+order of magnitude more per cell than the same matrix against the function, just a smaller one.
+
+68% of backend test functions take a migrating fixture. T1 cut the constant, but it did not
+change the shape: an exhaustive boundary matrix driven through a FastAPI `TestClient` and a
 real SQLite file will always cost orders of magnitude more per cell than the same matrix driven
 against the function under test.
 
@@ -667,7 +706,8 @@ something to deselect). T5 was likewise a follow-on to T2 — T2 had already tak
 of the per-change path, so T5 reduced to removing `check-full`'s duplicate of the nightly job
 and settling, on evidence, which profiles a developer should still pay for. T3 is the
 largest piece of work and is worth doing after T2, which reduces how often anyone runs the e2e
-suite in the first place. T6 is a standing policy change with no deadline.
+suite in the first place. T6 landed 2026-09-08: the rule is in `CLAUDE.md` § Workflow,
+demonstrated on `test_admin_prompts.py` → `test_schemas_prompts.py`.
 
 Doing T1 + T2 alone takes the per-phase verification loop from ~30 minutes to about
 **4 minutes** — confirmed: `check-fast` was ~5m15s before T1, and with T1's `test-api` savings
@@ -687,4 +727,5 @@ moved to pre-push and to CI runs that already happen.
   stays flat" property in `auth/passwords.py` is worth keeping honest in tests.
 - **Trimming the test suite for its own sake.** The 2.25:1 ratio is the return on the
   qa-boundary-tester workflow and is not itself a defect. T6 changes where new tests are
-  written, not how many.
+  written, not how many — demonstrably: its `test_admin_prompts.py` demonstration raised the
+  module's test count from 40 to 46 while cutting its runtime from 7.55s to 6.13s.

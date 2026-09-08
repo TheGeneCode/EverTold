@@ -60,42 +60,38 @@ usability, elder usability wins.
 
 - Keep the major domains separable modules on both sides: auth/accounts, journals+entries,
   prompts, life-facts/personalization, sharing/audiences, sync, search, export, notifications.
-- Modularize files past ~1000 lines. Zero code duplication — extract shared logic.
 
 # Workflow
 
-- Tests: `pytest` (backend, `-n auto` for full runs once the suite is subprocess/IO-bound),
-  Vitest (frontend units: sync/outbox logic, template personalization preview), Playwright
-  (e2e including offline-mode and iPhone-viewport scenarios).
-- **Verification tiers** (defined in `justfile`, rationale in `docs/TEST-PERFORMANCE.md` §T2):
-  `just check-fast` is lint + unit tests on both stacks (~5 min, no browser);
-  `just check-e2e-smoke <specs>` runs Playwright against named specs only;
-  `just check-full` (alias: `just check`) is the whole ~25-minute gate.
-- **Backend markers** (`backend/pyproject.toml`): `ops` marks the tests whose subject is an
-  ops artefact — `scripts/`, `ops/`, `docker-compose*.yml`, deploy config — reached by shelling out.
-  `just test-api-fast` (and therefore `just check-fast`) deselects them; `just test-api`,
-  `just check-full` and `.github/workflows/ci.yml` always run everything. **A plan that
-  touches `scripts/`, `ops/`, `docker-compose*.yml` or deploy config must name `just test-api-ops`
-  in its `## Verification` block** — the fast tier will not catch a break there. `slow` is a
-  cost label only; no tier deselects it.
-- `/implement-plan` runs **`just check-fast`** exactly once per phase, in Step 5b after the
-  qa-boundary-tester handoff, plus **`just check-e2e-smoke <specs>`** when the plan names the
-  specs the change could break. Step 4 and the QA agent run only the test files they touched.
-  Never `just check-full`, `just test-e2e` or `just test-matrix` from inside a plan run:
-  backgrounding is denied while a plan checkpoint is in flight and a synchronous Bash call is
-  capped at 600s, so those are killed before they finish, with no result. `just check-full` is
-  the human's pre-push gate.
-- **Device profiles** (`frontend/playwright.config.ts`): `just test-matrix` is all five audit
-  profiles and runs nightly in `e2e.yml`, never from a local tier. `just test-matrix-fast` is
-  the two 200% font-scale profiles — the only two with a recorded catch (docs/TEST-PERFORMANCE.md
-  §T5) — and is `check-full`'s device-matrix leg. It fits inside the 600s cap, so a plan that
-  touches shared layout, the bottom bar, `app.css`/Tailwind config or anything in
-  `src/lib/shell/` should name `just test-matrix-fast` in its `## Verification` block.
-- A plan's `## Verification` block should name these tiers rather than hand-rolling raw
-  `uv run pytest` / `npx playwright test` invocations; add narrow commands only for a spec or
-  test file the tiers do not reach, and must add `just test-api-ops` when the change touches ops artefacts.
-- After code changes, hand verification to the qa-boundary-tester agent per user-global
-  workflow with a `QA mode:` line (`unit` for pure functions, `wiring` for endpoints/pages/sync
-  ops, `race` for shared state, `review` for docs/config); trivial edits just build + test.
+- Tests: `pytest` (backend), Vitest (frontend units: sync/outbox logic, template
+  personalization preview), Playwright (e2e, including offline-mode and iPhone-viewport
+  scenarios). Markers live in `backend/pyproject.toml`; every tier's rationale and
+  measurements live in the `justfile` recipe comments and `docs/TEST-PERFORMANCE.md` — read
+  those before changing a tier, not this file.
+- **Verification tiers:** `just check-fast` (lint + unit tests, both stacks, no browser);
+  `just check-e2e-smoke <specs>` (Playwright against named specs only); `just check-full`
+  (alias `just check`) is the human's pre-push gate; `just test-api-ops` is the `ops`-marked
+  backend set that `check-fast` deselects; `just test-matrix-fast` is the 200% font-scale
+  device profiles.
+- **A plan's `## Verification` block** names these tiers rather than hand-rolled
+  `uv run pytest` / `npx playwright test` invocations; add a narrow command only for a spec
+  or test file the tiers do not reach. It **must** add `just test-api-ops` when the change
+  touches `scripts/`, `ops/`, `docker-compose*.yml` or deploy config, and should add
+  `just test-matrix-fast` when it touches shared layout, the bottom bar, `app.css`/Tailwind
+  config or anything in `src/lib/shell/`.
+- `/implement-plan` runs `just check-fast` exactly once per phase, in Step 5b after the
+  qa-boundary-tester handoff, plus `just check-e2e-smoke <specs>` when the plan names them.
+  Step 4 and the QA agent run only the test files they touched. Never run `just check-full`,
+  `just test-e2e` or `just test-matrix` from inside a plan run — they exceed the 600s
+  synchronous command ceiling and are killed before finishing, with no result.
+- `QA mode:` for this repo's qa-boundary-tester handoff (see user-global workflow): `unit`
+  pure functions, `wiring` endpoints/pages/sync ops, `race` shared state, `review` docs/config.
+- **Test layering.** Exhaustive boundary cells belong on the pure function or Pydantic
+  model, with no `client`/`db_session` fixture; the endpoint keeps *one* representative test
+  per branch — validation rejection, authorisation refusal, success. This is not permission
+  to thin endpoint coverage: endpoint tests catch wiring a pure test cannot (a correct
+  validator that is never called, a schema that silently drops a field), so every branch
+  keeps its case. Anti-pattern: a 7-cell whitespace `parametrize` behind `client`.
+  Measurements: `docs/TEST-PERFORMANCE.md` §T6.
 - Keep `README.md`, `.env.example`, and `docs/` current as features land. Maintain
   `GLOSSARY.md` as vocabulary emerges.

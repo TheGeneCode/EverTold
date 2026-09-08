@@ -6,7 +6,6 @@ service's journaler guard has to be satisfied without being bypassed), and the v
 full pile in every state rather than only what is still waiting.
 """
 
-import pytest
 from factories import (
     login_as,
     make_grant,
@@ -151,6 +150,8 @@ def test_compose_appends_to_the_bottom_of_the_custom_pile(
     assert second.json()["position"] > first.json()["position"]
 
 
+# Exhaustive text-validation cells live in test_schemas_prompts.py (docs/TEST-PERFORMANCE.md §T6);
+# what stays here is one case per branch, incl. the strip case proving the validator is wired.
 def test_compose_strips_surrounding_whitespace(client: TestClient, app_db: Session) -> None:
     steward_client(client)
     _, journal = _journaler_with_journal(app_db)
@@ -173,78 +174,19 @@ def test_compose_rejects_blank_text(client: TestClient, app_db: Session) -> None
     assert empty.status_code == 422
 
 
-def test_compose_rejects_text_past_the_cap(client: TestClient, app_db: Session) -> None:
+def test_compose_rejects_a_non_steward(client: TestClient, app_db: Session) -> None:
+    """The composing route is `StewardDep`-guarded like the listing and fan-out routes, but
+    had no test saying so. Under the layering rule the endpoint keeps one case per branch —
+    validation rejection, authorisation refusal, success — and this was the missing one."""
     steward_client(client)
-    _, journal = _journaler_with_journal(app_db)
+    grandma, journal = _journaler_with_journal(app_db)
+    login_as(client, app_db, grandma)
 
-    response = client.post(f"/api/admin/journals/{journal.id}/prompts", json={"text": "q" * 281})
+    response = client.post(
+        f"/api/admin/journals/{journal.id}/prompts", json={"text": "Tell me about Nan."}
+    )
 
-    assert response.status_code == 422
-
-
-def test_compose_accepts_text_at_exactly_the_cap(client: TestClient, app_db: Session) -> None:
-    """`max_length=280` boundary: the previous test only proves 281 is refused. Without this,
-    a future off-by-one (e.g. `> 280` accidentally written `>= 280`) would ship unnoticed."""
-    steward_client(client)
-    _, journal = _journaler_with_journal(app_db)
-
-    response = client.post(f"/api/admin/journals/{journal.id}/prompts", json={"text": "q" * 280})
-
-    assert response.status_code == 201
-    assert len(response.json()["template_text"]) == 280
-
-
-def test_compose_accepts_a_single_character(client: TestClient, app_db: Session) -> None:
-    """`min_length=1` boundary, the "at min" cell the blank-text tests below don't cover."""
-    steward_client(client)
-    _, journal = _journaler_with_journal(app_db)
-
-    response = client.post(f"/api/admin/journals/{journal.id}/prompts", json={"text": "q"})
-
-    assert response.status_code == 201
-    assert response.json()["template_text"] == "q"
-
-
-@pytest.mark.parametrize(
-    "blank",
-    [
-        " ",
-        "   ",
-        "\t\n\r",
-        " ",  # NBSP -- Python's str.strip() treats it as whitespace, unlike JS trim().
-        "　",  # ideographic space
-        " ",  # line separator
-        "   　  ",
-    ],
-)
-def test_compose_rejects_every_flavour_of_whitespace_only_text(
-    client: TestClient, app_db: Session, blank: str
-) -> None:
-    steward_client(client)
-    _, journal = _journaler_with_journal(app_db)
-
-    response = client.post(f"/api/admin/journals/{journal.id}/prompts", json={"text": blank})
-
-    assert response.status_code == 422
-
-
-def test_compose_accepts_a_zero_width_space_as_visible_text(
-    client: TestClient, app_db: Session
-) -> None:
-    """Documents a real gap in the "no blank row" guard (`PromptComposeIn` docstring):
-    `str.strip()` only removes characters where `str.isspace()` is True, and U+200B ZERO
-    WIDTH SPACE is not one of them (confirmed: `"\\u200b".isspace()` is False). A Steward
-    who pastes one lands a question that is exactly as blank to the elder as `"   "` would
-    have been, but sails past the guard meant to catch that. Locking in current behaviour so
-    a future tightening of the strip (e.g. to Unicode category Cf/Zs) is a deliberate,
-    visible change rather than an accidental one."""
-    steward_client(client)
-    _, journal = _journaler_with_journal(app_db)
-
-    response = client.post(f"/api/admin/journals/{journal.id}/prompts", json={"text": "​"})
-
-    assert response.status_code == 201
-    assert response.json()["template_text"] == "​"
+    assert response.status_code == 403
 
 
 def test_compose_for_an_unknown_journal_is_404(client: TestClient) -> None:
