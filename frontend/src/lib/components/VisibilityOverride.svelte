@@ -25,7 +25,8 @@
 		/**
 		 * Who a freshly narrowed answer was shared with, from `answerAudienceFor` — the one piece
 		 * of the current audience the client already knows without a share-list endpoint (see
-		 * the `pickedAudiences`/`pickedPeople` comment below, and FUTURE-IDEAS.md).
+		 * the `pickedAudiences`/`pickedPeople` comment below, and `docs/FUTURE-IDEAS.md`
+		 * item 22).
 		 */
 		initialSharePersonId?: string | null;
 	} = $props();

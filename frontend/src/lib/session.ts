@@ -80,10 +80,11 @@ const SURFACE_ROUTES: Record<
  * A person who holds one role has exactly one answer, and the cascade below is it: a Steward
  * administers, a writer writes, a reader reads.
  *
- * A person who holds more than one is the whole of `FUTURE-IDEAS.md` item 1, and for them the
- * family's stored choice wins — but only over a destination they can *actually reach*. That
- * `reachable` check is not defensive tidiness: `shell/guard.ts::applyDecision` calls this
- * same function to decide where to send somebody who does not belong on the shell they
+ * A person who holds more than one is the whole of `plans/complete/15 - multi-role-people/`,
+ * and for them the family's stored choice wins — but only over a destination they can
+ * *actually reach*. That `reachable` check is not defensive tidiness:
+ * `shell/guard.ts::applyDecision` calls this same function to decide where to send somebody
+ * who does not belong on the shell they
  * opened, so a surface they have lost access to would send them to a shell that bounces them
  * straight back here, which bounces them straight back there. An override reorders legitimate
  * destinations; it never invents one.

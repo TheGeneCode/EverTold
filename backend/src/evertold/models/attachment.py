@@ -59,8 +59,8 @@ class Attachment(SyncMixin, Base):
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
-    # Reserved for FUTURE-IDEAS item 1 (voice capture). The column lives in the substrate so
-    # the transcription feature is a writer rather than a migration; nothing populates it
-    # today, and nothing indexes it — adding it to the FTS triggers is a deliberate later
-    # decision, not something to slip in.
+    # Reserved for `docs/FUTURE-IDEAS.md` item 1 (voice capture). The column lives in the
+    # substrate so the transcription feature is a writer rather than a migration; nothing
+    # populates it today, and nothing indexes it — adding it to the FTS triggers is a
+    # deliberate later decision, not something to slip in.
     transcript: Mapped[str | None] = mapped_column(Text)

@@ -61,11 +61,11 @@ class Person(Base):
     # reach on every boot — a stored surface they have since lost access to falls back rather
     # than stranding them.
     default_surface: Mapped[str | None] = mapped_column(String)
-    # Removed from the family by a Steward (FUTURE-IDEAS item 9). Deliberately NOT named
-    # `deleted_at`: every other `deleted_at` in this schema means "in the 30-day trash, and
-    # `jobs/purge.py` may hard-delete it". A removed person is never purged and `Person` is
-    # not a `SyncMixin`, so the different name is the guard against a future purge job
-    # treating a person like a trashed entry.
+    # Removed from the family by a Steward (`plans/complete/18 - remove-people/`).
+    # Deliberately NOT named `deleted_at`: every other `deleted_at` in this schema means "in
+    # the 30-day trash, and `jobs/purge.py` may hard-delete it". A removed person is never
+    # purged and `Person` is not a `SyncMixin`, so the different name is the guard against a
+    # future purge job treating a person like a trashed entry.
     #
     # Removal deletes nothing. `Grant`, `AudienceMember` and `EntryShare` rows all survive,
     # inert, exactly as `people/service.py::revoke_viewer` already preserves shares — which is

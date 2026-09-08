@@ -57,9 +57,10 @@ let inFlight: Promise<CachedAuth | null> | null = null;
 /**
  * Re-ask who we are, for an app that is already running.
  *
- * A promotion (`FUTURE-IDEAS.md` item 1), a new grant, or a retired journal all change what a
- * person can reach, and none of them arrive through `pull` — journals carry no `rev`. Without
- * this, an elder's PWA keeps whatever it booted with, and an elder's PWA never signs out.
+ * A promotion (`plans/complete/15 - multi-role-people/`), a new grant, or a retired journal
+ * all change what a person can reach, and none of them arrive through `pull` — journals
+ * carry no `rev`. Without this, an elder's PWA keeps whatever it booted with, and an elder's
+ * PWA never signs out.
  *
  * Three properties, each load-bearing:
  *

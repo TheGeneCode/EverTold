@@ -25,8 +25,8 @@
 	 * never show somebody the Journaler's write button and tab bar when they write nothing
 	 * (BACKLOG.md #1, the same gap `admin/+layout.svelte` closed first). Allowed whenever the
 	 * signed-in person writes a journal of their own, whatever else they also are — including
-	 * a Steward, who may write their own journal (`FUTURE-IDEAS.md` item 1) and previously
-	 * could not reach this shell by any route at all.
+	 * a Steward, who may write their own journal (`plans/complete/15 - multi-role-people/`)
+	 * and previously could not reach this shell by any route at all.
 	 *
 	 * `is_steward` is deliberately not consulted. It never protected anything here: being a
 	 * Steward is not evidence you do not also write. The check that keeps a non-Steward out of

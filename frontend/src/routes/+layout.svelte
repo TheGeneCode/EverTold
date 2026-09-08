@@ -134,8 +134,9 @@
 
 	/**
 	 * Foreground refresh. Journals never arrive through `pull`, so this is the only way an app
-	 * that is already open learns it has been given one (`FUTURE-IDEAS.md` item 1) — or has lost
-	 * a grant. Deliberately does not navigate: the shells read `authState` and update in place.
+	 * that is already open learns it has been given one
+	 * (`plans/complete/15 - multi-role-people/`) — or has lost a grant. Deliberately does not
+	 * navigate: the shells read `authState` and update in place.
 	 */
 	$effect(() => {
 		if (!ready) return;

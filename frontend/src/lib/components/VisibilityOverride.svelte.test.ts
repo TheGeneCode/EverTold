@@ -7,8 +7,9 @@ import { strings } from '$lib/strings';
 /**
  * The picker cannot generally pre-tick an already-`custom` entry's shares (the entry API
  * returns no share list — see the `pickedAudiences`/`pickedPeople` comment in the component and
- * FUTURE-IDEAS.md). `initialSharePersonId` closes the one case the caller already knows without
- * that endpoint: a private-question answer this same composer just narrowed.
+ * `docs/FUTURE-IDEAS.md` item 22). `initialSharePersonId` closes the one case the caller
+ * already knows without that endpoint: a private-question answer this same composer just
+ * narrowed.
  */
 
 vi.mock('$lib/api/journals', () => ({

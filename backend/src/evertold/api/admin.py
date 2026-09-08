@@ -170,9 +170,10 @@ def _admin_person_out(db: Session, person: Person) -> AdminPersonOut:
     """A person as the Steward's screens see them — every relationship, not the first one.
 
     `service.person_journals` replaces both a `.first()` on the journal they write and a
-    `.limit(1)` on their grants. Those two truncations were the whole of item 1 in
-    `docs/FUTURE-IDEAS.md`: a person with two relationships was displayed with one, so a
-    Steward who also wrote a journal had no writer's screen anywhere in the admin surface.
+    `.limit(1)` on their grants. Those two truncations were the whole of
+    `plans/complete/15 - multi-role-people/`: a person with two relationships was displayed
+    with one, so a Steward who also wrote a journal had no writer's screen anywhere in
+    the admin surface.
 
     `role` and `journal_id` keep their historical meanings and are documented on the schema as
     the *primary* relationship. Do not "fix" them here — callers still read them, and phase 4
@@ -306,7 +307,7 @@ def give_person_journal(
 
     `POST /people/journaler` always makes a **new** `Person`, so there was no way to create a
     journal *for* somebody already here — a Steward who also writes, or the Viewer of
-    `FUTURE-IDEAS.md` item 1 who starts a journal after years of reading one.
+    `plans/complete/15 - multi-role-people/` who starts a journal after years of reading one.
 
     A claim link comes with it **only when nobody is signed in as this person anywhere**. For
     somebody who already has Evertold on their phone the link is a live credential with no job:

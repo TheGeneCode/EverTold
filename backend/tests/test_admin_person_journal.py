@@ -385,9 +385,9 @@ def test_give_journal_keeps_an_existing_surface_choice_on_promotion(
 
 
 def test_promoted_reader_holds_both_roles(client: TestClient, app_db: Session) -> None:
-    """The Viewer of `FUTURE-IDEAS.md` item 1, starting a journal after years of reading one.
-    Promotion adds a role rather than replacing one: they still read Grandpa's journal, and now
-    write their own."""
+    """The Viewer of `plans/complete/15 - multi-role-people/`, starting a journal after years
+    of reading one. Promotion adds a role rather than replacing one: they still read
+    Grandpa's journal, and now write their own."""
     steward_client(client)
     grandpa = make_person(app_db, name="Grandpa")
     journal = make_journal(app_db, grandpa)

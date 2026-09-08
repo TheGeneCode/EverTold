@@ -277,7 +277,7 @@ def give_journal(session: Session, *, person_id: str, journal_title: str | None 
     """The admin action: a journal for somebody who already exists. Commits.
 
     Refuses a second journal (`AlreadyWritesError`). One person writing two journals is
-    `FUTURE-IDEAS.md` item 16 (multi-journaler collaboration) and nothing downstream is built
+    `docs/FUTURE-IDEAS.md` item 13 (multi-journaler collaboration) and nothing downstream is built
     for it: `list_journals` would return two, `ownJournal.ts` picks one, and
     `CachedAuth.journal_id` is a single id.
     """

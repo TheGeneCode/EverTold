@@ -428,8 +428,9 @@ def claim(
         )
 
     # The browser redeeming this link may already be signed in — a Viewer given a journal of
-    # their own is the case this exists for (`FUTURE-IDEAS.md` item 1). Resolved BEFORE any
-    # cookie is written: afterwards the cookie no longer names the row being replaced.
+    # their own is the case this exists for
+    # (`plans/complete/15 - multi-role-people/`). Resolved BEFORE any cookie is written:
+    # afterwards the cookie no longer names the row being replaced.
     #
     # Same person only. A different person's session on this browser is the shared-tablet
     # case: the SPA already handles the handover by wiping the mirror
@@ -483,7 +484,7 @@ def claim(
     # Derived from what the *link* is for, not from what the person is. A `claim` link exists
     # because somebody is about to write, and returning "steward" for a Steward who also
     # writes greeted them as an administrator on the first screen they ever saw — the concrete
-    # symptom `FUTURE-IDEAS.md` item 1 names.
+    # symptom `plans/complete/15 - multi-role-people/` names.
     #
     # The one case where being a Steward still decides it is a claim link with no journal
     # behind it: that is the Steward's own device link, and there is nothing to write.

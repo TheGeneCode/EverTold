@@ -29,7 +29,8 @@ export function daysSince(value: string, now: Date = new Date()): number {
  *
  * A list, not a choice. `roleLabel` used to return one label from a cascade that checked
  * `is_steward` first, so a Steward who also wrote a journal read as "Helper" on every screen
- * and their journal was nowhere — `docs/FUTURE-IDEAS.md` item 1's most visible symptom.
+ * and their journal was nowhere — the most visible symptom of
+ * `plans/complete/15 - multi-role-people/`.
  *
  * Falls back to the singular `role` for a response that predates `roles`, so a cached page or
  * an older server never renders a blank.

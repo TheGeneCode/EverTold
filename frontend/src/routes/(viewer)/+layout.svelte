@@ -59,7 +59,8 @@
 	 * end.
 	 *
 	 * Derived rather than copied at mount so a Viewer given a journal while their app is open
-	 * (`FUTURE-IDEAS.md` item 1) sees the link on the next foreground, with no relaunch.
+	 * (`plans/complete/15 - multi-role-people/`) sees the link on the next foreground, with no
+	 * relaunch.
 	 */
 	const ownJournal = $derived(authState.current?.journal_id != null);
 
