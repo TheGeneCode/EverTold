@@ -16,12 +16,8 @@
 	import { readAuth } from '$lib/sync/session';
 	import { askStatusLabel, mergeAsks, type AskListItem } from '$lib/viewer/asks';
 	import { familyQuestions, type FamilyQuestion } from '$lib/viewer/publicQuestions';
-	import {
-		pickSelectedJournal,
-		readSelectedJournalId,
-		readableJournals,
-		writeSelectedJournalId
-	} from '$lib/viewer/selection';
+	import { readableJournals } from '$lib/viewer/selection';
+	import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 
 	/**
 	 * Asking a question, and seeing what became of the ones already asked.
@@ -39,7 +35,12 @@
 
 	let personId = $state<string | null>(null);
 	let journals = $state<MirrorJournal[]>([]);
-	let journalId = $state<string | null>(null);
+	/**
+	 * Read, never held. The shell's header switcher is the only "Whose journal?" control a
+	 * Viewer ever meets, on this screen as on every other; a second copy here is what let the
+	 * header name one grandparent while the composer addressed another (BACKLOG.md #21).
+	 */
+	const journalId = $derived(selectedJournal.id);
 	let aboutEntry = $state<MirrorEntry | null>(null);
 	let asked = $state<AskListItem[]>([]);
 	let familyWaiting = $state<FamilyQuestion[]>([]);
@@ -77,20 +78,20 @@
 				// currently pointed at — otherwise it would reach the wrong person entirely.
 				const entry = requested === null ? undefined : await getEntry(requested);
 				aboutEntry = entry ?? null;
-				journalId =
-					journals.find((candidate) => candidate.id === entry?.journal_id)?.id ??
-					pickSelectedJournal(journals, readSelectedJournalId())?.id ??
-					null;
-
-				await refreshAsked(auth.person_id);
+				const aboutJournal = journals.find((candidate) => candidate.id === entry?.journal_id);
+				// Arriving from a story points the whole shell at that story's journal rather than
+				// only this screen: the question must reach that writer, and a header still naming
+				// somebody else above the composer is the disagreement this screen is fixing.
+				if (aboutJournal !== undefined) selectedJournal.choose(aboutJournal.id);
+				else selectedJournal.settle(journals);
 			} catch {
 				loadFailed = true;
 			}
 		})();
 	});
 
-	// The initial load, `choose()`'s journal switch, and a send's own post-write refresh can
-	// all have a `refreshAsked` call in flight at once, and nothing guarantees they settle in
+	// The initial load, the shell switcher's journal change, and a send's own post-write refresh
+	// can all have a `refreshAsked` call in flight at once, and nothing guarantees they settle in
 	// the order they were issued — same reasoning as `ReactionBar.svelte`'s own `refreshToken`.
 	// Without it, switching the journal picker twice in quick succession could let the first
 	// (now-stale) journal's read land after the second and silently show the wrong family list.
@@ -122,6 +123,18 @@
 		familyWaiting = target === null ? [] : familyQuestions(familyRows, journalerName);
 	}
 
+	// The header switcher lives in the shell, so this screen has no `choose()` of its own to hang
+	// the re-read on: track the shared selection instead and re-read whenever it changes — the
+	// initial settle included, which is what loads the list at mount.
+	$effect(() => {
+		const person = personId;
+		const target = selectedJournal.id;
+		// `journals` is a dependency on purpose: `refreshAsked` needs it to name the journaler,
+		// and it lands one await *after* `personId` does. Without it here the first run would
+		// merge against an empty list and nothing would re-run it.
+		if (person !== null && target !== null && journals.length > 0) void refreshAsked(person);
+	});
+
 	// An answer that lands in a background sync — or in the pull the boot fired a moment ago,
 	// which the mount read above races and usually wins — must reach this list without a
 	// reload: "still waiting" under a question that has been answered is the one thing this
@@ -132,12 +145,6 @@
 			if (person !== null) void refreshAsked(person);
 		})
 	);
-
-	function choose(id: string): void {
-		journalId = id;
-		writeSelectedJournalId(id);
-		if (personId !== null) void refreshAsked(personId);
-	}
 
 	async function send(text: string): Promise<void> {
 		const person = personId;
@@ -166,26 +173,6 @@
 {:else if journal === null}
 	<p class="mt-4" data-testid="ask-nobody">{strings.viewer.askNobody}</p>
 {:else}
-	<!-- §19: a picker with one option is clutter a reader still has to think about. -->
-	{#if journals.length > 1}
-		<div class="mt-4 flex items-center gap-2">
-			<label class="text-base text-neutral-700" for="ask-journal">
-				{strings.viewer.switcherLabel}
-			</label>
-			<select
-				id="ask-journal"
-				class="min-h-touch rounded-xl border border-neutral-400 px-3"
-				value={journalId}
-				onchange={(event) => choose(event.currentTarget.value)}
-				data-testid="ask-journal"
-			>
-				{#each journals as candidate (candidate.id)}
-					<option value={candidate.id}>{candidate.journaler_display_name}</option>
-				{/each}
-			</select>
-		</div>
-	{/if}
-
 	<section class="mt-6">
 		<!-- `context={null}` and the default `onfanout={null}` are what make this the plain box:
 			 no variable helper, no preview, and a fan-out template refused before it can be sent.

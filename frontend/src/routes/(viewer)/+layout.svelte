@@ -15,12 +15,8 @@
 	import { db, type MirrorJournal } from '$lib/sync/db';
 	import { cachedJournals, refreshJournals } from '$lib/sync/journals';
 	import { readAuth } from '$lib/sync/session';
-	import {
-		pickSelectedJournal,
-		readSelectedJournalId,
-		readableJournals,
-		writeSelectedJournalId
-	} from '$lib/viewer/selection';
+	import { readableJournals } from '$lib/viewer/selection';
+	import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 
 	/**
 	 * The Viewer's shell — the sibling of `(journaler)/+layout.svelte`, and bound by the same
@@ -50,7 +46,6 @@
 
 	let help = $state<HelpContact | null>(null);
 	let journals = $state<MirrorJournal[]>([]);
-	let selectedId = $state<string | null>(null);
 	let settingsOpen = $state(false);
 	/**
 	 * Whether this reader also writes a journal of their own — the "back to my journal" link. A
@@ -64,12 +59,18 @@
 	 */
 	const ownJournal = $derived(authState.current?.journal_id != null);
 
+	/**
+	 * Whose journal the reader is pointed at lives in `selectedJournal`, not in a field here.
+	 * The header switcher is the shell's only control for it, and `/ask` renders the same answer
+	 * — two copies of it is exactly the divergence BACKLOG.md #21 was.
+	 */
+	const selectedId = $derived(selectedJournal.id);
 	const selected = $derived(journals.find((journal) => journal.id === selectedId) ?? null);
 
 	/** Adopt a list of journals, keeping the remembered choice when it is still reachable. */
 	function adopt(all: MirrorJournal[], personId: string): void {
 		journals = readableJournals(all, personId);
-		selectedId = pickSelectedJournal(journals, selectedId ?? readSelectedJournalId())?.id ?? null;
+		selectedJournal.settle(journals);
 	}
 
 	onMount(() => {
@@ -113,12 +114,11 @@
 	});
 
 	function choose(journalId: string): void {
-		selectedId = journalId;
-		writeSelectedJournalId(journalId);
-		// The tab-bar link and the switcher's own value both update reactively off `selectedId`,
-		// but a reader already sitting on the journal-scoped route sees neither: that page keys
-		// its content off `page.params.id`, which this state change never touches. Follow through
-		// with the same navigation the tab itself would have made.
+		selectedJournal.choose(journalId);
+		// The tab-bar link, the switcher's own value and `/ask`'s composer all update reactively
+		// off the shared selection, but a reader already sitting on the journal-scoped route sees
+		// none of it: that page keys its content off `page.params.id`, which this state change
+		// never touches. Follow through with the same navigation the tab itself would have made.
 		if (page.url.pathname.startsWith('/journals/')) {
 			void goto(resolve('/(viewer)/journals/[id]', { id: journalId }));
 		}

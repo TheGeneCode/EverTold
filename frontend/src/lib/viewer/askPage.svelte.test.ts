@@ -1,4 +1,5 @@
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AskPage from '../../routes/(viewer)/ask/+page.svelte';
 import { listAsks, type Ask } from '$lib/api/asks';
@@ -11,6 +12,7 @@ import { askQuestion } from '$lib/sync/prompts';
 import { rememberAuth } from '$lib/sync/session';
 import { makeEntry, makeJournal, makePrompt } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
+import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 
 /**
  * Two things are on trial here. First, the journal a question reaches: it comes from the
@@ -140,6 +142,9 @@ describe('the ask screen', () => {
 		await db.outbox.clear();
 		await db.meta.clear();
 		localStorage.clear();
+		// Module-level and outliving any one mount, exactly like `authState`: without this a
+		// journal chosen by an earlier case is still selected for this one.
+		selectedJournal.forget();
 		await setUrl();
 	});
 
@@ -151,11 +156,9 @@ describe('the ask screen', () => {
 
 		expect(await screen.findByLabelText(strings.viewer.askLabel('Mary'))).toBeInTheDocument();
 		expect(screen.queryByTestId('ask-about')).toBeNull();
-		// §19: one option is not a choice worth making somebody make.
-		expect(screen.queryByTestId('ask-journal')).toBeNull();
 	});
 
-	it('honours the remembered journal over the first one, and offers the switch', async () => {
+	it('honours the remembered journal over the first one', async () => {
 		localStorage.setItem('evertold.viewer.journal', 'j-alan');
 		await seedViewer();
 		await putJournals(db, [MARY, ALAN]);
@@ -163,7 +166,10 @@ describe('the ask screen', () => {
 		mount(AskPage);
 
 		expect(await screen.findByLabelText(strings.viewer.askLabel('Alan'))).toBeInTheDocument();
-		expect(screen.getByTestId('ask-journal')).toBeInTheDocument();
+		// The one "Whose journal?" control is the shell's, and this screen never grows a second
+		// one: two identically labelled pickers could name different people (BACKLOG.md #21).
+		expect(screen.queryByTestId('ask-journal')).toBeNull();
+		expect(screen.queryByLabelText(strings.viewer.switcherLabel)).toBeNull();
 	});
 
 	it('uses the about entry’s own journal even when a different one is remembered', async () => {
@@ -283,41 +289,6 @@ describe('the ask screen', () => {
 		// The picker resolved to Mary — the only readable journal — not the entry's own.
 		expect(await screen.findByLabelText(strings.viewer.askLabel('Mary'))).toBeInTheDocument();
 		expect(screen.queryByTestId('ask-about')).toBeNull();
-	});
-
-	it('drops a bookmarked ?about when the reader switches to a different journal', async () => {
-		// The picker lets the reader change journals after the page decided which one the `?about`
-		// belongs to. The follow-up context belongs to Mary's story, so once the question is
-		// addressed to Alan it must go as a free-standing one — Alan cannot see Mary's entry.
-		await seedViewer();
-		await putJournals(db, [MARY, ALAN]);
-		await db.entries.put({
-			...makeEntry({ id: 'e1', journal_id: 'j-mary', title: 'The wedding' }),
-			is_deleted: 0,
-			is_conflict: 0
-		});
-		await setUrl('?about=e1');
-
-		mount(AskPage);
-		await screen.findByLabelText(strings.viewer.askLabel('Mary'));
-		expect(screen.getByTestId('ask-about')).toBeInTheDocument();
-
-		await fireEvent.change(screen.getByTestId('ask-journal'), { target: { value: 'j-alan' } });
-		await screen.findByLabelText(strings.viewer.askLabel('Alan'));
-		expect(screen.queryByTestId('ask-about')).toBeNull();
-
-		await typeQuestion('Were you there too?');
-		await fireEvent.submit(screen.getByTestId('ask-composer'));
-
-		await waitFor(() =>
-			expect(vi.mocked(askQuestion)).toHaveBeenCalledWith(
-				'j-alan',
-				VIEWER,
-				'Were you there too?',
-				null,
-				'public'
-			)
-		);
 	});
 
 	it('composes in the plain box, with no life-fact helper or preview', async () => {
@@ -608,7 +579,9 @@ describe('what the family is already waiting on', () => {
 		mount(AskPage);
 		expect(await screen.findByTestId('family-question')).toHaveTextContent("Mary's question");
 
-		await fireEvent.change(screen.getByTestId('ask-journal'), { target: { value: 'j-alan' } });
+		// What the shell's header switcher does — this screen has no picker of its own.
+		selectedJournal.choose('j-alan');
+		await tick();
 
 		// `findByTestId` alone would resolve against the row already on screen before the async
 		// re-read lands — `family-question` never disappears, it just changes content — so this
@@ -683,11 +656,14 @@ describe('what the family is already waiting on', () => {
 				})
 		);
 
-		const picker = screen.getByTestId('ask-journal');
-		// Switch to Alan, then immediately back to Mary — both `choose()` calls run synchronously,
-		// one after the other, well before either `refreshAsked` promise has a chance to settle.
-		await fireEvent.change(picker, { target: { value: 'j-alan' } });
-		await fireEvent.change(picker, { target: { value: 'j-mary' } });
+		// Switch to Alan, then immediately back to Mary — the second lands well before the first
+		// `refreshAsked` promise has any chance to settle. `tick()` between them is what makes
+		// this a race at all: the selection effect coalesces changes inside one flush, so without
+		// it the Alan read would never be issued and there would be nothing to arrive late.
+		selectedJournal.choose('j-alan');
+		await tick();
+		selectedJournal.choose('j-mary');
+		await tick();
 
 		expect(await screen.findByLabelText(strings.viewer.askLabel('Mary'))).toBeInTheDocument();
 

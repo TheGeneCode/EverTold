@@ -12,6 +12,7 @@ import { askQuestion } from '$lib/sync/prompts';
 import { rememberAuth, type CachedAuth } from '$lib/sync/session';
 import { makeEntry, makeJournal, makeReaction } from '$lib/sync/test-helpers';
 import { strings } from '$lib/strings';
+import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 
 /**
  * The Viewer shell and reading view mount from the mirror with no network at all — the same
@@ -82,6 +83,9 @@ describe('the viewer shell', () => {
 		await db.journals.clear();
 		await db.meta.clear();
 		localStorage.clear();
+		// Module-level and outliving any one mount, exactly like `authState`: without this a
+		// journal chosen by an earlier case is still selected for this one.
+		selectedJournal.forget();
 		// `authState` is module-level and outlives any one test — without this, a case that ran
 		// earlier and published facts would still be sitting there for this one to read.
 		authState.set(null);
