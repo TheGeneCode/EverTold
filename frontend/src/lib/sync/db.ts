@@ -52,6 +52,22 @@ export interface MirrorReaction extends Reaction {
 }
 
 /**
+ * A pulled row or tombstone parked instead of applied, because `entity_id` had an unacked
+ * local outbox op when the page arrived — applying it would have overwritten that write with
+ * stale server state (docs/BACKLOG.md #18). `mirror.ts::flushDeferredPulls` promotes it into
+ * the live mirror once the local op settles and no fresher local write has taken its place.
+ */
+export interface DeferredPull {
+	/** `${entity}:${entity_id}` — ids are not namespaced across the four mirror tables. */
+	key: string;
+	entity: 'entry' | 'prompt' | 'fact' | 'reaction';
+	entity_id: string;
+	kind: 'put' | 'tombstone';
+	/** The wire row this pull carried. Present only when `kind` is `'put'`. */
+	row?: Entry | Prompt | LifeFact | Reaction;
+}
+
+/**
  * A mirrored journal. Unlike the other three this carries no `is_deleted` twin: journals are
  * never soft-deleted in v1, and they do not sync through `pull` — the boot path writes them
  * from `GET /api/journals` so the feed and the journal switcher have titles and names to
@@ -124,6 +140,7 @@ export class EvertoldDb extends Dexie {
 	facts!: Table<MirrorFact, string>;
 	journals!: Table<MirrorJournal, string>;
 	reactions!: Table<MirrorReaction, string>;
+	deferredPulls!: Table<DeferredPull, string>;
 
 	constructor(name = 'evertold') {
 		super(name);
@@ -184,6 +201,12 @@ export class EvertoldDb extends Dexie {
 		this.version(7).stores({
 			prompts:
 				'id, journal_id, state, is_deleted, offered_at, position, author_person_id, visibility, about_entry_id, [journal_id+visibility], [about_entry_id+visibility]'
+		});
+		// Additive store, same reasoning as version(2)-(4): no upgrade function needed, earlier
+		// versions untouched. `entity_id` is indexed (not unique) so `flushDeferredPulls` can
+		// look up every parked row for a batch of just-acked ids in one query.
+		this.version(8).stores({
+			deferredPulls: 'key, entity_id'
 		});
 	}
 }

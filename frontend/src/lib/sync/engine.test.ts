@@ -9,7 +9,7 @@ import {
 	createSyncEngine,
 	type SyncEngine
 } from '$lib/sync/engine';
-import { readCursor, type PullResponse } from '$lib/sync/mirror';
+import { applyPull, putEntry, readCursor, type PullResponse } from '$lib/sync/mirror';
 import { enqueue, pendingCount } from '$lib/sync/outbox';
 import { adoptIdentity, rememberAuth, type CachedAuth } from '$lib/sync/session';
 import { freshDb, makeEntry, makePrompt, makeReaction } from '$lib/sync/test-helpers';
@@ -433,6 +433,29 @@ describe('sync engine', () => {
 
 		expect(push).toHaveBeenCalledTimes(2);
 		expect(await pendingCount(db)).toBe(0);
+	});
+
+	it('promotes a deferred pull once the engine acks the op that parked it', async () => {
+		// Handoff risk area #4: `flushDeferredPulls` is called with `batch.map(op =>
+		// op.entity_id)` right after `ack` inside `drainOutbox`'s loop. `mirror.test.ts` covers
+		// `flushDeferredPulls` itself, but nothing here proved the wiring -- that the engine
+		// actually calls it once its op settles, rather than the deferred row sitting parked
+		// forever.
+		await putEntry(db, makeEntry({ id: 'entry-1', body: 'local' }));
+		const opId = await queueUpdate('entry-1');
+		await applyPull(
+			db,
+			page({ entries: [makeEntry({ id: 'entry-1', body: 'server' })], new_cursor: 1 })
+		);
+		expect((await db.entries.get('entry-1'))?.body).toBe('local');
+		expect(await db.deferredPulls.count()).toBe(1);
+
+		push.mockResolvedValue({ results: [result(opId, { entry: null })] });
+
+		await engine.syncNow();
+
+		expect((await db.entries.get('entry-1'))?.body).toBe('server');
+		expect(await db.deferredPulls.count()).toBe(0);
 	});
 
 	it('a pull failure after a successful push does not resurrect the already-acked ops', async () => {

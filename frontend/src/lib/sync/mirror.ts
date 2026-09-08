@@ -1,3 +1,4 @@
+import type { Table } from 'dexie';
 import type { Entry } from '$lib/api/entries';
 import type { LifeFact } from '$lib/api/facts';
 import type { Journal } from '$lib/api/journals';
@@ -5,6 +6,7 @@ import type { Prompt } from '$lib/api/prompts';
 import type { Reaction } from '$lib/api/reactions';
 import {
 	CURSOR_KEY,
+	type DeferredPull,
 	type EvertoldDb,
 	type MirrorEntry,
 	type MirrorFact,
@@ -17,6 +19,7 @@ import {
 	toMirrorPrompt,
 	toMirrorReaction
 } from '$lib/sync/db';
+import { pendingEntityIds } from '$lib/sync/outbox';
 
 export interface PullResponse {
 	entries: Entry[];
@@ -53,36 +56,167 @@ export async function readCursor(db: EvertoldDb): Promise<number> {
  * applied page just confirmed as live. A page whose cursor merely repeats the stored one
  * (an exact retry) is still applied: bulkPut/bulkDelete are idempotent, so replaying it is
  * harmless.
+ *
+ * A row or tombstone whose id has an unacked local outbox op is parked in `deferredPulls`
+ * rather than applied — see `applyEntityPage` — so a pull landing mid-push cannot overwrite a
+ * local write with the server's pre-push snapshot. The cursor still advances: the parked value
+ * is what makes that safe, because `flushDeferredPulls` replays it once the local op settles.
  */
 export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<void> {
-	await db.transaction('rw', db.entries, db.prompts, db.facts, db.reactions, db.meta, async () => {
-		if (page.new_cursor < (await readCursor(db))) return;
-		if (page.entries.length > 0) {
-			await db.entries.bulkPut(page.entries.map(toMirrorEntry));
+	await db.transaction(
+		'rw',
+		[db.entries, db.prompts, db.facts, db.reactions, db.deferredPulls, db.outbox, db.meta],
+		async () => {
+			if (page.new_cursor < (await readCursor(db))) return;
+			await applyEntityPage(
+				db,
+				'entry',
+				db.entries,
+				page.entries,
+				page.entry_tombstones,
+				toMirrorEntry
+			);
+			await applyEntityPage(
+				db,
+				'prompt',
+				db.prompts,
+				page.prompts,
+				page.prompt_tombstones,
+				toMirrorPrompt
+			);
+			await applyEntityPage(db, 'fact', db.facts, page.facts, page.fact_tombstones, toMirrorFact);
+			await applyEntityPage(
+				db,
+				'reaction',
+				db.reactions,
+				page.reactions,
+				page.reaction_tombstones,
+				toMirrorReaction
+			);
+			await db.meta.put({ key: CURSOR_KEY, value: page.new_cursor });
 		}
-		if (page.entry_tombstones.length > 0) {
-			await db.entries.bulkDelete(page.entry_tombstones.map((stone) => stone.id));
+	);
+}
+
+function deferredKey(entity: DeferredPull['entity'], entityId: string): string {
+	return `${entity}:${entityId}`;
+}
+
+/**
+ * Apply one entity's rows and tombstones, parking anything whose id has a pending local
+ * outbox op instead of overwriting it. A put is applied (or parked) before a tombstone for
+ * the same id within this function, so an id appearing in both this page's rows and its
+ * tombstones still resolves tombstone-wins, exactly as `applyPull` did before this helper
+ * existed.
+ */
+async function applyEntityPage<Wire extends { id: string }, Mirror extends { id: string }>(
+	db: EvertoldDb,
+	entity: DeferredPull['entity'],
+	table: Table<Mirror, string>,
+	rows: Wire[],
+	tombstones: { id: string; rev: number }[],
+	toMirror: (row: Wire) => Mirror
+): Promise<void> {
+	if (rows.length === 0 && tombstones.length === 0) return;
+
+	const deleteIds = tombstones.map((stone) => stone.id);
+	// A row with no id (only reachable via a malformed test fixture) must still reach
+	// `bulkPut` and throw there, exactly as it did before this function existed -- never
+	// silently treated as "not pending" and dropped from the page.
+	const idsToCheck = [...new Set([...rows.map((row) => row.id), ...deleteIds])].filter(
+		(id): id is string => typeof id === 'string'
+	);
+	const pending = await pendingEntityIds(db, idsToCheck);
+
+	const putsToApply = rows.filter((row) => !pending.has(row.id));
+	const putsToDefer = rows.filter((row) => pending.has(row.id));
+	const deletesToApply = deleteIds.filter((id) => !pending.has(id));
+	const deletesToDefer = deleteIds.filter((id) => pending.has(id));
+
+	if (putsToApply.length > 0) await table.bulkPut(putsToApply.map((row) => toMirror(row)));
+	if (deletesToApply.length > 0) await table.bulkDelete(deletesToApply);
+
+	// Either branch just gave these ids a definitive mirror state, superseding anything
+	// parked for them from an earlier page.
+	const settledIds = [...putsToApply.map((row) => row.id), ...deletesToApply];
+	if (settledIds.length > 0) {
+		await db.deferredPulls.bulkDelete(settledIds.map((id) => deferredKey(entity, id)));
+	}
+
+	if (putsToDefer.length > 0) {
+		await db.deferredPulls.bulkPut(
+			putsToDefer.map((row) => ({
+				key: deferredKey(entity, row.id),
+				entity,
+				entity_id: row.id,
+				kind: 'put' as const,
+				// `Wire` is a generic type parameter here, but every real instantiation (Entry,
+				// Prompt, LifeFact, Reaction) is one of `DeferredPull['row']`'s union members.
+				row: row as unknown as DeferredPull['row']
+			}))
+		);
+	}
+	if (deletesToDefer.length > 0) {
+		await db.deferredPulls.bulkPut(
+			deletesToDefer.map((id) => ({
+				key: deferredKey(entity, id),
+				entity,
+				entity_id: id,
+				kind: 'tombstone' as const
+			}))
+		);
+	}
+}
+
+/**
+ * Promote a batch of just-settled ids' parked pulls into the live mirror. Called once per
+ * `ack()` batch in `engine.ts`'s `drainOutbox`, covering every terminal outcome `ack` already
+ * covers (applied, duplicate, conflict, rejected): whichever local op made an id ineligible
+ * during a prior `applyPull` is resolved now, so a page that arrived in the meantime -- parked
+ * rather than dropped -- is safe to apply, unless a fresher local write (coalesced in after the
+ * claim, or enqueued after the ack) has already taken its place.
+ */
+export async function flushDeferredPulls(db: EvertoldDb, entityIds: string[]): Promise<void> {
+	if (entityIds.length === 0) return;
+	await db.transaction(
+		'rw',
+		[db.entries, db.prompts, db.facts, db.reactions, db.deferredPulls, db.outbox],
+		async () => {
+			const deferred = await db.deferredPulls.where('entity_id').anyOf(entityIds).toArray();
+			if (deferred.length === 0) return;
+			const stillPending = await pendingEntityIds(
+				db,
+				deferred.map((row) => row.entity_id)
+			);
+			for (const row of deferred) {
+				if (stillPending.has(row.entity_id)) continue;
+				await applyDeferredRow(db, row);
+				await db.deferredPulls.delete(row.key);
+			}
 		}
-		if (page.prompts.length > 0) {
-			await db.prompts.bulkPut(page.prompts.map(toMirrorPrompt));
-		}
-		if (page.prompt_tombstones.length > 0) {
-			await db.prompts.bulkDelete(page.prompt_tombstones.map((stone) => stone.id));
-		}
-		if (page.facts.length > 0) {
-			await db.facts.bulkPut(page.facts.map(toMirrorFact));
-		}
-		if (page.fact_tombstones.length > 0) {
-			await db.facts.bulkDelete(page.fact_tombstones.map((stone) => stone.id));
-		}
-		if (page.reactions.length > 0) {
-			await db.reactions.bulkPut(page.reactions.map(toMirrorReaction));
-		}
-		if (page.reaction_tombstones.length > 0) {
-			await db.reactions.bulkDelete(page.reaction_tombstones.map((stone) => stone.id));
-		}
-		await db.meta.put({ key: CURSOR_KEY, value: page.new_cursor });
-	});
+	);
+}
+
+async function applyDeferredRow(db: EvertoldDb, deferred: DeferredPull): Promise<void> {
+	switch (deferred.entity) {
+		case 'entry':
+			if (deferred.kind === 'put') await db.entries.put(toMirrorEntry(deferred.row as Entry));
+			else await db.entries.delete(deferred.entity_id);
+			return;
+		case 'prompt':
+			if (deferred.kind === 'put') await db.prompts.put(toMirrorPrompt(deferred.row as Prompt));
+			else await db.prompts.delete(deferred.entity_id);
+			return;
+		case 'fact':
+			if (deferred.kind === 'put') await db.facts.put(toMirrorFact(deferred.row as LifeFact));
+			else await db.facts.delete(deferred.entity_id);
+			return;
+		case 'reaction':
+			if (deferred.kind === 'put')
+				await db.reactions.put(toMirrorReaction(deferred.row as Reaction));
+			else await db.reactions.delete(deferred.entity_id);
+			return;
+	}
 }
 
 /**

@@ -7,6 +7,7 @@ import {
 	enqueue,
 	isPending,
 	pendingCount,
+	pendingEntityIds,
 	recordFailure
 } from '$lib/sync/outbox';
 import { rememberAuth, type CachedAuth } from '$lib/sync/session';
@@ -432,6 +433,15 @@ describe('isPending', () => {
 
 		expect(await isPending(db, 'entry-a')).toBe(true);
 		expect(await isPending(db, 'entry-b')).toBe(false);
+	});
+});
+
+describe('pendingEntityIds', () => {
+	it('returns only ids with a queued op, including claimed ones', async () => {
+		await enqueue(db, { entity_id: 'a', action: 'update', payload: {} });
+		await claim(db);
+
+		expect(await pendingEntityIds(db, ['a', 'b'])).toEqual(new Set(['a']));
 	});
 });
 

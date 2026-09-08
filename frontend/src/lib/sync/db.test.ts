@@ -54,7 +54,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(7);
+			expect(upgraded.verno).toBe(8);
 			const row = await upgraded.outbox.get(1);
 			expect(row?.person_id).toBe('person-1');
 		} finally {
@@ -199,10 +199,38 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(7);
+			expect(upgraded.verno).toBe(8);
 			expect(await upgraded.outbox.count()).toBe(0);
 		} finally {
 			upgraded.close();
+		}
+	});
+});
+
+/**
+ * The additive store `mirror.ts::applyPull` parks unacked pulls into (docs/BACKLOG.md #18).
+ * No upgrade function to test -- same reasoning as the version(2)-(4) precedents above -- just
+ * that the store exists and is queryable.
+ */
+describe('EvertoldDb version(8) deferredPulls', () => {
+	it('opens with a queryable deferredPulls store', async () => {
+		const name = `version-8-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+		const opened = new EvertoldDb(name);
+		try {
+			await opened.open();
+			expect(opened.verno).toBe(8);
+			await opened.deferredPulls.put({
+				key: 'entry:x',
+				entity: 'entry',
+				entity_id: 'x',
+				kind: 'tombstone'
+			});
+
+			const row = await opened.deferredPulls.where('entity_id').equals('x').first();
+			expect(row?.key).toBe('entry:x');
+		} finally {
+			opened.close();
+			await Dexie.delete(name);
 		}
 	});
 });

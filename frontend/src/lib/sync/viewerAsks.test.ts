@@ -200,7 +200,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(7);
+			expect(upgraded.verno).toBe(8);
 			expect((await myAsks(upgraded, 'ruth')).map((row) => row.id)).toEqual(['prompt-1']);
 		} finally {
 			upgraded.close();
@@ -254,7 +254,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(7);
+			expect(upgraded.verno).toBe(8);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			await putJournals(upgraded, [makeJournal({ id: 'j1' })]);
 			expect((await listMirrorJournals(upgraded)).map((row) => row.id)).toEqual(['j1']);
@@ -284,7 +284,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(7);
+			expect(upgraded.verno).toBe(8);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			expect(await upgraded.prompts.get('legacy-no-author')).toBeDefined();
 		} finally {

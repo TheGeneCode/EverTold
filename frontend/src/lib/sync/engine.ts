@@ -4,6 +4,7 @@ import { db as defaultDb, type EvertoldDb, type OutboxOp } from '$lib/sync/db';
 import {
 	applyPull,
 	dropReaction,
+	flushDeferredPulls,
 	putEntry,
 	putFact,
 	putPrompt,
@@ -106,6 +107,10 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 			await ack(
 				db,
 				results.map((result) => result.op_id)
+			);
+			await flushDeferredPulls(
+				db,
+				batch.map((op) => op.entity_id)
 			);
 			outstanding = [];
 			acked = acked || results.length > 0;

@@ -179,3 +179,15 @@ export function pendingCount(db: EvertoldDb): Promise<number> {
 export async function isPending(db: EvertoldDb, entryId: string): Promise<boolean> {
 	return (await db.outbox.where('entity_id').equals(entryId).count()) > 0;
 }
+
+/**
+ * Which of these ids currently have any queued op (claimed or not) — `isPending` batched for
+ * `applyPull`'s per-page partition and `flushDeferredPulls`'s settle check. A claimed row still
+ * counts: its push is in flight, and a pulled row landing before that response settles is
+ * exactly the race this guards against.
+ */
+export async function pendingEntityIds(db: EvertoldDb, entityIds: string[]): Promise<Set<string>> {
+	if (entityIds.length === 0) return new Set();
+	const rows = await db.outbox.where('entity_id').anyOf(entityIds).toArray();
+	return new Set(rows.map((row) => row.entity_id));
+}
