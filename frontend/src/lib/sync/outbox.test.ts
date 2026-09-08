@@ -261,6 +261,29 @@ describe('enqueue', () => {
 		expect(second.op_id).not.toBe(first.op_id);
 		expect(await pendingCount(db)).toBe(2);
 	});
+
+	it('will not coalesce into a row claimed by a page that is gone, though claim() reclaims it', async () => {
+		// The mirror image of the claim rule, and the reason `enqueue` keeps the strict test.
+		// A torn-down page may still have got its request to the server, so this row's `op_id`
+		// may already be answerable as `duplicate` -- merging a never-pushed payload into it
+		// would let `ack` delete writing the server never saw.
+		const first = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'one' }
+		});
+		await claim(db);
+		await db.outbox.update(first.seq as number, { claimed_by: 'a-page-that-is-gone' });
+
+		const second = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'two' }
+		});
+
+		expect(second.op_id).not.toBe(first.op_id);
+		expect(await pendingCount(db)).toBe(2);
+	});
 });
 
 describe('claim', () => {
@@ -317,6 +340,55 @@ describe('claim', () => {
 		const reclaimed = await claim(db);
 
 		expect(reclaimed.map((o) => o.op_id)).toEqual([op.op_id]);
+	});
+
+	it('hands out an op whose claim was made by a page that no longer exists', async () => {
+		// The claim is fresh in wall-clock terms, but the runtime that made it is gone: a hard
+		// navigation tore the document down mid-push, so neither `ack` nor `recordFailure` ever
+		// ran. Nothing is in flight any more, so the new page must be free to push it now —
+		// waiting out CLAIM_TIMEOUT_MS strands a memory the app already told the elder was sent
+		// (docs/BACKLOG.md #19).
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'publish', payload: {} });
+		await claim(db);
+		await db.outbox.update(op.seq as number, { claimed_by: 'a-page-that-is-gone' });
+
+		const reclaimed = await claim(db);
+
+		expect(reclaimed.map((o) => o.op_id)).toEqual([op.op_id]);
+	});
+
+	it('hands out a claim stamped before claimed_by existed, treating undefined as no runtime match', async () => {
+		// A row written before this fix has `claimed_at` set and no `claimed_by` field at all --
+		// it never went through `claim()`'s `bulkPut`, which is the only place that stamps it.
+		// `undefined !== RUNTIME_ID` must reclaim it immediately, exactly like a page that is
+		// gone, rather than stranding it for the rest of CLAIM_TIMEOUT_MS (docs/BACKLOG.md #19).
+		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		await db.outbox.update(op.seq as number, { claimed_at: Date.now() });
+
+		const reclaimed = await claim(db);
+
+		expect(reclaimed.map((o) => o.op_id)).toEqual([op.op_id]);
+	});
+
+	it('reclaims a dead-runtime claim under its original op_id, base_rev and payload', async () => {
+		// The mirror image of "reclaims a stale op..." above, but for the RUNTIME_ID path rather
+		// than the timeout path: a reclaimed row must carry forward the exact same op_id,
+		// base_rev, and payload so a push that did land still settles as `duplicate` rather than
+		// a second write. The existing page-that-is-gone test only checks op_id.
+		const op = await enqueue(db, {
+			entity_id: 'entry-a',
+			action: 'update',
+			payload: { body: 'one' },
+			base_rev: 4
+		});
+		await claim(db);
+		await db.outbox.update(op.seq as number, { claimed_by: 'a-page-that-is-gone' });
+
+		const [reclaimed] = await claim(db);
+
+		expect(reclaimed.op_id).toBe(op.op_id);
+		expect(reclaimed.base_rev).toBe(4);
+		expect(reclaimed.payload).toEqual({ body: 'one' });
 	});
 
 	it('keeps a claim that is still within its timeout', async () => {
@@ -517,6 +589,22 @@ describe('person scoping', () => {
 		await rememberAuth(db, auth('person-1'));
 
 		expect(await claim(db)).toEqual([]);
+	});
+
+	it('does not hand a dead-runtime claim on another person’s op to the signed-in person', async () => {
+		// isClaimHeld returning false for a dead runtime must not bypass the person_id filter --
+		// a claim abandoned by a torn-down page on someone else's op is still someone else's op.
+		await rememberAuth(db, auth('person-2'));
+		const theirs = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
+		await db.outbox.update(theirs.seq as number, {
+			claimed_at: Date.now(),
+			claimed_by: 'a-page-that-is-gone'
+		});
+
+		await rememberAuth(db, auth('person-1'));
+
+		expect(await claim(db)).toEqual([]);
+		expect(await pendingCount(db)).toBe(1);
 	});
 
 	it('a null-owned op becomes permanently unclaimable once the device is always signed in afterward', async () => {

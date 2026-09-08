@@ -31,8 +31,8 @@ export function syncPull(cursor: number, limit = 200): Promise<PullResponse> {
 export function syncPush(ops: OutboxOp[]): Promise<{ results: OpResult[] }> {
 	return request<{ results: OpResult[] }>('/sync/push', {
 		method: 'POST',
-		// `seq`, `attempts`, and `claimed_at` are local bookkeeping; sending them would fail
-		// the envelope's validation.
+		// `seq`, `attempts`, `claimed_at` and `claimed_by` are local bookkeeping; sending them
+		// would fail the envelope's validation.
 		body: {
 			ops: ops.map((op) => ({
 				op_id: op.op_id,

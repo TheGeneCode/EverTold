@@ -110,6 +110,17 @@ export interface OutboxOp {
 	 */
 	claimed_at?: number | null;
 	/**
+	 * Which page load holds the claim above — `claim()` stamps its own `RUNTIME_ID`.
+	 *
+	 * The mark means "a push is in flight", but it outlives the runtime that made it: it is
+	 * durable in IndexedDB, while the code that would release it (`recordFailure`) is not. A
+	 * claim carrying somebody else's id is therefore abandoned by definition — no response
+	 * can ever settle it — and `claim()` hands that op straight back out instead of waiting
+	 * out `CLAIM_TIMEOUT_MS` (docs/BACKLOG.md #19). Not indexed and needs no Dexie version
+	 * bump: `claim()` reads rows through a filter, never through an index on this field.
+	 */
+	claimed_by?: string | null;
+	/**
 	 * Who queued this op, stamped by `enqueue()` from the signed-in session. `claim()` only
 	 * ever hands out the current person's ops, so another person's unsynced writes wait,
 	 * intact, across a device handoff instead of being pushed under the wrong session and

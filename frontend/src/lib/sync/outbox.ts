@@ -12,16 +12,36 @@ export interface EnqueueInput {
 }
 
 /**
- * How long a claim is honoured before `claim()` may hand the op out again.
+ * How long *this* page load honours its own claim before `claim()` may hand the op out again.
  *
- * A claim is only ever released by `recordFailure`, so a device that is killed mid-push —
- * the tab closed, iOS reclaiming memory, the battery dying — would otherwise leave that op
- * marked forever and never push it again. That is the loss this whole module exists to
- * prevent, and it is worse than the double-push the mark guards against: a reclaimed op
- * carries its original `op_id`, so a push that did land settles the retry as `duplicate`
- * against the server's `sync_op` ledger rather than writing a second memory.
+ * A claim is only ever released by `recordFailure`, so a push that never settles at all —
+ * a fetch that hangs until the OS drops it — would otherwise leave that op marked forever and
+ * never push it again. That is the loss this whole module exists to prevent, and it is worse
+ * than the double-push the mark guards against: a reclaimed op carries its original `op_id`,
+ * so a push that did land settles the retry as `duplicate` against the server's `sync_op`
+ * ledger rather than writing a second memory.
+ *
+ * This timeout covers only the same-runtime case. A claim left behind by a page that is
+ * *gone* is caught by `RUNTIME_ID` instead, immediately — see `isClaimHeld`.
  */
 export const CLAIM_TIMEOUT_MS = 60_000;
+
+/**
+ * Who this page load is, for the purpose of owning claims. Minted once per JS runtime, which
+ * is once per document: a hard navigation, a reload, or reopening the app gets a fresh one.
+ *
+ * The claim mark is durable (IndexedDB) but the code that releases it is not (`recordFailure`
+ * runs in the runtime that pushed). So a document torn down mid-push — the elder taps Save,
+ * is told "Your family can read this", and the next screen arrives as a full page load —
+ * used to leave its `publish` op marked in-flight, and the *new* page would then decline to
+ * push it for the rest of `CLAIM_TIMEOUT_MS`. A confirmed memory sat invisible to every
+ * Viewer for up to a minute (docs/BACKLOG.md #19).
+ *
+ * Recording the owner makes that case exact rather than a race against a clock: nobody but
+ * this runtime can settle this runtime's pushes, so a claim stamped with any other id has no
+ * response coming and is free to reclaim now.
+ */
+export const RUNTIME_ID = uuidv7();
 
 /** Claimed at all — the strict test `enqueue` needs. */
 function isClaimed(op: OutboxOp): boolean {
@@ -29,15 +49,23 @@ function isClaimed(op: OutboxOp): boolean {
 }
 
 /**
- * Claimed *and* still within its timeout — the test `claim` needs.
+ * Claimed by *this* page load and still within its timeout — the test `claim` needs.
  *
- * `enqueue` deliberately uses the strict form instead: coalescing into a stale claimed row
- * would put a never-pushed payload under an `op_id` whose response may still arrive, and
- * `ack` would then delete it. Skipping the row costs one extra queued op; getting it wrong
- * costs a memory.
+ * Both halves are required. A claim belonging to a runtime that no longer exists is not a
+ * push in flight, it is a push that died: its `ack`/`recordFailure` can never run, so honouring
+ * it only delays the write. Age alone cannot tell those apart, which is the whole of #19.
+ *
+ * `enqueue` deliberately uses the strict `isClaimed` instead, and that asymmetry holds for a
+ * dead runtime too: the torn-down page may still have got its request to the server, so
+ * coalescing a never-pushed payload into that row would put it under an `op_id` the ledger
+ * already answers `duplicate` for, and `ack` would delete it unsent. Reclaiming the row as it
+ * stands is safe — same `op_id`, same payload — but mutating it is not. Skipping it costs one
+ * extra queued op; getting it wrong costs a memory.
  */
 function isClaimHeld(op: OutboxOp, now: number): boolean {
-	return isClaimed(op) && now - (op.claimed_at as number) < CLAIM_TIMEOUT_MS;
+	if (!isClaimed(op)) return false;
+	if (op.claimed_by !== RUNTIME_ID) return false;
+	return now - (op.claimed_at as number) < CLAIM_TIMEOUT_MS;
 }
 
 /**
@@ -112,8 +140,10 @@ export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<Outb
  * `claim()` calls split the queue instead of both pushing the same op. `recordFailure`
  * clears the mark so a retried op becomes claimable -- and coalescable -- again.
  *
- * A claim older than `CLAIM_TIMEOUT_MS` is treated as abandoned and handed out again, which
- * is what lets a device that died mid-push recover its queue on the next run.
+ * A claim is treated as abandoned — and handed out again — when it belongs to another page
+ * load (`RUNTIME_ID`) or when this page's own claim is older than `CLAIM_TIMEOUT_MS`. The
+ * first is what lets a page torn down mid-push have its queue picked up by the very next one,
+ * with no wait; the second is the backstop for a push that stalls without ever settling.
  *
  * Scoped to whoever this device currently remembers being signed in as: `adoptIdentity`
  * deliberately leaves another person's queued ops in the store across a handoff, and pushing
@@ -137,7 +167,7 @@ export async function claim(db: EvertoldDb, limit = 50): Promise<OutboxOp[]> {
 			.toArray();
 		if (ops.length === 0) return ops;
 
-		const claimed = ops.map((op) => ({ ...op, claimed_at: claimedAt }));
+		const claimed = ops.map((op) => ({ ...op, claimed_at: claimedAt, claimed_by: RUNTIME_ID }));
 		await db.outbox.bulkPut(claimed);
 		return claimed;
 	});
@@ -166,7 +196,7 @@ export async function recordFailure(db: EvertoldDb, opIds: string[]): Promise<vo
 	await db.transaction('rw', db.outbox, async () => {
 		const ops = await db.outbox.where('op_id').anyOf(opIds).toArray();
 		await db.outbox.bulkPut(
-			ops.map((op) => ({ ...op, attempts: op.attempts + 1, claimed_at: null }))
+			ops.map((op) => ({ ...op, attempts: op.attempts + 1, claimed_at: null, claimed_by: null }))
 		);
 	});
 }
