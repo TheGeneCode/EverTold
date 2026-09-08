@@ -52,6 +52,25 @@
 	}
 }
 
+/* The shell header, while `$lib/shell/stickyHeader.ts` has measured room to keep it on screen.
+   Search and Settings live here rather than in the tab bar, so this is what stops them scrolling
+   away inside a long journal (BACKLOG.md #7). Set as an attribute by the action so the styling
+   stays here, beside the rest of the shell's chrome, rather than inline from TypeScript.
+
+   An opaque background is not decoration: a transparent sticky header lets the entry text
+   underneath scroll straight through it, which is worse than the header being gone. White and a
+   1px bottom rule mirror the fixed bottom bar's own `bg-white border-t border-neutral-300`, so
+   the two chrome regions read as a matched pair. `z-index` only has to beat ordinary content —
+   the bottom bar never overlaps it, and `<dialog>`'s top layer is above every z-index there is,
+   so the Settings sheet still covers it. */
+[data-shell-header='sticky'] {
+	position: sticky;
+	top: 0;
+	z-index: 10;
+	background-color: #fff;
+	border-bottom: 1px solid #d4d4d4; /* neutral-300, the bar's own border */
+}
+
 /* UX-PRINCIPLES §20: animations here are decorative by rule, so honouring the preference is an
    unconditional override rather than a per-component opt-in. Nothing in the app animates today
    (e2e/a11y.spec.ts's "the app has no motion to reduce" asserts it), and this makes the first

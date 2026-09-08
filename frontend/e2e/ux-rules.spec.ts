@@ -201,6 +201,84 @@ async function assertTabsFitHere(page: Page, scope: string): Promise<void> {
 	expect(await measure(), `${scope} — every tab must stay reachable`).toEqual([]);
 }
 
+/**
+ * UX-PRINCIPLES §10 and §19, and BACKLOG.md #7. Search and Settings deliberately live in the
+ * header rather than the tab bar — a sixth tab does not fit at 200% font scale, per
+ * `(journaler)/+layout.svelte`'s own comment — which makes the header their only doorway. A
+ * doorway that scrolls off the top is one an elder pays for again on every long journal, and
+ * §19 says 500 items must look as intentional as 0.
+ *
+ * The header is allowed to give up its place when there is genuinely no room for it:
+ * `$lib/shell/stickyHeader.ts` pins it only while the header and the fixed bottom bar together
+ * leave at least half the viewport for content, because at 200% font scale on a 390px phone the
+ * bar alone takes about half of it (docs/UX-AUDIT.md finding #4). So this asserts the *pairing*
+ * rather than stickiness: a control may only be off-screen on a screen whose chrome budget was
+ * actually exceeded, never merely because the reader scrolled.
+ */
+async function assertHeaderStaysReachable(
+	page: Page,
+	path: string,
+	controls: string[]
+): Promise<void> {
+	await page.goto(path);
+	for (const control of controls) await expect(page.getByTestId(control)).toBeVisible();
+
+	// A page long enough to scroll, without publishing the 500 entries §19 is written about: the
+	// defect is about scroll offset, and any overflowing page produces the same offset. The
+	// filler goes inside `<main>`, laid out exactly where a long list would be.
+	await page.evaluate(() => {
+		const filler = document.createElement('div');
+		filler.setAttribute('data-testid', 'scroll-filler');
+		filler.style.height = '4000px';
+		document.querySelector('main')?.append(filler);
+		window.scrollTo(0, document.documentElement.scrollHeight);
+	});
+	await expect
+		.poll(() => page.evaluate(() => window.scrollY), { timeout: 2_000 })
+		.toBeGreaterThan(0);
+
+	const verdict = async (): Promise<string> =>
+		page.evaluate((ids: string[]) => {
+			const root = document.documentElement;
+			const viewportHeight = root.clientHeight;
+			const header = document.querySelector('header');
+			const bar = document
+				.querySelector<HTMLElement>('nav[aria-label="Main"]')
+				?.closest('div.fixed');
+			const chrome =
+				(header?.getBoundingClientRect().height ?? 0) + (bar?.getBoundingClientRect().height ?? 0);
+
+			const stranded: string[] = [];
+			for (const id of ids) {
+				const control = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+				if (!control) {
+					stranded.push(`${id}: not rendered at all`);
+					continue;
+				}
+				const box = control.getBoundingClientRect();
+				// The ±1 absorbs sub-pixel rounding, as `assertTabsFitHere` above does.
+				if (box.top < -1 || box.bottom > viewportHeight + 1) {
+					const span = `${Math.round(box.top)}–${Math.round(box.bottom)}px`;
+					stranded.push(`${id}: sits at ${span} down a ${viewportHeight}px viewport`);
+					continue;
+				}
+				// On screen but covered is the same thing as missing, to the person tapping it.
+				const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+				if (!hit || !control.contains(hit)) stranded.push(`${id}: something else is on top of it`);
+			}
+			if (stranded.length === 0) return 'reachable';
+			// The one legitimate reason to be unreachable: there was no room to keep it. Anything
+			// else is the header having scrolled away from a reader who had room for it.
+			if (chrome > viewportHeight * 0.5) return 'reachable';
+			return `${stranded.join('; ')} — with only ${Math.round(chrome)}px of chrome on a ${viewportHeight}px viewport, there was room to keep it`;
+		}, controls);
+
+	// Polled for the same reason `assertTabsFitHere` polls: the sticky decision is republished by
+	// a ResizeObserver, so a synchronous read can land a frame before the answer.
+	await expect.poll(verdict, { timeout: 2_000 }).toBe('reachable');
+	expect(await verdict(), `${path} — the header's controls must stay reachable`).toBe('reachable');
+}
+
 /** UX-PRINCIPLES §5: nothing whose only cue is a tooltip or a mouseover-only handler. */
 async function assertNoHoverOnly(page: Page): Promise<void> {
 	const result = await page.evaluate(() => {
@@ -306,6 +384,22 @@ test('every tab stays on screen and clear of the content at any font scale', asy
 	try {
 		await assertTabBarIsReachable(family.journaler.page, '/home');
 		await assertTabBarIsReachable(family.viewer.page, '/feed');
+	} finally {
+		await family.dispose();
+	}
+});
+
+test("the header's controls stay reachable however far a screen is scrolled", async ({
+	browser,
+	page
+}) => {
+	const family = await aFamily(browser, page, 'HeaderFit');
+	try {
+		await assertHeaderStaysReachable(family.journaler.page, '/journal', [
+			'journaler-search',
+			'settings-open'
+		]);
+		await assertHeaderStaysReachable(family.viewer.page, '/feed', ['settings-open']);
 	} finally {
 		await family.dispose();
 	}

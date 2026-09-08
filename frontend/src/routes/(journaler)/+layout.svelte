@@ -11,6 +11,7 @@
 	import { waitingQuestionCount } from '$lib/journaler/questionsBadge';
 	import { guardShell } from '$lib/shell/guard';
 	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
+	import { stickyHeader } from '$lib/shell/stickyHeader';
 	import { strings } from '$lib/strings';
 	import { db } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
@@ -126,9 +127,15 @@
 	<!-- `flex-wrap`: at a large OS font scale Search and Settings together are wider than a phone,
 	 and a nowrap header pushes them off the right-hand edge — which widens the layout viewport,
 	 which drags the fixed tab bar out with it (§6). Wrapping costs a row and keeps every
-	 control on screen. -->
+	 control on screen.
+
+	 `use:stickyHeader`: these controls are the header's whole reason to exist, and a doorway that
+	 scrolls off the top of a long journal is one an elder pays for repeatedly (BACKLOG.md #7).
+	 The action pins the header only while it and the bottom bar leave half the viewport for
+	 content — at 200% font scale on a 390px phone they do not, and it stays in flow. -->
 	<header
 		class="no-print mx-auto flex w-full max-w-2xl flex-wrap items-center justify-end gap-3 px-4 py-2"
+		use:stickyHeader
 	>
 		<!-- Search lives here rather than in the tab bar. The bar already carries four tabs and a
 		 conditional fifth (Family); a sixth would put five-and-a-bit tabs on a 375px screen and

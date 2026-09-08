@@ -10,6 +10,7 @@
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
 	import { guardShell } from '$lib/shell/guard';
 	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
+	import { stickyHeader } from '$lib/shell/stickyHeader';
 	import { strings } from '$lib/strings';
 	import { db, type MirrorJournal } from '$lib/sync/db';
 	import { cachedJournals, refreshJournals } from '$lib/sync/journals';
@@ -131,9 +132,15 @@
 	<!-- `flex-wrap`: at a large OS font scale the bell and Settings together are wider than a
 	 phone, and a nowrap header pushes them off the right-hand edge — which widens the layout
 	 viewport, which drags the fixed tab bar out with it (§6). Wrapping costs a row and keeps
-	 every control on screen. -->
+	 every control on screen.
+
+	 `use:stickyHeader`: these controls are the header's whole reason to exist, and a doorway that
+	 scrolls off the top of a long journal is one an elder pays for repeatedly (BACKLOG.md #7).
+	 The action pins the header only while it and the bottom bar leave half the viewport for
+	 content — at 200% font scale on a 390px phone they do not, and it stays in flow. -->
 	<header
 		class="no-print mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-2"
+		use:stickyHeader
 	>
 		<!-- One journal is the ordinary case, and an empty or single-option control is clutter a
 		 reader has to think about (§19), so the switcher exists only when there is a choice. -->
