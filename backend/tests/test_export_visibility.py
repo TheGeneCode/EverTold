@@ -78,6 +78,8 @@ def test_archive_contents_match_the_oracle(db_session: Session, seed: int) -> No
             )
 
 
+# ~4.46s serial (2026-09-08): builds and exports an archive per world.
+@pytest.mark.slow
 def test_some_archive_in_some_world_is_non_empty(db_session: Session) -> None:
     """The equality above passes trivially if `build_archive` always raises or always writes
     an empty entry list. Across the same seeds, somebody somewhere must get a real archive."""

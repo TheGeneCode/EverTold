@@ -103,7 +103,9 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just demo-resume` | Start the servers against the database that is already there — no wipe, no re-seed (use after `just ckpt-restore`) |
 | `just demo-stop` | Stop the servers `just demo` started |
 | `just ckpt-enable` / `just ckpt-save` / `just ckpt-restore` / `just ckpt-list` / `just ckpt-delete` / `just ckpt-show` | Named test-state snapshots. See [Test-state checkpoints](#test-state-checkpoints). |
-| `just check-fast` | Per-change gate: `lint-api` + `test-api` + `lint-web` + `test-web` (~5 min, no browser) |
+| `just test-api-fast` | Backend tests minus the `ops` marker — `check-fast`'s backend leg |
+| `just test-api-ops` | Only the `ops` tests (scripts, compose, deploy), run serially |
+| `just check-fast` | Per-change gate: `lint-api` + `test-api-fast` + `lint-web` + `test-web` (~5 min, no browser) |
 | `just check-e2e-smoke <specs>` | Playwright against named specs only, desktop + iPhone (e.g. `just check-e2e-smoke e2e/auth.spec.ts`) |
 | `just check-full` | The whole gate: `check-fast` + `test-e2e` + `test-matrix` + `audit` (~30 min) |
 | `just check` | Alias for `just check-full` |
@@ -112,7 +114,7 @@ The gate comes in tiers, sized by how long a command can run where it runs:
 
 - **`just check-fast`** (~5 minutes) — both stacks' lint and unit tests, no browser. Run it
   after every change; it is what `/implement-plan` Step 4 and the qa-boundary-tester handoff
-  run, and it is the same set `ci.yml` enforces on every push.
+  run. CI enforces a *superset*: `ci.yml` runs the unfiltered `just test-api`, so the `ops` tests `check-fast` skips still gate every push.
 - **`just check-e2e-smoke <specs>`** — Playwright, narrowed to the specs a change touches, for
   changes a browser can break.
 - **`just check-full`** (~30 minutes; `just check` is an alias) — everything, including both
@@ -129,7 +131,7 @@ Two workflows, both in [`.github/workflows/`](.github/workflows/):
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `ci.yml` | Push to `main`, every pull request, manual dispatch | Backend job: `just lint-api`, `just test-api`. Frontend job: `just lint-web`, `just test-web`, `just build-web`. The two jobs run in parallel. Together those four checks are exactly `just check-fast`, named individually here so a failure says which one failed and the two jobs stay parallel. |
+| `ci.yml` | Push to `main`, every pull request, manual dispatch | Backend job: `just lint-api`, `just test-api`. Frontend job: `just lint-web`, `just test-web`, `just build-web`. The two jobs run in parallel. Together those four checks are `just check-fast` plus the `ops` tests it deselects — CI runs the backend suite unfiltered. |
 | `e2e.yml` | Nightly at 07:17 UTC, manual dispatch | `just test-e2e` and `just test-matrix`, one runner each. Uploads the Playwright HTML report and failure traces as artifacts (7-day retention). |
 
 Every step invokes a **`just` recipe**, never the underlying command — so CI and

@@ -18,6 +18,10 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# Every test in this module drives a PowerShell script through a subprocess; the subject
+# is `scripts/*.ps1`, not importable Python. See pyproject.toml's `ops` marker.
+pytestmark = pytest.mark.ops
+
 _SCRIPTS = ("scripts/sync-env-to-nas.ps1", "scripts/nas-deploy.ps1", "scripts/nas-checkpoint.ps1")
 
 

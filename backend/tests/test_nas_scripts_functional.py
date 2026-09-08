@@ -54,6 +54,10 @@ from pathlib import Path
 
 import pytest
 
+# Every test in this module drives a PowerShell script through a subprocess; the subject
+# is `scripts/*.ps1`, not importable Python. See pyproject.toml's `ops` marker.
+pytestmark = pytest.mark.ops
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NAS_UPDATE = REPO_ROOT / "scripts" / "nas-update.sh"
 NAS_INSTALL_SCHEDULE = REPO_ROOT / "scripts" / "nas-install-schedule.sh"

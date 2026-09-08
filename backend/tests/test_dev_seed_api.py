@@ -150,6 +150,8 @@ def test_bulk_entries_route_accepts_count_at_the_minimum_boundary(
         assert count == 1
 
 
+# ~4.74s serial (2026-09-08): writes 1000 entries through the API in one request.
+@pytest.mark.slow
 def test_bulk_entries_route_accepts_count_at_the_maximum_boundary(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -35,9 +35,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 _NAS_CHECKPOINT_SRC = REPO_ROOT / "scripts" / "nas-checkpoint.ps1"
 
 _HAS_POWERSHELL = shutil.which("powershell") is not None
-pytestmark = pytest.mark.skipif(
-    not _HAS_POWERSHELL, reason="powershell not available in this environment"
-)
+pytestmark = [
+    pytest.mark.ops,
+    pytest.mark.skipif(not _HAS_POWERSHELL, reason="powershell not available in this environment"),
+]
 
 # --- fake ssh -------------------------------------------------------------------------------
 #

@@ -1,5 +1,20 @@
 # Notes for future plans
 
+- **A plan touching `scripts/`, `ops/`, `docker-compose*.yml` or deploy config must name
+  `just test-api-ops` in its `## Verification` block, in addition to `just check-fast`.**
+  `backend/pyproject.toml` now registers an `ops` pytest marker (scope, not cost) on the four
+  modules that shell out to bash/PowerShell/docker compose to verify those artefacts;
+  `test-api-fast` (check-fast's backend leg) deselects them, so a break there is invisible to
+  the fast tier and only caught by CI's unfiltered `test-api` — one push cycle late. Run the
+  set directly, serially, with `just test-api-ops` (~105s, 144 tests) rather than adding those
+  files to a hand-picked `uv run pytest` list. There is also a `slow` marker — a cost label
+  only, never deselected by any tier — for re-auditing the durations tail:
+  `cd backend && uv run pytest -m slow --durations=0`. Both markers are enforced by
+  `backend/tests/test_pytest_markers.py` (classification drift guard) and
+  `backend/tests/test_ci_workflow.py`'s `# --- Marker-slicing guards ---` section (recipe-flag
+  drift guard) — a new subprocess-heavy test module that isn't marked `ops` or exempted in
+  `_NOT_OPS_BY_DESIGN` fails loudly at collection time. (add-pytest-markers-suite-slicing.md,
+  `docs/TEST-PERFORMANCE.md` §T4)
 - **Two independent `alembic upgrade head` runs in the same process can emit different
   `CREATE TABLE` SQL text for the same table** — FOREIGN KEY/UNIQUE constraint clauses on
   multi-constraint tables (`link_token`, `prompt`, `device_session` in this schema) come out

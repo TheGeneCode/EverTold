@@ -506,6 +506,8 @@ def test_rejects_declared_oversize_member(db_session: Session) -> None:
         read_archive_bytes(payload)
 
 
+# ~3.36s serial (2026-09-08): builds and streams a zip-bomb-shaped archive.
+@pytest.mark.slow
 def test_rejects_a_zip_bomb(db_session: Session) -> None:
     """NOTE: `repack` writes ZIP_STORED (no compression), so this member's *physical* bytes
     are already > max_upload_bytes on disk before zip parsing even starts — caught by the
@@ -561,6 +563,8 @@ def test_rejects_total_declared_oversize_in_isolation(db_session: Session) -> No
         read_archive_bytes(payload)
 
 
+# ~2.30s serial (2026-09-08): builds an archive at the exact total-declared-bytes cap.
+@pytest.mark.slow
 def test_total_declared_exactly_at_cap_is_accepted(db_session: Session) -> None:
     """The sum of all declared sizes lands exactly on MAX_TOTAL_UNCOMPRESSED_BYTES — the
     total check is strict `>`, so this must pass and fail later (damaged JSON) instead."""
@@ -782,6 +786,10 @@ def test_key_of_audience_members_composite_key() -> None:
 # --- Nothing written, ever ---------------------------------------------------------------
 
 
+# ~3.52s serial (2026-09-08) for the [zip_bomb] parameter only; a function-level mark labels
+# every parameter of this parametrized test, which is fine because `slow` is a label nothing
+# filters on.
+@pytest.mark.slow
 @pytest.mark.parametrize("case_name", sorted(_HOSTILE_CASES))
 def test_nothing_is_written_on_any_rejection(
     db_session: Session, tmp_path: Path, case_name: str
@@ -977,6 +985,8 @@ def test_reader_rejects_digest_length_off_by_one(db_session: Session, digest: st
         read_archive_bytes(payload)
 
 
+# ~2.17s serial (2026-09-08): builds an archive one byte over the whole-archive media cap.
+@pytest.mark.slow
 def test_reader_rejects_total_media_bytes_one_over_the_whole_archive_cap(
     db_session: Session,
 ) -> None:
@@ -996,6 +1006,8 @@ def test_reader_rejects_total_media_bytes_one_over_the_whole_archive_cap(
         read_archive_bytes(payload)
 
 
+# ~2.07s serial (2026-09-08): builds an archive exactly at the whole-archive media cap.
+@pytest.mark.slow
 def test_reader_accepts_total_media_bytes_exactly_at_the_whole_archive_cap(
     db_session: Session,
 ) -> None:

@@ -89,6 +89,8 @@ def test_search_never_returns_an_entry_the_oracle_forbids(
         )
 
 
+# ~2.06s serial (2026-09-08): searches across every seeded world.
+@pytest.mark.slow
 def test_search_finds_something_in_every_world(client: TestClient, app_db: Session) -> None:
     """The subset assertion above passes trivially if search returns nothing, ever.
 

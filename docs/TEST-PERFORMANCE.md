@@ -33,6 +33,8 @@ Windows dev box: 16 cores, Git Bash, `pytest -n auto` therefore 16 xdist workers
 |---|---|---|
 | `lint-api` | ~1s | clean |
 | `test-api` (`-n auto`) | **118.59s (1m59s)** | 3446 tests, 1 skipped, green — post-T1 |
+| `test-api-fast` (`-n auto`) | **65.93s-72.78s** | 3317 tests, 1 skipped — `test-api` minus `ops` marker, measured 2026-09-08 (includes the 14 tests this plan's own guard modules added) |
+| `test-api-ops` (serial) | **105.32s** | 144 tests, `ops`-marked only, run serially, measured 2026-09-08 |
 | `test-api` (serial, no `-n`) | **~11m40s (projected)** | not re-measured in-plan (exceeds the 600s Bash cap); projected from 2014 migrating-fixture tests × (193ms − 1.31ms) saved off the 18m08s pre-T1 figure |
 | `lint-web` | 1m13s | prettier+eslint 58s, svelte-check 15s |
 | `test-web` | 36s | 1935 tests across 123 files |
@@ -415,7 +417,11 @@ runs this suite in the first place.
 
 ## P2 — Fixed overheads that can be removed without losing coverage
 
-### T4. The backend suite has no markers, so it cannot be sliced
+### T4. ~~The backend suite has no markers, so it cannot be sliced~~ — RESOLVED 2026-09-08
+
+> **Resolved 2026-09-08.** `backend/pyproject.toml` now registers two markers: `ops` marks the tests whose subject is an ops artefact (`scripts/`, `ops/`, `docker-compose*.yml`, deploy config), and `slow` is a cost label only. `justfile` defines two new recipes: `just test-api-fast` runs the backend suite excluding `ops` tests (used by `just check-fast`); `just test-api-ops` runs only the `ops` tests serially (used in plan verification blocks when ops artefacts are touched). `just test-api` still runs everything. Two guard modules ensure drift does not recur: `backend/tests/test_pytest_markers.py` verifies that the `ops` marker exists and is applied to exactly the expected modules, and `backend/tests/test_ci_workflow.py`'s new assertions confirm `ops`-marked tests are not silently included in `check-fast`. The deliberate exclusion of `test_schemas_package.py` from the `ops` marker is documented in both: its subject is Python — `__all__` exports, import cycles, OpenAPI schema generation — not an ops artefact, per the T4 plan's Approach section.
+>
+> The `--ignore`-based simulation this plan's Measured data section used (before the guard modules existed) projected `test-api-fast` at ~97.06s/3303 tests and `test-api-ops` at ~122.21s/144 tests against a documented clean `test-api` baseline of 118.59s/3446 tests, 1 skipped. The actual marker-based selection, measured 2026-09-08 on the same 16-core Windows dev box after this plan's own two new guard test files landed: `test-api-fast` runs **65.93s-72.78s** (**3317** tests, 1 skipped — the extra 14 over the 3303 projection are this plan's own guard tests); `test-api-ops` runs **105.32s** serially (**144** tests, exactly as projected). The two slices partition cleanly: `--collect-only` confirms 144 + 3318 (3317 passed + 1 skipped) = **3462** = the unfiltered collection, with no test lost between them. `test-api` itself was not re-timed here (see below for why); the backend leg's saving on this run is real but should be read against the clean 118.59s baseline, not a same-day `test-api` figure. `just check-fast` passed end-to-end with these numbers. The larger, unconditional win is that `test-api-fast` cannot hit the MSYS/xdist `bash -n` timeout flake that the unfiltered `-n auto` run reproduced live on this box during this plan's own measurement: two `test_ops_compose.py` tests failed with `subprocess.TimeoutExpired` at the already-raised `timeout=30`, precisely the failure the `qa-boundary-tester-msys-bash-xdist-timeout` memory below describes.
 
 There are no custom pytest markers anywhere in `backend/tests/` — only `parametrize`,
 `usefixtures`, `skipif` and one `filterwarnings`. `pyproject.toml`'s `[tool.pytest.ini_options]`
@@ -596,7 +602,7 @@ explicit anti-pattern rather than as a bare preference.
 
 T1 and T2 are independent of each other and of everything else; both are low-risk and both
 should land before the next multi-phase feature, because T1 stops a cost that compounds per
-migration and T2 makes the gate runnable at all. T4 is a small follow-on to T2 (the tiers need
+migration and T2 makes the gate runnable at all. T4 was a small follow-on to T2 (the tiers need
 something to deselect). T5 is a one-line justfile change once T2 defines the tiers. T3 is the
 largest piece of work and is worth doing after T2, which reduces how often anyone runs the e2e
 suite in the first place. T6 is a standing policy change with no deadline.

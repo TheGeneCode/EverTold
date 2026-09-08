@@ -44,6 +44,27 @@ dev-api-lan ip:
 test-api:
     cd backend && uv run pytest -x -q -n auto
 
+# The backend suite minus the `ops` marker: everything Python or Svelte feature work can
+# actually break. This is `check-fast`'s backend leg, and the only recipe in the repo that
+# filters the suite — `test-api`, `ci-api` and `.github/workflows/ci.yml` all still run
+# every test, so nothing is ever skipped for more than one push cycle. The deselected set
+# is scripts/, ops/, docker-compose*.yml and the deploy toolkit; run it with `test-api-ops`.
+# See docs/TEST-PERFORMANCE.md §T4.
+test-api-fast:
+    cd backend && uv run pytest -x -q -n auto -m "not ops"
+
+# Only the `ops` set: the tests that shell out to bash/powershell/docker compose to check
+# `scripts/`, `ops/`, `docker-compose*.yml` and the deploy scripts. A plan touching any of those
+# names this recipe in its `## Verification` block (CLAUDE.md § Workflow).
+#
+# Serial on purpose — no `-n auto`. These are the exact tests the qa-boundary-tester memory
+# `qa-boundary-tester-msys-bash-xdist-timeout` records as flaking under `-n auto` on this
+# box: Git Bash/MSYS fork-exec contention across 16 workers pushes a normally-sub-second
+# `bash -n` past its subprocess timeout, and the same test passes every time in isolation.
+# The set is small enough that serial is affordable, so it is also flake-free.
+test-api-ops:
+    cd backend && uv run pytest -x -q -m ops
+
 # Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
 # autogenerate, so they drift like any other source file — and one had already slipped
 # through while the scope was `src tests` alone.
@@ -327,19 +348,32 @@ audit:
 # implement_guard.py` denies backgrounding while an /implement-plan checkpoint is in flight and
 # tells the caller to raise `timeout` instead — and 600000 ms is the Bash tool's hard maximum.
 # So an agent-run gate has a hard 10-minute ceiling per command; a human at a terminal has
-# none. Measured 2026-09-05 on the 16-core Windows dev box: lint-api ~1s, test-api 3m24s,
-# lint-web 1m13s, test-web 36s, build-web ~20s, audit ~45s.
+# none. Measured 2026-09-05 on the 16-core Windows dev box: lint-api ~1s, test-api 118.59s,
+# lint-web 1m13s, test-web 36s, build-web ~20s, audit ~45s (the 3m24s figure here previously
+# predated T1's Alembic-replay fixture fix; 118.59s is the corrected clean baseline).
 # test-e2e and test-matrix re-measured 2026-09-05 after per-worker-instance isolation (T3):
 # test-e2e 15m18s -> 5.1-5.3m (was 2 workers, now 6), test-matrix 8m12s -> 3.4m. Both stay in
 # _OVER_CEILING below — one comfortable run on this box is not evidence for every box.
 # The full analysis is docs/TEST-PERFORMANCE.md §T2/§T3; backend/tests/test_ci_workflow.py keeps
 # these three definitions from drifting back over the ceiling.
+#
+# The backend leg is `test-api-fast` (measured 2026-09-08: 65.93s-72.78s, 3317 tests + 1
+# skipped), not `test-api` (unfiltered, all 3462 collected — not re-timed here, since the
+# unfiltered `-n auto` run is the one that reproduced the MSYS/xdist flake below; see §T4 for
+# its last clean timing): `test-api-fast` deselects the `ops` marker
+# (§T4), the tests that shell out to bash/powershell/docker compose to verify scripts/, ops/
+# and docker-compose*.yml. That takes check-fast's backend leg well under half its prior time
+# on this box — a real saving, though one comfortable run here is not evidence for every box.
+# The larger win is that `test-api-fast` cannot hit the MSYS/xdist `bash -n` timeout flake that
+# `test-api` reproduced live on this box on 2026-09-08 (see §T4). `check-full` and CI still run
+# the full, unfiltered suite via `test-api`. `just test-api-ops` (144 tests, ~105s serial) is
+# the deselected set, run on its own or from a plan's `## Verification` block.
 
 # The per-change gate: both stacks' lint and unit tests, no browser. ~5m15s, comfortably inside
 # the 600s ceiling, so this is what /implement-plan Step 4 and the qa-boundary-tester handoff
 # run (CLAUDE.md §Workflow). Same four recipes ci.yml runs on every push, in the same order:
 # lint before tests, so formatting drift fails in seconds instead of after four minutes.
-check-fast: lint-api test-api lint-web test-web
+check-fast: lint-api test-api-fast lint-web test-web
 
 # Playwright, narrowed to the specs a change actually touches:
 #   just check-e2e-smoke e2e/revoke.spec.ts e2e/auth.spec.ts

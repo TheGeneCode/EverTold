@@ -113,6 +113,18 @@ def _recipe_deps() -> dict[str, list[str]]:
     }
 
 
+def _recipe_body(name: str) -> str:
+    """The indented body lines of one justfile recipe, verbatim."""
+    text = JUSTFILE.read_text(encoding="utf-8")
+    match = re.search(
+        rf"^{re.escape(name)}(?:\s+[^:\n]*)?:[^\n]*\n(?P<body>(?:^[ \t].*\n?)+)",
+        text,
+        re.MULTILINE,
+    )
+    assert match is not None, f"recipe body for `{name}` not found in {JUSTFILE}"
+    return match["body"]
+
+
 def _transitive_deps(name: str, deps: dict[str, list[str]]) -> set[str]:
     """Every recipe reachable from `name`, excluding `name` itself. Cycle-safe."""
     seen: set[str] = set()
@@ -160,6 +172,8 @@ def test_justfile_recipes_parse() -> None:
     assert {
         "lint-api",
         "test-api",
+        "test-api-fast",
+        "test-api-ops",
         "lint-web",
         "test-web",
         "build-web",
@@ -444,10 +458,12 @@ def test_check_fast_stays_inside_the_600s_ceiling() -> None:
     denies backgrounding while a plan checkpoint is in flight and caps a Bash call at 600s.
     Nothing in _OVER_CEILING may be reachable from check-fast, directly or transitively — a
     transitively added test-e2e (e.g. through a future shared dependency) must be caught just
-    as loudly as a direct one."""
+    as loudly as a direct one. The backend leg is deliberately `test-api-fast`, not `test-api`
+    — the `ops`-deselecting variant (docs/TEST-PERFORMANCE.md §T4) — so this gate cannot hit
+    the MSYS/xdist `bash -n` timeout flake the unfiltered suite reproduced on this box."""
     deps = _recipe_deps()
 
-    assert deps["check-fast"] == ["lint-api", "test-api", "lint-web", "test-web"]
+    assert deps["check-fast"] == ["lint-api", "test-api-fast", "lint-web", "test-web"]
 
     reachable = _transitive_deps("check-fast", deps)
     over_ceiling = reachable & _OVER_CEILING
@@ -586,3 +602,57 @@ def test_check_e2e_smoke_forwards_extra_args_after_both_pinned_projects() -> Non
         'the pinned --project flags must precede "$@" on check-e2e-smoke\'s command line so '
         f"forwarded args land after both, not between or before them: {body!r}"
     )
+
+
+# --- Marker-slicing guards -----------------------------------------------------------------
+# `ops` and `slow` markers (docs/TEST-PERFORMANCE.md §T4) split the backend suite into a
+# `test-api-fast` tier check-fast runs and a `test-api-ops` tier it does not. These tests keep
+# the three recipes (`test-api`, `test-api-fast`, `test-api-ops`) and their flags from
+# drifting apart from that split.
+
+
+def test_recipe_body_helper_reads_a_known_body() -> None:
+    """Anti-vacuity: `_recipe_body("test-api")` contains `uv run pytest` and does not bleed
+    into the following `test-api-fast` recipe's `-m "not ops"` — proving the regex anchors on
+    the exact name and stops at the next declaration."""
+    body = _recipe_body("test-api")
+    assert "uv run pytest" in body
+    assert '-m "not ops"' not in body
+
+
+def test_test_api_runs_the_whole_backend_suite_unfiltered() -> None:
+    """The recipe `check-full`, `ci-api` and `ci.yml` all reach must never grow a marker
+    filter — a `-m` flag here would silently shrink the human pre-push gate and CI."""
+    assert " -m " not in _recipe_body("test-api")
+
+
+def test_test_api_fast_deselects_exactly_ops() -> None:
+    """`test-api-fast` is check-fast's backend leg: it must deselect the `ops` marker and
+    keep running under xdist for speed."""
+    body = _recipe_body("test-api-fast")
+    assert '-m "not ops"' in body
+    assert "-n auto" in body
+
+
+def test_test_api_ops_selects_ops_and_runs_serially() -> None:
+    """Pins the serial choice against the MSYS/xdist flake: someone "optimising" the ops
+    recipe with `-n auto` would reintroduce the documented `bash -n` timeout flake."""
+    body = _recipe_body("test-api-ops")
+    assert "-m ops" in body
+    assert "-n " not in body
+
+
+def test_ci_runs_the_unfiltered_backend_suite() -> None:
+    """The push gate must stay unconditional: `ci.yml` runs `test-api`, never the
+    `ops`-deselecting `test-api-fast`."""
+    text = (WORKFLOW_DIR / "ci.yml").read_text(encoding="utf-8")
+    invoked = _invoked_recipes(text)
+    assert "test-api-fast" not in invoked
+    assert "test-api" in invoked
+
+
+def test_ci_api_reproducer_stays_unfiltered() -> None:
+    """The Linux reproducer must reproduce the full CI run, not the ops-deselecting tier."""
+    body = _recipe_body("ci-api")
+    assert 'just lint-api test-api"' in body
+    assert "test-api-fast" not in body

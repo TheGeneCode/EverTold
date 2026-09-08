@@ -182,6 +182,8 @@ def test_no_import_cycle_among_domain_modules():
         _visit(module, [])
 
 
+# ~6.67s serial (2026-09-08): one fresh interpreter spawned per domain module.
+@pytest.mark.slow
 def test_domain_modules_import_standalone_in_a_fresh_interpreter():
     """A cycle can hide behind an already-warm `sys.modules` cache: once the package
     `__init__` has imported everything once, re-importing any domain module in-process just

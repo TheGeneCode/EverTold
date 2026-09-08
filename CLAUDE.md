@@ -71,6 +71,13 @@ usability, elder usability wins.
   `just check-fast` is lint + unit tests on both stacks (~5 min, no browser);
   `just check-e2e-smoke <specs>` runs Playwright against named specs only;
   `just check-full` (alias: `just check`) is the whole ~30-minute gate.
+- **Backend markers** (`backend/pyproject.toml`): `ops` marks the tests whose subject is an
+  ops artefact — `scripts/`, `ops/`, `docker-compose*.yml`, deploy config — reached by shelling out.
+  `just test-api-fast` (and therefore `just check-fast`) deselects them; `just test-api`,
+  `just check-full` and `.github/workflows/ci.yml` always run everything. **A plan that
+  touches `scripts/`, `ops/`, `docker-compose*.yml` or deploy config must name `just test-api-ops`
+  in its `## Verification` block** — the fast tier will not catch a break there. `slow` is a
+  cost label only; no tier deselects it.
 - `/implement-plan` runs **`just check-fast`** exactly once per phase, in Step 5b after the
   qa-boundary-tester handoff, plus **`just check-e2e-smoke <specs>`** when the plan names the
   specs the change could break. Step 4 and the QA agent run only the test files they touched.
@@ -80,7 +87,7 @@ usability, elder usability wins.
   the human's pre-push gate.
 - A plan's `## Verification` block should name these tiers rather than hand-rolling raw
   `uv run pytest` / `npx playwright test` invocations; add narrow commands only for a spec or
-  test file the tiers do not reach.
+  test file the tiers do not reach, and must add `just test-api-ops` when the change touches ops artefacts.
 - After code changes, hand verification to the qa-boundary-tester agent per user-global
   workflow with a `QA mode:` line (`unit` for pure functions, `wiring` for endpoints/pages/sync
   ops, `race` for shared state, `review` for docs/config); trivial edits just build + test.

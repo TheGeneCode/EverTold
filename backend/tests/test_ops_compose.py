@@ -24,10 +24,13 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("docker") is None,
-    reason="docker CLI not available in this environment",
-)
+pytestmark = [
+    pytest.mark.ops,
+    pytest.mark.skipif(
+        shutil.which("docker") is None,
+        reason="docker CLI not available in this environment",
+    ),
+]
 
 
 @pytest.fixture(autouse=True, scope="module")

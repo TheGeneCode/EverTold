@@ -51,6 +51,32 @@ quote-style = "double"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# `--strict-markers` turns a typo'd `@pytest.mark.opz` into a collection error instead of a
+# silently-registered marker that no `-m` expression will ever select — which would put a
+# test in neither the fast tier nor the ops tier. `--strict-config` does the same for an
+# unknown key in this table.
+addopts = ["--strict-markers", "--strict-config"]
+
+markers = [
+    # A *scope* marker, not a cost marker: the subject under test is an ops artefact — a
+    # bash/PowerShell script under `scripts/` or `ops/`, a `docker-compose*.yml`, or deploy config —
+    # reached by shelling out to `bash`, `powershell` or `docker compose`, not by importing
+    # Python. Python and Svelte feature work cannot break these, so `just test-api-fast`
+    # (and therefore `just check-fast`) deselects them; `just test-api`, `just check-full`
+    # and `.github/workflows/ci.yml` still run every one of them, unconditionally.
+    # Run the set on its own with `just test-api-ops` — which a plan touching `scripts/`,
+    # `docker-compose*.yml` or deploy config must name in its `## Verification` block
+    # (CLAUDE.md § Workflow). Rationale and measurements: docs/TEST-PERFORMANCE.md §T4.
+    "ops: verifies an ops artefact (scripts/, ops/, docker-compose*.yml, deploy config) by shelling out",
+    # A cost *label*, deliberately not a filter: NO verification tier deselects `slow`.
+    # Deselecting tests because they are expensive is how a gate quietly stops covering
+    # things; deselecting by scope (`ops`) keeps the loss bounded and nameable. This label
+    # exists so the tail can be re-audited in one command --
+    # `cd backend && uv run pytest -m slow --durations=0` -- and so a future inner-loop
+    # recipe has something to filter on.
+    "slow: measured outlier in the serial --durations tail; labelled, never deselected",
+]
 filterwarnings = [
     # sqlite3's default datetime adapter is deprecated as of Python 3.12 and will be
     # removed. Nothing in `src/` can trigger it -- `models/base.py::UTCDateTime` converts
