@@ -70,6 +70,11 @@ _RECIPE_LINE = re.compile(
 # Recipes no agent-run tier may reach, transitively or otherwise. Each is minutes long on its
 # own (test-e2e 15m18s, test-matrix 8m12s as of 2026-09-05) and `implement_guard.py` kills any
 # single Bash command at 600s while a plan checkpoint is in flight.
+#
+# `test-matrix-fast` is deliberately absent: two profiles at 39 tests each is a fraction of
+# `test-matrix`'s five, comfortably inside the ceiling, so a plan touching shared layout or the
+# bottom bar is meant to be able to name it in its `## Verification` block. It is still not
+# reachable from `check-fast` — only `check-full` depends on it, and that is in this set.
 _OVER_CEILING = frozenset({"test-e2e", "test-matrix", "check", "check-full", "drill-onboarding"})
 
 
@@ -157,7 +162,7 @@ def test_justfile_recipes_parse() -> None:
     failing loudly, but the failure would read as "CI is broken" rather than "the parser is".
     Worse, a partial match that keeps the handful of names those tests happen to name would
     hide real drift entirely. So this asserts a *floor* (the justfile has ~50 recipes today)
-    rather than merely a non-empty set, and pins the eight recipes the gate is built from.
+    rather than merely a non-empty set, and pins the recipes the gate is built from.
     """
     recipes = _justfile_recipes()
 
@@ -179,6 +184,7 @@ def test_justfile_recipes_parse() -> None:
         "build-web",
         "test-e2e",
         "test-matrix",
+        "test-matrix-fast",
         "check",
     } <= recipes, f"a gate recipe is missing from the justfile: {sorted(recipes)}"
 
@@ -441,16 +447,73 @@ def test_check_is_an_alias_for_check_full() -> None:
 
 def test_check_full_still_runs_the_whole_gate() -> None:
     """Tiering was allowed to change *where* coverage runs, never to drop any of it — a
-    recipe quietly missing from check-full would silently shrink the human pre-push gate."""
+    recipe quietly missing from check-full would silently shrink the human pre-push gate.
+
+    The device-matrix leg is `test-matrix-fast`, not `test-matrix` (docs/TEST-PERFORMANCE.md
+    §T5): the three profiles it leaves out have no recorded finding between them and are still
+    run every night by e2e.yml. That narrowing is legitimate *only* while the nightly leg stays
+    at the full five and the local set stays a subset of it, which is what the two tests below
+    enforce; without them this equality alone would let the trim widen into a real loss.
+    """
     assert _recipe_deps()["check-full"] == [
         "lint-api",
         "test-api",
         "lint-web",
         "test-web",
         "test-e2e",
-        "test-matrix",
+        "test-matrix-fast",
         "audit",
     ]
+
+
+def _matrix_projects(recipe: str) -> set[str]:
+    """The `--project=` names a device-matrix recipe passes to Playwright."""
+    return set(re.findall(r"--project=([a-z0-9-]+)", _recipe_body(recipe)))
+
+
+def test_the_local_device_matrix_is_a_subset_of_the_nightly_one() -> None:
+    """`test-matrix-fast` may only ever *narrow* `test-matrix`, never diverge from it.
+
+    T5 traded local duplication for nightly-only coverage of `android-pixel`, `ipad` and
+    `laptop-small`, and that trade is honest exactly as long as every profile a developer
+    stops running is still run by the nightly leg. A project added to `test-matrix-fast` but
+    not to `test-matrix` would be a profile CI never sees; the subset check is what makes the
+    "no coverage is lost" claim in the justfile and docs/TEST-PERFORMANCE.md structural rather
+    than remembered.
+    """
+    full = _matrix_projects("test-matrix")
+    local = _matrix_projects("test-matrix-fast")
+
+    assert full == {
+        "iphone-200pct",
+        "android-pixel",
+        "android-pixel-200pct",
+        "ipad",
+        "laptop-small",
+    }, f"the nightly device matrix changed shape: {sorted(full)}"
+    assert local, "test-matrix-fast pins no --project= at all, so it runs all seven projects"
+    assert local < full, (
+        f"test-matrix-fast must be a strict subset of test-matrix; it names "
+        f"{sorted(local - full)} which the nightly five-profile leg never runs"
+    )
+
+
+def test_the_local_device_matrix_keeps_both_font_scale_profiles() -> None:
+    """The 200% profiles are the trim's whole justification and may not be trimmed away.
+
+    They are the only two device-matrix profiles with a finding on record (docs/UX-AUDIT.md
+    findings 2 and 4, both reproducible only at `fontScale: 2`). Finding 2's regression lock,
+    `ux-rules.spec.ts`'s "every tab stays on screen and clear of the content at any font
+    scale", runs on every project but only reaches the layout state that failed at 200%.
+    Keeping one of each engine is load-bearing too: `perf.spec.ts` and `a11y.spec.ts`'s
+    focus-ring walk both skip on WebKit, so dropping the Chromium half would quietly take them
+    out of the local pass.
+    """
+    local = _matrix_projects("test-matrix-fast")
+    assert local == {"iphone-200pct", "android-pixel-200pct"}, (
+        f"test-matrix-fast's profile set changed: {sorted(local)} — the 200% font-scale pair "
+        "is the evidence-backed reason this recipe exists at all (docs/TEST-PERFORMANCE.md §T5)"
+    )
 
 
 def test_check_fast_stays_inside_the_600s_ceiling() -> None:

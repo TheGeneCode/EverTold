@@ -41,9 +41,10 @@ Windows dev box: 16 cores, Git Bash, `pytest -n auto` therefore 16 xdist workers
 | `build-web` | ~20s | shared dependency of both Playwright recipes |
 | `test-e2e` | ~~15m18s~~ → **5.1–5.3m** | 290 tests, was 2 workers/1 failed, now 6 workers isolated per T3; 3 runs 2026-09-05: 265p/2f, 264p/3f, 264p/3f — real failures, see `docs/BACKLOG.md` #18, #19 |
 | `test-matrix` | ~~8m12s~~ → **3.4m** | 195 tests, 5 device profiles, green (was green at the old figure too) |
+| `test-matrix-fast` | **1.9m** (124s incl. `build-web`) | 78 tests on the 2 × 200% font-scale profiles, 72 passed / 6 skipped, green — measured 2026-09-08 (T5) |
 | `audit` | ~45s | **estimated, not measured** — network-bound |
 | **`check-fast` total** | **~3m49s (estimated)** | sum of the rows above it, post-T1; re-verify against a direct `just check-fast` run |
-| **`just check` total** | **~30 min** | if nothing flakes; ~45 min with one e2e re-run |
+| **`just check` total** | **~25 min** | post-T5, whose device-matrix leg is `test-matrix-fast`; if nothing flakes, ~40 min with one e2e re-run |
 
 Two honesty notes on the baseline: the `test-e2e` figure was taken while a separate 2m21s
 pytest group ran on the same box, so it is mildly inflated — call it ~14m. And `audit` is the
@@ -474,7 +475,66 @@ Verification block.
 > `CLAUDE.md` § Workflow that a plan touching `scripts/`, `docker-compose*.yml` or deploy config
 > names the `ops` set in its Verification block. Report before/after timings for both tiers.
 
-### T5. The device matrix re-runs locally what CI already runs nightly
+### T5. ~~The device matrix re-runs locally what CI already runs nightly~~ — RESOLVED 2026-09-08
+
+> **Resolved 2026-09-08.** The per-change half of this was already gone: T2 put `test-matrix`
+> in `check-full` and never in `check-fast`, so `/implement-plan` has not run the device matrix
+> since T2 landed. What remained was `check-full` re-running, on a developer's machine, the exact
+> five-profile sweep `.github/workflows/e2e.yml`'s `device-matrix` leg runs every night. That
+> duplicate is now gone: **`check-full`'s device-matrix leg is a new `just test-matrix-fast`**
+> (`iphone-200pct` + `android-pixel-200pct`, **78 tests**), while **`just test-matrix` keeps all
+> five profiles and stays the nightly leg**, unchanged. No spec was deleted and no assertion
+> weakened — the three dropped profiles run every night at full strength, one push cycle behind
+> at worst.
+>
+> Measured 2026-09-08 on the 16-core Windows dev box: `test-matrix-fast` runs **1.9m** (124s
+> wall including `build-web`), **72 passed / 6 skipped**, green — against `test-matrix`'s 3.4m /
+> 195 tests. So `check-full` drops from ~30 min to roughly **~25 min**, and the coverage it
+> gives up is coverage the nightly job was already producing anyway.
+>
+> The 6 skips are worth reading rather than glossing: they are precisely the Chromium-only
+> tests skipping on the WebKit half — `perf.spec.ts`'s three CDP-throttled bounds,
+> `a11y.spec.ts`'s offline/service-worker check, and its two focus-ring/keyboard walks. That is
+> the "one profile per engine" argument confirmed by measurement rather than asserted: a trim to
+> `iphone-200pct` alone would silently take all six out of the local gate.
+>
+> **The per-profile evidence.** All five matrix profiles were introduced in one commit
+> (`a88308d`, the elder-UX audit phase-1 plan); no commit message in the repo's history
+> attributes a fix to a device profile, so the record that exists is `docs/UX-AUDIT.md`'s device
+> table and findings list from audit phases 1–6:
+>
+> | Profile | Distinct finding? | Record |
+> |---|---|---|
+> | `iphone-200pct`, `android-pixel-200pct` | **yes — 2** | Finding 2 (blocker): the bottom bar's `flex-wrap` row put each tab on its own line and overflowed a 320px viewport sideways, leaving "My Journal" unreachable. Finding 4 (polish, ticketed): header + bottom bar consuming a 390×664 viewport. Neither reproduced on any other profile. |
+> | `ipad` | no | "PASS — no problems apparent" (device table, 8/13/26). |
+> | `laptop-small` | no | 37/37 green at 1366×768: "no reflow, no clipped tab bar, no axe violations at serious/critical" (8/14/26). |
+> | `android-pixel` | no | No finding. Its one distinctive job is `perf.spec.ts`, which already runs on `desktop-chromium` in `test-e2e` under the same in-spec CDP 4× CPU / Fast-3G throttle; the profile changes viewport and UA, not the slow-device simulation. |
+>
+> That is the answer to "is a trimmed local subset worth keeping at all": **yes, but only the
+> 200% pair.** They are the only profiles with a catch on record, and finding 2's regression
+> lock (`ux-rules.spec.ts`'s "every tab stays on screen and clear of the content at any font
+> scale") runs on every project but only reaches the layout state that failed at `fontScale:
+> 2` — so no other project can stand in for them. `ux-rules.spec.ts` already says as much in
+> its own comment on the horizontal-scroll test: "this is the test that earns the 200%-font
+> projects their keep".
+> One profile per engine is load-bearing rather than incidental: `perf.spec.ts` and
+> `a11y.spec.ts`'s focus-ring walk both `test.skip` on WebKit, so `android-pixel-200pct` is what
+> keeps those in the local pass and `iphone-200pct` is what keeps WebKit reflow in it.
+> `laptop-small` is confirmed the weakest — never a finding, and the nearest of the five to
+> `desktop-chromium`, which every push already exercises.
+>
+> **Kept honest structurally, not by memory.** `backend/tests/test_ci_workflow.py` gains two
+> assertions: `test-matrix-fast`'s projects must be a *strict subset* of `test-matrix`'s (so a
+> profile can never be trimmed locally without still being run nightly), and that subset must
+> stay exactly the 200% pair. `test_e2e_workflow_runs_both_playwright_suites` already pinned
+> e2e.yml's legs to `{test-e2e, test-matrix}` and still does, so the nightly job cannot quietly
+> inherit the trim. `test-matrix-fast` is deliberately *not* in `_OVER_CEILING`: at 78 tests it
+> fits inside `/implement-plan`'s 600s cap, so a plan touching shared layout or the bottom bar
+> can name it in its `## Verification` block — which is new capability, not a loss.
+>
+> Where each project is expected to run is now written down in `frontend/playwright.config.ts`
+> (above `auditOnly`, plus a note on each nightly-only project) and on the `test-matrix` /
+> `test-matrix-fast` / `check-full` recipes in the `justfile`.
 
 `test-matrix` runs `ux-rules`, `a11y` and `perf` across five extra device profiles: **195
 tests, 8m12s**. Counting all seven Playwright projects, those three audit specs execute
@@ -603,7 +663,9 @@ explicit anti-pattern rather than as a bare preference.
 T1 and T2 are independent of each other and of everything else; both are low-risk and both
 should land before the next multi-phase feature, because T1 stops a cost that compounds per
 migration and T2 makes the gate runnable at all. T4 was a small follow-on to T2 (the tiers need
-something to deselect). T5 is a one-line justfile change once T2 defines the tiers. T3 is the
+something to deselect). T5 was likewise a follow-on to T2 — T2 had already taken the matrix out
+of the per-change path, so T5 reduced to removing `check-full`'s duplicate of the nightly job
+and settling, on evidence, which profiles a developer should still pay for. T3 is the
 largest piece of work and is worth doing after T2, which reduces how often anyone runs the e2e
 suite in the first place. T6 is a standing policy change with no deadline.
 

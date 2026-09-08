@@ -12,10 +12,30 @@ import { INSTANCES, ORIGINS, WORKERS, backendCommand, backendEnv } from './e2e/i
 const utcNow = new Date();
 const digestWeekday = (utcNow.getUTCDay() + 6) % 7;
 
-// The device-matrix projects run the audit specs only. Running the full ~25-spec suite on
-// six profiles puts `just check` into tens of minutes, and a gate that slow gets switched
-// off — which costs more accessibility than the extra coverage buys. The functional suite
-// stays on desktop-chromium + mobile-iphone, which is where behaviour actually differs.
+// The device-matrix projects run the audit specs only. Running the full ~35-spec suite on
+// all seven projects puts `just check` into tens of minutes, and a gate that slow gets
+// switched off — which costs more accessibility than the extra coverage buys. The functional
+// suite stays on desktop-chromium + mobile-iphone, which is where behaviour actually differs.
+//
+// Even narrowed to three specs this set is not small: 39 tests per profile, so the seven
+// projects together execute ux-rules + a11y + perf 39 x 7 = 273 times, against 106 x 2 = 212
+// executions for the functional specs. (Those numbers reconcile with the 290 `test-e2e`
+// reports: 212 functional + the 78 audit tests the two functional projects also run.) So
+// *where* each project runs is a decision in its own right, recorded here rather than
+// re-derived — T5 in docs/TEST-PERFORMANCE.md has the evidence behind it:
+//
+//   desktop-chromium, mobile-iphone     full testMatch. `just check-e2e-smoke` per change,
+//                                       `just test-e2e` in `check-full` and nightly.
+//   iphone-200pct, android-pixel-200pct `just test-matrix-fast` — `check-full` locally AND
+//                                       the nightly matrix. The only two profiles with a
+//                                       finding on record (docs/UX-AUDIT.md findings 2 and 4,
+//                                       both reproducible only at 200% scale).
+//   android-pixel, ipad, laptop-small   `just test-matrix` only: e2e.yml's nightly
+//                                       `device-matrix` leg, plus a by-hand local run when
+//                                       layout work warrants it. No local tier reaches them.
+//
+// Nothing here is skipped, only relocated: all seven projects still run every night at full
+// strength. `backend/tests/test_ci_workflow.py` is what keeps that true.
 const auditOnly = /(ux-rules|a11y|perf)\.spec\.ts/;
 
 // GitHub Actions' `ubuntu-24.04` runner has no GPU device. `--disable-gpu` alone does not
@@ -106,12 +126,21 @@ export default defineConfig<{ fontScale: number }, { instanceOrigins: string[] }
 		{ name: 'mobile-iphone', use: { ...devices['iPhone 13'] } },
 		// UX-PRINCIPLES §1: "respect OS/system font scaling — never lock font size." 200% is the
 		// top of the Android and iOS accessibility sliders, and the scale at which a fixed-height
-		// control clips its own label.
+		// control clips its own label. These two are the earners of the whole matrix — they are
+		// what found the blocker where the bottom bar's wrapping flex row pushed "My Journal" off
+		// a 320px viewport (docs/UX-AUDIT.md finding 2) — so they are the pair `test-matrix-fast`
+		// keeps in `just check-full`. WebKit and Chromium one each on purpose: perf.spec.ts and
+		// a11y.spec.ts's focus-ring walk both skip on WebKit, so dropping android-pixel-200pct
+		// would take those out of the local pass entirely.
 		{
 			name: 'iphone-200pct',
 			testMatch: auditOnly,
 			use: { ...devices['iPhone 13'], fontScale: 2 }
 		},
+		// Nightly-only (`just test-matrix`). The mid-range-Android viewport perf.spec.ts's bounds
+		// were written against — but that spec applies its 4× CPU / Fast-3G throttle in-spec via
+		// CDP and already runs on desktop-chromium in `test-e2e`, so what this project adds over
+		// that is viewport and UA, not the slow-device simulation. No finding on record.
 		{
 			name: 'android-pixel',
 			testMatch: auditOnly,
@@ -122,9 +151,15 @@ export default defineConfig<{ fontScale: number }, { instanceOrigins: string[] }
 			testMatch: auditOnly,
 			use: { ...devices['Pixel 7'], fontScale: 2, ...chromiumUse }
 		},
+		// Nightly-only (`just test-matrix`). Audited 8/13/26: "PASS — no problems apparent".
 		{ name: 'ipad', testMatch: auditOnly, use: { ...devices['iPad (gen 7)'] } },
 		// A small laptop, not a desktop: 1366×768 is still the commonest non-phone screen, and it
-		// is where a viewport-height layout first runs out of room.
+		// is where a viewport-height layout first runs out of room. Nightly-only
+		// (`just test-matrix`), and the weakest of the five on evidence: 37/37 green at its audit
+		// on 8/14/26 with no reflow, no clipped bar and no axe violations, and its viewport is the
+		// nearest of the matrix to desktop-chromium, which the functional suite runs anyway. Kept
+		// rather than deleted because "has not failed yet" is a reason to stop paying for it every
+		// pre-push, not a reason to stop checking it at all.
 		{
 			name: 'laptop-small',
 			testMatch: auditOnly,

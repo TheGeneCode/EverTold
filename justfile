@@ -249,11 +249,64 @@ serve-prod: build-web
 test-e2e: build-web
     cd frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone
 
-# The device matrix: ux-rules + a11y across iPad, Android, a small laptop, and a 200%
-# font-scale pass on both phones. Separate from `test-e2e` because these projects run the
-# audit specs only — see the testMatch note in playwright.config.ts.
+# The FULL device matrix, all five profiles: ux-rules + a11y + perf across iPad, Android, a
+# small laptop, and a 200% font-scale pass on both phones — 195 tests, 39 per profile.
+# Separate from `test-e2e` because these projects run the audit specs only; see the
+# testMatch/auditOnly note in playwright.config.ts for what each project is for.
+#
+# WHERE THIS RUNS: `.github/workflows/e2e.yml`'s `device-matrix` leg, nightly, on its own
+# runner. Nothing local invokes it — `check-full` runs `test-matrix-fast` instead (T5 in
+# docs/TEST-PERFORMANCE.md). Running it here by hand is still the right move when you are
+# changing shared layout, the bottom bar, or Tailwind config and want the whole five-profile
+# answer now rather than tomorrow morning; budget 8m12s (2026-09-05, pre-T3) or 3.4m
+# (2026-09-05, post-T3 per-worker instances) on this box.
+#
+# The full 5-profile device matrix (audit specs). Nightly in CI; by hand for layout work
 test-matrix: build-web
     cd frontend && npx playwright test --project=iphone-200pct --project=android-pixel --project=android-pixel-200pct --project=ipad --project=laptop-small
+
+# The device matrix trimmed to the two profiles that have ever caught a distinct failure:
+# the 200% font-scale passes on WebKit (`iphone-200pct`) and Chromium
+# (`android-pixel-200pct`). 78 tests, measured 2026-09-08 on the 16-core Windows dev box at
+# 1.9m for the Playwright run and 124s wall including `build-web` — 72 passed, 6 skipped.
+# This is `check-full`'s device-matrix leg, and it is short enough to name directly in a
+# plan's `## Verification` block when the change touches shared layout or the bottom bar.
+#
+# Those 6 skips are the whole "one engine each" argument, measured rather than asserted: they
+# are exactly the Chromium-only tests skipping on the WebKit half — perf.spec.ts's three
+# CDP-throttled bounds, a11y.spec.ts's offline/service-worker check, and its two
+# focus-ring/keyboard walks. Drop `android-pixel-200pct` and all six stop running locally.
+#
+# Why these two and not the other three — from `docs/UX-AUDIT.md`'s device table and findings
+# list (phases 1-6, the only per-profile evidence this repo has):
+#   * The 200% profiles produced the only two device-matrix findings on record: finding 2
+#     (blocker — the bottom bar's `flex-wrap` row put each tab on its own line and overflowed
+#     a 320px viewport sideways, leaving "My Journal" unreachable) and finding 4 (polish,
+#     ticketed — header plus bottom bar consuming a 390x664 viewport). Neither reproduced on
+#     any other profile. `ux-rules.spec.ts`'s "every tab stays on screen and clear of the
+#     content at any font scale" is finding 2's regression lock: it runs on every project, but
+#     only at `fontScale: 2` does it put the layout into the state that failed. That file says
+#     so itself at its "no elder-facing screen scrolls horizontally" test — "this is the test
+#     that earns the 200%-font projects their keep".
+#   * `ipad`: "PASS — no problems apparent" (UX-AUDIT device table, 8/13/26). Never a finding.
+#   * `laptop-small`: 37/37 green at 1366x768, "no reflow, no clipped tab bar, no axe
+#     violations at serious/critical" (8/14/26). Never a finding, and its viewport is the
+#     closest of the five to `desktop-chromium`, which every push already exercises.
+#   * `android-pixel`: never a finding. Its one distinctive job is `perf.spec.ts`, which
+#     already runs on `desktop-chromium` inside `test-e2e` under the same in-spec CDP 4x-CPU
+#     and Fast-3G throttle — the profile changes viewport and UA, not the throttling.
+#
+# One engine each is deliberate, not a coincidence of picking the 200% pair: `perf.spec.ts`
+# and `a11y.spec.ts`'s focus-ring walk both skip on WebKit, so `android-pixel-200pct` is what
+# keeps them in the local pass, and `iphone-200pct` is what keeps WebKit reflow in it.
+#
+# Trimming here loses no coverage anywhere: the nightly `device-matrix` leg still runs all
+# five profiles, and `backend/tests/test_ci_workflow.py` pins both halves — this recipe's
+# projects must stay a subset of `test-matrix`'s, and e2e.yml's leg must stay `test-matrix`.
+#
+# The device matrix trimmed to the two 200% font-scale profiles — check-full's matrix leg
+test-matrix-fast: build-web
+    cd frontend && npx playwright test --project=iphone-200pct --project=android-pixel-200pct
 
 # The onboarding friction drill: a genuinely fresh instance, bootstrapped, populated, and
 # claimed on three separate devices, ending with Grandma's first answer reaching her family.
@@ -357,6 +410,12 @@ audit:
 # The full analysis is docs/TEST-PERFORMANCE.md §T2/§T3; backend/tests/test_ci_workflow.py keeps
 # these three definitions from drifting back over the ceiling.
 #
+# The device-matrix leg of the full tier is `test-matrix-fast` (two 200%-font-scale profiles,
+# 78 tests), not `test-matrix` (all five, 195 tests) — see T5. The five-profile run is the
+# nightly `device-matrix` job in e2e.yml and is not duplicated on a developer's machine; the
+# two profiles kept locally are the only two with a recorded catch (docs/UX-AUDIT.md findings
+# 2 and 4). The reasoning per profile lives on `test-matrix-fast` above.
+#
 # The backend leg is `test-api-fast` (measured 2026-09-08: 65.93s-72.78s, 3317 tests + 1
 # skipped), not `test-api` (unfiltered, all 3462 collected — not re-timed here, since the
 # unfiltered `-n auto` run is the one that reproduced the MSYS/xdist flake below; see §T4 for
@@ -396,12 +455,20 @@ check-fast: lint-api test-api-fast lint-web test-web
 check-e2e-smoke +specs: build-web
     cd frontend && E2E_WORKERS=2 npx playwright test --project=desktop-chromium --project=mobile-iphone "$@"
 
-# The whole gate, ~30 minutes: everything in check-fast plus both Playwright halves and the
+# The whole gate, ~25 minutes: everything in check-fast plus both Playwright halves and the
 # dependency audit. This is the human's pre-push gate — it cannot complete inside
-# /implement-plan's 600s ceiling and must not be attempted from there. Coverage is deliberately
-# identical to what `check` has always been, and ci.yml (per push) plus e2e.yml (nightly)
-# together enforce the same set on the server.
-check-full: lint-api test-api lint-web test-web test-e2e test-matrix audit
+# /implement-plan's 600s ceiling and must not be attempted from there.
+#
+# One deliberate difference from what `check` used to mean: the device-matrix leg is
+# `test-matrix-fast` (the two 200%-font-scale profiles) rather than `test-matrix` (all five).
+# That is the only place local coverage is narrower than the server's, and it is narrower on
+# purpose — e2e.yml's nightly `device-matrix` job still runs the full five, so the three
+# dropped profiles (`ipad`, `laptop-small`, `android-pixel`, none of which has ever produced a
+# distinct finding — see `test-matrix-fast`) are still checked every night, just not twice.
+# Everything else here is exactly what ci.yml (per push) and e2e.yml (nightly) enforce.
+#
+# The human's pre-push gate: check-fast + both Playwright halves + audit (~25 min)
+check-full: lint-api test-api lint-web test-web test-e2e test-matrix-fast audit
 
 # The historical name, kept as an alias: README.md, docs/UX-AUDIT.md and several completed plans
 # say `just check`, and backend/tests/test_ci_workflow.py pins the name. An alias keeps all of

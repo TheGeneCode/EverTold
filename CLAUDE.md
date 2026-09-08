@@ -70,7 +70,7 @@ usability, elder usability wins.
 - **Verification tiers** (defined in `justfile`, rationale in `docs/TEST-PERFORMANCE.md` §T2):
   `just check-fast` is lint + unit tests on both stacks (~5 min, no browser);
   `just check-e2e-smoke <specs>` runs Playwright against named specs only;
-  `just check-full` (alias: `just check`) is the whole ~30-minute gate.
+  `just check-full` (alias: `just check`) is the whole ~25-minute gate.
 - **Backend markers** (`backend/pyproject.toml`): `ops` marks the tests whose subject is an
   ops artefact — `scripts/`, `ops/`, `docker-compose*.yml`, deploy config — reached by shelling out.
   `just test-api-fast` (and therefore `just check-fast`) deselects them; `just test-api`,
@@ -85,6 +85,12 @@ usability, elder usability wins.
   backgrounding is denied while a plan checkpoint is in flight and a synchronous Bash call is
   capped at 600s, so those are killed before they finish, with no result. `just check-full` is
   the human's pre-push gate.
+- **Device profiles** (`frontend/playwright.config.ts`): `just test-matrix` is all five audit
+  profiles and runs nightly in `e2e.yml`, never from a local tier. `just test-matrix-fast` is
+  the two 200% font-scale profiles — the only two with a recorded catch (docs/TEST-PERFORMANCE.md
+  §T5) — and is `check-full`'s device-matrix leg. It fits inside the 600s cap, so a plan that
+  touches shared layout, the bottom bar, `app.css`/Tailwind config or anything in
+  `src/lib/shell/` should name `just test-matrix-fast` in its `## Verification` block.
 - A plan's `## Verification` block should name these tiers rather than hand-rolling raw
   `uv run pytest` / `npx playwright test` invocations; add narrow commands only for a spec or
   test file the tiers do not reach, and must add `just test-api-ops` when the change touches ops artefacts.

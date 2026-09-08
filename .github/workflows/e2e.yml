@@ -30,9 +30,16 @@ jobs:
           # The functional suite: desktop-chromium + mobile-iphone.
           - suite: functional
             recipe: test-e2e
-          # The device matrix: ux-rules + a11y across iPad, Android, laptop-small and the
-          # 200% font-scale passes. Separate runner on purpose — playwright.config.ts
+          # The device matrix: ux-rules + a11y + perf across iPad, Android, laptop-small and
+          # the 200% font-scale passes. Separate runner on purpose — playwright.config.ts
           # documents why these two halves must not share one uvicorn/SQLite server.
+          #
+          # This leg is the ONLY place all five profiles run automatically, and it must stay
+          # `test-matrix` (the full set), not `test-matrix-fast`. `just check-full` runs the
+          # trimmed pair locally on the grounds that this job covers the rest every night
+          # (docs/TEST-PERFORMANCE.md §T5) — swap this to the trimmed recipe and `ipad`,
+          # `laptop-small` and `android-pixel` stop being tested anywhere at all.
+          # backend/tests/test_ci_workflow.py fails if that happens.
           - suite: device-matrix
             recipe: test-matrix
     steps:

@@ -107,7 +107,9 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just test-api-ops` | Only the `ops` tests (scripts, compose, deploy), run serially |
 | `just check-fast` | Per-change gate: `lint-api` + `test-api-fast` + `lint-web` + `test-web` (~5 min, no browser) |
 | `just check-e2e-smoke <specs>` | Playwright against named specs only, desktop + iPhone (e.g. `just check-e2e-smoke e2e/auth.spec.ts`) |
-| `just check-full` | The whole gate: `check-fast` + `test-e2e` + `test-matrix` + `audit` (~30 min) |
+| `just test-matrix` | The full five-profile device matrix (audit specs on iPad, Android, small laptop, both 200% font-scale phones). Nightly in CI; run by hand for shared-layout work |
+| `just test-matrix-fast` | The device matrix trimmed to the two 200% font-scale profiles — `check-full`'s device-matrix leg |
+| `just check-full` | The whole gate: `check-fast` + `test-e2e` + `test-matrix-fast` + `audit` (~25 min) |
 | `just check` | Alias for `just check-full` |
 
 The gate comes in tiers, sized by how long a command can run where it runs:
@@ -117,9 +119,13 @@ The gate comes in tiers, sized by how long a command can run where it runs:
   run. CI enforces a *superset*: `ci.yml` runs the unfiltered `just test-api`, so the `ops` tests `check-fast` skips still gate every push.
 - **`just check-e2e-smoke <specs>`** — Playwright, narrowed to the specs a change touches, for
   changes a browser can break.
-- **`just check-full`** (~30 minutes; `just check` is an alias) — everything, including both
+- **`just check-full`** (~25 minutes; `just check` is an alias) — everything, including both
   Playwright halves and the dependency audit. Run it before pushing; it must be green with zero
-  warnings.
+  warnings. Its device-matrix leg is `test-matrix-fast`, the two 200% font-scale profiles — the
+  only two that have ever caught a distinct failure. The other three (`ipad`, `laptop-small`,
+  `android-pixel`) are not skipped, only moved: `e2e.yml` runs the full five every night, so
+  there is no reason to pay for them twice. See
+  [`docs/TEST-PERFORMANCE.md`](docs/TEST-PERFORMANCE.md) §T5 for the per-profile evidence.
 
 `check-full` is deliberately the human's tier. An agent running `/implement-plan` cannot issue a
 Bash command longer than 600 seconds, which is the whole reason the tiers exist — see
