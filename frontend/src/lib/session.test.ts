@@ -369,3 +369,64 @@ describe('landingRouteFor — the default_surface override', () => {
 		).toBe('/');
 	});
 });
+
+describe('landingRouteFor — the claim-link intent', () => {
+	it('a viewer invite lands a Steward on the feed', () => {
+		expect(
+			landingRouteFor({ is_steward: true, has_own_journal: false, has_grants: true }, 'feed')
+		).toBe('/feed');
+	});
+
+	it('a journaler claim lands a Steward on their own journal', () => {
+		expect(
+			landingRouteFor({ is_steward: true, has_own_journal: true, has_grants: false }, 'journal')
+		).toBe('/home');
+	});
+
+	it("an intent outranks the family's stored surface", () => {
+		expect(
+			landingRouteFor(
+				{
+					is_steward: true,
+					has_own_journal: true,
+					has_grants: true,
+					default_surface: 'admin'
+				},
+				'feed'
+			)
+		).toBe('/feed');
+	});
+
+	it('an intent for a surface they cannot reach falls through to the cascade', () => {
+		expect(
+			landingRouteFor({ is_steward: true, has_own_journal: false, has_grants: false }, 'feed')
+		).toBe('/admin');
+	});
+
+	it('an unreachable intent still yields to a reachable stored surface', () => {
+		expect(
+			landingRouteFor(
+				{
+					is_steward: true,
+					has_own_journal: true,
+					has_grants: false,
+					default_surface: 'journal'
+				},
+				'feed'
+			)
+		).toBe('/home');
+	});
+
+	it('no intent leaves every existing landing unchanged', () => {
+		const cases = [
+			{ is_steward: false, has_own_journal: false, has_grants: true },
+			{ is_steward: false, has_own_journal: true, has_grants: true },
+			{ is_steward: false, has_own_journal: false, has_grants: false },
+			{ is_steward: true, has_own_journal: true, has_grants: true },
+			{ is_steward: true, has_own_journal: false, has_grants: true }
+		];
+		for (const facts of cases) {
+			expect(landingRouteFor(facts, null)).toBe(landingRouteFor(facts));
+		}
+	});
+});

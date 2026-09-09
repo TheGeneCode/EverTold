@@ -1,9 +1,10 @@
-import { render as mount, screen } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JoinPage from './+page.svelte';
 import { goto } from '$app/navigation';
 import { ApiError } from '$lib/api/client';
 import { claim, saveMyEmail, type ClaimResult } from '$lib/api/auth';
+import { resetClaimIntent, takeClaimIntent } from '$lib/boot/claimIntent';
 import { strings } from '$lib/strings';
 
 /**
@@ -45,6 +46,7 @@ beforeEach(() => {
 	});
 	vi.mocked(goto).mockReset();
 	window.location.hash = '';
+	resetClaimIntent();
 });
 
 describe('the join page — missing token', () => {
@@ -233,5 +235,72 @@ describe('the join page — mount guard', () => {
 		await rerender({});
 
 		expect(claim).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the join page — claim intent', () => {
+	it("the viewer greeting's action records a viewer intent", async () => {
+		window.location.hash = '#a-raw-token';
+		vi.mocked(claim).mockResolvedValue(claimResult({ role: 'viewer', journaler_name: 'Ruth' }));
+
+		mount(JoinPage);
+		await screen.findByTestId('join-greeting');
+		await fireEvent.click(screen.getByTestId('join-email-skip'));
+
+		expect(goto).toHaveBeenCalledWith('/');
+		expect(takeClaimIntent()).toBe('feed');
+	});
+
+	it('saving an email still records the intent', async () => {
+		window.location.hash = '#a-raw-token';
+		vi.mocked(claim).mockResolvedValue(claimResult({ role: 'viewer', journaler_name: 'Ruth' }));
+		vi.mocked(saveMyEmail).mockResolvedValue({
+			id: 'p1',
+			display_name: 'Uncle Ray',
+			is_steward: false,
+			email: 'ray@example.com',
+			phone: null,
+			default_surface: null
+		});
+
+		mount(JoinPage);
+		await screen.findByTestId('join-greeting');
+		await fireEvent.click(screen.getByTestId('join-email-save'));
+
+		expect(takeClaimIntent()).toBe('feed');
+	});
+
+	it('a failed email save still records the intent', async () => {
+		window.location.hash = '#a-raw-token';
+		vi.mocked(claim).mockResolvedValue(claimResult({ role: 'viewer', journaler_name: 'Ruth' }));
+		vi.mocked(saveMyEmail).mockRejectedValue(new Error('network down'));
+
+		mount(JoinPage);
+		await screen.findByTestId('join-greeting');
+		await fireEvent.click(screen.getByTestId('join-email-save'));
+
+		expect(takeClaimIntent()).toBe('feed');
+	});
+
+	it('the journaler action records a journal intent', async () => {
+		window.location.hash = '#a-raw-token';
+		vi.mocked(claim).mockResolvedValue(claimResult({ role: 'journaler' }));
+
+		mount(JoinPage);
+		await screen.findByTestId('join-greeting');
+		await fireEvent.click(screen.getByTestId('join-action'));
+
+		expect(takeClaimIntent()).toBe('journal');
+	});
+
+	it('the steward action records an admin intent', async () => {
+		window.location.hash = '#a-raw-token';
+		vi.mocked(claim).mockResolvedValue(claimResult({ role: 'steward' }));
+
+		mount(JoinPage);
+		await screen.findByTestId('join-greeting');
+		await fireEvent.click(screen.getByTestId('join-action'));
+
+		expect(takeClaimIntent()).toBe('admin');
 	});
 });

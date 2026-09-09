@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import { claim, saveMyEmail, type ClaimResult } from '$lib/api/auth';
+	import { rememberClaimIntent } from '$lib/boot/claimIntent';
 	import { strings } from '$lib/strings';
 
 	type Phase = 'working' | 'steward' | 'journaler' | 'viewer' | 'unusable' | 'missing';
@@ -50,6 +51,16 @@
 		} catch {
 			// Never block someone from their journal over an optional field.
 		}
+		await leaveForApp();
+	}
+
+	/**
+	 * Leave for the app, carrying what this link was for. All four exits go through here: the
+	 * greeting above has already named the destination, and which button somebody presses must
+	 * not change it.
+	 */
+	async function leaveForApp(): Promise<void> {
+		if (result !== null) rememberClaimIntent(result.role);
 		await goto(resolve('/'));
 	}
 </script>
@@ -66,7 +77,7 @@
 		<p>{strings.join.stewardBody}</p>
 		<button
 			class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
-			onclick={() => goto(resolve('/'))}
+			onclick={leaveForApp}
 			data-testid="join-action"
 		>
 			{strings.join.stewardAction}
@@ -80,7 +91,7 @@
 		<p>{result.returning ? strings.join.journalerReturningBody : strings.join.journalerBody}</p>
 		<button
 			class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white"
-			onclick={() => goto(resolve('/'))}
+			onclick={leaveForApp}
 			data-testid="join-action"
 		>
 			{strings.join.journalerAction}
@@ -116,7 +127,7 @@
 			</button>
 			<button
 				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 text-lg"
-				onclick={() => goto(resolve('/'))}
+				onclick={leaveForApp}
 				data-testid="join-email-skip"
 			>
 				{strings.join.emailSkip}

@@ -7,6 +7,7 @@
 	import { fetchAuthStatus, type AuthStatus } from '$lib/api/auth';
 	import { ApiError } from '$lib/api/client';
 	import { identity, refreshIdentity } from '$lib/boot/identity';
+	import { takeClaimIntent } from '$lib/boot/claimIntent';
 	import { requestPersistence } from '$lib/pwa/storage';
 	import { watchForUpdates } from '$lib/pwa/update';
 	import { decideBootRoute, landingRouteFor } from '$lib/session';
@@ -65,14 +66,22 @@
 		if (!status.signed_in || landing) return;
 		landing = true;
 		try {
+			// Taken before the await, not after: `routeFromRoot` is reachable from two effects (boot
+			// and the post-claim re-entry) and the `landing` latch only serialises them, it does not
+			// order them. Reading the one-shot store first means whichever call wins the latch is the
+			// one that spends the intent, and the other finds it already gone.
+			const intent = takeClaimIntent();
 			const auth = await identity(status);
 			if (auth === null) return;
-			const to = landingRouteFor({
-				is_steward: auth.is_steward,
-				has_own_journal: auth.journal_id !== null,
-				has_grants: auth.has_grants,
-				default_surface: auth.default_surface
-			});
+			const to = landingRouteFor(
+				{
+					is_steward: auth.is_steward,
+					has_own_journal: auth.journal_id !== null,
+					has_grants: auth.has_grants,
+					default_surface: auth.default_surface
+				},
+				intent
+			);
 			// A person with neither a journal nor a grant legitimately lands on '/': there is no
 			// app to send them to, and an empty feed would look broken rather than explain itself.
 			if (to !== '/') await goto(resolve(to), { replaceState: true });

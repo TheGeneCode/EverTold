@@ -24,6 +24,10 @@ const PUBLIC_PATHS = [
 
 export type LandingRoute = '/admin' | '/home' | '/feed' | '/';
 
+/** The three apps a person can hold. Named once here; `SURFACE_ROUTES` maps each to its
+ *  route and to the fact that has to be true before it is a real destination. */
+export type Surface = 'admin' | 'journal' | 'feed';
+
 /**
  * Where an arriving browser belongs, given the server's auth status and the URL it asked
  * for. Pure on purpose: `+layout.svelte` does the navigation, this decides it.
@@ -60,12 +64,12 @@ export interface LandingFacts {
 	 * `null` or `undefined` means "work it out" — and so does a value they can no longer
 	 * reach. Optional so a caller that has not been migrated yet still type-checks.
 	 */
-	default_surface?: 'admin' | 'journal' | 'feed' | null;
+	default_surface?: Surface | null;
 }
 
 /** Which fact has to be true for a stored surface to be a real destination. */
-const SURFACE_ROUTES: Record<
-	NonNullable<NonNullable<LandingFacts['default_surface']>>,
+export const SURFACE_ROUTES: Record<
+	Surface,
 	{ route: LandingRoute; reachable: (facts: LandingFacts) => boolean }
 > = {
 	admin: { route: '/admin', reachable: (facts) => facts.is_steward },
@@ -92,8 +96,22 @@ const SURFACE_ROUTES: Record<
  * Stated over `LandingFacts` rather than over `Person` + `Journal[]` because the offline boot
  * path has only the flags: the persisted session (`$lib/sync/session`) caches exactly these,
  * never the full rows.
+ *
+ * `intent` is what a single claim link was *for*, and it outranks `default_surface` for that
+ * one landing only. A viewer invite link handed to a Steward has to open the journal it
+ * invited them to, not the admin screen their standing preference names — the greeting on
+ * `/join` has already told them that is where they are going. It is a parameter rather than a
+ * field on `LandingFacts` on purpose: `shell/guard.ts::applyDecision` passes `LandingFacts` on
+ * *every* navigation, and an intent living in there would steer ordinary guard redirects long
+ * after the link that produced it was spent.
  */
-export function landingRouteFor(facts: LandingFacts): LandingRoute {
+export function landingRouteFor(facts: LandingFacts, intent?: Surface | null): LandingRoute {
+	// Intent first, then the family's stored choice, then the cascade — and each is put through
+	// the same `reachable` gate, checked as its own tier rather than folded into one "preferred"
+	// slot: an intent naming a surface they cannot reach must yield to a *reachable*
+	// `default_surface`, not skip straight past it to the cascade.
+	if (intent && SURFACE_ROUTES[intent].reachable(facts)) return SURFACE_ROUTES[intent].route;
+
 	const chosen = facts.default_surface ? SURFACE_ROUTES[facts.default_surface] : undefined;
 	if (chosen !== undefined && chosen.reachable(facts)) return chosen.route;
 
