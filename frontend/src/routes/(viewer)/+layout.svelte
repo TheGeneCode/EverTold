@@ -15,6 +15,7 @@
 	import { db, type MirrorJournal } from '$lib/sync/db';
 	import { cachedJournals, refreshJournals } from '$lib/sync/journals';
 	import { readAuth } from '$lib/sync/session';
+	import { journalSwitchDestination } from '$lib/viewer/journalSwitch';
 	import { readableJournals } from '$lib/viewer/selection';
 	import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 
@@ -115,13 +116,15 @@
 
 	function choose(journalId: string): void {
 		selectedJournal.choose(journalId);
-		// The tab-bar link, the switcher's own value and `/ask`'s composer all update reactively
-		// off the shared selection, but a reader already sitting on the journal-scoped route sees
-		// none of it: that page keys its content off `page.params.id`, which this state change
-		// never touches. Follow through with the same navigation the tab itself would have made.
-		if (page.url.pathname.startsWith('/journals/')) {
-			void goto(resolve('/(viewer)/journals/[id]', { id: journalId }));
-		}
+		// Picking a name has to refresh the screen under the dropdown, and only some screens
+		// refresh themselves: the tab-bar link, the switcher's value and `/ask`'s composer all
+		// update reactively off the shared selection, but a page keyed off `page.params.id` sees
+		// nothing of this state change and keeps rendering the journal the reader just left.
+		// Which routes those are is `journalSwitch.ts`'s table rather than a condition here —
+		// a prefix test in this spot is what left `/read/[id]` out for a whole release
+		// (BACKLOG.md #20).
+		const destination = journalSwitchDestination(page.url.pathname);
+		if (destination !== null) void goto(resolve(destination, { id: journalId }));
 	}
 
 	function isActive(path: string): boolean {

@@ -25,7 +25,10 @@ import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 vi.mock('$app/state', () => ({
 	page: { url: new URL('http://localhost/feed'), params: { id: 'e1' } }
 }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string, params?: Record<string, string>) =>
+		params?.id === undefined ? path : `${path}:${params.id}`
+}));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/sync/engine', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
@@ -148,12 +151,60 @@ describe('the viewer shell', () => {
 		const select = await screen.findByTestId('journal-switcher');
 		await fireEvent.change(select, { target: { value: 'j-alan' } });
 
-		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]');
+		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]:j-alan');
 	});
 
-	it('does not navigate when switching from a screen that is not journal-scoped', async () => {
-		// page.url stays at /feed (the module default) — the tab-bar href already handles this
-		// case, so a forced navigation here would be redundant.
+	it("sends a reader on one journal's entry to the journal they just chose (BACKLOG #20)", async () => {
+		// A single entry has no counterpart in another journal to refresh into, so the screen under
+		// the dropdown becomes the new journal's list — the same not-a-dead-end call item 6 settled
+		// one route over. Leaving the reader put is the defect: the header said Alan while the page
+		// still showed Mary's memory under an "Ask Mary" button.
+		await setUrl('http://localhost/read/e1');
+		await putJournals(db, [
+			makeJournal({ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }),
+			makeJournal({ id: 'j-alan', journaler_person_id: 'alan', journaler_display_name: 'Alan' })
+		]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const select = await screen.findByTestId('journal-switcher');
+		await fireEvent.change(select, { target: { value: 'j-alan' } });
+
+		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]:j-alan');
+	});
+
+	it('re-reads the live pathname on a second switch rather than a mount-time copy', async () => {
+		// The interesting case the handoff names: a reader who switches, then navigates (here,
+		// simulated the same way `afterNavigate` would land it — by moving `page.url` without
+		// remounting the shell), then switches again. A regression that captured `page.url.pathname`
+		// once at mount (a `$derived`, a variable read outside `choose()`) would still see the first
+		// screen's path and wrongly call `goto` a second time; reading it fresh inside `choose()`
+		// must not.
+		await setUrl('http://localhost/journals/j-mary');
+		await putJournals(db, [
+			makeJournal({ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }),
+			makeJournal({ id: 'j-alan', journaler_person_id: 'alan', journaler_display_name: 'Alan' })
+		]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		const select = await screen.findByTestId('journal-switcher');
+		await fireEvent.change(select, { target: { value: 'j-alan' } });
+		expect(goto).toHaveBeenCalledTimes(1);
+		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]:j-alan');
+
+		// The reader lands somewhere not scoped to one journal without the shell remounting.
+		await setUrl('http://localhost/feed');
+		await fireEvent.change(select, { target: { value: 'j-mary' } });
+
+		// Still just the one call from before: a stale, mount-time pathname would have fired again.
+		expect(goto).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not navigate away from a screen that already reads every journal', async () => {
+		// page.url stays at /feed (the module default). Home is not scoped to one journal, so there
+		// is nothing under the dropdown to refresh — the switch retargets the Journal tab and that
+		// is the whole of its effect (BACKLOG #20, user decision 2026-09-08).
 		await putJournals(db, [
 			makeJournal({ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }),
 			makeJournal({ id: 'j-alan', journaler_person_id: 'alan', journaler_display_name: 'Alan' })
