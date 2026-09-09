@@ -246,7 +246,7 @@ describe('the viewer shell', () => {
 		mount(ViewerLayout, { props: { children } });
 
 		await screen.findByTestId('tab-journal');
-		expect(screen.queryByTestId('viewer-back-to-own')).toBeNull();
+		expect(screen.queryByTestId('shell-switch-journal')).toBeNull();
 	});
 
 	it('offers a way back for a Journaler who also reads', async () => {
@@ -265,7 +265,24 @@ describe('the viewer shell', () => {
 
 		mount(ViewerLayout, { props: { children } });
 
-		expect(await screen.findByTestId('viewer-back-to-own')).toHaveAttribute('href', '/home');
+		expect(await screen.findByTestId('shell-switch-journal')).toHaveAttribute('href', '/home');
+	});
+
+	it('offers the admin screen to a Steward — the leg that did not exist before', async () => {
+		await rememberAuth(db, {
+			status: { setup_complete: true, signed_in: true },
+			person_id: VIEWER,
+			journal_id: null,
+			is_steward: true,
+			display_name: 'Ruth',
+			has_grants: true,
+			default_surface: null
+		});
+		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
+
+		mount(ViewerLayout, { props: { children } });
+
+		expect(await screen.findByTestId('shell-switch-admin')).toHaveAttribute('href', '/admin');
 	});
 
 	it('renders a search tab', async () => {
@@ -348,7 +365,7 @@ describe('the foreground refresh (§ viewer-becomes-journaler phase 3)', () => {
 		mount(ViewerLayout, { props: { children } });
 
 		await screen.findByTestId('tab-journal');
-		expect(screen.queryByTestId('viewer-back-to-own')).toBeNull();
+		expect(screen.queryByTestId('shell-switch-journal')).toBeNull();
 	});
 
 	it('grows the link when a journal arrives', async () => {
@@ -368,14 +385,14 @@ describe('the foreground refresh (§ viewer-becomes-journaler phase 3)', () => {
 		mount(ViewerLayout, { props: { children } });
 
 		const feedTab = await screen.findByTestId('tab-feed');
-		expect(screen.queryByTestId('viewer-back-to-own')).toBeNull();
+		expect(screen.queryByTestId('shell-switch-journal')).toBeNull();
 
 		// A refresh discovering a newly granted journal of the reader's own — never a
 		// navigation, never a remount of the shell that is already on screen.
 		authState.set({ ...initial, journal_id: 'j-mine' });
 
 		await waitFor(() => {
-			expect(screen.getByTestId('viewer-back-to-own')).toHaveAttribute('href', '/home');
+			expect(screen.getByTestId('shell-switch-journal')).toHaveAttribute('href', '/home');
 		});
 		expect(goto).not.toHaveBeenCalled();
 		// Same DOM node as before the update — proof the shell updated in place rather than
@@ -413,14 +430,14 @@ describe('the foreground refresh (§ viewer-becomes-journaler phase 3)', () => {
 
 		await screen.findByTestId('tab-feed');
 		await waitFor(() => {
-			expect(screen.getByTestId('viewer-back-to-own')).toBeInTheDocument();
+			expect(screen.getByTestId('shell-switch-journal')).toBeInTheDocument();
 		});
 
 		// The seed's own `readAuth(db)` resolves with the older, no-own-journal row and discards
 		// it: the link stays. A settle-then-assert rather than a single check, so a regression
 		// that clobbers it a tick later still fails here.
 		await new Promise((tick) => setTimeout(tick, 50));
-		expect(screen.getByTestId('viewer-back-to-own')).toBeInTheDocument();
+		expect(screen.getByTestId('shell-switch-journal')).toBeInTheDocument();
 	});
 });
 

@@ -4,9 +4,11 @@
 	import { ApiError } from '$lib/api/client';
 	import { login } from '$lib/api/auth';
 	import { listJournals } from '$lib/api/journals';
+	import { authState } from '$lib/boot/authState.svelte';
+	import { cachedAuthFrom } from '$lib/boot/identity';
 	import { decideLandingRoute, type LandingRoute } from '$lib/session';
 	import { db } from '$lib/sync/db';
-	import { adoptIdentity } from '$lib/sync/session';
+	import { adoptIdentity, rememberAuth } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
 	import PasswordField from '$lib/components/PasswordField.svelte';
 
@@ -42,6 +44,13 @@
 			let landing: LandingRoute = '/admin';
 			try {
 				const journals = await listJournals();
+				// Publish what we just fetched. This path never runs `identity()` — it is the gap
+				// `shell/guard.ts` names — so without this the admin shell's own header has no facts
+				// to derive its cross-links from, and a Steward who also writes or reads would land
+				// on a screen with no way onward. Same two answers, no extra request.
+				const auth = cachedAuthFrom({ setup_complete: true, signed_in: true }, person, journals);
+				await rememberAuth(db, auth);
+				authState.set(auth);
 				landing = decideLandingRoute(person, journals);
 			} catch {
 				// Signed in either way — see above.

@@ -1,10 +1,33 @@
-import { fetchMe, type AuthStatus } from '$lib/api/auth';
+import { fetchMe, type AuthStatus, type Person } from '$lib/api/auth';
 import { ApiError } from '$lib/api/client';
-import { listJournals } from '$lib/api/journals';
+import { listJournals, type Journal } from '$lib/api/journals';
 import { authState } from '$lib/boot/authState.svelte';
 import { db } from '$lib/sync/db';
 import { putJournals } from '$lib/sync/mirror';
 import { adoptIdentity, readAuth, rememberAuth, type CachedAuth } from '$lib/sync/session';
+
+/**
+ * The session facts, from the two answers that carry them. Pure and exported because `/login`
+ * fetches exactly this pair for its own landing decision and used to discard it — leaving
+ * `authState` empty on the one path that reaches a shell without passing through here
+ * (`shell/guard.ts` documents that gap).
+ */
+export function cachedAuthFrom(
+	status: AuthStatus,
+	person: Person,
+	journals: Journal[]
+): CachedAuth {
+	const own = journals.find((journal) => journal.journaler_person_id === person.id);
+	return {
+		status,
+		person_id: person.id,
+		journal_id: own?.id ?? null,
+		is_steward: person.is_steward,
+		display_name: person.display_name,
+		has_grants: journals.some((journal) => journal.journaler_person_id !== person.id),
+		default_surface: person.default_surface ?? null
+	};
+}
 
 /**
  * Who we are, remembered for the next boot and published for this one.
@@ -21,16 +44,7 @@ export async function identity(status: AuthStatus): Promise<CachedAuth | null> {
 		// anything reads either. Ordered ahead of `putJournals` deliberately: the handover clears
 		// the journal cache too, so refreshing it first would only wipe it.
 		await adoptIdentity(db, person.id);
-		const own = journals.find((journal) => journal.journaler_person_id === person.id);
-		const auth: CachedAuth = {
-			status,
-			person_id: person.id,
-			journal_id: own?.id ?? null,
-			is_steward: person.is_steward,
-			display_name: person.display_name,
-			has_grants: journals.some((journal) => journal.journaler_person_id !== person.id),
-			default_surface: person.default_surface ?? null
-		};
+		const auth = cachedAuthFrom(status, person, journals);
 		await rememberAuth(db, auth);
 		// Journals carry no `rev` and never arrive through `pull`, so this is the only place they
 		// refresh. The Viewer's feed and switcher render from the cache, which is what lets them

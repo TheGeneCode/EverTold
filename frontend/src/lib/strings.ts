@@ -453,8 +453,17 @@ export const strings = {
 		// would be a different place every time (§10).
 		mainLabel: 'Main'
 	},
+	// The one switcher's labels, keyed by surface. Each one names a *place*, not an action, and
+	// each is the same word wherever it appears — a door that renames itself between screens is
+	// a different door every time (UX-PRINCIPLES §10). `journal` and `admin` keep the exact
+	// wording the two one-off links they replace already used, so nothing an elder had learned
+	// changes underneath them.
+	shellSwitch: {
+		journal: 'My Journal',
+		feed: 'Family',
+		admin: 'Look after the family'
+	},
 	journaler: {
-		backToAdmin: 'Look after the family',
 		tabHome: 'Home',
 		tabWrite: 'Write',
 		tabJournal: 'My Journal',
@@ -553,10 +562,7 @@ export const strings = {
 		whenYesterday: 'Yesterday',
 		// §13: says what is true rather than hiding it. Shown only when the shell could not
 		// reach the server, never as a permanent banner.
-		offlineNote: 'Showing what is saved on this device.',
-		// The header's back-to-own-journal link: an arrow icon carries "back to", so the label
-		// only needs to name the destination.
-		backToOwn: 'My Journal'
+		offlineNote: 'Showing what is saved on this device.'
 	},
 	reactions: {
 		// §18: the label teaches what the row is for rather than naming a mechanism.

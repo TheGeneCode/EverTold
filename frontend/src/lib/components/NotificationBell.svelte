@@ -161,7 +161,7 @@
 							<!-- An `asked` row. It belongs to somebody who *writes* this journal, so it
 								 only ever appears here for a Journaler who also reads (see
 								 `plans/multi-role-people/`). `/questions` lives in the other shell —
-								 crossing is legitimate and already established by `viewer-back-to-own`. -->
+								 crossing is legitimate and already established by `ShellSwitch`. -->
 							<a
 								class="flex min-h-touch-lg w-full flex-col justify-center rounded-2xl border border-neutral-300 p-4"
 								href={resolve('/questions')}

@@ -5,7 +5,8 @@ import { goto } from '$app/navigation';
 import { ApiError } from '$lib/api/client';
 import { login } from '$lib/api/auth';
 import { listJournals } from '$lib/api/journals';
-import { adoptIdentity } from '$lib/sync/session';
+import { authState } from '$lib/boot/authState.svelte';
+import { adoptIdentity, rememberAuth } from '$lib/sync/session';
 import { strings } from '$lib/strings';
 
 /**
@@ -27,7 +28,10 @@ vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('$lib/api/auth', () => ({ login: vi.fn() }));
 vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
 vi.mock('$lib/sync/db', () => ({ db: {} }));
-vi.mock('$lib/sync/session', () => ({ adoptIdentity: vi.fn(() => Promise.resolve(false)) }));
+vi.mock('$lib/sync/session', () => ({
+	adoptIdentity: vi.fn(() => Promise.resolve(false)),
+	rememberAuth: vi.fn(() => Promise.resolve())
+}));
 
 function steward(
 	overrides: Partial<{ default_surface: 'admin' | 'journal' | 'feed' | null }> = {}
@@ -54,6 +58,8 @@ beforeEach(() => {
 	vi.mocked(listJournals).mockReset();
 	vi.mocked(adoptIdentity).mockReset().mockResolvedValue(false);
 	vi.mocked(goto).mockReset();
+	vi.mocked(rememberAuth).mockClear();
+	authState.set(null);
 });
 
 describe('login submit — the ordinary Steward path', () => {
@@ -67,6 +73,30 @@ describe('login submit — the ordinary Steward path', () => {
 		await waitFor(() => expect(goto).toHaveBeenCalledWith('/admin', { replaceState: true }));
 		expect(adoptIdentity).toHaveBeenCalledWith({}, 'steward-1');
 	});
+
+	it(
+		'publishes the fetched session to authState and rememberAuth — the gap this phase closes, ' +
+			'since /admin never runs identity() and its header derives its switcher from authState alone',
+		async () => {
+			vi.mocked(login).mockResolvedValue(steward());
+			vi.mocked(listJournals).mockResolvedValue([]);
+
+			mount(LoginPage);
+			await fillAndSubmit();
+
+			await waitFor(() => expect(goto).toHaveBeenCalledWith('/admin', { replaceState: true }));
+			expect(authState.current).toEqual({
+				status: { setup_complete: true, signed_in: true },
+				person_id: 'steward-1',
+				journal_id: null,
+				is_steward: true,
+				display_name: 'Sam',
+				has_grants: false,
+				default_surface: null
+			});
+			expect(rememberAuth).toHaveBeenCalledWith({}, authState.current);
+		}
+	);
 
 	it('a Steward whose default_surface points at their own journal lands there instead', async () => {
 		vi.mocked(login).mockResolvedValue(steward({ default_surface: 'journal' }));

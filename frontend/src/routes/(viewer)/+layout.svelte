@@ -7,6 +7,7 @@
 	import { authState } from '$lib/boot/authState.svelte';
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
+	import ShellSwitch from '$lib/components/ShellSwitch.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
 	import { guardShell } from '$lib/shell/guard';
 	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
@@ -32,7 +33,7 @@
 	 * never show a Journaler-with-no-grants the Viewer's feed and tab bar (BACKLOG.md #1, the
 	 * same gap `admin/+layout.svelte` closed first). Allowed whenever the signed-in person
 	 * holds a grant on somebody else's journal, even if they also write one of their own — the
-	 * "back to my journal" link below assumes exactly that combination is legitimate.
+	 * header's `ShellSwitch` assumes exactly that combination is legitimate.
 	 *
 	 * `is_steward` is deliberately not consulted. It never protected anything here: being a
 	 * Steward is not evidence you do not also read. The check that keeps a non-Steward out of
@@ -48,17 +49,6 @@
 	let help = $state<HelpContact | null>(null);
 	let journals = $state<MirrorJournal[]>([]);
 	let settingsOpen = $state(false);
-	/**
-	 * Whether this reader also writes a journal of their own — the "back to my journal" link. A
-	 * Journaler who follows the Family tab into this shell would otherwise be stranded: the Viewer
-	 * tab bar has no route back to their own writing, and §7 says a screen must never be a dead
-	 * end.
-	 *
-	 * Derived rather than copied at mount so a Viewer given a journal while their app is open
-	 * (`plans/complete/15 - multi-role-people/`) sees the link on the next foreground, with no
-	 * relaunch.
-	 */
-	const ownJournal = $derived(authState.current?.journal_id != null);
 
 	/**
 	 * Whose journal the reader is pointed at lives in `selectedJournal`, not in a field here.
@@ -93,8 +83,8 @@
 				const cached = await readAuth(db);
 				// Re-checked *after* the await, not only before it. A Dexie read always crosses a
 				// microtask, and the boot path can publish a fresher answer inside that gap — seeding
-				// unconditionally would overwrite it with the older cached row, and the "back to my
-				// journal" link would vanish again with no action of the reader's.
+				// unconditionally would overwrite it with the older cached row, and the header's
+				// cross-shell links would vanish again with no action of the reader's.
 				if (authState.current === null) authState.set(cached);
 			}
 			const auth = authState.current;
@@ -173,31 +163,10 @@
 		 is wider than a phone once the OS font scale is up, and this inner row overflowing is
 		 enough on its own to widen the page. -->
 		<div class="flex flex-wrap items-center justify-end gap-3" data-testid="viewer-bell-slot">
-			{#if ownJournal}
-				<!-- Only for a Journaler who also reads: for a pure Viewer there is no own journal to
-				 go back to, and a link to one would be a promise the app cannot keep. -->
-				<a
-					class="flex min-h-touch items-center gap-2 rounded-xl border border-neutral-400 px-4"
-					href={resolve('/home')}
-					data-testid="viewer-back-to-own"
-				>
-					<svg
-						width="20"
-						height="20"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M12 19 5 12l7-7" />
-						<path d="M5 12h14" />
-					</svg>
-					{strings.viewer.backToOwn}
-				</a>
-			{/if}
+			<!-- Every other app this reader holds — their own journal, and the family they look
+			 after. No `omit`: the Viewer's bottom tabs reach viewer screens only, so both offers
+			 are the switcher's to make. Renders nothing for a pure Viewer, who holds no other. -->
+			<ShellSwitch current="feed" />
 			<NotificationBell />
 			<button
 				type="button"

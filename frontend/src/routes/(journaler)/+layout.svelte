@@ -7,6 +7,7 @@
 	import { authState } from '$lib/boot/authState.svelte';
 	import ConflictNotice from '$lib/components/ConflictNotice.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
+	import ShellSwitch from '$lib/components/ShellSwitch.svelte';
 	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
 	import { waitingQuestionCount } from '$lib/journaler/questionsBadge';
 	import { guardShell } from '$lib/shell/guard';
@@ -50,9 +51,6 @@
 	 * open now shows up on the next foreground, with no relaunch (`$lib/boot/identity.ts`).
 	 */
 	const hasGrants = $derived(authState.current?.has_grants ?? false);
-	/** Whether this writer also looks after the family. A property of the *person*, not of
-	 *  the screen, so the link never appears or disappears between visits (§10). */
-	const isSteward = $derived(authState.current?.is_steward ?? false);
 	/**
 	 * How many questions from the family are waiting. Mirror-derived, so it is right on an
 	 * offline boot and clears itself when the elder answers or skips — there is no read-state
@@ -137,24 +135,15 @@
 		class="no-print mx-auto flex w-full max-w-2xl flex-wrap items-center justify-end gap-3 px-4 py-2"
 		use:stickyHeader
 	>
+		<!-- Every other app this person holds, in the header rather than the tab bar — the bar
+		 already carries four tabs and a conditional fifth, and a sixth reflows at 200% font scale
+		 (docs/UX-AUDIT.md finding #2). `omit={['feed']}` because the Family tab below already goes
+		 there and the same destination must not appear twice in one viewport (§19). -->
+		<ShellSwitch current="journal" omit={['feed']} />
 		<!-- Search lives here rather than in the tab bar. The bar already carries four tabs and a
 		 conditional fifth (Family); a sixth would put five-and-a-bit tabs on a 375px screen and
 		 would reflow the moment a grant appears, which §8 budgets against and §10 forbids. The
 		 writer's own doorway to search is this button and the field on My Journal. -->
-		{#if isSteward}
-			<!-- Only for a Steward who also writes: phase 2 let them into this shell, and §7 says
-				 a screen must never be a dead end. The header, not a sixth tab — the bar already
-				 carries four and a conditional fifth, and a sixth reflows at 200% font scale
-				 (docs/UX-AUDIT.md finding #2). The Viewer shell's `viewer-back-to-own` is the
-				 mirror image of this. -->
-			<a
-				class="flex min-h-touch items-center rounded-xl border border-neutral-400 px-4"
-				href={resolve('/admin')}
-				data-testid="journaler-back-to-admin"
-			>
-				{strings.journaler.backToAdmin}
-			</a>
-		{/if}
 		<a
 			class="flex min-h-touch items-center rounded-xl border border-neutral-400 px-4"
 			href={resolve('/find')}

@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { logout } from '$lib/api/auth';
+	import ShellSwitch from '$lib/components/ShellSwitch.svelte';
 	import { guardShell } from '$lib/shell/guard';
 	import { strings } from '$lib/strings';
 
@@ -63,6 +64,12 @@
 			>
 				{strings.admin.navBackups}
 			</a>
+			<!-- After the admin's own links, so this shell's navigation stays grouped and the
+			 switcher reads as leaving it. Bordered rather than underlined on purpose: the five
+			 links above move *within* this shell, these change app. The sign-out button's
+			 `ml-auto` keeps it hard right of whatever renders here, and the nav is `flex-wrap`,
+			 so added links wrap instead of overflowing at 200% font scale. -->
+			<ShellSwitch current="admin" />
 			<button
 				class="ml-auto min-h-touch rounded-xl border border-neutral-400 px-4"
 				onclick={signOut}

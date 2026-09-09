@@ -142,9 +142,9 @@ describe('the admin link for a Steward who writes', () => {
 
 		mount(JournalerLayout, { props: { children } });
 
-		const link = await screen.findByTestId('journaler-back-to-admin');
+		const link = await screen.findByTestId('shell-switch-admin');
 		expect(link).toHaveAttribute('href', '/admin');
-		expect(link).toHaveTextContent(strings.journaler.backToAdmin);
+		expect(link).toHaveTextContent(strings.shellSwitch.admin);
 	});
 
 	it("hides it for an ordinary writer — a pure Journaler's header is untouched", async () => {
@@ -153,7 +153,17 @@ describe('the admin link for a Steward who writes', () => {
 		mount(JournalerLayout, { props: { children } });
 
 		await screen.findByTestId('tab-home');
-		expect(screen.queryByTestId('journaler-back-to-admin')).toBeNull();
+		expect(screen.queryByTestId('shell-switch-admin')).toBeNull();
+	});
+
+	it('offers admin but not the feed — the Family tab already reaches it', async () => {
+		await seedJournaler(true, true);
+
+		mount(JournalerLayout, { props: { children } });
+
+		expect(await screen.findByTestId('shell-switch-admin')).toHaveAttribute('href', '/admin');
+		expect(screen.queryByTestId('shell-switch-feed')).toBeNull();
+		expect(screen.getByTestId('tab-family')).toBeInTheDocument();
 	});
 });
 

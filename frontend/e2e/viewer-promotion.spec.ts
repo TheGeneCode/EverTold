@@ -71,7 +71,7 @@ test('a reader promoted while their app is open sees their journal on the next f
 	try {
 		// The reader's app is open and settled on their feed — no journal of their own yet.
 		await expect(viewer.page.getByTestId('feed-empty')).toBeVisible();
-		await expect(viewer.page.getByTestId('viewer-back-to-own')).toHaveCount(0);
+		await expect(viewer.page.getByTestId('shell-switch-journal')).toHaveCount(0);
 		const urlBefore = viewer.page.url();
 
 		// The Steward promotes them while that app is still sitting open.
@@ -80,7 +80,7 @@ test('a reader promoted while their app is open sees their journal on the next f
 		// The reader's app comes to the foreground — no relaunch, no reload.
 		await viewer.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
-		await expect(viewer.page.getByTestId('viewer-back-to-own')).toHaveAttribute('href', '/home');
+		await expect(viewer.page.getByTestId('shell-switch-journal')).toHaveAttribute('href', '/home');
 		// No navigation happened, and the feed content already on screen is unchanged.
 		expect(viewer.page.url()).toBe(urlBefore);
 		await expect(viewer.page.getByTestId('feed-empty')).toBeVisible();

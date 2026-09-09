@@ -223,7 +223,7 @@ test('the Journaler shell links back to admin', async ({ page }) => {
 	// reload is required before the link can appear.
 	await page.reload();
 
-	await page.getByTestId('journaler-back-to-admin').click();
+	await page.getByTestId('shell-switch-admin').click();
 
 	await expect(page).toHaveURL(/\/admin$/);
 	await expect(page.getByTestId('admin-people')).toBeVisible();
