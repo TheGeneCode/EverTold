@@ -6,6 +6,12 @@
 # a bare `docker compose`), and production is brought up with an explicit
 #   -f docker-compose.yml -f docker-compose.prod.yml
 # which suppresses the override entirely.
+#
+# `name:` pins the compose project regardless of the checkout directory's basename — the
+# NAS runs several apps' deploy clones side by side, and Compose otherwise falls back to
+# that basename, which collides when two clones share a directory name (see docs/BACKLOG.md
+# item 22).
+name: evertold
 services:
   app:
     build: .

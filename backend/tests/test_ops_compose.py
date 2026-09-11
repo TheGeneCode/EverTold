@@ -16,6 +16,7 @@ no test here ever reads or writes the repo-root `.env`.
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -305,6 +306,41 @@ def test_nas_update_script_and_smoke_script_are_syntactically_valid() -> None:
             check=False,
         )
         assert result.returncode == 0, f"{script}: {result.stderr}"
+
+
+def test_project_name_is_pinned_regardless_of_checkout_directory_name(
+    tmp_path: Path,
+) -> None:
+    """Compose falls back to the project directory's basename whenever no `-p` flag, no
+    `COMPOSE_PROJECT_NAME`, and no top-level `name:` are in play — harmless in a checkout
+    named after the repo, but the family NAS runs several apps' deploy clones side by side,
+    and two of them landing in identically-named directories (both literally `repo`, in the
+    incident this regression-protects) silently share one compose project. `docker compose
+    down --remove-orphans` on either stack then deletes the other's live containers. Copying
+    just `docker-compose.yml` into a directory named `repo` reproduces that basename fallback
+    directly, so this test fails the way it failed before `name:` was pinned (see
+    docs/BACKLOG.md item 22) rather than merely asserting the YAML contains the key."""
+    colliding_dir = tmp_path / "repo"
+    colliding_dir.mkdir()
+    shutil.copyfile(REPO_ROOT / "docker-compose.yml", colliding_dir / "docker-compose.yml")
+    (colliding_dir / ".env").write_text("", encoding="utf-8")
+
+    result = subprocess.run(
+        ["docker", "compose", "config", "--format", "json"],
+        cwd=colliding_dir,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    doc = json.loads(result.stdout)
+    assert doc["name"] == "evertold", (
+        f"expected the pinned project name to survive a directory named 'repo', got "
+        f"{doc['name']!r} — did the top-level `name:` key get removed from "
+        f"docker-compose.yml?"
+    )
 
 
 def test_nas_update_uses_explicit_compose_files() -> None:
