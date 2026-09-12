@@ -9,7 +9,7 @@ import { enqueue } from '$lib/sync/outbox';
  * Every Journaler prompt read and write goes through here — the prompt half of
  * `entries.ts`. Reads are mirror-only; writes apply optimistically then queue an op on the
  * same durable outbox entries use, keyed `entity: 'prompt'` so the two never coalesce
- * together.
+ * together. Viewers write here too, through `askQuestion`, `editAsk`, and `setAskWithdrawn`.
  *
  * `answerPrompt` is deliberately absent: answering mints an *entry* carrying
  * `answered_prompt_id` (phase 6 threads it through `createEntry`), and the server marks the
@@ -190,6 +190,49 @@ export async function askQuestion(
 	});
 	void engine.syncNow();
 	return created;
+}
+
+/**
+ * Reword a question this person asked. The server refuses it once answered
+ * (prompts/authoring.py); a refused edit is corrected by the next pull, which carries the
+ * answered row. `rendered_text` mirrors the typed words until the push ack brings the
+ * server's render — same reasoning as `askQuestion`. Repeat edits coalesce (newest wins).
+ */
+export async function editAsk(promptId: string, text: string): Promise<MirrorPrompt> {
+	const current = await requirePrompt(promptId);
+	const updated: MirrorPrompt = { ...current, template_text: text, rendered_text: text };
+	await putPrompt(db, updated);
+	await enqueue(db, { entity: 'prompt', entity_id: promptId, action: 'update', payload: { text } });
+	void engine.syncNow();
+	return updated;
+}
+
+/**
+ * Take a question back, or undo that. One verb carrying the desired state (the reaction `set`
+ * pattern): the outbox coalesces same-action ops *in place*, so a withdraw/restore pair would
+ * push remove → undo → remove as (withdraw, restore) and end up restored.
+ *
+ * Takes the row rather than an id: a pull may already have tombstoned a withdrawn question out
+ * of the mirror by the time Undo is tapped, and the row the screen still holds puts it back.
+ */
+export async function setAskWithdrawn(
+	prompt: MirrorPrompt,
+	withdrawn: boolean
+): Promise<MirrorPrompt> {
+	const updated: MirrorPrompt = {
+		...prompt,
+		deleted_at: withdrawn ? new Date().toISOString() : null,
+		is_deleted: withdrawn ? 1 : 0
+	};
+	await putPrompt(db, updated);
+	await enqueue(db, {
+		entity: 'prompt',
+		entity_id: prompt.id,
+		action: 'withdraw',
+		payload: { withdrawn }
+	});
+	void engine.syncNow();
+	return updated;
 }
 
 export async function reorderPrompt(promptId: string, position: number): Promise<MirrorPrompt> {

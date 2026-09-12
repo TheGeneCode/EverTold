@@ -45,6 +45,16 @@ export function askStatusLabel(status: AskStatus, journalerName: string): string
 }
 
 /**
+ * Whether the asker may still reword or remove this question. The client twin of the server's
+ * `prompts/authoring.py::is_locked`: only a waiting question can change. Reads the merged
+ * status, not `prompt.state`, so an answer the server has resolved locks the row even before
+ * this device's mirror has pulled it.
+ */
+export function canChangeAsk(item: AskListItem): boolean {
+	return item.status.kind === 'waiting';
+}
+
+/**
  * Merge the mirror's questions with the server's answer resolution.
  *
  * Mirror-first: a question composed offline and not yet pushed has no server row at all, and

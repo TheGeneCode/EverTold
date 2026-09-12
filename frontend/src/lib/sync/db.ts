@@ -87,6 +87,7 @@ export type OutboxAction =
 	| 'reorder'
 	| 'answer'
 	| 'retire'
+	| 'withdraw'
 	| 'confirm'
 	| 'set';
 

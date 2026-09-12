@@ -123,3 +123,69 @@ test('the family loop closes', async ({ browser, page }) => {
 		await family.dispose();
 	}
 });
+
+test('an asker can change a question until it is answered', async ({ browser, page }) => {
+	// Two round trips through the pile (reword, then remove) plus the answer join at the end.
+	test.slow();
+
+	const family = await aFamily(browser, page, 'Reword');
+	const { journaler: mary, viewer: ruth, journalerName: maryName } = family;
+	const reader = ruth.page;
+	try {
+		// 1. Ruth asks a question, then reworks its own wording through "Change this question".
+		await reader.goto('/ask');
+		const original = `Was it always yours, ${uniqueName('ask')}?`;
+		await reader.getByTestId('ask-composer-text').fill(original);
+		await reader.getByTestId('ask-composer-submit').click();
+
+		const row = reader.getByTestId('ask-row').filter({ hasText: original });
+		await expect(row).toBeVisible();
+		const reworded = `Whose table was it first, ${uniqueName('ask')}?`;
+		await row.getByTestId('ask-row-change').click();
+		await row.getByTestId('ask-row-edit-text').fill(reworded);
+		await row.getByTestId('ask-row-edit-submit').click();
+		// `row` is filtered by `original`, a live filter that stops matching the moment the text
+		// changes — so the post-edit check needs its own locator, filtered by the new wording,
+		// rather than expecting the (now non-matching) `row` to somehow contain it.
+		const rewordedRow = reader.getByTestId('ask-row').filter({ hasText: reworded });
+		await expect(rewordedRow).toBeVisible();
+		await expect(rewordedRow.getByTestId('ask-row-change')).toBeVisible();
+
+		// 2. She asks a second question, then takes it back — no Undo, it stays removed.
+		const withdrawn = `Skip this one, ${uniqueName('ask')}?`;
+		await reader.getByTestId('ask-composer-text').fill(withdrawn);
+		await reader.getByTestId('ask-composer-submit').click();
+		const withdrawnRow = reader.getByTestId('ask-row').filter({ hasText: withdrawn });
+		await expect(withdrawnRow).toBeVisible();
+		await withdrawnRow.getByTestId('ask-row-change').click();
+		await withdrawnRow.getByTestId('ask-row-remove').click();
+		await expect(reader.getByTestId('ask-removed')).toBeVisible();
+
+		// 3. Mary's pile carries the reworded text, never the original, and never the withdrawn one.
+		const pileRow = await reloadUntil(mary.page, '/questions', (target) =>
+			target.getByTestId('question-row').filter({ hasText: reworded })
+		);
+		await expect(pileRow).toBeVisible();
+		await expect(mary.page.getByTestId('question-row').filter({ hasText: original })).toHaveCount(
+			0
+		);
+		await expect(mary.page.getByTestId('question-row').filter({ hasText: withdrawn })).toHaveCount(
+			0
+		);
+
+		// 4. Mary answers the reworded question, and Ruth's row locks once it is answered.
+		const answerTitle = `Grandmother's, of course — ${uniqueName('answer')}`;
+		const answerBody = 'It came from her mother before that.';
+		await answerPileQuestion(mary.page, reworded, answerTitle, answerBody);
+
+		const answeredRow = await reloadUntil(reader, '/ask', (target) =>
+			target.getByTestId('ask-row').filter({ hasText: reworded })
+		);
+		await expect(answeredRow.getByTestId('ask-row-status')).toHaveText(
+			strings.viewer.askAnswered(maryName)
+		);
+		await expect(answeredRow.getByTestId('ask-row-change')).toHaveCount(0);
+	} finally {
+		await family.dispose();
+	}
+});

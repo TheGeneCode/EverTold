@@ -1,20 +1,20 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
 	import { listAsks } from '$lib/api/asks';
 	import type { PromptVisibility } from '$lib/api/prompts';
+	import AskRow from '$lib/components/AskRow.svelte';
 	import AskVisibilityChoice from '$lib/components/AskVisibilityChoice.svelte';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
 	import { entryHeading } from '$lib/journaler/entryDisplay';
 	import { strings } from '$lib/strings';
-	import { db, type MirrorEntry, type MirrorJournal } from '$lib/sync/db';
+	import { db, type MirrorEntry, type MirrorJournal, type MirrorPrompt } from '$lib/sync/db';
 	import { engine } from '$lib/sync/engine';
 	import { getEntry } from '$lib/sync/entries';
 	import { cachedJournals } from '$lib/sync/journals';
 	import { myAsks, publicQuestionsFor } from '$lib/sync/mirror';
-	import { askQuestion } from '$lib/sync/prompts';
+	import { askQuestion, editAsk, setAskWithdrawn } from '$lib/sync/prompts';
 	import { readAuth } from '$lib/sync/session';
-	import { askStatusLabel, mergeAsks, type AskListItem } from '$lib/viewer/asks';
+	import { mergeAsks, type AskListItem } from '$lib/viewer/asks';
 	import { familyQuestions, type FamilyQuestion } from '$lib/viewer/publicQuestions';
 	import { readableJournals } from '$lib/viewer/selection';
 	import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
@@ -26,7 +26,8 @@
 	 * op — so the send works with no connection and the words are never lost waiting for one.
 	 * The list below it is mirror-first for the same reason, with `listAsks` supplying only the
 	 * one thing the mirror cannot know: whether an answer is readable. That ordering is what
-	 * stops the offline path ever claiming a private answer exists.
+	 * stops the offline path ever claiming a private answer exists. A waiting row can be
+	 * reworded or removed (with Undo) through `AskRow`, until the server marks it answered.
 	 *
 	 * Two responsibilities on one screen, so §7's one-primary-action rule is honoured by layout:
 	 * the composer is first and above the fold, and the list sits below a separator as a place
@@ -48,6 +49,11 @@
 	let askVisibility = $state<PromptVisibility>('public');
 	/** The screen could not work out who to ask — distinct from having nobody to ask. */
 	let loadFailed = $state(false);
+	/**
+	 * The last question taken back, held so Undo still works after a pull has tombstoned it out
+	 * of the mirror.
+	 */
+	let removed = $state<MirrorPrompt | null>(null);
 
 	const journal = $derived(journals.find((candidate) => candidate.id === journalId) ?? null);
 
@@ -154,6 +160,36 @@
 		sent = true;
 		// A second question is a fresh decision, not a continuation of the first.
 		askVisibility = 'public';
+		removed = null;
+		await refreshAsked(person);
+	}
+
+	async function change(prompt: MirrorPrompt, text: string): Promise<void> {
+		const person = personId;
+		if (person === null) return;
+		await editAsk(prompt.id, text);
+		await refreshAsked(person);
+	}
+
+	async function remove(prompt: MirrorPrompt): Promise<void> {
+		const person = personId;
+		if (person === null) return;
+		// `prompt` comes from the reactive `asked` array (via `AskRow`'s `item` prop), so it is a
+		// $state proxy, not a plain object. `setAskWithdrawn` writes it straight into IndexedDB,
+		// and Dexie structured-clones the row — a proxy fails that clone. `$state.snapshot` takes
+		// a plain copy before it crosses that boundary.
+		removed = await setAskWithdrawn($state.snapshot(prompt), true);
+		await refreshAsked(person);
+	}
+
+	async function undoRemove(): Promise<void> {
+		const person = personId;
+		const target = removed;
+		if (person === null || target === null) return;
+		removed = null;
+		// Same reasoning as `remove`: `removed` is itself `$state`, so its value is re-proxied on
+		// assignment even though `setAskWithdrawn` returned a plain object.
+		await setAskWithdrawn($state.snapshot(target), false);
 		await refreshAsked(person);
 	}
 </script>
@@ -232,32 +268,28 @@
 	<section class="mt-6">
 		<h2 class="text-xl font-semibold">{strings.viewer.asksHeading}</h2>
 
+		{#if removed}
+			<p class="mt-3 text-lg" role="status" data-testid="ask-removed">
+				{strings.viewer.askRemoved}
+				<button
+					class="ml-2 inline-flex min-h-touch items-center underline"
+					onclick={undoRemove}
+					data-testid="ask-removed-undo">{strings.viewer.askRemoveUndo}</button
+				>
+			</p>
+		{/if}
+
 		{#if asked.length === 0}
 			<!-- §18: teaches rather than reporting emptiness. -->
 			<p class="mt-3 text-neutral-700" data-testid="asks-empty">{strings.viewer.asksEmpty}</p>
 		{:else}
 			<ul class="mt-4 flex flex-col gap-4" data-testid="asks-list">
 				{#each asked as item (item.prompt.id)}
-					<li class="rounded-2xl border border-neutral-300 p-4" data-testid="ask-row">
-						<p class="text-lg leading-relaxed" data-testid="ask-row-text">
-							{item.prompt.rendered_text}
-						</p>
-						<p class="mt-1 text-neutral-600" data-testid="ask-row-status">
-							{askStatusLabel(item.status, item.journalerName)}
-						</p>
-						<!-- Only an `answered` status carries an entry id, and only the server can
-							 produce one. An answer written privately stays link-less forever, and the
-							 asker is never told an entry exists. -->
-						{#if item.status.kind === 'answered'}
-							<a
-								class="mt-2 inline-flex min-h-touch items-center underline"
-								href={resolve('/(viewer)/read/[id]', { id: item.status.entryId })}
-								data-testid="ask-row-open"
-							>
-								{strings.viewer.askOpenAnswer}
-							</a>
-						{/if}
-					</li>
+					<AskRow
+						{item}
+						onchange={(text) => change(item.prompt, text)}
+						onremove={() => remove(item.prompt)}
+					/>
 				{/each}
 			</ul>
 		{/if}

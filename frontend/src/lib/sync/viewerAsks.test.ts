@@ -2,7 +2,7 @@ import Dexie from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, EvertoldDb } from '$lib/sync/db';
 import { listMirrorJournals, myAsks, putJournals, putPrompt, wipeMirror } from '$lib/sync/mirror';
-import { askQuestion } from '$lib/sync/prompts';
+import { askQuestion, editAsk, setAskWithdrawn } from '$lib/sync/prompts';
 import { freshDb, makeJournal, makePrompt } from '$lib/sync/test-helpers';
 
 /**
@@ -346,5 +346,93 @@ describe('askQuestion optimistic row shape', () => {
 			.sort();
 
 		expect(createdKeys).toEqual(wireShapedKeys);
+	});
+});
+
+describe('editAsk', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		await db.prompts.clear();
+		await db.outbox.clear();
+	});
+
+	it('rewords the mirror row and queues one update', async () => {
+		await putPrompt(db, makePrompt({ id: 'p-1', template_text: 'Old?', rendered_text: 'Old?' }));
+
+		await editAsk('p-1', 'New?');
+
+		expect(await db.prompts.get('p-1')).toMatchObject({
+			template_text: 'New?',
+			rendered_text: 'New?'
+		});
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(1);
+		expect(ops[0]).toMatchObject({
+			entity: 'prompt',
+			entity_id: 'p-1',
+			action: 'update',
+			payload: { text: 'New?' }
+		});
+	});
+
+	it('two edits coalesce into one update with the newest text', async () => {
+		await putPrompt(db, makePrompt({ id: 'p-1' }));
+
+		await editAsk('p-1', 'First?');
+		await editAsk('p-1', 'Second?');
+
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(1);
+		expect(ops[0].payload).toEqual({ text: 'Second?' });
+	});
+});
+
+describe('setAskWithdrawn', () => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		await db.prompts.clear();
+		await db.outbox.clear();
+	});
+
+	it('tombstones the row and queues withdraw', async () => {
+		await putPrompt(db, makePrompt({ id: 'p-1' }));
+		const current = (await db.prompts.get('p-1'))!;
+
+		await setAskWithdrawn(current, true);
+
+		expect((await db.prompts.get('p-1'))?.is_deleted).toBe(1);
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(1);
+		expect(ops[0]).toMatchObject({
+			entity: 'prompt',
+			entity_id: 'p-1',
+			action: 'withdraw',
+			payload: { withdrawn: true }
+		});
+	});
+
+	it('remove, undo, remove ends withdrawn as exactly one op', async () => {
+		await putPrompt(db, makePrompt({ id: 'p-1' }));
+		let current = (await db.prompts.get('p-1'))!;
+
+		current = await setAskWithdrawn(current, true);
+		current = await setAskWithdrawn(current, false);
+		await setAskWithdrawn(current, true);
+
+		const ops = await db.outbox.toArray();
+		expect(ops).toHaveLength(1);
+		expect(ops[0]).toMatchObject({ action: 'withdraw', payload: { withdrawn: true } });
+	});
+
+	it('undo puts back a row the mirror no longer has', async () => {
+		await putPrompt(db, makePrompt({ id: 'p-1' }));
+		const snapshot = (await db.prompts.get('p-1'))!;
+		await db.prompts.delete('p-1');
+
+		const restored = await setAskWithdrawn(snapshot, false);
+
+		expect(restored.is_deleted).toBe(0);
+		expect(restored.deleted_at).toBeNull();
+		expect(await db.prompts.get('p-1')).toMatchObject({ is_deleted: 0, deleted_at: null });
 	});
 });

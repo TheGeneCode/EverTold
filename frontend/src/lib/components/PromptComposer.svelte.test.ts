@@ -324,6 +324,27 @@ describe('voice forwarding', () => {
 	});
 });
 
+describe('initialText and primary', () => {
+	it('prefills the box from initialText and leaves submit enabled', () => {
+		mount(PromptComposer, { props: { onsubmit: vi.fn(), initialText: 'Hi?' } });
+
+		expect(textarea().value).toBe('Hi?');
+		expect(submitButton()).toBeEnabled();
+	});
+
+	it('drops data-primary when primary is false, and carries it by default', () => {
+		mount(PromptComposer, { props: { onsubmit: vi.fn(), primary: false } });
+
+		expect(submitButton()).not.toHaveAttribute('data-primary');
+	});
+
+	it('carries data-primary by default', () => {
+		mount(PromptComposer, { props: { onsubmit: vi.fn() } });
+
+		expect(submitButton()).toHaveAttribute('data-primary');
+	});
+});
+
 describe('context arriving after mount', () => {
 	it('shows the helper and preview once a null context is replaced', async () => {
 		const { rerender } = mount(PromptComposer, { props: { onsubmit: vi.fn() } });

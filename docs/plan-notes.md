@@ -1,5 +1,23 @@
 # Notes for future plans
 
+- **A sync/mirror write function that takes a whole row (not just an id) must have its caller
+  snapshot that row with `$state.snapshot()` before passing it in, whenever the row could have
+  come from a Svelte `$state` array/object.** `sync/prompts.ts::setAskWithdrawn` takes the row
+  rather than an id by design (a pull may already have tombstoned it out of the mirror before
+  Undo is tapped), and its first caller passed `item.prompt` straight from the page's `$state`
+  `asked` array into a Dexie `.put()`. Dexie/IndexedDB structured-clones the record, and a
+  Svelte 5 `$state` proxy is not cloneable — this throws `DataCloneError`, silently in
+  production (an unhandled rejection) but caught immediately by a Vitest component test backed
+  by fake-indexeddb. Fixed at both call sites (`+page.svelte`'s `remove`/`undoRemove`) with
+  `$state.snapshot(prompt)`. Any future write function with the same "takes a row, not an id"
+  shape should snapshot at the call site, not assume the caller will remember to.
+  (ask-edit-withdraw-phase-02.md)
+- **A Playwright locator built with `.filter({ hasText })` is live, not a one-time snapshot** —
+  it re-evaluates on every retry, so once the matched element's text changes away from that
+  filter (a reword, a status change), the locator stops matching and a later assertion against
+  it fails with "element(s) not found," not a content mismatch. Get a fresh locator (filtered by
+  the *new* expected text) for any assertion made after the content changes, rather than reusing
+  the original filtered locator across the change. (ask-edit-withdraw-phase-02.md)
 - **A plan touching `scripts/`, `ops/`, `docker-compose*.yml` or deploy config must name
   `just test-api-ops` in its `## Verification` block, in addition to `just check-fast`.**
   `backend/pyproject.toml` now registers an `ops` pytest marker (scope, not cost) on the four

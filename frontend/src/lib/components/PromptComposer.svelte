@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import VariableHelper from '$lib/components/VariableHelper.svelte';
 	import type { FactContext } from '$lib/prompts/facts';
 	import { joinLabels, missingLabel, relationLabel } from '$lib/prompts/labels';
@@ -18,8 +18,9 @@
 	 * The Journaler's "My questions" screen wires `onsubmit` to `sync/prompts.ts composePrompt`
 	 * (offline-capable, mirror + outbox); the Steward's admin screen wires it to
 	 * `api/adminPrompts.ts composeJournalPrompt` (online REST, because the sync push path is
-	 * journaler-only). The component knows about neither — it collects words and hands them
-	 * over, which is why the split does not leak into two near-identical forms.
+	 * journaler-only). A third caller, the Viewer's Ask screen, reuses this box to reword an
+	 * existing ask. The component knows about none of them — it collects words and hands them
+	 * over, which is why the split does not leak into near-identical forms.
 	 *
 	 * `context` and `onfanout` are both optional and both default to null, so a caller that
 	 * knows nothing about life facts gets exactly the plain box it had before: no helper, no
@@ -40,7 +41,9 @@
 		label = strings.prompts.composeLabel,
 		placeholder = strings.prompts.composePlaceholder,
 		submitLabel = strings.prompts.composeSubmit,
-		testId = 'prompt-composer'
+		testId = 'prompt-composer',
+		initialText = '',
+		primary = true
 	}: {
 		onsubmit: (text: string) => Promise<unknown> | unknown;
 		/** When null, fan-out is unavailable and a fan-out template cannot be submitted. */
@@ -52,13 +55,20 @@
 		placeholder?: string;
 		submitLabel?: string;
 		testId?: string;
+		/** Prefills the box, e.g. rewording an existing question. */
+		initialText?: string;
+		/** False when another composer on the screen already owns the one primary action (UX §7),
+		 * e.g. the Ask screen's inline edit. */
+		primary?: boolean;
 	} = $props();
 
 	// Matches `PromptComposeIn.text` on the server, so a question that types fine here cannot
 	// be refused as too long after the fact.
 	const MAX_LENGTH = 280;
 
-	let text = $state('');
+	// `untrack` makes it explicit that this seeds the state once and is not a binding, which
+	// keeps svelte-check at 0 warnings.
+	let text = $state(untrack(() => initialText));
 	let busy = $state(false);
 	let failed = $state('');
 	let textarea = $state<HTMLTextAreaElement | null>(null);
@@ -226,7 +236,7 @@
 		class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 		disabled={!canSubmit}
 		data-testid={`${testId}-submit`}
-		data-primary
+		data-primary={primary ? '' : undefined}
 	>
 		{busy ? strings.prompts.composeWorking : buttonLabel}
 	</button>

@@ -538,6 +538,16 @@ export const strings = {
 		askWaiting: 'Waiting for an answer',
 		askAnswered: (name: string) => `${name} answered this`,
 		askOpenAnswer: 'Read the answer',
+		// Changing or taking back a question — only while it waits (prompts/authoring.py locks it
+		// once answered). §12: removing lives one level down inside "Change", never beside Save,
+		// and is undone rather than confirmed.
+		askChange: 'Change this question',
+		askChangeLabel: 'Your question',
+		askChangeSave: 'Save the change',
+		askChangeKeep: 'Keep it as it was',
+		askRemove: 'Remove this question',
+		askRemoved: 'Your question was removed.',
+		askRemoveUndo: 'Undo',
 		// The family's questions, on a story and on the Ask screen. §18: the headings say what
 		// the list is for, and the empty states teach rather than reporting emptiness. There is
 		// deliberately no reply control anywhere near these — a question is something the family

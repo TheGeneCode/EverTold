@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { Ask } from '$lib/api/asks';
 import type { MirrorPrompt } from '$lib/sync/db';
 import { makeJournal, makePrompt } from '$lib/sync/test-helpers';
-import { askStatus, askStatusLabel, mergeAsks } from '$lib/viewer/asks';
+import {
+	askStatus,
+	askStatusLabel,
+	canChangeAsk,
+	mergeAsks,
+	type AskListItem
+} from '$lib/viewer/asks';
 import { strings } from '$lib/strings';
 
 /**
@@ -133,6 +139,24 @@ describe('askStatusLabel', () => {
 		expect(askStatusLabel({ kind: 'answered-unresolved' }, 'Mary')).toBe(
 			strings.viewer.askAnswered('Mary')
 		);
+	});
+});
+
+describe('canChangeAsk', () => {
+	function item(status: AskListItem['status']): AskListItem {
+		return { prompt: prompt(), status, journalerName: 'Mary' };
+	}
+
+	it('true while waiting', () => {
+		expect(canChangeAsk(item({ kind: 'waiting' }))).toBe(true);
+	});
+
+	it('false once answered', () => {
+		expect(canChangeAsk(item({ kind: 'answered', entryId: 'e1' }))).toBe(false);
+	});
+
+	it('false when answered but unresolved', () => {
+		expect(canChangeAsk(item({ kind: 'answered-unresolved' }))).toBe(false);
 	});
 });
 
