@@ -214,10 +214,12 @@ def create_entry(
     the entry create (D7: the answer link is atomic) — no separate op can lose it, and no
     partial state (entry created, prompt still offered, or vice versa) is ever observable.
     The prompt must belong to this journal; naming one from elsewhere is rejected rather than
-    silently ignored, since the answer link would otherwise point across journals. It must
-    also not be trashed — every other prompt mutation (`prompts.service._require_prompt`)
-    rejects a trashed target unless it is `retire` itself, and this door must not be the one
-    exception that lets a retired prompt end up `answered`.
+    silently ignored, since the answer link would otherwise point across journals. It **may**
+    be trashed: its asker can withdraw it (`prompts/authoring.py`) while the Journaler is
+    answering offline, and `sync/engine.ts` acks every rejected op, so refusing the entry here
+    would strand a memory on one device. The answer wins — the entry is created with its link,
+    and the trashed prompt is marked `answered`, which also locks it against the asker's Undo.
+    Every listing already filters `deleted_at`, so the combination stays invisible.
 
     `visibility=None` means the writer did not choose, and the audience is then derived from the
     question being answered (`journals/answer_audience.py`): an answer to a **private** question
@@ -232,8 +234,6 @@ def create_entry(
         answered_prompt = session.get(Prompt, answered_prompt_id)
         if answered_prompt is None or answered_prompt.journal_id != journal_id:
             raise InvalidShareTargetError("That question isn't part of this journal.")
-        if answered_prompt.deleted_at is not None:
-            raise ConflictStateError("This question is in the trash — restore it first.")
     # `None` means "the writer did not choose", which is the common case: the client omits the
     # key entirely when the visibility control was never touched. An *explicit* value that
     # disagrees with the derivation always wins — a writer who picked private before the first

@@ -14,7 +14,9 @@ SyncEntity = Literal["entry", "prompt", "fact", "reaction"]
 # Verbs legal per entity (the server rejects an illegal pairing as `rejected`, not 422 —
 # a malformed-but-well-typed op must not take the rest of the batch down with it):
 #   entry:  create, update, publish, trash, restore, set_visibility
-#   prompt: create, skip, snooze, reorder, answer, retire
+#   prompt: create, update, withdraw, skip, snooze, reorder, answer, retire
+#           (update {text} and withdraw {withdrawn} are the asker's; withdraw is one
+#            desired-state verb for the same reason reaction set is)
 #   fact:   create, update, trash, restore, confirm
 #   reaction: set   (payload {entry_id, emoji, on} — one verb carrying the desired state, see
 #                    plans/entry-reactions/strategy-entry-reactions.md)
@@ -33,6 +35,7 @@ SyncAction = Literal[
     "reorder",
     "answer",
     "retire",
+    "withdraw",
     "confirm",
     "set",
 ]

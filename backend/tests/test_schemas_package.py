@@ -233,6 +233,7 @@ def test_syncaction_literal_alias_is_only_caught_by_all_entries_resolve():
         "reorder",
         "answer",
         "retire",
+        "withdraw",
         "confirm",
         "set",
     }

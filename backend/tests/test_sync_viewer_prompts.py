@@ -192,6 +192,34 @@ def test_viewer_cannot_skip_or_retire(client: TestClient, app_db: Session, share
     assert prompt.deleted_at is None
 
 
+def test_viewer_create_op_over_280_chars_is_rejected(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    """Gap closure: the sync `create` op never enforced the 280-char rule the REST route does."""
+    login_as(client, app_db, shared.viewer)
+    bad = _ask_op(shared.journal.id, "a" * 281)
+    good = _ask_op(shared.journal.id, "A short one")
+
+    first, second = _push(client, bad, good)
+
+    assert first["status"] == "rejected"
+    assert app_db.get(Prompt, bad["entity_id"]) is None
+    assert second["status"] == "applied"
+
+
+def test_viewer_create_op_stores_stripped_text(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    """Gap closure: matches `ViewerAskIn`'s strip, which the sync `create` op never applied."""
+    login_as(client, app_db, shared.viewer)
+    op = _ask_op(shared.journal.id, "  Where?  ")
+
+    [result] = _push(client, op)
+
+    assert result["status"] == "applied"
+    assert result["prompt"]["template_text"] == "Where?"
+
+
 # --------------------------------------------------------------------------- pull partition
 
 
@@ -552,3 +580,102 @@ def test_revoked_grant_blocks_a_new_ask(
 
     assert result["status"] == "rejected"
     assert app_db.get(Prompt, op["entity_id"]) is None
+
+
+# --------------------------------------------------------------------------- asker edits
+
+
+def test_viewer_update_op_applies(client: TestClient, app_db: Session, shared: Shared) -> None:
+    login_as(client, app_db, shared.viewer)
+    ask = _ask_op(shared.journal.id, "What was the move like?")
+    assert _push(client, ask)[0]["status"] == "applied"
+
+    [result] = _push(
+        client,
+        _op("prompt", "update", ask["entity_id"], payload={"text": "How did the move feel?"}),
+    )
+
+    assert result["status"] == "applied"
+    assert result["prompt"]["rendered_text"] == "How did the move feel?"
+
+
+def test_viewer_update_op_on_answered_is_rejected(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    prompt = make_prompt(
+        app_db,
+        shared.journal,
+        source=PromptSource.custom,
+        state=PromptState.answered,
+        author_person_id=shared.viewer.id,
+    )
+    login_as(client, app_db, shared.viewer)
+
+    [result] = _push(client, _op("prompt", "update", prompt.id, payload={"text": "New wording"}))
+
+    assert result["status"] == "rejected"
+    assert "answered" in result["detail"]
+
+
+def test_update_op_non_string_text_rejected(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    login_as(client, app_db, shared.viewer)
+    ask = _ask_op(shared.journal.id, "What was the move like?")
+    assert _push(client, ask)[0]["status"] == "applied"
+
+    bad = _op("prompt", "update", ask["entity_id"], payload={"text": 5})
+    good = _ask_op(shared.journal.id, "And then?")
+
+    first, second = _push(client, bad, good)
+
+    assert first["status"] == "rejected"
+    assert second["status"] == "applied"
+
+
+def test_viewer_withdraw_op_tombstones_to_author(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    login_as(client, app_db, shared.viewer)
+    ask = _ask_op(shared.journal.id, "Who helped?")
+    assert _push(client, ask)[0]["status"] == "applied"
+    caught_up = _pull(client, cursor=0)
+
+    [result] = _push(
+        client, _op("prompt", "withdraw", ask["entity_id"], payload={"withdrawn": True})
+    )
+    assert result["status"] == "applied"
+
+    page = _pull(client, cursor=caught_up["new_cursor"])
+
+    assert page["prompts"] == []
+    assert [row["id"] for row in page["prompt_tombstones"]] == [ask["entity_id"]]
+
+
+def test_withdraw_op_non_bool_rejected(client: TestClient, app_db: Session, shared: Shared) -> None:
+    login_as(client, app_db, shared.viewer)
+    ask = _ask_op(shared.journal.id, "What was the move like?")
+    assert _push(client, ask)[0]["status"] == "applied"
+
+    [result] = _push(
+        client, _op("prompt", "withdraw", ask["entity_id"], payload={"withdrawn": "yes"})
+    )
+
+    assert result["status"] == "rejected"
+
+
+def test_other_viewer_cannot_withdraw(client: TestClient, app_db: Session, shared: Shared) -> None:
+    login_as(client, app_db, shared.viewer)
+    ask = _ask_op(shared.journal.id, "What was the move like?")
+    assert _push(client, ask)[0]["status"] == "applied"
+
+    login_as(client, app_db, shared.other_viewer)
+    [result] = _push(
+        client, _op("prompt", "withdraw", ask["entity_id"], payload={"withdrawn": True})
+    )
+
+    assert result["status"] == "rejected"
+    app_db.rollback()
+    prompt = app_db.get(Prompt, ask["entity_id"])
+    assert prompt is not None
+    assert prompt.deleted_at is None

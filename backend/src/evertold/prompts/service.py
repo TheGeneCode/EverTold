@@ -17,7 +17,7 @@ Two kinds of function live here:
   `person_id`; it is required to honour `test_non_journaler_forbidden`, and matches the entry
   service that phases 3–4 wire alongside this one.)
 
-This module is now a **facade**. The implementation lives in six siblings, layered so imports
+This module is now a **facade**. The implementation lives in seven siblings, layered so imports
 flow one way and no cycle is possible:
 
 * `prompts/guards.py`      — `_require_prompt`, `_require_reader`
@@ -28,6 +28,7 @@ flow one way and no cycle is possible:
 * `prompts/composition.py` — every path that creates a question, fan-out included
 * `prompts/lifecycle.py`   — offer / draw / cadence / shuffle; the only cross-seam edge is
   `shuffle_current` -> `actions.return_to_pile`
+* `prompts/authoring.py`   — the asker's own reword / withdraw, until answered
 
 Every public name stays importable from here, so the routers, `sync/service.py`,
 `jobs/cadence.py`, `demo_seed/` and the test suite keep the imports they already had.
@@ -47,14 +48,17 @@ from evertold.prompts.actions import (
     skip_prompt,
     snooze_prompt,
 )
+from evertold.prompts.authoring import edit_own_question, is_locked, set_own_question_withdrawn
 from evertold.prompts.composition import (
     FanoutPreview,
     _next_custom_position,
+    clean_question_text,
     compose_custom,
     compose_fanout,
     compose_question,
     compose_viewer_prompt,
     preview_fanout,
+    render_asked_text,
 )
 from evertold.prompts.guards import _require_prompt, _require_reader
 from evertold.prompts.lifecycle import (
@@ -87,13 +91,16 @@ __all__ = [
     "_require_prompt",
     "_require_reader",
     "answer_prompt",
+    "clean_question_text",
     "compose_custom",
     "compose_fanout",
     "compose_question",
     "compose_viewer_prompt",
     "current_offered",
     "draw_reservoir",
+    "edit_own_question",
     "ensure_offered",
+    "is_locked",
     "journal_context",
     "journal_for_prompt",
     "list_all_prompts",
@@ -101,9 +108,11 @@ __all__ = [
     "list_pile",
     "offer_next",
     "preview_fanout",
+    "render_asked_text",
     "reorder_custom",
     "retire_prompt",
     "return_to_pile",
+    "set_own_question_withdrawn",
     "shuffle_current",
     "skip_prompt",
     "snooze_prompt",

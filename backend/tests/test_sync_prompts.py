@@ -633,15 +633,16 @@ def test_answer_via_entry_create_nonexistent_prompt_rejected(
     assert client.get(f"/api/entries/{entry_id}").status_code == 404
 
 
-def test_answer_via_entry_create_on_retired_prompt_is_rejected(
+def test_answer_via_entry_create_on_retired_prompt_keeps_the_answer(
     client: TestClient, app_db: Session, owned: Fixture
 ) -> None:
-    """A retired prompt must not be answerable through the entry-create door either.
+    """A trashed prompt must still be answerable through the entry-create door.
 
-    The direct `answer` push verb already refuses a trashed prompt (`_require_prompt`'s
-    `allow_trashed=False`); `create_entry`'s `answered_prompt_id` path mirrors that guard
-    (journals/service.py), so this second door can't land a prompt in the otherwise
-    unreachable `deleted_at is not None and state == answered` combination.
+    The asker can withdraw a question (`prompts/authoring.py`) while the Journaler is
+    answering it offline, and `sync/engine.ts` acks every rejected op — refusing the entry
+    here would strand a memory on one device. The answer wins: the entry is created with its
+    link, and the trashed prompt is marked `answered`, which also locks it against the
+    asker's Undo.
     """
     prompt = make_prompt(app_db, owned.journal, source=PromptSource.custom)
     [retire_result] = _push(client, _op("prompt", "retire", prompt.id))
@@ -662,12 +663,14 @@ def test_answer_via_entry_create_on_retired_prompt_is_rejected(
         ),
     )
 
-    assert result["status"] == "rejected"
-    assert client.get(f"/api/entries/{entry_id}").status_code == 404
+    assert result["status"] == "applied"
+    response = client.get(f"/api/entries/{entry_id}")
+    assert response.status_code == 200, response.text
+    assert response.json()["body"] == "answered a trashed question"
     app_db.rollback()
     app_db.refresh(prompt)
     assert prompt.deleted_at is not None
-    assert prompt.state != PromptState.answered
+    assert prompt.state == PromptState.answered
 
 
 def test_answer_via_entry_create_on_already_answered_prompt_has_no_exclusivity_guard(

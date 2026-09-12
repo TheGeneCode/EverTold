@@ -356,10 +356,13 @@ _NON_NULLABLE = frozenset({"body", "occurred_precision"})
 # through to whichever branch happens to be last (a latent trap once both entities share one
 # `SyncAction` literal).
 _ENTRY_ACTIONS = frozenset({"create", "update", "publish", "trash", "restore", "set_visibility"})
-# No per-role split is needed here even though a Viewer may push prompt ops (phase 8): `create`
-# is the only verb their guard admits, and every other one routes through `_require_prompt` ->
-# `_require_journaler`, which already turns a Viewer into a `NotFoundError` -> `rejected`.
-_PROMPT_ACTIONS = frozenset({"create", "skip", "snooze", "reorder", "answer", "retire"})
+# A Viewer may push `create`, `update` and `withdraw`: `update`/`withdraw` go through
+# `authoring._require_own_question` (author + live grant), and every other verb goes through
+# `_require_prompt` -> `_require_journaler`, which still turns a Viewer into NotFound ->
+# `rejected`.
+_PROMPT_ACTIONS = frozenset(
+    {"create", "update", "withdraw", "skip", "snooze", "reorder", "answer", "retire"}
+)
 # `suggest` is deliberately absent: only Viewers suggest and only Journalers push, so a
 # `suggest` op could never be legal on this path (see the plan's Approach section).
 _FACT_ACTIONS = frozenset({"create", "update", "trash", "restore", "confirm"})
@@ -608,7 +611,19 @@ def _apply_prompt_op(session: Session, person_id: str, op: OpEnvelope) -> OpOutc
         raise service.NotFoundError("We couldn't find that question.")
     journal_id = prompt.journal_id
 
-    if op.action == "skip":
+    if op.action == "update":
+        text = op.payload.get("text")
+        if not isinstance(text, str):
+            raise OpPayloadError("We couldn't read that question.")
+        result = prompts_service.edit_own_question(session, person_id, op.entity_id, text=text)
+    elif op.action == "withdraw":
+        withdrawn = op.payload.get("withdrawn")
+        if not isinstance(withdrawn, bool):
+            raise OpPayloadError("We couldn't read that change.")
+        result = prompts_service.set_own_question_withdrawn(
+            session, person_id, op.entity_id, withdrawn=withdrawn
+        )
+    elif op.action == "skip":
         result = prompts_service.skip_prompt(session, person_id, journal_id, op.entity_id)
     elif op.action == "snooze":
         until = _parse_snooze_until(op.payload.get("snooze_until"))

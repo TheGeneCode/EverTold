@@ -23,9 +23,32 @@ from evertold.models import Prompt, PromptSource, PromptState, PromptVisibility
 from evertold.notifications import service as notifications
 from evertold.prompts.guards import _require_reader
 from evertold.prompts.render import _provenance, journal_context
-from evertold.prompts.template import FanoutInstance, expand, is_fanout, render
+from evertold.prompts.template import FanoutInstance, RenderResult, expand, is_fanout, render
 
 logger = logging.getLogger(__name__)
+
+#: Matches `ViewerAskIn.text` (api/schemas/prompts.py) and PromptComposer.svelte's MAX_LENGTH.
+QUESTION_MAX_LENGTH = 280
+
+
+def clean_question_text(text: str) -> str:
+    """A self-composed question's words, stripped, or a refusal.
+
+    The REST route gets this rule from `ViewerAskIn`; the sync `create` and `update` ops carry a
+    free-form payload that no schema validates, so without this a 5,000-character or
+    whitespace-only question could reach an elder's pile through the outbox. The length check
+    is on the raw string, matching `ViewerAskIn`'s `max_length`, which Pydantic applies before
+    the strip validator.
+
+    `ConflictStateError`, not a new type: every sync-rejectable domain error is in
+    `sync/service.py::_REJECTABLE`, and a bad text must reject exactly one op, not the batch.
+    """
+    if len(text) > QUESTION_MAX_LENGTH:
+        raise ConflictStateError("That question is too long — try saying it in fewer words.")
+    cleaned = text.strip()
+    if not cleaned:
+        raise ConflictStateError("A question needs some words in it.")
+    return cleaned
 
 
 def _next_custom_position(session: Session, journal_id: str) -> int:
@@ -101,6 +124,18 @@ def compose_custom(
     return prompt
 
 
+def render_asked_text(session: Session, journal_id: str, text: str) -> RenderResult:
+    """How a family member's question will read in the pile, or a refusal if it fans out.
+
+    Shared by `compose_viewer_prompt` and `authoring.edit_own_question`, so a reworded question
+    obeys the rules the original did: no fan-out (a Viewer has no preview), and a degraded
+    render is stored rather than refused.
+    """
+    if is_fanout(text):
+        raise ConflictStateError("That question asks about each person — ask about one at a time.")
+    return render(text, journal_context(session, journal_id))
+
+
 def compose_viewer_prompt(
     session: Session,
     person_id: str,
@@ -139,17 +174,19 @@ def compose_viewer_prompt(
       *other* creation path stays invisible to Viewers; this door is the one place a family
       member is choosing an audience, and public is what stops three grandchildren asking the
       same thing in the same week. The choice is made once, at ask time, and never changes.
+
+    The text is cleaned (`clean_question_text`) on this door, so the outbox path obeys the same
+    1–280 rule as REST.
     """
     _require_reader(session, person_id, journal_id)
-    if is_fanout(text):
-        raise ConflictStateError("That question asks about each person — ask about one at a time.")
+    text = clean_question_text(text)
+    result = render_asked_text(session, journal_id, text)
     if about_entry_id is not None:
         entry = get_entry(session, person_id, about_entry_id)
         if entry.journal_id != journal_id:
             # Same outcome as an unreadable entry on purpose: telling a caller "that entry is
             # real but lives elsewhere" leaks which ids exist.
             raise NotFoundError("We couldn't find that entry.")
-    result = render(text, journal_context(session, journal_id))
     position = _next_custom_position(session, journal_id)
     prompt = Prompt(
         **({"id": prompt_id} if prompt_id is not None else {}),

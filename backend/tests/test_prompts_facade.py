@@ -1,4 +1,4 @@
-"""`prompts/service.py` is a facade over six sibling modules -- these pin the import surface.
+"""`prompts/service.py` is a facade over seven sibling modules -- these pin the import surface.
 
 Pure import-time assertions, no database: they guard the two ways a mechanical re-split can
 silently rot. `__all__` can name something the facade no longer imports (an `AttributeError`
@@ -21,6 +21,7 @@ from types import ModuleType
 
 from evertold.prompts import (
     actions,
+    authoring,
     composition,
     guards,
     lifecycle,
@@ -29,7 +30,15 @@ from evertold.prompts import (
     service,
 )
 
-SUBMODULES: tuple[ModuleType, ...] = (guards, render, pile, actions, composition, lifecycle)
+SUBMODULES: tuple[ModuleType, ...] = (
+    guards,
+    render,
+    pile,
+    actions,
+    composition,
+    lifecycle,
+    authoring,
+)
 
 # The one-way layering `prompts/service.py`'s module docstring diagrams: which siblings each
 # module may import from. Keyed by short name (the part after the last dot) so the table reads
@@ -41,6 +50,7 @@ _ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
     "actions": frozenset({"guards"}),
     "composition": frozenset({"guards", "render"}),
     "lifecycle": frozenset({"actions", "render"}),
+    "authoring": frozenset({"composition", "guards", "render"}),
 }
 
 
@@ -97,8 +107,8 @@ def _internal_prompt_imports(module: ModuleType) -> set[str]:
     assert module.__file__ is not None
     tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"), filename=module.__file__)
     own_short_name = module.__name__.rsplit(".", 1)[-1]
-    # Restricted to the six layered siblings: `agemath.py`/`facts.py`/`template.py` are plain
-    # leaf helpers outside this refactor's DAG, imported by several of the six on purpose, and
+    # Restricted to the seven layered siblings: `agemath.py`/`facts.py`/`template.py` are plain
+    # leaf helpers outside this refactor's DAG, imported by several of the seven on purpose, and
     # not part of the layering this test pins.
     return {
         short

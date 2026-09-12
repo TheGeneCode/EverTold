@@ -57,6 +57,10 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
   (`source=custom` with no `about_entry_id`). "Ask" is the asker's word for it and names their
   screen and their list ("Questions you have asked"); "Prompt" is the Journaler's word for the
   same row once it reaches their pile. In code: `askQuestion`, `myAsks`, `listAsks`.
+- **Withdrawn question** — an Ask its author took back before it was answered: soft-deleted
+  (30-day trash), restorable by that author with Undo while still unanswered. An Ask is
+  **locked** once answered: neither its wording nor its withdrawal can change. In code:
+  prompt sync verbs update and withdraw, prompts/authoring.py.
 - **Public question** — a question visible to everyone who holds a grant on the journal, not
   just its asker and the Journaler (`PromptVisibility.public`). Set once at asking and never
   edited afterward. Stops the family asking the same thing twice: rendered on the story it
