@@ -19,9 +19,12 @@ ASGI upload middleware already enforces on these routes — this module re-reads
 rather than keeping a second constant that can silently drift from it.
 """
 
+import contextvars
 import json
 import logging
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -315,15 +318,51 @@ def read_archive(source: Path) -> Archive:
     )
 
 
+#: Set only inside `reclaim_archive_files()`. `None` (the default, and always the case outside
+#: tests) means "nobody's watching" — `read_archive_bytes` leaves its spool on disk exactly as
+#: documented below, and the caller owns it.
+_open_archive_files: contextvars.ContextVar[list[Path] | None] = contextvars.ContextVar(
+    "_open_archive_files", default=None
+)
+
+
 def read_archive_bytes(payload: bytes) -> Archive:
     """`read_archive` for a caller that already holds the whole payload (mainly tests).
 
     The spool is deliberately left on disk: the returned `Archive.source` points at it and
     apply streams media out of it later, so unlinking here would leave that field dangling.
     `export/service.py::_write_scoped_archive` leaves its temp file for the caller in the same
-    way.
+    way. A caller wrapped in `reclaim_archive_files()` gets that file back at block exit instead
+    of owning it forever — the test suite calls this dozens of times per run and none of those
+    call sites were ever going to unlink it themselves.
     """
     with NamedTemporaryFile(prefix="evertold-import-", suffix=".zip", delete=False) as handle:
         handle.write(payload)
         path = Path(handle.name)
+    open_files = _open_archive_files.get()
+    if open_files is not None:
+        open_files.append(path)
     return read_archive(path)
+
+
+@contextmanager
+def reclaim_archive_files() -> Iterator[list[Path]]:
+    """Unlink every temp file `read_archive_bytes` creates for the duration of this block.
+
+    For test suites that call `read_archive_bytes` freely and would otherwise never revisit
+    the returned `Archive.source` to unlink it (see that function's docstring). Registration
+    happens before `read_archive` runs, so a spool is reclaimed even when the payload is
+    invalid and `read_archive` raises. Yields the live registration list, so a caller — chiefly
+    the regression test for this function — can inspect what has been created so far without
+    reaching into module-private state.
+    """
+    open_files: list[Path] = []
+    token = _open_archive_files.set(open_files)
+    try:
+        yield open_files
+    finally:
+        _open_archive_files.reset(token)
+        for path in open_files:
+            path.unlink(missing_ok=True)
+        for path in open_files or []:
+            path.unlink(missing_ok=True)

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from evertold import db
 from evertold.auth.ratelimit import limiter
 from evertold.config import get_settings
+from evertold.importer.reader import reclaim_archive_files
 from evertold.migrations import alembic_config, upgrade_to_head
 
 SPA_SHELL = "<html><body>spa-shell</body></html>"
@@ -27,6 +28,18 @@ def _reset_rate_limiter() -> Iterator[None]:
     limiter.reset()
     yield
     limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def _reclaim_import_archives() -> Iterator[None]:
+    """Every `read_archive_bytes()` spool this test creates is unlinked when it ends.
+
+    See `reader.py::reclaim_archive_files` — that function documents why the production
+    caller can't do this itself (the returned `Archive.source` must outlive the call), and why
+    the test suite, which never revisits the file to unlink it, needs its own owner instead.
+    """
+    with reclaim_archive_files():
+        yield
 
 
 @pytest.fixture(autouse=True)

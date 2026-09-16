@@ -26,6 +26,7 @@ from evertold.importer.reader import (
     key_of,
     read_archive,
     read_archive_bytes,
+    reclaim_archive_files,
 )
 
 
@@ -357,6 +358,24 @@ def test_reads_a_real_export(db_session: Session) -> None:
     assert len(archive.life_facts) == 1
     assert archive.instance_id
     assert archive.journal_id
+
+
+def test_reclaim_archive_files_unlinks_the_spool_on_success(db_session: Session) -> None:
+    with reclaim_archive_files():
+        archive = read_archive_bytes(good_archive(db_session))
+        assert archive.source.exists()
+    assert not archive.source.exists()
+
+
+def test_reclaim_archive_files_unlinks_the_spool_when_read_archive_raises() -> None:
+    """A rejected payload still spools to disk before `read_archive` inspects it — see
+    `read_archive_bytes` — so the reclaim has to run on the error path too, not just the
+    happy one."""
+    with reclaim_archive_files() as registered:
+        with pytest.raises(ArchiveError):
+            read_archive_bytes(b"not a zip at all")
+        assert registered and all(path.exists() for path in registered)
+    assert not any(path.exists() for path in registered)
 
 
 # --- Basic shape ------------------------------------------------------------------------
