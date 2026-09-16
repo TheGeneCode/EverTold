@@ -18,7 +18,10 @@
         "child": [],
         "spouse": [{ "id": "fact-harold", "name": "Harold", "birth_year": 1940 }],
         "parent": [],
-        "friend": [],
+        "friend": [
+          { "id": "fact-walt", "name": "Walt", "birth_year": 1941 },
+          { "id": "fact-nancy", "name": "Nancy", "birth_year": 1943 }
+        ],
         "pet": [],
         "other": []
       }
@@ -426,6 +429,19 @@
       "expect_instances": [
         { "fact_id": "fact-alan", "text": "Tell me about Alan." },
         { "fact_id": "fact-ruth", "text": "Tell me about Ruth." }
+      ]
+    },
+    {
+      "name": "fanout_over_two_friends",
+      "context": "full",
+      "template": "Tell me about a memory with {each friend}.",
+      "era": null,
+      "expect_relation": "friend",
+      "expect_resolved": true,
+      "expect_missing": [],
+      "expect_instances": [
+        { "fact_id": "fact-walt", "text": "Tell me about a memory with Walt." },
+        { "fact_id": "fact-nancy", "text": "Tell me about a memory with Nancy." }
       ]
     },
     {

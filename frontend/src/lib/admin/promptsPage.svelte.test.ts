@@ -154,6 +154,36 @@ describe('the prompt panel and a truncated pile', () => {
 	});
 });
 
+describe('the typed-only variables note', () => {
+	it('names every relation without its own insert chip, and none that has one', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1' })],
+			has_more: false,
+			next_offset: null
+		});
+
+		mount(PromptsPage);
+
+		const note = await screen.findByTestId('admin-prompts-variables-help');
+		// `{each friend}` is the token the bug report couldn't find any mention of anywhere in
+		// the app — this is the wiring from `RELATIONS` through to the rendered DOM node, not
+		// just the pure `joinLabels`/`relationLabel` functions (already covered on their own).
+		expect(note).toHaveTextContent('{each friend} (friends)');
+		// The rest of `TYPED_ONLY_RELATIONS` ships alongside it, generated from the same
+		// `RELATIONS` array `VariableHelper`'s chips read from — a relation silently dropped
+		// here (e.g. by a future edit to the exclusion filter) would be a regression.
+		expect(note).toHaveTextContent('{each parent} (parents)');
+		expect(note).toHaveTextContent('{each pet} (pets)');
+		expect(note).toHaveTextContent('{each other} (other people)');
+		// `child`/`sibling` already have their own insert chips, and `spouse` already has its own
+		// `{spouse}` scalar chip, in `VariableHelper`; naming any of them again here would be the
+		// redundant, un-scannable list this note exists to avoid.
+		expect(note).not.toHaveTextContent('{each child}');
+		expect(note).not.toHaveTextContent('{each sibling}');
+		expect(note).not.toHaveTextContent('{each spouse}');
+	});
+});
+
 /**
  * Backlog #15's sibling: `refresh()` reseeds the cadence form, and every write on this screen
  * ends in `refresh()` — so an unconditional reseed let retiring a question (or moving one up

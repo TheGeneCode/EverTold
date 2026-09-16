@@ -838,6 +838,12 @@ export const strings = {
 		composeLabel: 'Ask them something',
 		composePlaceholder: 'What would you like them to write about?',
 		composeSubmit: 'Add this question',
+		// The buttons above only cover brothers/sisters and children -- every other group (parents,
+		// friends, pets, other people) still works, just by typing the token yourself. This is the
+		// only place that pattern is written down, so it names every token, not just friend's.
+		variablesHelpTitle: 'More groups you can ask about',
+		variablesHelpBody: (tokens: string) =>
+			`Type one of these into the question yourself to ask everyone in that group, one question each: ${tokens}.`,
 		pileHeading: 'Waiting to be asked',
 		offeredHeading: 'Asked right now',
 		answeredHeading: 'Already answered',

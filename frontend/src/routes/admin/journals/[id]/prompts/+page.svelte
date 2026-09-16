@@ -18,8 +18,22 @@
 	import { groupByState, movePrompt, reorderable, sourceLabel } from '$lib/admin/prompts';
 	import { reseedValue } from '$lib/admin/reseed';
 	import PromptComposer from '$lib/components/PromptComposer.svelte';
-	import { buildContext, type FactContext } from '$lib/prompts/facts';
+	import { buildContext, RELATIONS, type FactContext } from '$lib/prompts/facts';
+	import { joinLabels, relationLabel } from '$lib/prompts/labels';
 	import { strings } from '$lib/strings';
+
+	// `VariableHelper` only offers a button for `child`/`sibling` (the two groups a family
+	// reliably has words for -- see its own comment), and a `{spouse}` scalar chip covers
+	// `spouse` on its own terms. Every other relation in `RELATIONS` fans out exactly the
+	// same way if the Steward types the token by hand -- this is the one place that pattern
+	// is written down, generated from the enum so a relation added there is documented here
+	// for free.
+	const TYPED_ONLY_RELATIONS = RELATIONS.filter(
+		(relation) => relation !== 'child' && relation !== 'sibling' && relation !== 'spouse'
+	);
+	const variablesHelpTokens = joinLabels(
+		TYPED_ONLY_RELATIONS.map((relation) => `{each ${relation}} (${relationLabel(relation)})`)
+	);
 
 	/**
 	 * The Steward's control panel over one journal's pile.
@@ -227,6 +241,10 @@
 				submitLabel={strings.adminPrompts.composeSubmit}
 				testId="admin-prompt-composer"
 			/>
+			<p class="text-neutral-600" data-testid="admin-prompts-variables-help">
+				<strong>{strings.adminPrompts.variablesHelpTitle}:</strong>
+				{strings.adminPrompts.variablesHelpBody(variablesHelpTokens)}
+			</p>
 		</section>
 
 		{#if promptsTruncated}
