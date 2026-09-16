@@ -298,14 +298,24 @@
 								<p data-testid="admin-prompt-retire-confirm">
 									{strings.adminPrompts.retireConfirm(prompt.rendered_text)}
 								</p>
-								<button
-									class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
-									onclick={() => retire(prompt)}
-									disabled={busy !== ''}
-									data-testid="admin-prompt-retire-yes"
-								>
-									{strings.adminPrompts.retire}
-								</button>
+								<div class="flex flex-wrap gap-3">
+									<button
+										class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-60"
+										onclick={() => (confirmingRetire = '')}
+										disabled={busy !== ''}
+										data-testid="admin-prompt-retire-cancel"
+									>
+										{strings.adminPrompts.keep}
+									</button>
+									<button
+										class="min-h-touch flex-1 rounded-xl border border-red-300 bg-red-50 text-red-700 disabled:opacity-60"
+										onclick={() => retire(prompt)}
+										disabled={busy !== ''}
+										data-testid="admin-prompt-retire-yes"
+									>
+										{strings.adminPrompts.retire}
+									</button>
+								</div>
 							{:else}
 								<button
 									class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"

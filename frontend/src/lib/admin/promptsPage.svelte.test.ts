@@ -310,4 +310,31 @@ describe('the cadence form and an unrelated refresh', () => {
 		// apart from an untouched field, so it correctly picks up the server's real value again.
 		expect(timezoneInput.value).toBe('Europe/Berlin');
 	});
+
+	it('retire confirmation shows both confirm and cancel buttons, and cancel returns to initial state', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'prompt-1' })],
+			has_more: false,
+			next_offset: null
+		});
+
+		mount(PromptsPage);
+		await expect.poll(() => screen.findByTestId('admin-prompt-retire')).toBeInTheDocument();
+
+		// Click retire to enter confirmation state
+		await fireEvent.click(screen.getByTestId('admin-prompt-retire'));
+		await expect.poll(() => screen.findByTestId('admin-prompt-retire-cancel')).toBeInTheDocument();
+
+		// Verify both buttons exist in confirmation state
+		expect(screen.getByTestId('admin-prompt-retire-yes')).toBeInTheDocument();
+		expect(screen.getByTestId('admin-prompt-retire-cancel')).toBeInTheDocument();
+		expect(screen.getByTestId('admin-prompt-retire-confirm')).toBeInTheDocument();
+
+		// Click cancel to return to initial state
+		await fireEvent.click(screen.getByTestId('admin-prompt-retire-cancel'));
+
+		// Confirmation should be hidden and initial button should be visible again
+		expect(screen.queryByTestId('admin-prompt-retire-confirm')).not.toBeInTheDocument();
+		expect(screen.getByTestId('admin-prompt-retire')).toBeInTheDocument();
+	});
 });

@@ -854,7 +854,8 @@ export const strings = {
 		sourceReservoir: 'From the questions library',
 		moveUp: 'Move up',
 		moveDown: 'Move down',
-		retire: 'Retire',
+		retire: 'Remove this Question',
+		keep: 'Keep it as it was',
 		retireConfirm: (text: string) =>
 			`Retire "${text}"? It moves to the trash — nothing here is ever deleted.`,
 		retired: 'Retired. It is in the trash — nothing here is ever deleted.',
