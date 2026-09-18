@@ -310,7 +310,7 @@ def update_fact(
     if "name" in fields and fields["name"] is not None:
         fields = {**fields, "name": fields["name"].strip()}
 
-    def _merged(attr: str) -> Any:
+    def _merged(attr: str) -> Any:  # noqa: ANN401 -- patch value merged from `dict[str, Any]` fields with heterogeneous model attrs
         return fields[attr] if attr in fields else getattr(fact, attr)
 
     merged_role = _merged("role")

@@ -662,8 +662,9 @@ def test_snapshot_into_reaches_the_failed_path_via_a_genuinely_corrupted_copy(
             db_file = target.execute("PRAGMA database_list").fetchone()[2]
             target.commit()
             target.close()
-            size = Path(db_file).stat().st_size
-            with open(db_file, "r+b") as handle:
+            db_path = Path(db_file)
+            size = db_path.stat().st_size
+            with db_path.open("r+b") as handle:
                 handle.truncate(max(size // 2, 4096))
 
     def patched_connect(*args: object, **kwargs: object) -> sqlite3.Connection:

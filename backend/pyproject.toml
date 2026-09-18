@@ -39,12 +39,20 @@ packages = ["src/evertold"]
 [tool.hatch.build.targets.wheel.force-include]
 "src/evertold/mail/templates" = "evertold/mail/templates"
 
+# Ruff floor: charter profile (source: genekit/python/pyproject.toml).
+# Checked by ~/.claude/scripts/check_ruff_baseline.py. Stricter selects are fine; never ignore a floor code globally.
 [tool.ruff]
 line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ANN", "Q", "PTH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "double"
 
 [tool.ruff.format]
 quote-style = "double"

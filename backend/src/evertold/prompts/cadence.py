@@ -5,13 +5,13 @@ timezone and DST cases (the primary risk) are unit-testable without spinning a s
 job in `jobs/cadence.py` supplies `now` and the journal's last `offered_at`.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from evertold.models import Cadence
 
 
-def _local_date(when: datetime, tz: str):
+def _local_date(when: datetime, tz: str) -> date:
     """The calendar date `when` falls on in `tz` — the unit "a day" is measured in."""
     return when.astimezone(ZoneInfo(tz)).date()
 

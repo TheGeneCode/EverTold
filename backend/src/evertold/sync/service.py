@@ -497,7 +497,7 @@ def _coerce_fact(payload: dict[str, Any], keys: frozenset[str]) -> dict[str, Any
     return fields
 
 
-def _string_list(value: Any) -> list[str]:
+def _string_list(value: Any) -> list[str]:  # noqa: ANN401 -- raw JSON payload scalar, shape checked at runtime
     """Share targets, or a rejection. A non-list would reach `IN (...)` as anything at all."""
     if value is None:
         return []
@@ -506,7 +506,7 @@ def _string_list(value: Any) -> list[str]:
     return value
 
 
-def _parse_snooze_until(value: Any) -> datetime:
+def _parse_snooze_until(value: Any) -> datetime:  # noqa: ANN401 -- raw JSON payload scalar, shape checked at runtime
     """A snooze deadline arrives as an ISO-8601 string; anything else is a reject.
 
     `snooze_prompt` itself rejects a naive or past value — this only gets the payload from

@@ -2,10 +2,11 @@ import logging
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
 
 from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import ConnectionPoolEntry
 
 from evertold.config import get_settings
 from evertold.sync.revision import stamp_sync_columns
@@ -13,7 +14,9 @@ from evertold.sync.revision import stamp_sync_columns
 logger = logging.getLogger(__name__)
 
 
-def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
+def _set_sqlite_pragmas(
+    dbapi_connection: DBAPIConnection, _connection_record: ConnectionPoolEntry
+) -> None:
     cursor = dbapi_connection.cursor()
     # busy_timeout MUST be set first: it governs how long SQLite waits on a lock
     # held by another connection. journal_mode=WAL itself needs a lock, and under

@@ -155,7 +155,7 @@ def _build_template(target: Path, scratch: Path) -> None:
 
     # Publish atomically. Readers take no lock of their own -- the filename is content-keyed,
     # so the only thing that must hold is that `target` is never observable half-written.
-    os.replace(scratch / "evertold.db", target)
+    (scratch / "evertold.db").replace(target)
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -216,7 +216,7 @@ class Settings(BaseSettings):
 
     @field_validator("static_dir", mode="before")
     @classmethod
-    def _blank_static_dir_is_unset(cls, value: Any) -> Any:
+    def _blank_static_dir_is_unset(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
         """Treat `EVERTOLD_STATIC_DIR=""` as unset rather than as `Path(".")`.
 
         Without this, an empty env var would mount the SPA catch-all against the
@@ -228,7 +228,7 @@ class Settings(BaseSettings):
 
     @field_validator("checkpoint_dir", mode="before")
     @classmethod
-    def _blank_checkpoint_dir_is_unset(cls, value: Any) -> Any:
+    def _blank_checkpoint_dir_is_unset(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
         """Treat `EVERTOLD_CHECKPOINT_DIR=""` as unset rather than as `Path(".")`.
 
         Without this, an empty env var would point checkpoints at the backend's own
@@ -240,7 +240,7 @@ class Settings(BaseSettings):
 
     @field_validator("attachments_dir", mode="before")
     @classmethod
-    def _blank_attachments_dir_is_unset(cls, value: Any) -> Any:
+    def _blank_attachments_dir_is_unset(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
         """Treat `EVERTOLD_ATTACHMENTS_DIR=""` as unset rather than as `Path(".")`.
 
         Without this, an empty env var would point attachments at the backend's own

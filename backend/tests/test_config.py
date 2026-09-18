@@ -51,7 +51,7 @@ def test_data_dir_empty_string_resolves_to_current_dir(monkeypatch: pytest.Monke
 
     settings = get_settings()
 
-    assert settings.data_dir == Path(".")
+    assert settings.data_dir == Path()
     assert settings.database_url == "sqlite:///evertold.db"
 
 
