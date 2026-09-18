@@ -45,13 +45,13 @@ usability, elder usability wins.
 
 # Python coding standards
 
-- Ruff linting and PEP8; double quotes; type hints enforced; no unused imports (F401).
+- Type hints on every function (ruff `ANN` is not selected, so lint won't catch a missing one).
 - Run linting via `uv run ruff` (never a bare `ruff`).
 - Prefer list comprehensions; frozen dataclasses or SQLAlchemy models for domain records.
 
 # Frontend coding standards
 
-- TypeScript `strict`; ESLint + Prettier (auto-fixable issues are the formatter's job).
+- TypeScript `strict`; ESLint + Prettier.
 - Svelte components small and single-purpose; shared logic in `src/lib/`.
 - All user-facing copy in a central strings module (eases a future i18n pass; v1 is
   English-only).
