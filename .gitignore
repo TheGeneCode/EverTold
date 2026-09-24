@@ -24,8 +24,9 @@ data/
 *.db-shm
 *.sqlite*
 
-# Export archives (smoke-test output, etc.)
+# Export archives and import previews (smoke-test output, etc.)
 *.zip
+preview.json
 
 # Demo-seed manifest (claim link tokens — local smoke-test output, never commit)
 .demo/
