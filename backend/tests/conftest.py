@@ -290,6 +290,33 @@ def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Sess
         get_settings.cache_clear()
 
 
+@contextmanager
+def second_database(
+    held: Session, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Session]:
+    """Repoint the app at a fresh, migrated database under `data_dir`; yield a session on it.
+
+    For determinism tests that compare two independent worlds. `held` (the test's
+    `db_session`) is closed first, and that ordering is the point: `reset_engine()` disposes
+    the pool, but `Engine.dispose()` does not close a connection that is checked out at the
+    time -- it is checked back into the orphaned pool later, nothing ever closes it there,
+    and GC reports it as `ResourceWarning: unclosed database` in whichever test runs next.
+    Closing the session first returns its connection to the live pool while `dispose()` can
+    still close it. Values already read from `held` stay usable (`expire_on_commit=False`).
+    """
+    held.close()
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    get_settings.cache_clear()
+    db.reset_engine()
+    try:
+        upgrade_to_head()
+        with db.session_scope() as session:
+            yield session
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
 @pytest.fixture
 def blob_root(db_session: Session) -> Path:
     """The attachment store root for the current test's isolated data dir."""

@@ -7,6 +7,7 @@ engines, which must carry the WAL/pragma setup. Nothing here exercises app behav
 """
 
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -50,10 +51,11 @@ EXPECTED_TABLES = {
 
 
 @pytest.fixture
-def engine() -> sa.Engine:
+def engine() -> Iterator[sa.Engine]:
     engine = sa.create_engine("sqlite://")
     Base.metadata.create_all(engine)
-    return engine
+    yield engine
+    engine.dispose()
 
 
 def test_create_all_builds_every_table(engine: sa.Engine) -> None:

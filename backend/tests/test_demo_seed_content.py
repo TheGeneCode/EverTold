@@ -5,10 +5,9 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+from conftest import second_database
 from sqlalchemy.orm import Session
 
-from evertold import db
-from evertold.config import get_settings
 from evertold.demo_seed import prompts as demo_prompts_module
 from evertold.demo_seed.__main__ import _collect_counts
 from evertold.demo_seed.bulk import seed_bulk
@@ -20,7 +19,6 @@ from evertold.demo_seed.prompts import seed_prompts
 from evertold.demo_seed.report import print_report, write_manifest
 from evertold.journals.service import create_conflict_copy, list_journals
 from evertold.journals.visibility import visible_entry_filter
-from evertold.migrations import upgrade_to_head
 from evertold.models import (
     Entry,
     EntryStatus,
@@ -370,29 +368,19 @@ def test_bulk_is_deterministic(
         ).scalars()
     )
 
-    second_data_dir = tmp_path / "other"
-    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(second_data_dir))
-    get_settings.cache_clear()
-    db.reset_engine()
+    with second_database(db_session, tmp_path / "other", monkeypatch) as session2:
+        world2 = seed_people(session2)
+        seed_bulk(session2, world2, 10)
+        titles2 = sorted(
+            session2.execute(
+                sa.select(Entry.title).where(
+                    Entry.journal_id == world2.journal_ids["marjorie"],
+                    Entry.title.is_not(None),
+                )
+            ).scalars()
+        )
 
-    try:
-        upgrade_to_head()
-        with db.session_scope() as session2:
-            world2 = seed_people(session2)
-            seed_bulk(session2, world2, 10)
-            titles2 = sorted(
-                session2.execute(
-                    sa.select(Entry.title).where(
-                        Entry.journal_id == world2.journal_ids["marjorie"],
-                        Entry.title.is_not(None),
-                    )
-                ).scalars()
-            )
-
-        assert titles1 == titles2
-    finally:
-        db.reset_engine()
-        get_settings.cache_clear()
+    assert titles1 == titles2
 
 
 def test_bulk_zero_is_a_no_op(db_session: Session) -> None:

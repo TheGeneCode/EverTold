@@ -201,12 +201,14 @@ def test_configure_logging_end_to_end_redacts_file_handler_output(tmp_path: Path
     independently of this filter chain) never saw the secret. This exercises the REAL
     dictConfig -> RotatingFileHandler pipeline end to end.
 
-    Root handlers are snapshotted and restored (closing the ones this test adds) so the
-    RotatingFileHandler this test creates does not outlive `tmp_path` — on Windows a file
-    handle left open across the fixture's teardown would make the directory removal fail.
+    Teardown closes and detaches every handler on every logger the config wires, so the
+    RotatingFileHandler this test creates does not outlive `tmp_path`. It deliberately does
+    NOT restore the handlers that were there before: `dictConfig` has already closed them and
+    dropped them from logging's registry, and a closed FileHandler reopens its file on the
+    next record — a handle no later `dictConfig` or `logging.shutdown` knows to close.
     """
     root = logging.getLogger()
-    original_handlers = list(root.handlers)
+    wired = [root, *(logging.getLogger(name) for name in logging_config(tmp_path)["loggers"])]
     try:
         configure_logging(tmp_path, level="INFO")
         logging.getLogger("evertold.test.e2e").info("login failed for password=hunter2xyz")
@@ -217,6 +219,7 @@ def test_configure_logging_end_to_end_redacts_file_handler_output(tmp_path: Path
         assert "hunter2xyz" not in contents
         assert "[redacted]" in contents
     finally:
-        for handler in root.handlers:
-            handler.close()
-        root.handlers = original_handlers
+        for logger in wired:
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()

@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from conftest import second_database
 from factories import make_journal, make_person
 from sqlalchemy.orm import Session
 
@@ -505,22 +506,12 @@ def test_seed_bulk_is_deterministic_across_independent_worlds(
     seed_bulk(db_session, world1, 5)
     bodies1 = sorted(e.body for e in db_session.query(Entry).all())
 
-    second_data_dir = tmp_path / "other"
-    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(second_data_dir))
-    get_settings.cache_clear()
-    db.reset_engine()
+    with second_database(db_session, tmp_path / "other", monkeypatch) as session2:
+        world2 = seed_people(session2)
+        seed_bulk(session2, world2, 5)
+        bodies2 = sorted(e.body for e in session2.query(Entry).all())
 
-    try:
-        upgrade_to_head()
-        with db.session_scope() as session2:
-            world2 = seed_people(session2)
-            seed_bulk(session2, world2, 5)
-            bodies2 = sorted(e.body for e in session2.query(Entry).all())
-
-        assert bodies1 == bodies2
-    finally:
-        db.reset_engine()
-        get_settings.cache_clear()
+    assert bodies1 == bodies2
 
 
 def test_seed_bulk_for_journal_attributes_entries_to_an_arbitrary_non_marjorie_journal(
@@ -752,23 +743,12 @@ def test_seed_is_deterministic_in_names(
     persons1 = db_session.query(Person).all()
     names1 = sorted([p.display_name for p in persons1])
 
-    # Build a second independent database
-    second_data_dir = tmp_path / "other"
-    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(second_data_dir))
-    get_settings.cache_clear()
-    db.reset_engine()
+    with second_database(db_session, tmp_path / "other", monkeypatch) as session2:
+        seed_people(session2)
+        persons2 = session2.query(Person).all()
+        names2 = sorted([p.display_name for p in persons2])
 
-    try:
-        upgrade_to_head()
-        with db.session_scope() as session2:
-            seed_people(session2)
-            persons2 = session2.query(Person).all()
-            names2 = sorted([p.display_name for p in persons2])
-
-        assert names1 == names2
-    finally:
-        db.reset_engine()
-        get_settings.cache_clear()
+    assert names1 == names2
 
 
 # === CLI (`__main__.py`) tests ===

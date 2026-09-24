@@ -1,4 +1,3 @@
-import gc
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -129,11 +128,15 @@ def test_get_session_assert_guard_fires_when_factory_missing(isolated_env: Path)
 
 def test_session_outlives_reset_engine(isolated_env: Path) -> None:
     """A session created before reset_engine() keeps its own bound Engine and stays
-    usable even after the module-level engine reference is torn down. The old
-    engine is orphaned rather than disposed, so the session (and its connection)
-    must be closed explicitly here or it leaks past the test."""
+    usable even after the module-level engine reference is torn down.
+
+    reset_engine() disposes the engine, but `Engine.dispose()` does not close a
+    connection that is checked out at the time: closing the session only checks it
+    back into the pool dispose() orphaned, where nothing else will ever close it.
+    This test holds the session across the reset on purpose, so it owns that pool."""
     gen = db.get_session()
     session = next(gen)
+    orphaned_pool = db.get_engine().pool
     try:
         assert session.execute(text("SELECT 1")).scalar() == 1
 
@@ -142,7 +145,7 @@ def test_session_outlives_reset_engine(isolated_env: Path) -> None:
         assert session.execute(text("SELECT 1")).scalar() == 1
     finally:
         gen.close()
-        gc.collect()
+        orphaned_pool.dispose()
 
 
 def test_concurrent_get_session_calls_all_succeed(isolated_env: Path) -> None:
