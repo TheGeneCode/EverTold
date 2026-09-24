@@ -9,8 +9,8 @@ import { strings } from '../src/lib/strings';
  * between the asker and the Journaler, and both surfaces (the story, and Questions) tell the
  * truth about which is which.
  *
- * The unit layer (`mirror.test.ts`, `publicQuestions.test.ts`, `readPage.svelte.test.ts`,
- * `askPage.svelte.test.ts`) covers the reader and the two pages in isolation; this is the join —
+ * The unit layer (`sync/mirror/publicQuestions.test.ts`, `publicQuestions.test.ts`, `readPage.svelte.test.ts`,
+ * `viewer/askPage/`) covers the reader and the two pages in isolation; this is the join —
  * a question typed by one Viewer, with a chosen audience, comes out (or does not) in another
  * Viewer's browser, and the Journaler's own screen tells the two apart.
  */

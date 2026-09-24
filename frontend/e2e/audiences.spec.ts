@@ -66,7 +66,7 @@ test('toggling membership on a group autosaves and persists', async ({ page }) =
 	// Revisiting /admin here (rather than staying on the person page the create flow lands
 	// on) is deliberate: this is the first spec to reload the people list right after
 	// creating someone, which is the ordinary state of having an active, unclaimed link. It
-	// once crashed the whole page silently (`personLinkSummary` / people.test.ts).
+	// once crashed the whole page silently (`personLinkSummary` / people/links.test.ts).
 	const viewerName = uniqueName('Viewer');
 	await page.goto('/admin');
 	await page.getByTestId('admin-add-viewer').click();

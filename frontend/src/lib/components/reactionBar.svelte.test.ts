@@ -11,7 +11,7 @@ import { makeReaction } from '$lib/sync/test-helpers';
 /**
  * The reaction bar's own contract, isolated from the page it mounts on: the accessibility
  * pairing of `aria-pressed`/`aria-label`, the optimistic write, the "More…" disclosure, and the
- * free-entry gate. `askPage.svelte.test.ts` is the model for mounting over a real mirror.
+ * free-entry gate. `viewer/askPage/` is the model for mounting over a real mirror.
  */
 
 vi.mock('$lib/sync/engine', () => ({

@@ -36,7 +36,7 @@ vi.mock('$lib/api/auth', () => ({
 vi.mock('$lib/api/journals', () => ({
 	listJournals: vi.fn(() => Promise.reject(new Error('offline')))
 }));
-// Real by default (the pattern already used in `askPage.svelte.test.ts`): most tests run the
+// Real by default (the pattern already used in `viewer/askPage/`): most tests run the
 // genuine mirror reads, and only the out-of-order tests below reach for `mockImplementationOnce`
 // to hold one specific call back so a stale response resolves after a fresher one.
 vi.mock('$lib/sync/reactions', async (importOriginal) => {
@@ -612,7 +612,7 @@ describe("the entry route's trash gate", () => {
 	});
 
 	async function setRouteId(id: string): Promise<void> {
-		// Same technique as `askPage.svelte.test.ts`'s `setUrl`: `$app/state` is mocked to a
+		// Same technique as `viewer/askPage/helpers.ts`'s `setUrl`: `$app/state` is mocked to a
 		// plain mutable stub above, so this reaches past the ambient SvelteKit type to mutate it.
 		const mod = (await import('$app/state')) as unknown as { page: { params: { id: string } } };
 		mod.page.params = { id };

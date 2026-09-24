@@ -437,7 +437,7 @@ describe('sync engine', () => {
 
 	it('promotes a deferred pull once the engine acks the op that parked it', async () => {
 		// Handoff risk area #4: `flushDeferredPulls` is called with `batch.map(op =>
-		// op.entity_id)` right after `ack` inside `drainOutbox`'s loop. `mirror.test.ts` covers
+		// op.entity_id)` right after `ack` inside `drainOutbox`'s loop. `mirror/deferred.test.ts` covers
 		// `flushDeferredPulls` itself, but nothing here proved the wiring -- that the engine
 		// actually calls it once its op settles, rather than the deferred row sitting parked
 		// forever.

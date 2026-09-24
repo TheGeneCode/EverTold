@@ -8,7 +8,7 @@ import { strings } from '$lib/strings';
 /**
  * `routes/admin/+page.svelte` had no Vitest coverage at all before this pass — only the pure
  * helpers it composes (`livePeople`/`removedPeople` in `removal.test.ts`, `sortPeople`/
- * `writtenJournalId` in `people.test.ts`) were tested, and one e2e spec
+ * `writtenJournalId` in `people/`) were tested, and one e2e spec
  * (`e2e/remove-people.spec.ts`) covers a single-removed-person happy path end to end. This file
  * covers the phase 4 handoff's risk areas #3 and #4: the new-Viewer journal picker excluding a
  * removed Journaler, and the "People you took out" disclosure with more than one removed person.

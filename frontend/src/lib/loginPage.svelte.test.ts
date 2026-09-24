@@ -11,7 +11,7 @@ import { strings } from '$lib/strings';
 
 /**
  * `login/+page.svelte`'s `submit` handler is the one login path with no test coverage at all
- * before this file — `personPage.svelte.test.ts` and friends cover everything downstream of a
+ * before this file — `admin/personPage/` and friends cover everything downstream of a
  * signed-in session, but nothing exercised the handler itself. Phase 2's handoff singled out
  * two risks here: (1) an ordinary Steward with no journals must still land on `/admin` through
  * the new `decideLandingRoute` call, and (2) a network failure on the *new* `listJournals()`

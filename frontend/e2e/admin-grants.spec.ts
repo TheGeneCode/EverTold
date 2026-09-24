@@ -13,7 +13,7 @@ import { claimAsViewer, publishEntry, reloadUntil, type ViewerSession } from './
 /**
  * `admin/people/[id]`'s "Journals they can read" section, end to end. The pure branch logic
  * (`grantableJournals`) and the component's own render/error cases have a full Vitest backstop
- * (`lib/admin/grants.test.ts`, `lib/admin/personPage.svelte.test.ts`); these specs are the only
+ * (`lib/admin/grants.test.ts`, `lib/admin/personPage/grants.svelte.test.ts`); these specs are the only
  * place that proves granting and revoking actually reach a second browser context — the
  * Viewer's journal switcher and `/feed` picking the change up with no re-claim.
  */

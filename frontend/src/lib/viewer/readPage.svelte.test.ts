@@ -12,7 +12,7 @@ import { strings } from '$lib/strings';
 
 /**
  * The family's public questions on a story: mirror-only, above Ask, and silent when nobody but
- * the reader has asked — `mirror.test.ts` and `publicQuestions.test.ts` cover the reader and the
+ * the reader has asked — `sync/mirror/publicQuestions.test.ts` and `publicQuestions.test.ts` cover the reader and the
  * display module in isolation; this file is the wiring on the page itself.
  */
 
