@@ -77,7 +77,7 @@ class SecurityHeadersMiddleware:
 
                 if is_api_path(scope["path"]):
                     # setdefault, so a route that set its own value keeps it — see
-                    # `api/admin.py`'s claim-link fragment response.
+                    # `api/admin/links.py`'s claim-link fragment response.
                     headers.setdefault("Cache-Control", _API_CACHE_CONTROL)
 
                 csp_header = (

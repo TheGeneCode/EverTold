@@ -145,7 +145,7 @@ export function writtenJournalId(person: AdminPerson | null): string | null {
  * removed, which already took it out of that Viewer's switcher and feed
  * (`journals/service.py::list_journals` filters the same column), so naming it here states
  * access the Viewer does not have. The Steward's grants section below already agrees —
- * `api/admin.py::_person_grants` drops the same rows server-side. The entry stays in
+ * `api/admin/people.py::_person_grants` drops the same rows server-side. The entry stays in
  * `person.journals` so the *removed Journaler's* own page can still resolve its export link.
  *
  * Restoring the Journaler un-retires the journal and the label returns on its own: the `Grant`

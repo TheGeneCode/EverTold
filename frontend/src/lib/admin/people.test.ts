@@ -751,7 +751,7 @@ describe('relationshipLabels', () => {
 		// one whose journaler has since been removed (backend: `people/service.py::remove_person`
 		// retires the journal but leaves the Grant and the `journals` entry in place). `readJournals`
 		// excludes retired entries, matching the server-side rule already in
-		// `api/admin.py::_person_grants`, so `relationshipLabels` never names access the Viewer
+		// `api/admin/people.py::_person_grants`, so `relationshipLabels` never names access the Viewer
 		// does not have.
 		const viewer = person({
 			role: 'viewer',

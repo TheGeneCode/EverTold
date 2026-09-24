@@ -259,7 +259,7 @@ def test_spa_asset_is_not_marked_no_store(spa_client: TestClient) -> None:
 
 
 def test_route_supplied_cache_control_is_not_overwritten() -> None:
-    """Proves `setdefault`, which is what keeps `api/admin.py:540` and
+    """Proves `setdefault`, which is what keeps `api/admin/links.py::link_qr` and
     `test_admin_api.py:213` green."""
     get_settings.cache_clear()
 

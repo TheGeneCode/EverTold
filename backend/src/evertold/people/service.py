@@ -724,7 +724,7 @@ def live_device_count(session: Session, person_id: str) -> int:
     counting it as gone would hand the Steward a one-time link nobody needs.
 
     The single source for every "how many devices" answer: `has_live_device`,
-    `removal_impact`'s `device_count`, and `api/admin.py::_admin_person_out`'s. They used to
+    `removal_impact`'s `device_count`, and `api/admin/people.py::admin_person_out`'s. They used to
     be three expressions and the third counted revoked rows too, which is `BACKLOG.md` item 8
     on the people list — a Steward with one phone reading "7 devices".
     """
