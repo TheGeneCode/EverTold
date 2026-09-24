@@ -208,15 +208,16 @@ def test_concurrent_mints_from_many_threads_agree_on_one_id(
     assert list(path.parent.glob(f"{path.name}.*.tmp")) == []
 
 
-def test_replace_failure_leaves_an_orphaned_tmp_file(
+def test_replace_failure_cleans_up_the_tmp_file(
     _data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """There is no try/finally around `tmp.replace(path)`: if it raises (disk full,
-    permission error, an antivirus holding the handle open, ...) the exception propagates
-    uncleaned and the unique-named tmp file this call created is never unlinked. This
-    documents that known gap rather than asserting it is fixed — repeated failures (e.g. a
-    scheduler thread retrying `get_instance_id()` on every cadence tick) would accumulate
-    one orphaned tmp file per failed attempt."""
+    """`DataDirFile.read` now delegates to `genekit.atomic_write.atomic_write_bytes`, which
+    wraps the write-then-replace in a try/except that unlinks the unique-named tmp file on
+    any failure (disk full, permission error, an antivirus holding the handle open, ...)
+    before re-raising. This replaces the previous version of this test, which documented the
+    opposite as a known gap in the hand-rolled `NamedTemporaryFile` + `Path.replace` — every
+    failed replace used to leak one orphaned tmp file, e.g. a scheduler thread retrying
+    `get_instance_id()` on every cadence tick would accumulate one per attempt."""
     path = instance_id_path()
     original_replace = Path.replace
 
@@ -232,4 +233,4 @@ def test_replace_failure_leaves_an_orphaned_tmp_file(
 
     assert not path.exists(), "a failed replace must not leave a half-written instance_id"
     orphans = list(path.parent.glob(f"{path.name}.*.tmp"))
-    assert len(orphans) == 1, f"expected exactly one orphaned tmp file, found {orphans}"
+    assert orphans == [], f"expected no orphaned tmp file, found {orphans}"

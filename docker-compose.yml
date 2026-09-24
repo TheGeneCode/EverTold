@@ -15,6 +15,10 @@ name: evertold
 services:
   app:
     build: .
+    labels:
+      # Built locally, never pulled -- watchtower's registry check for this image is a
+      # guaranteed 401 every cycle. Silences the log noise (docs/ENGINEERING-IMPROVEMENTS.md #16).
+      com.centurylinklabs.watchtower.enable: 'false'
     volumes:
       # Must stay in sync with EVERTOLD_DATA_DIR: anything the app writes outside
       # this mount lives in the container's ephemeral layer and is lost on recreate.

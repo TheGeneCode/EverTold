@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Every check below runs through `just`, never the raw command, so this workflow and
       # `just check` cannot drift. backend/tests/test_ci_workflow.py enforces that.
@@ -35,7 +35,7 @@ jobs:
       # (docs/TEST-PERFORMANCE.md §T2); CI's coverage is unchanged by them.
       - uses: extractions/setup-just@v4
 
-      - uses: astral-sh/setup-uv@v10.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: extractions/setup-just@v4
 

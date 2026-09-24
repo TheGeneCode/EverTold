@@ -85,20 +85,43 @@ One-time setup, on the NAS:
    `permission denied … /var/run/docker.sock`. On the NAS:
 
    ```bash
-   sudo tee /etc/sudoers.d/evertold >/dev/null <<'EOF'
-   Gene ALL=(root) NOPASSWD: /usr/local/bin/docker, /var/packages/ContainerManager/target/usr/bin/docker
-   EOF
-   sudo chmod 440 /etc/sudoers.d/evertold
-   sudo visudo -cf /etc/sudoers.d/evertold   # must print "parsed OK"
+   sudo sh -c '
+   f=/etc/sudoers.d/evertold; u="$1"; shift
+   cmds=""; for c in "$@"; do cmds="${cmds:+$cmds, }$c"; done
+   rule="$u ALL=(root) NOPASSWD: $cmds"
+   listed() {
+     out=$(sudo -l -U "$u" 2>&1) &&
+       ! printf "%s\n" "$out" | grep -qiE "parse error|syntax error" &&
+       printf "%s\n" "$out" | grep -qF "NOPASSWD: $cmds"
+   }
+   if listed; then echo "[ok] already granted: $rule"; exit 0; fi
+   bak=$(mktemp) || exit 1
+   if [ -f "$f" ]; then cp -p "$f" "$bak" || exit 1; fi
+   printf "%s\n" "$rule" >> "$f"; chmod 440 "$f"
+   if listed; then echo "[ok] granted: $rule"; rm -f "$bak"; exit 0; fi
+   printf "%s\n" "$out"; rm -f "$f"
+   if [ -s "$bak" ] && ! cp -p "$bak" "$f"; then
+     echo "[ERR] restore failed; previous file kept at $bak"; exit 1
+   fi
+   rm -f "$bak"; echo "[ERR] sudo did not accept the rule; file restored"
+   exit 1
+   ' _ \
+   '<your-user>' \
+   '/usr/local/bin/docker' \
+   '/var/packages/ContainerManager/target/usr/bin/docker'
    ```
 
-   Replace `Gene` with your `EVERTOLD_NAS_USER`. Both paths are listed because
-   `/usr/local/bin/docker` is a symlink DSM recreates on Container Manager updates. Only the
-   docker binary is elevated — `nas-update.sh` itself runs as your normal account and sudo's
-   its own docker calls, so nothing grants root to a script inside a git clone that
-   hard-resets from `origin/main`. `nas-deploy.ps1` checks this rule before deploying and
-   prints the block above if it is missing; `-NoSudo` (or `EVERTOLD_NAS_SUDO=0`) skips sudo
-   entirely for a host where the ssh account can reach the socket directly.
+   It must print `[ok] granted: ...` (or `[ok] already granted: ...` on a re-paste). DSM's
+   sudo ships no `visudo`, so the block checks its own work with `sudo -l -U`, which
+   re-parses every sudoers file and proves the grant is live. Backup, append, check and
+   rollback all run in one root shell, so a file sudo rejects is restored immediately and
+   can't lock the account out. Replace `<your-user>` with your `EVERTOLD_NAS_USER`. Both
+   paths are listed because `/usr/local/bin/docker` is a symlink DSM recreates on Container
+   Manager updates. Only the docker binary is elevated — `nas-update.sh` itself runs as your
+   normal account and sudo's its own docker calls, so nothing grants root to a script inside
+   a git clone that hard-resets from `origin/main`. `nas-deploy.ps1` checks this rule before
+   deploying and prints the block above if it is missing; `-NoSudo` (or `EVERTOLD_NAS_SUDO=0`)
+   skips sudo entirely for a host where the ssh account can reach the socket directly.
 5. Fill in the `EVERTOLD_NAS_*` block in your dev-box `.env` (see `.env.example`) if the
    defaults there don't match your NAS.
 

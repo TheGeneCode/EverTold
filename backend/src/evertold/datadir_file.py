@@ -11,7 +11,8 @@ import logging
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+
+from genekit.atomic_write import atomic_write_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -60,16 +61,7 @@ class DataDirFile:
             if path.exists():
                 logger.warning("Ignoring an unreadable %s; minting a new %s", path, self.label)
             minted = mint()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            # Write-then-replace so a crash mid-write cannot leave a half-written value
-            # behind. A unique-per-call tmp name (not a fixed `.tmp` suffix) so a concurrent
-            # first-caller elsewhere never races this one on the same file: Windows denies
-            # replace() over a file another thread still has open, unlike POSIX's
-            # unconditionally-atomic rename.
-            with NamedTemporaryFile(
-                dir=path.parent, prefix=f"{path.name}.", suffix=".tmp", delete=False
-            ) as f:
-                tmp = Path(f.name)
-                f.write(minted.encode("utf-8"))
-            tmp.replace(path)
+            # Delegates to genekit.atomic_write: same write-then-replace, unique-per-call
+            # temp name, plus cleanup on failure this hand-rolled version didn't have.
+            atomic_write_bytes(path, minted.encode("utf-8"), mkdir=True)
             return minted

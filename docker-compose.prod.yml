@@ -92,6 +92,10 @@ services:
     build:
       context: .
       dockerfile: ops/Dockerfile.backup
+    labels:
+      # Built locally, never pulled -- watchtower's registry check for this image is a
+      # guaranteed 401 every cycle. Silences the log noise (docs/ENGINEERING-IMPROVEMENTS.md #16).
+      com.centurylinklabs.watchtower.enable: 'false'
     environment:
       - TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}
       - RESTIC_REPOSITORY=${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}

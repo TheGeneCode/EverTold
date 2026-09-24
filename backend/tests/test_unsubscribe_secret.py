@@ -4,6 +4,7 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -159,3 +160,29 @@ def test_concurrent_mints_from_many_threads_agree_on_one_secret(
     secret_str = results[0].decode("utf-8")
     for record in caplog.records:
         assert secret_str not in record.getMessage()
+
+
+def test_secret_replace_failure_cleans_up_the_tmp_file(
+    _data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mirrors `test_instance_id.py::test_replace_failure_cleans_up_the_tmp_file` against
+    `mail/secret.py`'s own `DataDirFile` instance. `DataDirFile.read` is shared code, but this
+    consumer has its own `max_len` and `label` wired in at module scope — a regression that
+    special-cased behaviour per label (or otherwise diverged the two call sites) would not
+    necessarily show up in the `instance_id` test alone."""
+    path = unsubscribe_secret_path()
+    original_replace = Path.replace
+
+    def failing_replace(self: Path, target: Any) -> Path:
+        if self.name.startswith(f"{path.name}.") and self.name.endswith(".tmp"):
+            raise OSError("simulated disk-full during replace")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+
+    with pytest.raises(OSError, match="simulated disk-full"):
+        get_unsubscribe_secret()
+
+    assert not path.exists(), "a failed replace must not leave a half-written secret"
+    orphans = list(path.parent.glob(f"{path.name}.*.tmp"))
+    assert orphans == [], f"expected no orphaned tmp file, found {orphans}"

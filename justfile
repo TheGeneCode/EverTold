@@ -65,6 +65,11 @@ test-api-fast:
 test-api-ops:
     cd backend && uv run pytest -x -q -m ops
 
+# Regenerate ops/nas-canonical/*.baseline.diff after a reviewed script change or a snapshot
+# refresh. Never run it to silence a failing drift test without reading the diff first.
+nas-drift-accept:
+    cd backend && uv run python tests/test_nas_canonical_drift.py --accept
+
 # Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
 # autogenerate, so they drift like any other source file — and one had already slipped
 # through while the scope was `src tests` alone.

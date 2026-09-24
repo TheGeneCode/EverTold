@@ -86,6 +86,57 @@ $composeCmd = "$sudo$DockerBin compose -f $RepoDir/docker-compose.yml -f $RepoDi
 # is unreliable for '/'-only paths on Windows PowerShell.
 $NasAppDir = $RepoDir.Substring(0, $RepoDir.LastIndexOf('/'))
 
+# Paste-ready NAS shell block that grants $User `NOPASSWD: <commands>` in
+# /etc/sudoers.d/evertold, used by the preflight below and copied verbatim into
+# docs/ops/UPDATE.md (a test keeps the two identical).
+# - No heredoc: a pasted one whose terminator picked up indentation never closes, and closing
+#   it by hand appends the following commands to the sudoers file.
+# - No visudo: DSM's sudo build does not ship it. sudo itself re-parses every sudoers file on
+#   each run, so `sudo -l -U` is the check -- stronger, too, since it proves the grant is live.
+# - One root shell does the backup, append, check and rollback, so a file sudo rejects is
+#   restored by a process that is already root, never left for a sudo that can't start.
+# - Every line under 80 columns: PowerShell hard-wraps a thrown message at the host's width,
+#   which splits a long shell line into two broken commands mid-paste.
+# User and commands arrive as arguments rather than being spliced into the body, so the body
+# is one constant and never needs quoting for a particular rule. One command per argument,
+# joined into the Cmnd_Spec list here: a rule needing two Cmnd_Specs passes 80 columns as a
+# single argument, and concatenating `\`-continued quoted fragments instead would break the
+# moment the block is pasted indented (the next line's leading whitespace splits the word).
+$SudoersGrantBody = @'
+sudo sh -c '
+f=/etc/sudoers.d/evertold; u="$1"; shift
+cmds=""; for c in "$@"; do cmds="${cmds:+$cmds, }$c"; done
+rule="$u ALL=(root) NOPASSWD: $cmds"
+listed() {
+  out=$(sudo -l -U "$u" 2>&1) &&
+    ! printf "%s\n" "$out" | grep -qiE "parse error|syntax error" &&
+    printf "%s\n" "$out" | grep -qF "NOPASSWD: $cmds"
+}
+if listed; then echo "[ok] already granted: $rule"; exit 0; fi
+bak=$(mktemp) || exit 1
+if [ -f "$f" ]; then cp -p "$f" "$bak" || exit 1; fi
+printf "%s\n" "$rule" >> "$f"; chmod 440 "$f"
+if listed; then echo "[ok] granted: $rule"; rm -f "$bak"; exit 0; fi
+printf "%s\n" "$out"; rm -f "$f"
+if [ -s "$bak" ] && ! cp -p "$bak" "$f"; then
+  echo "[ERR] restore failed; previous file kept at $bak"; exit 1
+fi
+rm -f "$bak"; echo "[ERR] sudo did not accept the rule; file restored"
+exit 1
+'@
+
+function Format-SudoersInstall([string[]]$Commands) {
+    # One command per continuation line, so no emitted line reaches 80 columns: PowerShell
+    # hard-wraps a thrown message at the host's width, and a wrapped shell line pastes as two
+    # broken commands.
+    $fragments = @(
+        for ($i = 0; $i -lt $Commands.Count; $i++) {
+            if ($i -lt $Commands.Count - 1) { "'$($Commands[$i])' \" } else { "'$($Commands[$i])'" }
+        }
+    )
+    "$SudoersGrantBody`n' _ \`n'$User' \`n$($fragments -join "`n")"
+}
+
 # Checked once, before anything is deployed, because the failure it catches is otherwise
 # reported as a compose error deep in update.log -- which reads like a broken build rather
 # than a missing permission.
@@ -95,16 +146,14 @@ function Assert-NasSudo {
     if ($LASTEXITCODE -ne 0) {
         throw @"
 Passwordless sudo for docker is not working on $NasHost as '$User' (sudo -n exit $LASTEXITCODE).
-DSM's docker socket is root-only, so this deploy path needs one sudoers rule. On the NAS:
+DSM's docker socket is root-only, so this deploy path needs one sudoers rule. Paste on the NAS:
 
-  sudo tee /etc/sudoers.d/evertold >/dev/null <<'EOF'
-  $User ALL=(root) NOPASSWD: /usr/local/bin/docker, /var/packages/ContainerManager/target/usr/bin/docker
-  EOF
-  sudo chmod 440 /etc/sudoers.d/evertold
-  sudo visudo -cf /etc/sudoers.d/evertold
+$(Format-SudoersInstall @("/usr/local/bin/docker", "/var/packages/ContainerManager/target/usr/bin/docker"))
 
-If this account can already reach /var/run/docker.sock directly, re-run with -NoSudo
-(or set EVERTOLD_NAS_SUDO=0). See docs/ops/UPDATE.md, "Push-button from the dev box".
+If this account already has this rule for another project on the same NAS, it already covers
+evertold too -- the rule names the docker binary, not a repo. If this account can already
+reach /var/run/docker.sock directly, re-run with -NoSudo (or set EVERTOLD_NAS_SUDO=0). See
+docs/ops/UPDATE.md, "Push-button from the dev box".
 "@
     }
 }

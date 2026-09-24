@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -567,6 +568,100 @@ def test_nas_deploy_health_probe_uses_a_tool_the_app_image_ships(
     for probe in probes:
         assert " curl " not in probe, f"app image has no curl: {probe!r}"
         assert "python -c" in probe, f"health probe must use python's urllib: {probe!r}"
+
+
+def test_update_md_sudoers_block_matches_the_script() -> None:
+    """docs/ops/UPDATE.md carries a copy of the grant body; it must not drift from the script.
+
+    The copy already drifted once (both still told the operator to run `visudo`, which DSM's
+    sudo build does not ship, so the printed remediation could never be completed as written).
+    The doc's copy sits inside a numbered list item, so its fence carries list indentation --
+    dedent before comparing, or a raw substring check can never match.
+    """
+    ps1 = (REPO_ROOT / "scripts" / "nas-deploy.ps1").read_text(encoding="utf-8")
+    body = re.search(r"\$SudoersGrantBody = @'\r?\n(.*?)\r?\n'@", ps1, re.DOTALL)
+    assert body, "could not find $SudoersGrantBody in nas-deploy.ps1"
+
+    docs = (REPO_ROOT / "docs" / "ops" / "UPDATE.md").read_text(encoding="utf-8")
+    fences = [
+        fence
+        for fence in re.findall(
+            r"^[ \t]*```bash\r?\n(.*?)^[ \t]*```", docs, re.DOTALL | re.MULTILINE
+        )
+        if "sudoers.d/evertold" in fence
+    ]
+    assert len(fences) == 1, (
+        f"expected exactly one ```bash fence naming sudoers.d/evertold, found {len(fences)}"
+    )
+    fence = textwrap.dedent(fences[0].replace("\r\n", "\n"))
+
+    assert body.group(1).replace("\r\n", "\n") in fence, (
+        "the whole $SudoersGrantBody must appear in UPDATE.md's sudoers block"
+    )
+    assert "visudo -c" not in docs, "DSM ships no visudo -- docs must not tell anyone to run it"
+    # The argument lines Assert-NasSudo passes to Format-SudoersInstall: one command per
+    # backslash-continued line, the last one unterminated.
+    assert fence.rstrip("\n").endswith(
+        "'/usr/local/bin/docker' \\\n'/var/packages/ContainerManager/target/usr/bin/docker'"
+    ), "the doc block must end with the same docker paths Assert-NasSudo installs"
+
+
+@pytestmark_nas_deploy
+def test_format_sudoers_install_boundary_shapes(tmp_path: Path) -> None:
+    """Direct unit coverage of `Format-SudoersInstall`, called nowhere else: the
+    doc-mirroring test above only proves the doc matches whatever the function currently
+    emits, not that the emitted shape is itself correct. Dot-sources just the extracted
+    `$SudoersGrantBody`/`Format-SudoersInstall` definitions (not the whole script, which
+    would run the live sudo/ssh preflight) to call the function directly with a
+    single-command list and with the two real docker paths Assert-NasSudo passes.
+    """
+    ps1 = _NAS_DEPLOY.read_text(encoding="utf-8")
+    body_match = re.search(r"\$SudoersGrantBody = @'\r?\n.*?\r?\n'@", ps1, re.DOTALL)
+    assert body_match, "could not find $SudoersGrantBody in nas-deploy.ps1"
+    func_match = re.search(
+        r"function Format-SudoersInstall\(\[string\[\]\]\$Commands\) \{.*?\n\}", ps1, re.DOTALL
+    )
+    assert func_match, "could not find Format-SudoersInstall in nas-deploy.ps1"
+
+    probe = tmp_path / "probe.ps1"
+    probe.write_text(
+        "$User = 'testuser'\n"
+        f"{body_match.group(0)}\n"
+        f"{func_match.group(0)}\n"
+        "Write-Output (Format-SudoersInstall @('/usr/local/bin/docker'))\n"
+        "Write-Output '===SPLIT==='\n"
+        "Write-Output (Format-SudoersInstall @("
+        "'/usr/local/bin/docker', '/var/packages/ContainerManager/target/usr/bin/docker'))\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-File", str(probe)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    single_out, multi_out = (
+        part.strip("\n") for part in result.stdout.replace("\r\n", "\n").split("===SPLIT===")
+    )
+    single_lines = single_out.splitlines()
+    multi_lines = multi_out.splitlines()
+
+    assert single_lines[-1] == "'/usr/local/bin/docker'", (
+        "a single-command list must not carry a trailing backslash continuation"
+    )
+    assert multi_lines[-2].endswith(" \\"), "every command but the last must continue with ' \\'"
+    assert multi_lines[-1] == "'/var/packages/ContainerManager/target/usr/bin/docker'", (
+        "the last command line must not continue with a backslash"
+    )
+    for lines in (single_lines, multi_lines):
+        for line in lines:
+            assert len(line) <= 80, (
+                f"line exceeds 80 columns; PowerShell wraps a thrown message at the host's "
+                f"width, splitting a pasted shell line mid-command: {line!r}"
+            )
 
 
 @pytestmark_nas_deploy
