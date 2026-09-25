@@ -8,6 +8,12 @@
 # what lets EVERTOLD_COOKIE_SECURE stay 1 — there is no plain-http path an elder can land on.
 services:
   app:
+    # `always`, not the base file's `unless-stopped`, on every prod service. DSM can issue an
+    # explicit stop to every container on the host (seen 2026-09-24: all 22 stopped within
+    # 13s, no reboot); Docker never restarts an explicitly stopped `unless-stopped` container,
+    # even across a daemon restart, so the stack stayed down while `always` stacks came back
+    # in ~40s. Dev keeps `unless-stopped` so a stopped dev stack stays stopped.
+    restart: always
     # Docker's default json-file driver grows without bound; on a NAS that is how a disk
     # fills up months later. The app's own rotating file log (phase 3) is separate and
     # lives on the data volume.
@@ -48,7 +54,7 @@ services:
         # healthy the moment it connects, so starting it against an app still running
         # migrations advertises a hostname that 502s.
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
     logging:
       driver: json-file
       options:
@@ -76,7 +82,7 @@ services:
         # Wait for health, not start: the app creates and migrates the database file, and
         # litestream against a not-yet-existing path retries noisily and needlessly.
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
     logging:
       driver: json-file
       options:
@@ -114,7 +120,7 @@ services:
     depends_on:
       app:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
     logging:
       driver: json-file
       options:
