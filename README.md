@@ -1155,7 +1155,8 @@ error and serves the API only rather than exposing its working directory.
 ## Deploy
 
 One container serves everything. The multi-stage [`Dockerfile`](Dockerfile) builds the SPA on
-Node, then copies it into a `uv`-managed Python image that serves both the API and those
+Node and the backend venv in a builder stage (which alone has `git`, for git-sourced deps
+like `genekit`), then copies both into a `uv`-managed Python image that serves the API and those
 static files; [`docker-compose.yml`](docker-compose.yml) mounts `./data` for the SQLite
 database and, under it, `data/attachments/` for uploaded photos and voice recordings — no
 separate volume, so it rides the same restic snapshot with no extra ops step (Litestream does

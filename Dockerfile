@@ -9,14 +9,19 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# --- Stage 2: backend + static bundle --------------------------------------
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+# --- Stage 2: build the backend venv ---------------------------------------
+# git is needed only here: uv.lock has git-sourced packages (genekit), which `uv sync`
+# fetches by shelling out to git, and the slim uv image ships without it. Keeping it in a
+# builder stage keeps git out of the runtime image.
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS backend-build
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    EVERTOLD_DATA_DIR=/data \
-    EVERTOLD_STATIC_DIR=/app/static
+    UV_LINK_MODE=copy
 
 # Same trick as above: lockfile-only sync caches the dependency layer.
 COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
@@ -24,6 +29,17 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY backend/ ./
 RUN uv sync --frozen --no-dev
+
+# --- Stage 3: runtime (backend + static bundle) ----------------------------
+# Same base as backend-build so the venv's interpreter symlinks resolve, and `uv` stays
+# available for the entrypoint's `uv run --no-sync`.
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+WORKDIR /app
+
+ENV EVERTOLD_DATA_DIR=/data \
+    EVERTOLD_STATIC_DIR=/app/static
+
+COPY --from=backend-build /app /app
 
 COPY --from=frontend-build /frontend/build /app/static
 
