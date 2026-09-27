@@ -75,9 +75,26 @@ jobs:
         working-directory: frontend
         run: npx playwright install --with-deps chromium webkit
 
+      # The runner pipes crashes to systemd-coredump with the core rlimit hard-coded to unlimited
+      # (so `ulimit -c 0` is ignored), and it writes each raw core to / before compressing it.
+      # A browser subprocess crash costs ~6 GB of the ~11.5 GB free for about a minute; one big
+      # core or two at once killed the whole job with ENOSPC while every test was green. Nobody
+      # reads these dumps (the VM is discarded), so turn capture off. The crashes are still
+      # listed after the suite. backend/tests/test_ci_workflow.py pins this.
+      - name: Stop core dumps from filling the disk
+        run: |
+          sudo mkdir -p /etc/systemd/coredump.conf.d
+          printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' |
+            sudo tee /etc/systemd/coredump.conf.d/ci.conf
+
       # Both recipes depend on `build-web`, so `just` builds the SPA first automatically.
       - name: Run the suite
         run: just ${{ matrix.recipe }}
+
+      # Logged only, never stored (see above): which process crashed, and how often.
+      - name: List browser crashes
+        if: ${{ !cancelled() }}
+        run: coredumpctl list --no-pager || echo "No crashes recorded."
 
       - name: Upload the Playwright report
         if: ${{ !cancelled() }}

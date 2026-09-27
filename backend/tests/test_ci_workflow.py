@@ -719,3 +719,34 @@ def test_ci_api_reproducer_stays_unfiltered() -> None:
     body = _recipe_body("ci-api")
     assert 'just lint-api test-api"' in body
     assert "test-api-fast" not in body
+
+
+def test_e2e_workflow_disables_core_dump_capture_before_the_suite() -> None:
+    """A browser subprocess that crashes mid-suite must not be able to fill the runner's disk.
+
+    `ubuntu-24.04` pipes cores to systemd-coredump with the rlimit argument hard-coded to
+    unlimited (`core_pattern` ends `... 9223372036854775808 %h %d`), so `ulimit -c 0` does
+    nothing. Each WebKit/Chromium subprocess crash then writes its ~6 GB raw core to `/`
+    (≈11.5 GB free) before compressing it, and one large or two overlapping cores killed the
+    nightly run with ENOSPC while every test was green (2026-09-11, 2026-09-27). The dumps are
+    never read — the VM is discarded — so collection must be off before `Run the suite`, and the
+    crashes themselves must still be listed afterwards rather than silently vanish.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    code = "\n".join(_uncommented_lines(text))
+
+    suite = code.find(f"run: {_MATRIX_CALL}")
+    assert suite != -1, "e2e.yml's `Run the suite` step is missing"
+    before, after = code[:suite], code[suite:]
+
+    for setting in ("Storage=none", "ProcessSizeMax=0"):
+        assert setting in before, (
+            f"e2e.yml must write systemd-coredump's `{setting}` before the suite runs"
+        )
+    assert "/etc/systemd/coredump.conf.d/" in before, (
+        "the coredump settings must land in a coredump.conf drop-in, where systemd-coredump "
+        "reads them on every crash"
+    )
+    assert "coredumpctl list" in after, (
+        "e2e.yml must list the crashes after the suite so disabling collection hides nothing"
+    )
