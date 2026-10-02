@@ -35,8 +35,27 @@
 	<!-- Consistent placement: this header renders identically on every admin screen. Word
 	 labels, never icons alone. -->
 	<header class="border-b border-neutral-300">
-		<nav class="mx-auto flex max-w-3xl flex-wrap items-center gap-4 p-4">
+		<!-- Two fixed rows, never one that wraps: leaving this shell (switcher, sign out) and moving
+		 within it (the admin links) are different kinds of control, and one shared `flex-wrap`
+		 row dropped Sign out alone onto a second line the moment a multi-role Steward's switcher
+		 links appeared — a layout that reflowed by who was signed in (UX-PRINCIPLES §10). Each
+		 row still wraps internally so 200% font scale cannot overflow it. -->
+		<div class="mx-auto flex max-w-3xl flex-wrap items-center gap-4 px-4 pt-4">
 			<span class="font-semibold">{strings.appName}</span>
+			<!-- Bordered rather than underlined on purpose: the admin links below move *within*
+			 this shell, these change app. -->
+			<div class="ml-auto flex flex-wrap items-center justify-end gap-4">
+				<ShellSwitch current="admin" />
+				<button
+					class="min-h-touch rounded-xl border border-neutral-400 px-4"
+					onclick={signOut}
+					data-testid="admin-sign-out"
+				>
+					{strings.admin.signOut}
+				</button>
+			</div>
+		</div>
+		<nav class="mx-auto flex max-w-3xl flex-wrap items-center gap-4 px-4 pb-2">
 			<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
 				{strings.admin.navPeople}
 			</a>
@@ -64,19 +83,6 @@
 			>
 				{strings.admin.navBackups}
 			</a>
-			<!-- After the admin's own links, so this shell's navigation stays grouped and the
-			 switcher reads as leaving it. Bordered rather than underlined on purpose: the five
-			 links above move *within* this shell, these change app. The sign-out button's
-			 `ml-auto` keeps it hard right of whatever renders here, and the nav is `flex-wrap`,
-			 so added links wrap instead of overflowing at 200% font scale. -->
-			<ShellSwitch current="admin" />
-			<button
-				class="ml-auto min-h-touch rounded-xl border border-neutral-400 px-4"
-				onclick={signOut}
-				data-testid="admin-sign-out"
-			>
-				{strings.admin.signOut}
-			</button>
 		</nav>
 	</header>
 

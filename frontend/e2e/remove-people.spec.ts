@@ -27,7 +27,7 @@ test('a removed Viewer disappears from the main list and reappears under Removed
 	await page.getByTestId('person-remove').click();
 	await expect(page.getByTestId('person-removed-banner')).toBeVisible();
 
-	await page.getByRole('link', { name: strings.admin.back }).click();
+	await page.getByRole('link', { name: strings.admin.navPeople, exact: true }).click();
 
 	await expect(page.getByTestId('admin-person-row').filter({ hasText: viewerName })).toHaveCount(0);
 

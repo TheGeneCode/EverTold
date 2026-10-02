@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import {
 		fetchEmailStatus,
@@ -56,10 +55,6 @@
 <svelte:head><title>{strings.titles.email}</title></svelte:head>
 
 <main class="mx-auto flex max-w-3xl flex-col gap-8 p-6" data-testid="admin-email">
-	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
-		{strings.admin.back}
-	</a>
-
 	<h1 class="text-2xl font-semibold">{strings.admin.emailHeading}</h1>
 
 	{#if error}

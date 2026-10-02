@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
 	import { listPeople, type AdminPerson } from '$lib/api/admin';
 	import { getJournal } from '$lib/api/adminPrompts';
 	import { ApiError } from '$lib/api/client';
@@ -169,10 +168,6 @@
 <svelte:head><title>{strings.titles.adminFacts}</title></svelte:head>
 
 <main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
-	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
-		{strings.admin.back}
-	</a>
-
 	<header class="flex flex-col gap-2">
 		<h1 class="text-2xl font-semibold">
 			{journalerName ? strings.facts.adminHeading(journalerName) : strings.facts.adminTitle}

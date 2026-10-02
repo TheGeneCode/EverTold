@@ -367,10 +367,6 @@
 <svelte:head><title>{strings.titles.person}</title></svelte:head>
 
 <main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
-	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
-		{strings.admin.back}
-	</a>
-
 	{#if error}
 		<p data-testid="admin-error">{error}</p>
 	{/if}

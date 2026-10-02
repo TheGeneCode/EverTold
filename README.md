@@ -201,6 +201,7 @@ The seeded cast:
 
 | Persona | Role | What makes them interesting to test |
 |---|---|---|
+| Demo Steward | Steward + Viewer | Also reads Marjorie's journal (in her Everyone audience) — exercises the shell switcher between admin and the reading side |
 | Marjorie Hale | Journaler | Daily cadence; three audiences (Everyone, Grandchildren, Just Ruth) |
 | Harold Hale | Journaler | Every-3-days cadence; single default audience |
 | Ruth Alvarez | Viewer | In Marjorie's default audience *and* the narrow "Just Ruth" one — sees standing plus private entries |

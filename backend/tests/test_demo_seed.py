@@ -35,6 +35,7 @@ from evertold.models import (
     AudienceMember,
     Entry,
     Grant,
+    GrantRole,
     Journal,
     LifeFact,
     LifeFactStatus,
@@ -107,6 +108,24 @@ def test_alan_holds_grants_on_both_journals(db_session: Session) -> None:
         world.journal_ids["harold"],
     }
     assert grant_journal_ids == expected_journal_ids
+
+
+def test_steward_reads_marjories_journal_through_its_default_audience(
+    db_session: Session,
+) -> None:
+    """The Steward holds a viewer Grant on Marjorie's journal and sits in its default audience."""
+    world = seed_people(db_session)
+    marjorie_journal_id = world.journal_ids["marjorie"]
+
+    grants = db_session.query(Grant).filter_by(person_id=world.steward_id).all()
+    assert [(g.journal_id, g.role) for g in grants] == [(marjorie_journal_id, GrantRole.viewer)]
+
+    journal = db_session.query(Journal).filter_by(id=marjorie_journal_id).one()
+    member = db_session.get(
+        AudienceMember,
+        {"audience_id": journal.default_audience_id, "person_id": world.steward_id},
+    )
+    assert member is not None
 
 
 def test_dana_has_a_grant_but_no_default_audience_membership(

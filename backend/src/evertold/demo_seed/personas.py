@@ -9,6 +9,9 @@ BACKUP_SUFFIX = ".pre-demo-reset.bak"
 STEWARD_NAME = "Demo Steward"
 STEWARD_EMAIL = "steward@demo.test"
 STEWARD_PHONE = "555-0100"
+# journaler key -> audience names, same shape as `ViewerSpec.memberships`. Makes the Steward
+# multi-role, so the demo shows the admin header's switcher and the Viewer shell's way back.
+STEWARD_MEMBERSHIPS: dict[str, tuple[str, ...]] = {"marjorie": ("Everyone",)}
 
 
 @dataclass(frozen=True)

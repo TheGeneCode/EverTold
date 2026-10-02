@@ -18,6 +18,7 @@ from evertold.demo_seed.personas import (
     DEMO_PASSWORD,
     JOURNALERS,
     STEWARD_EMAIL,
+    STEWARD_MEMBERSHIPS,
     STEWARD_NAME,
     STEWARD_PHONE,
     VIEWERS,
@@ -83,6 +84,14 @@ def seed_people(session: Session) -> DemoWorld:
             cadence=Cadence(spec.cadence),
             cadence_n=spec.cadence_n,
             timezone=spec.timezone,
+        )
+
+    for journaler_key, audience_names in STEWARD_MEMBERSHIPS.items():
+        grant_viewer(
+            session,
+            journal_id=world.journal_ids[journaler_key],
+            person_id=steward.id,
+            audience_ids=[world.audience_ids[(journaler_key, name)] for name in audience_names],
         )
 
     for spec in VIEWERS:

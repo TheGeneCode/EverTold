@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import { downloadArchive, journalExportUrl } from '$lib/api/export';
 	import { getJournal } from '$lib/api/adminPrompts';
@@ -58,10 +57,6 @@
 <svelte:head><title>{strings.titles.adminExport}</title></svelte:head>
 
 <main class="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
-		{strings.admin.back}
-	</a>
-
 	{#if error}
 		<p data-testid="admin-export-error">{error}</p>
 	{/if}

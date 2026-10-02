@@ -228,3 +228,27 @@ test('the Journaler shell links back to admin', async ({ page }) => {
 	await expect(page).toHaveURL(/\/admin$/);
 	await expect(page.getByTestId('admin-people')).toBeVisible();
 });
+
+test('the admin header keeps sign out beside the switcher, above the admin links', async ({
+	page
+}) => {
+	// Fixed desktop width so "one row" is a fair claim on both projects: the regression was
+	// a laptop-width header where the switcher's extra link pushed Sign out alone onto line 2.
+	await page.setViewportSize({ width: 1024, height: 768 });
+	const { name, password, personId } = await makeStewardWithJournal(page);
+	await signInAs(page, name, password);
+
+	// A full load, so the boot layout repopulates the `CachedAuth` the switcher reads.
+	await page.goto(`/admin/people/${personId}`);
+	const switcher = page.getByTestId('shell-switch-journal');
+	const signOut = page.getByTestId('admin-sign-out');
+	await expect(switcher).toBeVisible();
+
+	const switchBox = await switcher.boundingBox();
+	const signOutBox = await signOut.boundingBox();
+	const navBox = await page.getByTestId('nav-install').boundingBox();
+	if (switchBox === null || signOutBox === null || navBox === null) throw new Error('not laid out');
+
+	expect(Math.abs(signOutBox.y - switchBox.y)).toBeLessThan(4);
+	expect(navBox.y).toBeGreaterThanOrEqual(signOutBox.y + signOutBox.height);
+});

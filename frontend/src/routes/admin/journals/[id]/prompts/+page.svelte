@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
 	import { listPeople, type AdminPerson } from '$lib/api/admin';
 	import {
 		composeJournalFanout,
@@ -209,10 +208,6 @@
 <svelte:head><title>{strings.titles.adminPrompts}</title></svelte:head>
 
 <main class="mx-auto flex max-w-3xl flex-col gap-8 p-6">
-	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
-		{strings.admin.back}
-	</a>
-
 	<header class="flex flex-col gap-2">
 		<h1 class="text-2xl font-semibold">
 			{journalerName ? strings.adminPrompts.heading(journalerName) : strings.adminPrompts.title}

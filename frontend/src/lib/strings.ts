@@ -115,7 +115,6 @@ export const strings = {
 		navEmail: 'Email',
 		navBackups: 'Backups',
 		signOut: 'Sign out',
-		back: 'Back to your family',
 		loading: 'Loading…',
 		addJournaler: 'Add someone who writes',
 		addViewer: 'Add someone who reads',
@@ -457,10 +456,12 @@ export const strings = {
 	// each is the same word wherever it appears — a door that renames itself between screens is
 	// a different door every time (UX-PRINCIPLES §10). `journal` and `admin` keep the exact
 	// wording the two one-off links they replace already used, so nothing an elder had learned
-	// changes underneath them.
+	// changes underneath them. `feed` is never `tabFamily`'s word: the Journaler shell omits
+	// it (the tab covers it) and the Viewer shell is it, so it only ever renders in the admin
+	// header — beside `admin.navPeople`, where "family" already means the people list.
 	shellSwitch: {
 		journal: 'My Journal',
-		feed: 'Family',
+		feed: 'View Journals',
 		admin: 'Look after the family'
 	},
 	journaler: {

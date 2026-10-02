@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api/client';
 	import { getBackupStatus, type BackupStatus } from '$lib/api/adminBackups';
 	import { banner, remedy, targetSummary } from '$lib/admin/backupHealth';
@@ -39,10 +38,6 @@
 <svelte:head><title>{strings.titles.backups}</title></svelte:head>
 
 <main class="mx-auto flex max-w-3xl flex-col gap-8 p-6" data-testid="admin-backups">
-	<a class="flex min-h-touch items-center underline" href={resolve('/admin')}>
-		{strings.admin.back}
-	</a>
-
 	<h1 class="text-2xl font-semibold">{strings.admin.backupsHeading}</h1>
 	<p class="text-neutral-700">{strings.admin.backupsIntro}</p>
 
