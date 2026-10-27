@@ -877,3 +877,33 @@ def test_e2e_browser_install_has_its_own_timeout() -> None:
         "the browser install timeout must stay far below the job's 60 minutes (normal ~1 min; "
         "the 2026-10-27 hang ran 55)"
     )
+
+
+def test_e2e_browser_install_retries_each_attempt_under_its_own_timeout() -> None:
+    """One slow apt mirror must cost one bounded attempt, not the leg.
+
+    The install pulls 119 MB of apt packages. On 2026-10-27 the same step, in the same run, took
+    1 minute on one runner and crawled at ~40 KB/s on another until the 10-minute step cap killed
+    it: the mirror's throughput is a property of the runner, not of the repo. Each attempt is
+    bounded by `timeout`, up to three are made (apt keeps the .debs it already fetched), and
+    `dpkg --configure -a` clears the lock a killed install can leave behind. The step timeout
+    must still cover the worst case of all attempts, or it cuts the last retry short.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    body = _step_block(text, "Install Playwright browsers")
+
+    attempt = re.search(r"timeout (\d+)m npx playwright install ", body)
+    assert attempt is not None, "each install attempt must run under its own `timeout <n>m`"
+    tries = re.search(r"for attempt in ((?:\d ?)+);", body)
+    assert tries is not None, "the install must be wrapped in a bounded `for attempt in ...` loop"
+    attempts = len(tries[1].split())
+    assert attempts >= 2, "a single attempt is the no-retry shape this test exists to prevent"
+    assert "dpkg --configure -a" in body, (
+        "a `timeout`-killed install can leave dpkg half-configured and locked against the retry"
+    )
+
+    step_cap = re.search(r"^\s*timeout-minutes:\s*(\d+)\s*$", body, re.MULTILINE)
+    assert step_cap is not None
+    assert int(step_cap[1]) >= int(attempt[1]) * attempts, (
+        "the step timeout must cover every attempt, or it truncates the last retry"
+    )

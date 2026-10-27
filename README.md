@@ -138,7 +138,7 @@ Two workflows, both in [`.github/workflows/`](.github/workflows/):
 | Workflow | Trigger | What it runs |
 |---|---|---|
 | `ci.yml` | Push to `main`, every pull request, manual dispatch | Backend job: `just lint-api`, `just test-api`. Frontend job: `just lint-web`, `just test-web`, `just build-web`. The two jobs run in parallel. Together those four checks are `just check-fast` plus the `ops` tests it deselects — CI runs the backend suite unfiltered. |
-| `e2e.yml` | Nightly at 07:17 UTC when `main` has moved since the last green run; manual dispatch always runs | `just test-e2e` and `just test-matrix`, one runner each. Uploads the Playwright HTML report and failure traces as artifacts (7-day retention). A one-minute gate job skips the suites when HEAD already passed. The browser install is capped at 10 min. |
+| `e2e.yml` | Nightly at 07:17 UTC when `main` has moved since the last green run; manual dispatch always runs | `just test-e2e` and `just test-matrix`, one runner each. Uploads the Playwright HTML report and failure traces as artifacts (7-day retention). A one-minute gate job skips the suites when HEAD already passed. The browser install is retried up to 3 times at 4 min each, capped at 15 min. |
 
 Every step invokes a **`just` recipe**, never the underlying command — so CI and
 `just check` cannot drift apart. `backend/tests/test_ci_workflow.py` enforces exactly that:
