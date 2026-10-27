@@ -750,3 +750,130 @@ def test_e2e_workflow_disables_core_dump_capture_before_the_suite() -> None:
     assert "coredumpctl list" in after, (
         "e2e.yml must list the crashes after the suite so disabling collection hides nothing"
     )
+
+
+# --- Nightly-minutes guards -----------------------------------------------------------------
+# EverTold is a private repo, so Actions minutes are billed. In October 2026 the nightly E2E
+# run was 82% of all minutes used: it re-tested an unchanged HEAD 24 nights out of 27, and one
+# hung browser install burned a whole 60-minute job. These pin the two fixes.
+
+
+def _step_block(text: str, name: str) -> str:
+    """The lines of the workflow step whose `name:` is exactly `name`, verbatim.
+
+    Runs from the step's `- name:` line to the next list item. Comment lines between steps are
+    swept in, which is harmless for key lookups.
+    """
+    match = re.search(
+        rf"^[ \t]*- name: {re.escape(name)}[ \t]*\n(?P<body>(?:(?![ \t]*- ).*\n?)*)",
+        text,
+        re.MULTILINE,
+    )
+    assert match is not None, f"step `{name}` not found"
+    return match["body"]
+
+
+def test_step_block_helper_stops_at_the_next_step() -> None:
+    """Anti-vacuity for `_step_block`: a helper that swallowed the following step would let the
+    timeout test pass on some other step's `timeout-minutes`."""
+    text = (
+        "      - name: First\n"
+        "        timeout-minutes: 3\n"
+        "        run: echo a\n"
+        "      - name: Second\n"
+        "        run: echo b\n"
+    )
+    body = _step_block(text, "First")
+    assert "timeout-minutes: 3" in body
+    assert "Second" not in body and "echo b" not in body
+
+
+def test_e2e_suite_waits_on_the_unchanged_head_gate() -> None:
+    """The nightly suites must not re-run a commit that already passed.
+
+    24 of 27 scheduled runs in October 2026 re-tested `5160659`, ~56 billed minutes each, which
+    ran the month's Actions allowance dry. The `changed` job compares HEAD with the last
+    *successful* run only — comparing against any status would let a red or cancelled night
+    suppress the retry — and a manual dispatch must always run.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    code = "\n".join(_uncommented_lines(text))
+
+    required = {
+        "  changed:\n": "the gate job is missing",
+        "needs: changed": "the Playwright job must wait on the gate",
+        "needs.changed.outputs.run != 'false'": (
+            "the Playwright job must skip only on the gate's explicit `false`; `== 'true'` "
+            "would also skip when the gate itself fails or times out"
+        ),
+        "!cancelled()": (
+            "the `if` needs `!cancelled()`: without a status function a failed gate skips "
+            "its dependants before the output is even compared"
+        ),
+        "gh run list": "the gate must ask Actions for the previous run",
+        "-w e2e.yml": "the gate must look only at this workflow's runs",
+        "-s success": (
+            "the gate must compare against the last *successful* run; any other status would "
+            "let a red night suppress the retry"
+        ),
+        '"$GITHUB_EVENT_NAME" = "workflow_dispatch"': "a manual dispatch must always run",
+        "actions: read": "the gate's token needs `actions: read` to list runs",
+        "GH_TOKEN: ${{ github.token }}": "gh authenticates from GH_TOKEN",
+    }
+    for needle, why in required.items():
+        assert needle in code, f"e2e.yml: {why} (missing `{needle.strip()}`)"
+    assert code.index("  changed:\n") < code.index("  playwright:\n")
+    gate = code[code.index("  changed:\n") : code.index("  playwright:\n")]
+    assert re.search(r"^\s*timeout-minutes:\s*\d+\s*$", gate, re.MULTILINE), (
+        "the gate needs its own `timeout-minutes`; a hung `gh` would otherwise bill the "
+        "default 360 minutes, the failure this gate exists to prevent"
+    )
+
+
+def test_e2e_gate_fails_open_when_gh_errors() -> None:
+    """A gate that errors must run the suite, not skip it.
+
+    Actions' default shell is `bash -e`, so an unguarded failing `$(gh ...)` fails the gate job,
+    and a failed `needs` skips every dependent job — one API hiccup would silently drop a
+    night's coverage. `|| last=""` leaves `last` empty, which never equals a SHA, so it runs.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    code = "\n".join(_uncommented_lines(text))
+    assert '|| last=""' in code, (
+        "the gate's `gh run list` must fall back to an empty `last` so an API error runs the "
+        "suite instead of skipping it under `bash -e`"
+    )
+
+
+def test_e2e_playwright_job_keeps_a_contents_only_token() -> None:
+    """The job that runs third-party npm code must never hold an Actions-scoped token.
+
+    Job-level `permissions` replaces the workflow block, so `actions: read` lives on the gate
+    job alone and `playwright` keeps the workflow's `contents: read`.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    code = "\n".join(_uncommented_lines(text))
+    playwright = code[code.index("  playwright:\n") :]
+    assert "actions: read" not in playwright, (
+        "grant `actions: read` on the `changed` job only, not on `playwright`"
+    )
+
+
+def test_e2e_browser_install_has_its_own_timeout() -> None:
+    """The browser download must be bounded well below the job's 60 minutes.
+
+    It normally takes ~1 minute; on 2026-10-27 `npx playwright install` hung for 55 and the job
+    timeout cancelled the run, wasting the minutes and the night's signal. A bound anywhere near
+    60 recreates that.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    body = _step_block(text, "Install Playwright browsers")
+    assert "npx playwright install --with-deps chromium webkit" in body, (
+        "the helper did not land on the browser install step"
+    )
+    match = re.search(r"^\s*timeout-minutes:\s*(\d+)\s*$", body, re.MULTILINE)
+    assert match is not None, "the browser install step needs its own `timeout-minutes`"
+    assert 1 <= int(match[1]) <= 15, (
+        "the browser install timeout must stay far below the job's 60 minutes (normal ~1 min; "
+        "the 2026-10-27 hang ran 55)"
+    )

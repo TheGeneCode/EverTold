@@ -1,7 +1,8 @@
 name: E2E
 
 # Deliberately not on push: the two Playwright suites run for tens of minutes and a gate
-# that slow gets switched off. Nightly, plus on demand from the Actions tab.
+# that slow gets switched off. Nightly when main has moved since the last green run, plus on
+# demand from the Actions tab (a manual dispatch always runs).
 on:
   schedule:
     # 07:17 UTC — off the hour, since GitHub's scheduler queues heavily on round times.
@@ -18,8 +19,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Re-testing an unchanged commit was 24 of 27 nightly runs in October 2026 (~56 billed
+  # minutes each on a private repo). Compare HEAD with the last *successful* run only, so a
+  # red or cancelled night is retried the next night. A night this gate skips still ends
+  # `success` at the same SHA, so the comparison stays correct the night after.
+  # backend/tests/test_ci_workflow.py pins this gate.
+  changed:
+    name: Has main moved since the last green run?
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    # Job-level, so it replaces the workflow's `contents: read` for this job only: the
+    # Playwright job never gets an Actions-scoped token.
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Compare HEAD with the last green run
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Manual dispatch: running the suite."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fail open: if gh errors, last stays empty and the suite runs. An API hiccup may
+          # cost one night of minutes, never one night of coverage.
+          last=$(gh run list -R "$GITHUB_REPOSITORY" -w e2e.yml -s success -L 1 --json headSha -q '.[0].headSha') || last=""
+          echo "last green: ${last:-none}, head: $GITHUB_SHA"
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   playwright:
     name: Playwright (${{ matrix.suite }})
+    needs: changed
+    # Skip only on an explicit "false". A gate that timed out or errored has no output, and
+    # must run the suite rather than drop the night (a failed `needs` skips dependants).
+    if: ${{ !cancelled() && needs.changed.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -70,9 +111,11 @@ jobs:
 
       # chromium covers desktop-chromium / android-pixel / laptop-small; webkit covers
       # mobile-iphone / ipad / the 200pct iPhone pass. --with-deps installs the system
-      # libraries the runner image does not ship.
+      # libraries the runner image does not ship. Normally ~1 min; on 2026-10-27 it hung for
+      # 55 and the job's 60-min timeout cancelled the run, so it gets its own bound.
       - name: Install Playwright browsers
         working-directory: frontend
+        timeout-minutes: 10
         run: npx playwright install --with-deps chromium webkit
 
       # The runner pipes crashes to systemd-coredump with the core rlimit hard-coded to unlimited
