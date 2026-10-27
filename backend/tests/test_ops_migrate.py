@@ -6,15 +6,16 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import genekit.sqlite_snapshot as sqlite_snapshot
 import pytest
 from alembic.script import ScriptDirectory
-from conftest import run_migrations
+from conftest import insert_orphan_entry, run_migrations
+from genekit.sqlite_snapshot import SqliteVerificationError
 
 from evertold import db
 from evertold.config import get_settings
 from evertold.migrations import alembic_config
 from evertold.models import Entry, Journal, Person
-from evertold.models.base import new_id
 from evertold.ops.migrate import main
 from evertold.ops.prebackup import (
     PreBackupError,
@@ -24,6 +25,10 @@ from evertold.ops.prebackup import (
     make_backup,
     prune,
 )
+
+
+def _fail_copy_verification(path: Path, **_kwargs: object) -> None:
+    raise SqliteVerificationError(path, "forced failure")
 
 
 def _head_revision() -> str:
@@ -133,19 +138,18 @@ def test_migration_refused_when_the_copy_fails_verification(
 ) -> None:
     db_path = migrated_data_dir / "evertold.db"
     before = current_revision(db_path)
-    # Patches only prebackup's own module-level name, which is what `make_backup` resolves
-    # at call time. `migrate.py`'s `integrity_check` is a separate binding (from-import copies
-    # the reference at import time), so the source check above it still runs for real.
-    monkeypatch.setattr(
-        "evertold.ops.prebackup.integrity_check", lambda path: (False, "forced failure")
-    )
+    # Forces genekit's own copy verification (the documented seam) to fail. The source check
+    # goes through evertold's `integrity_check` binding in `migrate.py`, which is unaffected
+    # and still runs for real.
+    monkeypatch.setattr(sqlite_snapshot, "verify_sqlite", _fail_copy_verification)
 
     result = main()
 
     assert result == 2
     assert current_revision(db_path) == before
-    copies = list((migrated_data_dir / "pre-migration").glob("*.db"))
-    assert len(copies) == 1
+    pre_migration = migrated_data_dir / "pre-migration"
+    assert len(list(pre_migration.glob("*.db.failed"))) == 1
+    assert list(pre_migration.glob("*.db")) == []
 
 
 def test_migration_refused_on_a_damaged_source(
@@ -159,11 +163,9 @@ def test_migration_refused_on_a_damaged_source(
             return False, "forced source damage"
         return real_integrity_check(path)
 
-    # Both bindings patched with the same path-aware fake: the source (checked via migrate.py's
-    # binding) reports damaged, the copy (checked via prebackup's own binding, against a
-    # different path) reports healthy -- the one scenario that reaches exit code 3.
+    # Only the source check (migrate.py's binding) is faked as damaged. The copy is verified
+    # inside genekit and passes for real -- the one scenario that reaches exit code 3.
     monkeypatch.setattr("evertold.ops.migrate.integrity_check", fake_integrity_check)
-    monkeypatch.setattr("evertold.ops.prebackup.integrity_check", fake_integrity_check)
 
     result = main()
 
@@ -181,9 +183,7 @@ def test_upgrade_is_not_called_when_the_gate_fails(
         raise AssertionError("upgrade_to_head must not be called when the gate fails")
 
     monkeypatch.setattr("evertold.ops.migrate.upgrade_to_head", _boom)
-    monkeypatch.setattr(
-        "evertold.ops.prebackup.integrity_check", lambda path: (False, "forced failure")
-    )
+    monkeypatch.setattr(sqlite_snapshot, "verify_sqlite", _fail_copy_verification)
 
     result = main()
 
@@ -267,20 +267,7 @@ def test_prune_keep_zero_deletes_everything(tmp_path: Path) -> None:
 
 def test_integrity_check_detects_a_foreign_key_violation(migrated_data_dir: Path) -> None:
     db_path = migrated_data_dir / "evertold.db"
-    now = datetime.now(UTC).replace(tzinfo=None).isoformat()
-    conn = sqlite3.connect(str(db_path))
-    try:
-        conn.execute("PRAGMA foreign_keys=OFF")
-        conn.execute(
-            "INSERT INTO entry "
-            "(id, rev, created_at, updated_at, journal_id, body, status, visibility, "
-            "occurred_precision) VALUES (?, 0, ?, ?, 'does-not-exist', '', 'draft', "
-            "'standing', 'unknown')",
-            (new_id(), now, now),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    insert_orphan_entry(db_path)
 
     ok, detail = integrity_check(db_path)
 
@@ -367,20 +354,57 @@ def test_make_backup_raises_pre_backup_error_when_verification_fails(
     migrated_data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Direct unit coverage of `make_backup` itself, independent of `main()`'s exit codes."""
-    monkeypatch.setattr(
-        "evertold.ops.prebackup.integrity_check", lambda path: (False, "forced failure")
-    )
+    monkeypatch.setattr(sqlite_snapshot, "verify_sqlite", _fail_copy_verification)
 
     with pytest.raises(PreBackupError, match="integrity check"):
         make_backup(migrated_data_dir / "evertold.db", migrated_data_dir / "pre-migration")
 
 
 def test_make_backup_raises_pre_backup_error_when_source_is_missing(tmp_path: Path) -> None:
-    """The `source = sqlite3.connect(...)` call fails at connect-time for a nonexistent
-    source path. It must still surface as PreBackupError -- the contract every caller of
-    make_backup (including main()'s except PreBackupError / except OSError pair) relies on
-    -- not as a raw, unwrapped sqlite3.OperationalError."""
+    """A nonexistent source path makes genekit raise FileNotFoundError. It must still surface
+    as PreBackupError -- the contract every caller of make_backup (including main()'s except
+    PreBackupError / except OSError pair) relies on -- not as a raw, unwrapped exception."""
     missing_source = tmp_path / "does-not-exist.db"
 
     with pytest.raises(PreBackupError, match="could not copy"):
         make_backup(missing_source, tmp_path / "pre-migration")
+
+
+def test_make_backup_refuses_a_foreign_key_violating_source_and_keeps_the_evidence(
+    migrated_data_dir: Path,
+) -> None:
+    """Wiring of `check_foreign_keys=True` and `keep_failed=True` into genekit: a source whose
+    b-tree is sound but holds a dangling foreign key must be refused, and the evidence copy
+    must sit at the path the error message names -- under `.failed`, where prune's `*.db`
+    glob cannot mistake it for a good backup."""
+    db_path = migrated_data_dir / "evertold.db"
+    insert_orphan_entry(db_path)
+    dest_dir = migrated_data_dir / "pre-migration"
+
+    with pytest.raises(PreBackupError, match=r"foreign_key_check.*\(kept at ") as excinfo:
+        make_backup(db_path, dest_dir)
+
+    kept = list(dest_dir.glob("*.db.failed"))
+    assert len(kept) == 1
+    assert str(kept[0]) in str(excinfo.value)
+    assert list(dest_dir.glob("*.db")) == []
+
+
+def test_make_backup_refuses_a_same_second_destination_collision_without_overwriting(
+    migrated_data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """genekit reserves the destination exclusively; its FileExistsError must be mapped to
+    PreBackupError (callers catch only that and OSError-from-mkdir) and the earlier backup must
+    survive byte for byte."""
+    dest_dir = migrated_data_dir / "pre-migration"
+    dest_dir.mkdir()
+    fixed_name = "20260101T000000Z-head.db"
+    existing = dest_dir / fixed_name
+    existing.write_bytes(b"earlier backup")
+    monkeypatch.setattr("evertold.ops.prebackup.backup_filename", lambda revision: fixed_name)
+
+    with pytest.raises(PreBackupError, match="could not copy"):
+        make_backup(migrated_data_dir / "evertold.db", dest_dir)
+
+    assert existing.read_bytes() == b"earlier backup"
+    assert [p.name for p in dest_dir.iterdir()] == [fixed_name]

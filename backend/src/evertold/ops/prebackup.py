@@ -13,12 +13,17 @@ Three things here are deliberate and easy to get wrong:
 
 3. A failed check does not delete the copy. If the source is already damaged, that copy is
    the forensic artifact — refusing to keep it because it is imperfect is backwards.
+
+The mechanism lives in `genekit.sqlite_snapshot`; the three choices above are the parameters
+passed to it (`method="backup"`, verify the copy, `keep_failed=True`).
 """
 
 import logging
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+
+from genekit.sqlite_snapshot import SqliteVerificationError, verified_snapshot, verify_sqlite
 
 logger = logging.getLogger(__name__)
 
@@ -34,28 +39,17 @@ def integrity_check(db_path: Path) -> tuple[bool, str]:
     Both, not just the first: `integrity_check` validates the b-tree structure and says
     nothing about a dangling foreign key, which is the shape a half-applied migration leaves
     behind. `integrity_check` returns the single row 'ok' when healthy; `foreign_key_check`
-    returns zero rows when healthy.
+    returns zero rows when healthy. The work is done by `genekit.sqlite_snapshot.verify_sqlite`;
+    this keeps evertold's `(ok, detail)` contract over it.
     """
-    connection: sqlite3.Connection | None = None
     try:
-        # The connect() call itself, not just the pragmas below, must stay inside this try:
-        # a missing file or a directory path fails at connect-time (sqlite3.OperationalError,
-        # a DatabaseError subclass), not at execute-time, and must still land in the "could
-        # not open" branch rather than escape as an unhandled exception.
-        connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-        rows = connection.execute("PRAGMA integrity_check").fetchall()
-        if rows != [("ok",)]:
-            return False, f"integrity_check: {rows!r}"
-        violations = connection.execute("PRAGMA foreign_key_check").fetchall()
-        if violations:
-            return False, f"foreign_key_check found {len(violations)} violation(s)"
-        return True, "ok"
-    except sqlite3.DatabaseError as exc:
-        # A file too damaged to even open reports here rather than as a bad pragma result.
+        verify_sqlite(db_path, check_foreign_keys=True)
+    except FileNotFoundError as exc:
+        # Missing file or a directory path: the "too damaged to even open" case.
         return False, f"could not open the database: {exc}"
-    finally:
-        if connection is not None:
-            connection.close()
+    except SqliteVerificationError as exc:
+        return False, exc.detail
+    return True, "ok"
 
 
 def current_revision(db_path: Path) -> str | None:
@@ -84,33 +78,23 @@ def backup_filename(revision: str | None, *, now: datetime | None = None) -> str
 def make_backup(db_path: Path, dest_dir: Path, *, revision: str | None = None) -> Path:
     """Take a verified online backup. Raises `PreBackupError` if it cannot be verified.
 
-    Returns the path to the copy. The copy is left in place even when verification fails —
-    see the module docstring.
+    Returns the path to the copy. A copy that fails verification is preserved as
+    `<name>.failed` rather than deleted — see the module docstring.
     """
     dest_dir.mkdir(parents=True, exist_ok=True)
     destination = dest_dir / backup_filename(revision)
 
-    source: sqlite3.Connection | None = None
-    target: sqlite3.Connection | None = None
     try:
-        # Both connect() calls, not just backup(), must stay inside this try: a missing
-        # source file or an unwritable destination fails at connect-time
-        # (sqlite3.OperationalError), and must still become a PreBackupError rather than
-        # escape unwrapped past callers who only catch PreBackupError/OSError.
-        source = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-        target = sqlite3.connect(destination)
-        source.backup(target)
-    except sqlite3.Error as exc:
+        verified_snapshot(
+            db_path, destination, method="backup", check_foreign_keys=True, keep_failed=True
+        )
+    except SqliteVerificationError as exc:
+        raise PreBackupError(
+            f"the pre-migration copy failed its own integrity check: {exc.detail}"
+            f" (kept at {exc.kept})"
+        ) from exc
+    except (sqlite3.Error, FileNotFoundError, FileExistsError) as exc:
         raise PreBackupError(f"could not copy the database: {exc}") from exc
-    finally:
-        if target is not None:
-            target.close()
-        if source is not None:
-            source.close()
-
-    ok, detail = integrity_check(destination)
-    if not ok:
-        raise PreBackupError(f"the pre-migration copy failed its own integrity check: {detail}")
 
     size = destination.stat().st_size
     if size == 0:

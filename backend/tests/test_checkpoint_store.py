@@ -7,8 +7,10 @@ import tempfile
 import threading
 from pathlib import Path
 
+import genekit.sqlite_snapshot as sqlite_snapshot
 import pytest
 from alembic.script import ScriptDirectory
+from conftest import insert_orphan_entry
 
 from evertold import db
 from evertold.checkpoint import (
@@ -639,40 +641,24 @@ def test_restore_migrate_does_not_leak_a_windows_file_handle(instance: Path) -> 
 def test_snapshot_into_reaches_the_failed_path_via_a_genuinely_corrupted_copy(
     instance: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """_snapshot_into's integrity-check-fails branch, reached without monkeypatching
-    ops.prebackup.integrity_check directly: corrupt the destination file's bytes right after
-    the real sqlite3.Connection.backup() call, so integrity_check() runs for real and
-    genuinely fails on damaged content -- the same shape a truncated NAS copy would produce.
+    """_snapshot_into's integrity-check-fails branch, reached through genekit's documented
+    test seam: `genekit.sqlite_snapshot.verify_sqlite` is wrapped so the copy is truncated
+    just before the real check runs, which then genuinely fails on damaged content -- the same
+    shape a truncated NAS copy would produce.
 
-    sqlite3.Connection is an immutable C type (its methods can't be monkeypatched directly),
-    so a subclass supplied as `factory=` is used instead, swapped in only for the specific
-    read-only connect() call _snapshot_into makes against the live db -- other read-only
-    connects made during the same save() (integrity_check, count_rows against the *staging*
-    copy) are untouched. The corruption itself is a truncation: SQLite's header records the
-    total page count, so lopping off the back half of the file leaves declared pages the
-    b-tree walk can't find -- a reliable, organic "database disk image is malformed", the
-    same shape a truncated NAS copy would produce.
+    The corruption is a truncation: SQLite's header records the total page count, so lopping
+    off the back half of the file leaves declared pages the b-tree walk can't find -- a
+    reliable, organic "database disk image is malformed".
     """
-    real_connect = sqlite3.connect
-    live_db_path = str(instance / "evertold.db")
+    real_verify = sqlite_snapshot.verify_sqlite
 
-    class CorruptingSourceConnection(sqlite3.Connection):
-        def backup(self, target: sqlite3.Connection, *a: object, **kw: object) -> None:
-            super().backup(target, *a, **kw)
-            db_file = target.execute("PRAGMA database_list").fetchone()[2]
-            target.commit()
-            target.close()
-            db_path = Path(db_file)
-            size = db_path.stat().st_size
-            with db_path.open("r+b") as handle:
-                handle.truncate(max(size // 2, 4096))
+    def truncate_then_verify(path: Path, **kwargs: bool) -> None:
+        size = path.stat().st_size
+        with path.open("r+b") as handle:
+            handle.truncate(max(size // 2, 4096))
+        real_verify(path, **kwargs)
 
-    def patched_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        if args and isinstance(args[0], str) and live_db_path in args[0] and kwargs.get("uri"):
-            kwargs.setdefault("factory", CorruptingSourceConnection)
-        return real_connect(*args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(store_module.sqlite3, "connect", patched_connect)
+    monkeypatch.setattr(sqlite_snapshot, "verify_sqlite", truncate_then_verify)
 
     with pytest.raises(CheckpointError, match="failed its own integrity check"):
         save("corrupt-me")
@@ -683,9 +669,28 @@ def test_snapshot_into_reaches_the_failed_path_via_a_genuinely_corrupted_copy(
 
     failed_dirs = [d for d in root.iterdir() if d.name.startswith("corrupt-me.failed-")]
     assert len(failed_dirs) == 1
-    assert (failed_dirs[0] / "db.sqlite").exists()
+    assert (failed_dirs[0] / "db.sqlite.failed").exists()
 
     # The failed attempt must not have registered as a real checkpoint.
+    assert [m.name for m in list_checkpoints()] == []
+
+
+def test_save_refuses_a_foreign_key_violating_database_and_keeps_the_evidence(
+    instance: Path,
+) -> None:
+    """Wiring of `check_foreign_keys=True` in _snapshot_into: a dangling foreign key passes
+    integrity_check, so only the FK pass can refuse it. The failed attempt is renamed aside
+    (no staging dir left) and never registers as a checkpoint."""
+    insert_orphan_entry(instance / "evertold.db")
+
+    with pytest.raises(CheckpointError, match="foreign_key_check"):
+        save("orphaned")
+
+    root = checkpoint_root()
+    assert [d for d in root.iterdir() if d.name.startswith(".staging-")] == []
+    failed_dirs = [d for d in root.iterdir() if d.name.startswith("orphaned.failed-")]
+    assert len(failed_dirs) == 1
+    assert (failed_dirs[0] / "db.sqlite.failed").exists()
     assert [m.name for m in list_checkpoints()] == []
 
 

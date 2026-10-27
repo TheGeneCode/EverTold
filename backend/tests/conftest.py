@@ -1,8 +1,10 @@
 import hashlib
 import os
 import shutil
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,7 @@ from evertold.auth.ratelimit import limiter
 from evertold.config import get_settings
 from evertold.importer.reader import reclaim_archive_files
 from evertold.migrations import alembic_config, upgrade_to_head
+from evertold.models.base import new_id
 
 SPA_SHELL = "<html><body>spa-shell</body></html>"
 SPA_ASSET = "console.log(1)"
@@ -228,6 +231,28 @@ def run_migrations() -> None:
     test_health.py, test_auth.py, test_dev_seed.py and the three import modules.
     """
     upgrade_to_head()
+
+
+def insert_orphan_entry(db_path: Path) -> None:
+    """Commit one `entry` row whose `journal_id` points at no journal.
+
+    The shape a half-applied migration leaves behind: `PRAGMA integrity_check` stays `ok`, only
+    `PRAGMA foreign_key_check` sees it.
+    """
+    now = datetime.now(UTC).replace(tzinfo=None).isoformat()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute(
+            "INSERT INTO entry "
+            "(id, rev, created_at, updated_at, journal_id, body, status, visibility, "
+            "occurred_precision) VALUES (?, 0, ?, ?, 'does-not-exist', '', 'draft', "
+            "'standing', 'unknown')",
+            (new_id(), now, now),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @contextmanager

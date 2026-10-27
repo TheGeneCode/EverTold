@@ -1,11 +1,11 @@
 """Named, restorable snapshots of the whole database, for testing.
 
-A checkpoint is a directory `<checkpoint_root>/<name>/` holding `db.sqlite` (a verified
-`sqlite3.Connection.backup()` copy) and `meta.json`. `save` follows `ops/prebackup.make_backup`'s
-body rather than inventing a second snapshot path: `.backup()` and not `shutil.copy`, because WAL
-pages that have not been checkpointed live in `-wal` and a plain file copy silently omits recent
-writes; the integrity check runs against the copy, not the source; a failed copy is preserved as
-evidence rather than deleted.
+A checkpoint is a directory `<checkpoint_root>/<name>/` holding `db.sqlite` (a copy made by
+`genekit.sqlite_snapshot.verified_snapshot(method="backup")`) and `meta.json`. `save` follows
+`ops/prebackup.make_backup`'s body rather than inventing a second snapshot path: `.backup()` and
+not `shutil.copy`, because WAL pages that have not been checkpointed live in `-wal` and a plain
+file copy silently omits recent writes; the integrity check runs against the copy, not the
+source; a failed copy is preserved as evidence rather than deleted.
 
 `restore` is the dangerous half and carries two independent guards. The first is opt-in: a
 `.testing-instance` marker, written only by `enable_testing_instance()`, without which restore
@@ -24,12 +24,12 @@ import logging
 import re
 import shutil
 import socket
-import sqlite3
 import subprocess
 from pathlib import Path
 from uuid import uuid4
 
 from alembic.script import ScriptDirectory
+from genekit.sqlite_snapshot import SqliteVerificationError, verified_snapshot
 
 from evertold import db
 from evertold.checkpoint.meta import (
@@ -180,25 +180,21 @@ def _snapshot_into(dest_name: str, *, note: str | None) -> CheckpointMeta:
     staging.mkdir()
 
     db_dest = staging / DB_FILENAME
-    source = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    target = sqlite3.connect(db_dest)
     try:
-        source.backup(target)
-    finally:
-        target.close()
-        source.close()
-
-    ok, detail = integrity_check(db_dest)
-    if not ok:
-        # The copy is preserved as evidence rather than deleted -- see the module docstring's
-        # third principle, carried over from ops/prebackup.py.
+        verified_snapshot(
+            db_path, db_dest, method="backup", check_foreign_keys=True, keep_failed=True
+        )
+    except SqliteVerificationError as exc:
+        # The copy is preserved as evidence rather than deleted -- see the module docstring.
         failed = root / f"{dest_name}.failed-{_stamp()}"
         staging.replace(failed)
-        logger.error("Checkpoint snapshot of %s failed its integrity check: %s", dest_name, detail)
-        raise CheckpointError(
-            f"The snapshot for {dest_name!r} failed its own integrity check ({detail}); "
-            f"preserved at {failed} for inspection."
+        logger.error(
+            "Checkpoint snapshot of %s failed its integrity check: %s", dest_name, exc.detail
         )
+        raise CheckpointError(
+            f"The snapshot for {dest_name!r} failed its own integrity check ({exc.detail}); "
+            f"preserved at {failed} for inspection."
+        ) from exc
 
     meta = CheckpointMeta(
         name=dest_name,

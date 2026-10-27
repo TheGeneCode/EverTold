@@ -41,7 +41,7 @@ services:
           memory: 256m
 
   cloudflared:
-    image: cloudflare/cloudflared:2025.11.1
+    image: cloudflare/cloudflared:2026.10.3
     # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never
     # swap the ingress out from under a working tunnel. Bump deliberately, see
     # docs/ops/UPDATE.md.

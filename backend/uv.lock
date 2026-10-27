@@ -344,7 +344,7 @@ requires-dist = [
     { name = "apscheduler", specifier = ">=3.10,<4" },
     { name = "argon2-cffi", specifier = ">=25.1" },
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "genekit", git = "https://github.com/TheGeneCode/genekit?subdirectory=python&tag=py-v0.4.0" },
+    { name = "genekit", git = "https://github.com/TheGeneCode/genekit?subdirectory=python&tag=py-v0.5.0" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "pydantic-settings", specifier = ">=2.10" },
     { name = "python-multipart", specifier = ">=0.0.20" },
@@ -402,8 +402,8 @@ wheels = [
 
 [[package]]
 name = "genekit"
-version = "0.4.0"
-source = { git = "https://github.com/TheGeneCode/genekit?subdirectory=python&tag=py-v0.4.0#691e30d6e7ba89dae7ebf2ad20150a23cdf592e0" }
+version = "0.5.0"
+source = { git = "https://github.com/TheGeneCode/genekit?subdirectory=python&tag=py-v0.5.0#f31ac758d1ad3d89c0f5f28697c912099a82ee44" }
 
 [[package]]
 name = "greenlet"
