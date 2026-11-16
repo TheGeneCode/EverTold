@@ -520,7 +520,13 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
   local header. Two exports of unchanged data are byte-identical.
 - **Import:** same zip into a fresh or existing instance; ids preserved, collisions
   resolved by `rev`/timestamp with a dry-run report first. This doubles as
-  disaster-recovery and the "leave the platform" guarantee.
+  disaster-recovery and the "leave the platform" guarantee. Three rules harden it against a
+  hand-edited archive (BACKLOG #29): **journal binding** — `importer/binding.py` refuses the
+  whole archive if any record, parent reference, or same-id local row belongs to another
+  journal; **membership consent** — audience memberships are reading access, so they land only
+  for people whose "restore access" box is ticked (same set as grants); **overwrite snapshot** —
+  an update that changes an entry's content first stores the local version as a private draft
+  conflict copy (`ImportResult.preserved_copy_ids`).
 - See `plans/10 - export-import/strategy-export-import.md` for the full phase breakdown and
   the format's stack decisions.
 - Print-friendly single-entry view (browser print CSS) ships early; typeset book export is

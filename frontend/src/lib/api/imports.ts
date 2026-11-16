@@ -118,6 +118,8 @@ export interface ImportResult {
 	skipped_person_ids: string[];
 	dropped_references: number;
 	imported_blob_count: number;
+	preserved_copy_ids: string[];
+	withheld_memberships: number;
 }
 
 export function previewImport(file: File): Promise<ImportPlan> {

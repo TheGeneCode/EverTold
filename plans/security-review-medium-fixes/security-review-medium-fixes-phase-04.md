@@ -1,3 +1,9 @@
+## Notes for future plans (from phase 3)
+- `ImportPlan.new_memberships` is NOT yet on `ImportPlanOut`/`imports.ts` plan type — phase 4 must map it.
+- Membership consent is the grant `restore_grant` box; a skipped person counts as `dropped_references`, an unticked one as `withheld_memberships` (consent check runs after the person remap).
+- Any import test that expects a membership to land must tick restore (`_restore_all` in `test_import_apply.py`).
+- Binding failures all raise one fixed message (`importer/binding.py::_MISMATCH`) -> HTTP 400.
+
 ## Phase Context
 Phase 4 of 5. Phase 3 added the backend half of BACKLOG #29: `importer/binding.py`, consent-gated
 memberships, snapshot copies before an entry overwrite, `ImportPlan.new_memberships`, and

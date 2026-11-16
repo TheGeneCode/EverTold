@@ -167,6 +167,8 @@ class ImportResultOut(BaseModel):
     skipped_person_ids: list[str]
     dropped_references: int
     imported_blob_count: int
+    preserved_copy_ids: list[str]
+    withheld_memberships: int
 
     @classmethod
     def from_result(cls, result: "ImportResult") -> Self:
@@ -188,4 +190,6 @@ class ImportResultOut(BaseModel):
             skipped_person_ids=result.skipped_person_ids,
             dropped_references=result.dropped_references,
             imported_blob_count=result.imported_blob_count,
+            preserved_copy_ids=result.preserved_copy_ids,
+            withheld_memberships=result.withheld_memberships,
         )

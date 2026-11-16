@@ -142,6 +142,16 @@ def _rev_counter(session: Session) -> int:
     return session.execute(sa.text("SELECT value FROM rev_counter WHERE id = 1")).scalar_one()
 
 
+def _restore_all(decisions: list[PersonDecision]) -> list[PersonDecision]:
+    """Tick "restore access" for every non-skipped person — memberships need that consent."""
+    return [
+        d
+        if d.action == PersonAction.skip
+        else PersonDecision(d.archive_person_id, d.action, d.local_person_id, restore_grant=True)
+        for d in decisions
+    ]
+
+
 def _apply(
     session: Session, payload: bytes, decisions: list[PersonDecision] | None = None
 ) -> tuple[ImportPlan, ImportResult]:
@@ -457,7 +467,7 @@ def test_apply_maps_a_person_by_decision(tmp_path: Path, monkeypatch: pytest.Mon
         assert candidate.match.value == "by_name"
         assert candidate.local_person_id == local_ruth_id
 
-        apply_plan(target, archive, plan, default_decisions(plan.people))
+        apply_plan(target, archive, plan, _restore_all(default_decisions(plan.people)))
 
         person_count = target.execute(sa.select(sa.func.count()).select_from(Person)).scalar_one()
         # Journaler (created) + the pre-existing local Ruth — no second Ruth.
@@ -554,8 +564,10 @@ def test_reimport_is_idempotent_for_a_name_mapped_audience_member(
         # by_name (not by_id) match on every reimport.
         local_ruth_id = make_person(target, name="Ruth").id
 
-        _apply(target, payload)  # apply #1: creates the audience_member row for local Ruth.
-        _apply(target, payload)  # apply #2: must be a no-op, not a composite-PK crash.
+        for _ in range(2):  # apply #1 creates local Ruth's row; #2 must be a no-op, not a crash.
+            archive = read_archive_bytes(payload)
+            plan = build_plan(target, archive)
+            apply_plan(target, archive, plan, _restore_all(default_decisions(plan.people)))
 
         members = list(target.execute(sa.select(AudienceMember)).scalars())
         assert len(members) == 1
@@ -945,7 +957,7 @@ def test_an_audience_membership_is_not_double_inserted_when_decisions_diverge(
 
         archive1 = read_archive_bytes(payload)
         plan1 = build_plan(target, archive1)
-        apply_plan(target, archive1, plan1, default_decisions(plan1.people))
+        apply_plan(target, archive1, plan1, _restore_all(default_decisions(plan1.people)))
 
         member_count = target.execute(
             sa.select(sa.func.count()).select_from(AudienceMember)
@@ -954,7 +966,7 @@ def test_an_audience_membership_is_not_double_inserted_when_decisions_diverge(
 
         archive2 = read_archive_bytes(payload)
         candidates2 = match_people(target, archive2)
-        base_decisions = default_decisions(candidates2)
+        base_decisions = _restore_all(default_decisions(candidates2))
         skip_ruth_decisions = [
             PersonDecision(archive_person_id=d.archive_person_id, action=PersonAction.skip)
             if d.archive_person_id == ruth_archive_id
@@ -1637,3 +1649,64 @@ def test_import_two_rows_sharing_one_media_member_both_land(
             assert row is not None
             assert row.mime == "image/jpeg"
         assert result.dropped_references == 0
+
+
+def test_updated_entry_with_changed_body_snapshots_the_local_version(db_session: Session) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, body="local words")
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+    payload = _edit_member(
+        payload, "data/entries.json", _set_record_fields(entry.id, rev=999, body="archive words")
+    )
+
+    _plan, result = _apply(db_session, payload)
+
+    db_session.refresh(entry)
+    assert entry.body == "archive words"
+    assert result.conflict_copy_ids == []
+    assert len(result.preserved_copy_ids) == 1
+    snapshot = db_session.get(Entry, result.preserved_copy_ids[0])
+    assert snapshot is not None
+    assert snapshot.body == "local words"
+    assert snapshot.conflict_of_entry_id == entry.id
+    assert snapshot.visibility == Visibility.private
+
+
+def test_updated_entry_changing_only_visibility_takes_no_snapshot_and_warns_in_plan(
+    db_session: Session,
+) -> None:
+    journaler = make_person(db_session, name="journaler")
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, visibility=Visibility.standing)
+    payload = _export_bytes(db_session, journaler.id, journal.id)
+    payload = _edit_member(
+        payload, "data/entries.json", _set_record_fields(entry.id, rev=999, visibility="private")
+    )
+
+    plan, result = _apply(db_session, payload)
+
+    entry_plan = next(r for r in plan.records if r.collection == "entries")
+    assert entry_plan.disposition == Disposition.updated
+    assert "change who can read it" in entry_plan.reason
+    assert result.preserved_copy_ids == []
+    db_session.refresh(entry)
+    assert entry.visibility == Visibility.private
+
+
+def test_apply_withholds_an_unticked_persons_audience_membership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        viewer = make_person(source, name="viewer")
+        journal = make_journal(source, journaler)
+        make_audience(source, journal, [viewer])
+        make_entry(source, journal)
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _plan, result = _apply(target, payload)
+
+        assert result.withheld_memberships == 1
+        assert target.execute(sa.select(AudienceMember)).first() is None

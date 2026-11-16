@@ -16,6 +16,9 @@ before comparing. What survives that is real content divergence.
 
 Per-collection disposition rules:
 
+- Before anything is classified, every record — its claimed journal, each parent reference
+  it carries, and any local row of the same id — must be bound to the archive's own journal
+  (`importer/binding.py`, BACKLOG #29); one that is not refuses the whole archive.
 - `entries`, `prompts`, `life_facts` (the three `SyncMixin` tables): equal (ignoring
   `rev`/`updated_at`) -> `identical`. Otherwise the newer-wins test decides `updated` vs
   `conflict` — by `rev` when the archive shares this instance's lineage, by `updated_at`
@@ -33,7 +36,7 @@ Per-collection disposition rules:
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
@@ -56,6 +59,7 @@ from evertold.export.canonical import (
     reaction_record,
 )
 from evertold.export.manifest import DATA_MEMBERS
+from evertold.importer.binding import assert_bound_to_journal
 from evertold.importer.people import (
     ImportPlanError,
     PersonAction,
@@ -121,6 +125,9 @@ class ImportPlan:
     records: list[RecordPlan]
     people: list[PersonCandidate]
     max_archive_rev: int
+    #: Archive person id -> sorted names of the audiences they would newly join. Applied only
+    #: for people whose restore box is ticked (BACKLOG #29).
+    new_memberships: dict[str, list[str]] = field(default_factory=dict)
 
     def counts(self) -> dict[str, dict[str, int]]:
         """Per-collection disposition tallies, e.g. `{"entries": {"new": 3, ...}, ...}`."""
@@ -250,9 +257,11 @@ def _localise(session: Session, member: str, record: Record, id_map: dict[str, s
         return record
 
     localised = dict(record)
-    for field in person_fields:
-        archive_person_id = localised[field]
-        localised[field] = None if archive_person_id is None else id_map.get(archive_person_id)
+    for person_field in person_fields:
+        archive_person_id = localised[person_field]
+        localised[person_field] = (
+            None if archive_person_id is None else id_map.get(archive_person_id)
+        )
 
     if member == "data/prompts.json":
         reservoir_prompt_id = localised["reservoir_prompt_id"]
@@ -267,6 +276,15 @@ def _localise(session: Session, member: str, record: Record, id_map: dict[str, s
     return localised
 
 
+#: Entry fields that decide who can read an entry; an import changing one is called out.
+_ACCESS_FIELDS = ("visibility", "status", "deleted_at")
+
+
+def _newer_field(same_lineage: bool) -> str:
+    """The field newer-ness is judged on: `rev` within one lineage, else `updated_at`."""
+    return "rev" if same_lineage else "updated_at"
+
+
 def _classify_syncable(
     archive_rec: Record, local_rec: Record, *, same_lineage: bool
 ) -> tuple[Disposition, str]:
@@ -275,14 +293,13 @@ def _classify_syncable(
     if stripped_archive == stripped_local:
         return Disposition.identical, "Already here, unchanged."
 
+    newer_field = _newer_field(same_lineage)
     if same_lineage:
         archive_is_newer = int(archive_rec["rev"]) > local_rec["rev"]
         local_is_newer = int(archive_rec["rev"]) < local_rec["rev"]
-        newer_field = "rev"
     else:
         archive_is_newer = archive_rec["updated_at"] > local_rec["updated_at"]
         local_is_newer = archive_rec["updated_at"] < local_rec["updated_at"]
-        newer_field = "updated_at"
 
     if archive_is_newer:
         return (
@@ -369,11 +386,10 @@ def _suggested_id_map(candidates: list[PersonCandidate]) -> dict[str, str]:
 def _guard_journal_identity(
     session: Session, archive: Archive, candidates: list[PersonCandidate]
 ) -> None:
-    """Refuse an archive that mixes journals; warn (but still allow) a new journal whose
-    writer already has one locally — two journals for one person is legal."""
-    for entry in archive.entries:
-        if entry["journal_id"] != archive.journal_id:
-            raise ImportPlanError("That archive mixes memories from more than one journal.")
+    """Refuse an archive bound to any other journal — see `importer/binding.py`; warn (but
+    still allow) a new journal whose writer already has one locally — two journals for one
+    person is legal."""
+    assert_bound_to_journal(session, archive)
 
     if session.get(Journal, archive.journal_id) is not None:
         return  # Existing journal: never rewrite its id.
@@ -418,6 +434,8 @@ def build_plan(
 
     records: list[RecordPlan] = []
     max_archive_rev = 0
+    audience_names = {a["id"]: a["name"] for a in archive.audiences}
+    new_memberships: dict[str, list[str]] = {}
 
     for member in DATA_MEMBERS:
         attr = _MEMBER_ARCHIVE_ATTR[member]
@@ -436,16 +454,30 @@ def build_plan(
                 disposition, reason = Disposition.new, "Not in this instance yet."
             else:
                 local_rec = _MEMBER_RECORD_FN[member](local_row)
+                localised = _localise(session, member, archive_rec, id_map)
                 disposition, reason = _classify(
-                    member,
-                    _localise(session, member, archive_rec, id_map),
-                    local_rec,
-                    same_lineage=same_lineage,
+                    member, localised, local_rec, same_lineage=same_lineage
                 )
+                if (
+                    member == "data/entries.json"
+                    and disposition == Disposition.updated
+                    and any(localised[f] != local_rec[f] for f in _ACCESS_FIELDS)
+                ):
+                    reason = (
+                        f"The archive's {_newer_field(same_lineage)} is newer than this "
+                        "instance's; it will replace it and change who can read it."
+                    )
 
             records.append(
                 RecordPlan(collection=collection, key=key, disposition=disposition, reason=reason)
             )
+            if member == "data/audience_members.json" and disposition == Disposition.new:
+                name = audience_names.get(archive_rec["audience_id"])
+                if name is None:
+                    local_audience = session.get(Audience, archive_rec["audience_id"])
+                    name = local_audience.name if local_audience is not None else None
+                if name is not None:
+                    new_memberships.setdefault(archive_rec["person_id"], []).append(name)
 
             if member in _REV_MEMBERS:
                 max_archive_rev = max(max_archive_rev, int(archive_rec["rev"]))
@@ -460,4 +492,5 @@ def build_plan(
         records=records,
         people=candidates,
         max_archive_rev=max_archive_rev,
+        new_memberships={pid: sorted(names) for pid, names in new_memberships.items()},
     )

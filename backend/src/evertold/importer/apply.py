@@ -16,7 +16,8 @@ instance exactly as it was — with one deliberate exception. An entry conflict 
 `create_conflict_copy`, which commits its own draft immediately (unchanged from how the sync
 push path already uses it). That copy, and anything already written earlier in the same apply,
 survives even if a later step in the same import fails: "memories are sacred" outranks "this
-one import was all-or-nothing" the moment a conflict copy exists to protect.
+one import was all-or-nothing" the moment a conflict copy exists to protect. The same holds
+for the snapshot copy taken of a local entry an import overwrites with different content.
 """
 
 import logging
@@ -89,6 +90,12 @@ class ImportResult:
     #: disk (several rows can share one deduped blob).
     imported_blob_count: int
     rev_counter_after: int
+    #: Private draft copies of local entries an import overwrote with different content —
+    #: the pre-import version, kept beside the replacement.
+    preserved_copy_ids: list[str]
+    #: Audience memberships in the archive that were not restored because the person's
+    #: "restore access" box was not ticked.
+    withheld_memberships: int
 
 
 def _parse_dt(value: str | None) -> datetime | None:
@@ -207,9 +214,16 @@ def _apply_audience_members(
     archive: Archive,
     records_by_key: dict[tuple[str, str], Disposition],
     id_map: dict[str, str],
-) -> int:
+    grant_restores: set[str],
+) -> tuple[int, int]:
+    """Create the new audience memberships; returns `(dropped, withheld)`.
+
+    A membership is reading access, so it needs the same per-person consent as a grant: one
+    whose person is not in `grant_restores` is withheld (BACKLOG #29).
+    """
     rows: list[dict[str, Any]] = []
     dropped = 0
+    withheld = 0
     for record in archive.audience_members:
         key = key_of("data/audience_members.json", record)
         if records_by_key[("audience_members", key)] != Disposition.new:
@@ -218,6 +232,12 @@ def _apply_audience_members(
         if local_person_id is None:
             dropped += 1
             logger.info("Import: dropped audience membership %s — person not imported", key)
+            continue
+        # After the remap so a skipped person is still counted as dropped, not withheld;
+        # nothing is written for either.
+        if record["person_id"] not in grant_restores:
+            withheld += 1
+            logger.info("Import: withheld audience membership %s (not selected for restore)", key)
             continue
         # Belt and braces. `apply_plan` takes `plan` and `decisions` as separate arguments, so
         # a caller can hand it a plan built from a *different* set of decisions than the ones
@@ -231,7 +251,7 @@ def _apply_audience_members(
     if rows:
         session.execute(sa.insert(AudienceMember), rows)
     logger.info("Import: created %d audience membership(s)", len(rows))
-    return dropped
+    return dropped, withheld
 
 
 def _apply_grants(
@@ -380,12 +400,25 @@ def _apply_life_facts(
             session.execute(sa.update(LifeFact).where(LifeFact.id == key).values(**row))
 
 
+#: Content fields whose overwrite triggers a snapshot copy of the local entry.
+_SNAPSHOT_FIELDS = (
+    "title",
+    "body",
+    "occurred_precision",
+    "occurred_start",
+    "occurred_end",
+    "era_label",
+)
+
+
 def _apply_entries(
     session: Session,
     archive: Archive,
     records_by_key: dict[tuple[str, str], Disposition],
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
+    """Write entries; returns `(conflict_copy_ids, preserved_copy_ids)`."""
     conflict_copy_ids: list[str] = []
+    preserved_copy_ids: list[str] = []
     for record in archive.entries:
         key = key_of("data/entries.json", record)
         disposition = records_by_key[("entries", key)]
@@ -413,10 +446,16 @@ def _apply_entries(
         if disposition == Disposition.new:
             session.execute(sa.insert(Entry), [row])
         elif disposition == Disposition.updated:
-            if session.get(Entry, key) is None:
+            existing = session.get(Entry, key)
+            if existing is None:
                 raise ImportApplyError(f"We couldn't find the local entry {key}.")
+            # Memories are sacred: the version an import replaces is kept beside it as a
+            # private draft, exactly like a sync conflict copy. This commits mid-apply — the
+            # same accepted trade-off the module docstring documents for conflicts.
+            if any(getattr(existing, f) != row[f] for f in _SNAPSHOT_FIELDS):
+                preserved_copy_ids.append(create_conflict_copy(session, existing, fields={}).id)
             session.execute(sa.update(Entry).where(Entry.id == key).values(**row))
-    return conflict_copy_ids
+    return conflict_copy_ids, preserved_copy_ids
 
 
 def _attachment_row(record: dict[str, Any], media: MediaType) -> dict[str, Any]:
@@ -704,7 +743,9 @@ def apply_plan(
         _apply_journal(session, archive, records_by_key[journal_key], id_map)
 
         _apply_audiences(session, archive, records_by_key)
-        member_dropped = _apply_audience_members(session, archive, records_by_key, id_map)
+        member_dropped, withheld_memberships = _apply_audience_members(
+            session, archive, records_by_key, id_map, grant_restores
+        )
         restored_grant_person_ids = _apply_grants(
             session, archive, records_by_key, id_map, grant_restores
         )
@@ -713,7 +754,7 @@ def apply_plan(
         # `create_conflict_copy` (called from here for an entry conflict) commits its own
         # draft immediately — see the module docstring for why that is accepted rather than
         # wrapped in this transaction.
-        conflict_copy_ids = _apply_entries(session, archive, records_by_key)
+        conflict_copy_ids, preserved_copy_ids = _apply_entries(session, archive, records_by_key)
         attachment_dropped, imported_blob_count = _apply_attachments(
             session, archive, records_by_key
         )
@@ -737,11 +778,13 @@ def apply_plan(
     ).scalar_one()
 
     logger.info(
-        "Import applied: journal=%s created_people=%d conflict_copies=%d dropped_refs=%d "
-        "rev_counter=%d",
+        "Import applied: journal=%s created_people=%d conflict_copies=%d preserved_copies=%d "
+        "withheld_memberships=%d dropped_refs=%d rev_counter=%d",
         archive.journal_id,
         len(created_person_ids),
         len(conflict_copy_ids),
+        len(preserved_copy_ids),
+        withheld_memberships,
         member_dropped + share_dropped + reaction_dropped + attachment_dropped,
         rev_counter_after,
     )
@@ -755,4 +798,6 @@ def apply_plan(
         dropped_references=member_dropped + share_dropped + reaction_dropped + attachment_dropped,
         imported_blob_count=imported_blob_count,
         rev_counter_after=rev_counter_after,
+        preserved_copy_ids=preserved_copy_ids,
+        withheld_memberships=withheld_memberships,
     )

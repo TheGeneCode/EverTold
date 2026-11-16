@@ -540,7 +540,7 @@ def test_multi_journal_archive_is_rejected(db_session: Session) -> None:
         payload, "data/entries.json", _set_record_fields(entry.id, journal_id="some-other-journal")
     )
 
-    with pytest.raises(ImportPlanError, match="more than one journal"):
+    with pytest.raises(ImportPlanError, match="different journal"):
         plan_for(db_session, tampered)
 
 

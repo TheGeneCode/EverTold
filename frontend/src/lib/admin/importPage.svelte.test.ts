@@ -67,6 +67,8 @@ function result(overrides: Partial<ImportResult> = {}): ImportResult {
 		skipped_person_ids: [],
 		dropped_references: 0,
 		imported_blob_count: 0,
+		preserved_copy_ids: [],
+		withheld_memberships: 0,
 		...overrides
 	};
 }
