@@ -46,6 +46,7 @@ from evertold.importer.plan import Disposition, ImportPlan, build_plan
 from evertold.importer.reader import read_archive_bytes
 from evertold.models import (
     Attachment,
+    AttachmentKind,
     Audience,
     AudienceMember,
     DeviceSession,
@@ -1359,6 +1360,15 @@ def _replace_member(payload: bytes, name: str, data: bytes) -> bytes:
     return buf.getvalue()
 
 
+def _set_attachment_fields(payload: bytes, attachment_id: str, **fields: Any) -> bytes:
+    """Edit one attachment record while keeping the `media/` members, which `_edit_member`
+    (built on the deterministic writer's fixed member list) would drop."""
+    with zipfile.ZipFile(io.BytesIO(payload)) as src:
+        records = json.loads(src.read("data/attachments.json"))
+    updated = _set_record_fields(attachment_id, **fields)(records)
+    return _replace_member(payload, "data/attachments.json", dump_json(updated))
+
+
 def _drop_member(payload: bytes, name: str) -> bytes:
     with zipfile.ZipFile(io.BytesIO(payload)) as src:
         members = {member: src.read(member) for member in src.namelist() if member != name}
@@ -1552,3 +1562,78 @@ def test_import_drops_one_tampered_attachment_but_keeps_its_sibling(
         assert [a.sha256 for a in imported] == [good_sha]
         assert result.dropped_references == 1
         assert result.imported_blob_count == 1
+
+
+def test_import_stores_sniffed_mime_not_declared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The archive's `mime`/`kind` are labels: the stored row carries what the bytes are
+    (BACKLOG #28)."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        attachment_id = attachment.id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    tampered = _set_attachment_fields(payload, attachment_id, mime="text/html", kind="audio")
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _apply(target, tampered)
+
+        row = target.get(Attachment, attachment_id)
+        assert row is not None
+        assert row.mime == "image/jpeg"
+        assert row.kind == AttachmentKind.photo
+
+
+def test_import_drops_attachment_whose_bytes_are_html(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An HTML payload filed under an allowlisted label is refused; the entry still lands."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        entry_id = entry.id
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        attachment = add_attachment(source, journaler.id, entry.id, [jpeg])
+        attachment_id = attachment.id
+        sha256 = attachment.sha256
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    html = b"<html><script>alert(1)</script></html>"
+    payload = _replace_member(payload, f"media/{sha256}", html)
+    payload = _set_attachment_fields(payload, attachment_id, mime="image/png")
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        assert target.execute(sa.select(Attachment)).first() is None
+        assert result.dropped_references >= 1
+        assert target.get(Entry, entry_id) is not None
+
+
+def test_import_two_rows_sharing_one_media_member_both_land(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two attachment rows pointing at one deduped blob each get sniffed and stored."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler = make_person(source, name="journaler")
+        journal = make_journal(source, journaler)
+        entry = make_entry(source, journal, status=EntryStatus.published)
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+        first_id = add_attachment(source, journaler.id, entry.id, [jpeg]).id
+        second_id = add_attachment(source, journaler.id, entry.id, [jpeg]).id
+        payload = _export_bytes(source, journaler.id, journal.id)
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _, result = _apply(target, payload)
+
+        for attachment_id in (first_id, second_id):
+            row = target.get(Attachment, attachment_id)
+            assert row is not None
+            assert row.mime == "image/jpeg"
+        assert result.dropped_references == 0

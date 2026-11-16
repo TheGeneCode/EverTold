@@ -6,6 +6,7 @@ from evertold.attachments.mime import (
     AttachmentKind,
     UnsupportedMediaError,
     sniff,
+    sniff_stream,
 )
 
 
@@ -109,3 +110,17 @@ def test_sniff_refuses_short_file() -> None:
     short = b"\xff"
     with pytest.raises(UnsupportedMediaError):
         sniff(short)
+
+
+def test_sniff_stream_restreams_head() -> None:
+    chunks = [b"\xff\xd8", b"\xff" + 40 * b"x", b"tail"]
+
+    media, stream = sniff_stream(iter(chunks))
+
+    assert media.mime == "image/jpeg"
+    assert b"".join(stream) == b"".join(chunks)
+
+
+def test_sniff_stream_empty_is_unsupported() -> None:
+    with pytest.raises(UnsupportedMediaError):
+        sniff_stream([])

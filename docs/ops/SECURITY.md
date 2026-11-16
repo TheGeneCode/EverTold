@@ -16,6 +16,7 @@ header the app is allowed to believe.
 | `Cache-Control: no-store` (on `/api/*` only) | every API response | Backend |
 | `Content-Security-Policy` (`frame-ancestors`, `object-src`, `base-uri`, `form-action`) | see below | Backend |
 | `Content-Security-Policy` (`default-src`, `script-src`, `style-src`, `img-src`, `font-src`, `connect-src`, `worker-src`, `manifest-src`) | see below, with per-build `sha256-` hashes | SvelteKit, via a `<meta http-equiv="Content-Security-Policy">` tag baked into `index.html` at build time |
+| `Content-Security-Policy` (sandbox, `default-src 'none'`) on `/api/attachments/*/blob` | `ATTACHMENT_CSP`, enforced even in report-only mode | Backend (the blob route itself; wins over the middleware's `setdefault`) |
 
 ## Why the CSP is split, and why the split must stay disjoint
 

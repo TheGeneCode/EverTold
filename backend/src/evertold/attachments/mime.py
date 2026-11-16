@@ -10,6 +10,7 @@ No SVG, deliberately: it is a document format that executes script, and nothing 
 "attach a photo of your wedding" needs it.
 """
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from evertold.models import AttachmentKind
@@ -103,3 +104,32 @@ def media_for_mime(mime: str) -> MediaType | None:
         if media.mime == mime:
             return media
     return None
+
+
+def sniff_stream(chunks: Iterable[bytes]) -> tuple[MediaType, Iterator[bytes]]:
+    """Identify a stream from its first bytes without consuming it.
+
+    Pulls only as many chunks as it takes to buffer `MAX_SNIFF_BYTES`, decides, and hands back
+    a generator that re-yields the buffered head before the untouched remainder. An
+    unsupported file therefore raises before the rest of it is ever read off the socket or
+    written anywhere — which is the whole point: refusing a 30 MiB payload should not first
+    cost 30 MiB of disk.
+
+    An empty stream sniffs as unsupported rather than reaching `blobs.put_stream`'s "that file
+    is empty"; both are a refusal the person sees, and this one happens without touching disk.
+
+    Shared by upload and import (`importer/apply.py`), so both decide a stored type the same way.
+    """
+    source = iter(chunks)
+    head = bytearray()
+    for chunk in source:
+        head.extend(chunk)
+        if len(head) >= MAX_SNIFF_BYTES:
+            break
+    media = sniff(bytes(head))
+
+    def restream() -> Iterator[bytes]:
+        yield bytes(head)
+        yield from source
+
+    return media, restream()

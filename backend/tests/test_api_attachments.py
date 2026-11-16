@@ -20,7 +20,7 @@ from factories import (
     share_entry,
 )
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from evertold.attachments import blobs
@@ -1066,3 +1066,74 @@ def test_blob_if_none_match_comma_list_not_honored(client: TestClient, app_db: S
     )
 
     assert response.status_code == 200
+
+
+def _upload_jpeg(client: TestClient, entry_id: str) -> tuple[str, str]:
+    response = client.post(
+        f"/api/entries/{entry_id}/attachments",
+        files={"file": ("photo.jpg", JPEG_1KiB, "image/jpeg")},
+    )
+    assert response.status_code == 201
+    return response.json()["id"], response.json()["sha256"]
+
+
+def test_blob_response_carries_sandbox_csp(client: TestClient, app_db: Session) -> None:
+    """The blob route sets its own enforced, sandboxed CSP (BACKLOG #28)."""
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+    attachment_id, _ = _upload_jpeg(client, fam.entry_id)
+
+    response = client.get(f"/api/attachments/{attachment_id}/blob")
+
+    assert response.status_code == 200
+    csp = response.headers["Content-Security-Policy"]
+    assert "sandbox" in csp
+    assert "default-src 'none'" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert response.headers["Content-Type"] == "image/jpeg"
+    assert response.headers["Content-Disposition"].startswith("inline")
+
+
+def test_blob_with_unknown_mime_is_downloaded_not_rendered(
+    client: TestClient, app_db: Session
+) -> None:
+    """A row whose stored mime is off the allowlist (imported before the fix) is an opaque
+    download, never a rendered document."""
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+    attachment_id, _ = _upload_jpeg(client, fam.entry_id)
+    app_db.execute(
+        update(Attachment).where(Attachment.id == attachment_id).values(mime="text/html")
+    )
+    app_db.commit()
+
+    response = client.get(f"/api/attachments/{attachment_id}/blob")
+
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "application/octet-stream"
+    assert response.headers["Content-Disposition"].startswith("attachment")
+    assert "sandbox" in response.headers["Content-Security-Policy"]
+
+
+def test_blob_304_carries_csp(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+    attachment_id, sha256 = _upload_jpeg(client, fam.entry_id)
+
+    response = client.get(
+        f"/api/attachments/{attachment_id}/blob", headers={"If-None-Match": f'"{sha256}"'}
+    )
+
+    assert response.status_code == 304
+    assert "sandbox" in response.headers["Content-Security-Policy"]
+
+
+def test_blob_range_206_carries_csp(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+    attachment_id, _ = _upload_jpeg(client, fam.entry_id)
+
+    response = client.get(f"/api/attachments/{attachment_id}/blob", headers={"Range": "bytes=0-9"})
+
+    assert response.status_code == 206
+    assert "sandbox" in response.headers["Content-Security-Policy"]

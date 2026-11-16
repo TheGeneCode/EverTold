@@ -29,6 +29,22 @@ _CSP_DIRECTIVES = (
     "form-action 'self'",
 )
 
+#: The policy for an attachment blob response (`api/attachments.py`). A route-set header wins
+#: over the middleware's `setdefault`, so this must restate `_CSP_DIRECTIVES` itself.
+#: `sandbox` + `default-src 'none'` mean that even a mislabelled document opened by top-level
+#: navigation cannot run script or reach the origin; img/media/style allowances let a photo
+#: or recording opened directly still display. BACKLOG #28.
+ATTACHMENT_CSP = "; ".join(
+    (
+        *_CSP_DIRECTIVES,
+        "sandbox",
+        "default-src 'none'",
+        "img-src 'self'",
+        "media-src 'self'",
+        "style-src 'unsafe-inline'",
+    )
+)
+
 _STATIC_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     # The tunnel hostname must never leak into a third party's logs via a referrer, and

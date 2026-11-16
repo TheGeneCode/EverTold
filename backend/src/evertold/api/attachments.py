@@ -19,6 +19,7 @@ from evertold.auth.ratelimit import RateLimit, limiter, session_bucket
 from evertold.config import get_settings
 from evertold.db import get_session
 from evertold.journals.service import NotFoundError
+from evertold.middleware.security_headers import ATTACHMENT_CSP
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +160,11 @@ def get_attachment_blob(
       device called the file, quotes and newlines included, and it is not going into a
       response header.
 
+    `Content-Security-Policy` is `middleware/security_headers.py::ATTACHMENT_CSP` (sandboxed,
+    `default-src 'none'`), enforced even when `EVERTOLD_CSP_REPORT_ONLY` is on — the
+    middleware's report-only header is a different header name and does not replace this one.
+    A stored mime not on the allowlist is served as an `application/octet-stream` download.
+
     `X-Content-Type-Options: nosniff` is deliberately absent: `SecurityHeadersMiddleware` is
     registered outermost in `main.py::create_app` and sets it on every `http.response.start`,
     this one included. `Content-Length` and `Last-Modified` are absent for a different reason —
@@ -179,17 +185,36 @@ def get_attachment_blob(
         raise NotFoundError("We couldn't find the file for that memory.") from None
 
     etag = f'"{attachment.sha256}"'
-    shared_headers = {"ETag": etag, "Cache-Control": "private, max-age=31536000, immutable"}
+    shared_headers = {
+        "ETag": etag,
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "Content-Security-Policy": ATTACHMENT_CSP,
+    }
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=shared_headers)
 
     media = media_for_mime(attachment.mime)
-    extension = media.extension if media is not None else "bin"
+    if media is None:
+        # A row imported before the importer re-sniffed (BACKLOG #28), or hand-edited. Never
+        # render a stored type that is not on the allowlist: download it as opaque bytes.
+        logger.warning(
+            "Attachment %s has non-allowlisted mime %r; serving as a download",
+            attachment.id,
+            attachment.mime,
+        )
+        return FileResponse(
+            path,
+            media_type="application/octet-stream",
+            headers={
+                **shared_headers,
+                "Content-Disposition": f'attachment; filename="{attachment.id}.bin"',
+            },
+        )
     return FileResponse(
         path,
-        media_type=attachment.mime,
+        media_type=media.mime,
         headers={
             **shared_headers,
-            "Content-Disposition": f'inline; filename="{attachment.id}.{extension}"',
+            "Content-Disposition": f'inline; filename="{attachment.id}.{media.extension}"',
         },
     )

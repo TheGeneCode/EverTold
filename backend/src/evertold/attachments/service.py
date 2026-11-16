@@ -8,19 +8,19 @@ months later must get the photo back, not a broken image.
 """
 
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from pathlib import Path
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from evertold.attachments import blobs
-from evertold.attachments.mime import MAX_SNIFF_BYTES, MediaType, sniff
 
 # Re-exported so the phase-3 router has one import site for everything it maps to a status
 # code: `UnsupportedMediaError` -> 415, `ConflictStateError` -> 409. Neither is caught here —
 # both propagate out of the functions below on purpose.
 from evertold.attachments.mime import UnsupportedMediaError as UnsupportedMediaError
+from evertold.attachments.mime import sniff_stream
 from evertold.config import get_settings
 from evertold.journals.service import ConflictStateError as ConflictStateError
 from evertold.journals.service import (
@@ -147,33 +147,6 @@ def _next_position(session: Session, entry_id: str) -> int:
     return 0 if highest is None else int(highest) + 1
 
 
-def _sniff_head(chunks: Iterable[bytes]) -> tuple[MediaType, Iterator[bytes]]:
-    """Identify a stream from its first bytes without consuming it.
-
-    Pulls only as many chunks as it takes to buffer `MAX_SNIFF_BYTES`, decides, and hands back
-    a generator that re-yields the buffered head before the untouched remainder. An
-    unsupported file therefore raises before the rest of it is ever read off the socket or
-    written anywhere — which is the whole point: refusing a 30 MiB payload should not first
-    cost 30 MiB of disk.
-
-    An empty stream sniffs as unsupported rather than reaching `blobs.put_stream`'s "that file
-    is empty"; both are a refusal the person sees, and this one happens without touching disk.
-    """
-    source = iter(chunks)
-    head = bytearray()
-    for chunk in source:
-        head.extend(chunk)
-        if len(head) >= MAX_SNIFF_BYTES:
-            break
-    media = sniff(bytes(head))
-
-    def restream() -> Iterator[bytes]:
-        yield bytes(head)
-        yield from source
-
-    return media, restream()
-
-
 def add_attachment(
     session: Session,
     person_id: str,
@@ -211,7 +184,7 @@ def add_attachment(
     # `UnsupportedMediaError` from here, and `blobs.BlobTooLargeError` from the write below,
     # both propagate untouched: phase 3 maps them to 415 and 413, and flattening either into a
     # generic error would cost the person the one sentence that says what to do differently.
-    media, stream = _sniff_head(chunks)
+    media, stream = sniff_stream(chunks)
     ref = blobs.put_stream(attachment_root(), stream, max_bytes=get_settings().max_attachment_bytes)
 
     # Reduced to a basename because it arrives from a client and a directory component in it

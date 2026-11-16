@@ -31,6 +31,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from evertold.attachments import blobs
+from evertold.attachments.mime import MediaType, UnsupportedMediaError, sniff_stream
 from evertold.attachments.service import attachment_root
 from evertold.config import get_settings
 from evertold.importer.people import PersonAction, PersonDecision, resolve_id_map
@@ -418,13 +419,18 @@ def _apply_entries(
     return conflict_copy_ids
 
 
-def _attachment_row(record: dict[str, Any]) -> dict[str, Any]:
+def _attachment_row(record: dict[str, Any], media: MediaType) -> dict[str, Any]:
+    """One archive attachment as an `Attachment` kwargs dict.
+
+    The archive's `mime`/`kind` are labels, never trusted: both come from `media`, the type
+    sniffed from the blob's own bytes (BACKLOG #28).
+    """
     return {
         "id": record["id"],
         "entry_id": record["entry_id"],
-        "kind": record["kind"],
+        "kind": media.kind.value,
         "sha256": record["sha256"],
-        "mime": record["mime"],
+        "mime": media.mime,
         "size_bytes": record["size_bytes"],
         "original_filename": record["original_filename"],
         "caption": record["caption"],
@@ -457,7 +463,8 @@ def _apply_attachments(
     that is missing from the archive, or that does not hash to its own name, drops the ROW and
     counts a dropped reference — the same treatment `_apply_prompts` gives a prompt pointing at
     an entry that did not come along. A half-archive still imports its words, which is the part
-    that cannot be re-taken.
+    that cannot be re-taken. A member whose bytes are not on the upload allowlist drops the row
+    too.
     """
     root = attachment_root()
     max_bytes = get_settings().max_attachment_bytes
@@ -486,12 +493,22 @@ def _apply_attachments(
                 )
                 continue
 
+            # The archive's declared mime is a label; the bytes decide (BACKLOG #28).
+            try:
+                media, stream = sniff_stream(_stream_member(zf, f"media/{sha256}"))
+            except UnsupportedMediaError:
+                dropped += 1
+                logger.error(
+                    "Import: refused attachment %s — media/%s is not a photo or recording",
+                    key,
+                    sha256,
+                )
+                continue
+
             # `put_stream` dedupes internally (a digest already on disk is left alone, never
             # re-written), so landing an already-present blob here is cheap and safe to repeat.
             try:
-                ref = blobs.put_stream(
-                    root, _stream_member(zf, f"media/{sha256}"), max_bytes=max_bytes
-                )
+                ref = blobs.put_stream(root, stream, max_bytes=max_bytes)
             except blobs.BlobError as exc:
                 # An empty member, or one that decompresses past `max_bytes` despite a small
                 # declared size (reader.py trusts the zip directory's word on media, exactly
@@ -519,7 +536,14 @@ def _apply_attachments(
                 )
                 continue
 
-            row = _attachment_row(record)
+            if media.mime != record["mime"]:
+                logger.info(
+                    "Import: attachment %s declared %s, stored as %s",
+                    key,
+                    record["mime"],
+                    media.mime,
+                )
+            row = _attachment_row(record, media)
             if disposition == Disposition.new:
                 session.execute(sa.insert(Attachment), [row])
             elif disposition == Disposition.updated:
