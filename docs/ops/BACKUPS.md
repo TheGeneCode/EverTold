@@ -34,6 +34,11 @@ The app self-heals — `mail/prefs.py::ensure_unsubscribe_token` re-derives and 
 person's stored hash the next time they're emailed — so this is a note about what a
 DB-only restore costs, not a new backup job to set up.
 
+**`<data_dir>/link_secret` sits beside it** (`auth/link_secret.py`) and follows the same rules:
+restic's volume snapshot carries it, Litestream does not. Losing it costs only link mails
+still queued — their re-derived token no longer matches the stored hash, so they are
+suppressed (the Steward re-sends from the person page). Links already delivered keep working.
+
 **What each layer actually copies.** Litestream replicates `data/evertold.db` — the SQLite
 database, and nothing else. It has no opinion about `data/attachments/`, and it never will:
 it is a database replicator. restic snapshots the whole `/data` volume, so it carries the

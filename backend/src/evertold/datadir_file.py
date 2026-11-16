@@ -1,10 +1,11 @@
 """A small string persisted as its own file on the data volume, minted on first read.
 
-Two things live this way — the install's identity (`instance.py`) and the unsubscribe HMAC
-key (`mail/secret.py`) — and both need the same three careful behaviours: a double-checked
-lock so concurrent first-callers settle on one value instead of racing, a write-then-replace
-so a crash mid-write cannot leave a half-written value behind, and a length ceiling so a
-corrupted or hand-edited file is re-minted rather than silently trusted.
+Three things live this way — the install's identity (`instance.py`), the unsubscribe HMAC
+key (`mail/secret.py`) and the emailed-link HMAC key (`auth/link_secret.py`) — and all need
+the same three careful behaviours: a double-checked lock so concurrent first-callers settle
+on one value instead of racing, a write-then-replace so a crash mid-write cannot leave a
+half-written value behind, and a length ceiling so a corrupted or hand-edited file is
+re-minted rather than silently trusted.
 """
 
 import logging

@@ -146,7 +146,9 @@ def send_link_by_email(
 
     purpose = LinkPurpose(payload.purpose)
     journaler_display_name = _journaler_display_name_for_link(db, person, purpose)
-    issued = issue_link(db, person=person, purpose=purpose, created_by=current.person)
+    issued = issue_link(
+        db, person=person, purpose=purpose, created_by=current.person, emailable=True
+    )
     job = enqueue_link_delivery(
         db, person=person, issued=issued, journaler_display_name=journaler_display_name
     )

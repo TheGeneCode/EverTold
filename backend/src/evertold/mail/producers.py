@@ -131,15 +131,17 @@ def enqueue_link_delivery(
     One delivery per issued link. Re-issuing mints a new `LinkToken`, so "re-send" naturally
     produces a new key and a new mail, while a double-clicked button does not.
     """
+    if not issued.emailable:
+        raise ValueError("enqueue_link_delivery needs a link issued with emailable=True")
     return queue.enqueue(
         session,
         person_id=person.id,
         kind=KIND_LINK,
-        # The one payload that carries prose: there is nothing to re-resolve at send time,
-        # and the raw token exists only here (see `mail/context.py::_link_context`).
+        # The raw token is never stored: the payload names the link and the URL is re-derived
+        # at send time (`auth/links.py::deliverable_link_url`).
         payload={
             "purpose": issued.token.purpose.value,
-            "claim_url": issued.url,
+            "link_token_id": issued.token.id,
             "journaler": journaler_display_name,
         },
         dedupe_key=f"link:{issued.token.id}",

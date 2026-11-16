@@ -272,7 +272,11 @@ def forgot_password(
 
     if person is not None and person.email and get_transport() is not None:
         issued = issue_link(
-            db, person=person, purpose=LinkPurpose.password_reset, created_by=person
+            db,
+            person=person,
+            purpose=LinkPurpose.password_reset,
+            created_by=person,
+            emailable=True,
         )
         enqueue_link_delivery(
             db, person=person, issued=issued, journaler_display_name=person.display_name

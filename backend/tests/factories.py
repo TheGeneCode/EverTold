@@ -51,6 +51,17 @@ def make_person(session: Session, *, name: str = "P", steward: bool = False) -> 
     return person
 
 
+def make_link_payload(
+    session: Session, person: Person, *, purpose: LinkPurpose = LinkPurpose.claim
+) -> dict[str, Any]:
+    """A link email job payload backed by a real emailable `LinkToken` — the URL is re-derived
+    at send time, so a literal URL no longer works."""
+    from evertold.auth.links import issue_link
+
+    issued = issue_link(session, person=person, purpose=purpose, created_by=person, emailable=True)
+    return {"purpose": purpose.value, "link_token_id": issued.token.id, "journaler": "Mary"}
+
+
 def make_steward(
     session: Session, *, name: str = "Sam", password: str = "correct-horse-battery"
 ) -> Person:

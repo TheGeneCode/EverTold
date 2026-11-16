@@ -54,10 +54,12 @@ def _invitee(session: Session, *, name: str = "Ruth") -> Person:
     return person
 
 
-def test_link_delivery_is_enqueued_with_the_url(mailbox: Path, db_session: Session) -> None:
+def test_link_delivery_is_enqueued_with_the_link_id(mailbox: Path, db_session: Session) -> None:
     steward = make_steward(db_session)
     ruth = _invitee(db_session)
-    issued = issue_link(db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward)
+    issued = issue_link(
+        db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward, emailable=True
+    )
 
     job = enqueue_link_delivery(
         db_session, person=ruth, issued=issued, journaler_display_name="Mary"
@@ -67,10 +69,9 @@ def test_link_delivery_is_enqueued_with_the_url(mailbox: Path, db_session: Sessi
     assert job.kind == "link"
     assert job.person_id == ruth.id
     assert job.dedupe_key == f"link:{issued.token.id}"
-    assert job.payload["claim_url"] == issued.url
-    # The raw token rides in the fragment and exists nowhere else — this payload is the only
-    # place it is ever written down.
-    assert f"/join#{issued.raw_token}" in job.payload["claim_url"]
+    assert job.payload["link_token_id"] == issued.token.id
+    assert "claim_url" not in job.payload
+    assert issued.raw_token not in str(job.payload)
     assert job.payload["purpose"] == "invite"
     assert job.payload["journaler"] == "Mary"
 
@@ -79,7 +80,9 @@ def test_link_delivery_is_enqueued_once_per_link(mailbox: Path, db_session: Sess
     """A double-clicked "send the link" button must not send two emails."""
     steward = make_steward(db_session)
     ruth = _invitee(db_session)
-    issued = issue_link(db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward)
+    issued = issue_link(
+        db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward, emailable=True
+    )
 
     first = enqueue_link_delivery(
         db_session, person=ruth, issued=issued, journaler_display_name="Mary"
@@ -98,13 +101,15 @@ def test_link_delivery_re_send_is_a_new_job(mailbox: Path, db_session: Session) 
     recovery path — so it must produce a second mail rather than dedupe into silence."""
     steward = make_steward(db_session)
     ruth = _invitee(db_session)
-    first_issue = issue_link(db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward)
+    first_issue = issue_link(
+        db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward, emailable=True
+    )
     enqueue_link_delivery(
         db_session, person=ruth, issued=first_issue, journaler_display_name="Mary"
     )
 
     second_issue = issue_link(
-        db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward
+        db_session, person=ruth, purpose=LinkPurpose.claim, created_by=steward, emailable=True
     )
     enqueue_link_delivery(
         db_session, person=ruth, issued=second_issue, journaler_display_name="Mary"
@@ -126,7 +131,9 @@ def test_link_delivery_ignores_every_toggle(mailbox: Path, db_session: Session) 
     ruth.notify_digest = False
     ruth.notify_answers = False
     db_session.commit()
-    issued = issue_link(db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward)
+    issued = issue_link(
+        db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward, emailable=True
+    )
 
     job = enqueue_link_delivery(
         db_session, person=ruth, issued=issued, journaler_display_name="Mary"
@@ -361,3 +368,27 @@ def test_concurrent_ensure_unsubscribe_token_mints_exactly_one(
     winner = db_session.get(Person, person_id)
     assert winner is not None
     assert winner.unsubscribe_token_hash == hash_token(results[0])
+
+
+def test_enqueue_link_delivery_refuses_non_emailable(mailbox: Path, db_session: Session) -> None:
+    steward = make_steward(db_session)
+    ruth = _invitee(db_session)
+    issued = issue_link(db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward)
+
+    with pytest.raises(ValueError):
+        enqueue_link_delivery(db_session, person=ruth, issued=issued, journaler_display_name="Mary")
+
+
+def test_link_job_payload_has_no_url(mailbox: Path, db_session: Session) -> None:
+    steward = make_steward(db_session)
+    ruth = _invitee(db_session)
+    issued = issue_link(
+        db_session, person=ruth, purpose=LinkPurpose.invite, created_by=steward, emailable=True
+    )
+
+    job = enqueue_link_delivery(
+        db_session, person=ruth, issued=issued, journaler_display_name="Mary"
+    )
+
+    assert job is not None
+    assert set(job.payload) == {"purpose", "link_token_id", "journaler"}

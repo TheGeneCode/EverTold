@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.auth.links import deliverable_link_url
 from evertold.config import get_settings
 from evertold.journals.visibility import visible_entry_filter
 from evertold.mail import copy, links
@@ -201,17 +202,21 @@ def _asked_context(session: Session, job: EmailJob, person: Person) -> dict[str,
 
 
 def _link_context(session: Session, job: EmailJob, person: Person) -> dict[str, Any] | None:
-    """A claim or invite link, composed by the Steward's own action.
+    """A claim, invite or reset link, composed by the Steward's own action (or `/forgot`).
 
-    The one payload that carries prose, because there is nothing to re-resolve: the raw token
-    exists only at the moment the link is issued, and no toggle may suppress the mail that
-    carries it (`may_send` has no entry for `"link"`).
+    The payload names the link (`link_token_id`); the URL is re-derived here, never stored
+    (`auth/links.py::deliverable_link_url`). `None` — used, expired, re-issued, or a lost
+    link secret — makes the worker mark the job sent: suppression, not failure. No toggle may
+    suppress it (`may_send` has no entry for `"link"`).
     """
+    url = deliverable_link_url(session, job.payload.get("link_token_id"))
+    if url is None:
+        return None
     context = _footer_context(session, job, person, unsubscribable=False)
     context.update(
         {
             "purpose": job.payload["purpose"],
-            "claim_url": job.payload["claim_url"],
+            "claim_url": url,
             "journaler": job.payload["journaler"],
         }
     )

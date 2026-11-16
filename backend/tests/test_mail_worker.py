@@ -17,29 +17,39 @@ from factories import (
     make_entry,
     make_grant,
     make_journal,
+    make_link_payload,
     make_person,
     make_prompt,
 )
 from sqlalchemy.orm import Session
 
+from evertold.auth.links import issue_link
 from evertold.config import get_settings
 from evertold.mail import queue, worker
 from evertold.mail.prefs import derive_unsubscribe_token
-from evertold.mail.producers import enqueue_answered, enqueue_digest, enqueue_nudge
+from evertold.mail.producers import (
+    enqueue_answered,
+    enqueue_digest,
+    enqueue_link_delivery,
+    enqueue_nudge,
+)
 from evertold.mail.transport import TransportError
 from evertold.mail.worker import run_email_tick
-from evertold.models import EmailJob, EmailJobStatus, Entry, Person, Prompt, PromptState, utcnow
+from evertold.models import (
+    EmailJob,
+    EmailJobStatus,
+    Entry,
+    LinkPurpose,
+    Person,
+    Prompt,
+    PromptState,
+    utcnow,
+)
 from evertold.notifications import service as notifications_service
 
 # A Tuesday, so the nudge subject has a weekday worth asserting on.
 _OFFERED_AT = datetime.fromisoformat("2026-08-04T09:00:00+00:00")
 _QUESTION = "What was your first job?"
-
-_LINK_PAYLOAD = {
-    "purpose": "claim",
-    "journaler": "Mary",
-    "claim_url": "https://evertold.example.com/join#tok-1",
-}
 
 
 def _nudge(
@@ -331,7 +341,9 @@ def test_worker_omits_list_unsubscribe_for_link_mail(mailbox: Path, db_session: 
     person = make_person(db_session)
     person.email = "person@example.com"
     db_session.commit()
-    job = queue.enqueue(db_session, person_id=person.id, kind="link", payload=_LINK_PAYLOAD)
+    job = queue.enqueue(
+        db_session, person_id=person.id, kind="link", payload=make_link_payload(db_session, person)
+    )
     assert job is not None
 
     run_email_tick(db_session)
@@ -439,7 +451,9 @@ def test_worker_still_sends_link_mail_with_every_toggle_off(
     person.notify_digest = False
     person.notify_answers = False
     db_session.commit()
-    job = queue.enqueue(db_session, person_id=person.id, kind="link", payload=_LINK_PAYLOAD)
+    job = queue.enqueue(
+        db_session, person_id=person.id, kind="link", payload=make_link_payload(db_session, person)
+    )
     assert job is not None
 
     sent, failed = run_email_tick(db_session)
@@ -471,3 +485,39 @@ def test_worker_is_a_no_op_with_mail_disabled(db_session: Session) -> None:
     db_session.refresh(job)
     assert job.status == EmailJobStatus.pending
     assert job.attempts == 0
+
+
+def test_worker_sends_working_link_and_suppresses_dead_one(
+    mailbox: Path, db_session: Session
+) -> None:
+    """A link job carries only the link's id: a live link mails its re-derived URL, a link
+    re-issued before the tick (so the old one is burned) is marked sent without any mail."""
+    steward = make_person(db_session, name="Sam", steward=True)
+    live = make_person(db_session, name="Ruth")
+    live.email = "ruth@example.com"
+    stale = make_person(db_session, name="Ned")
+    stale.email = "ned@example.com"
+    db_session.commit()
+    live_issued = issue_link(
+        db_session, person=live, purpose=LinkPurpose.claim, created_by=steward, emailable=True
+    )
+    stale_issued = issue_link(
+        db_session, person=stale, purpose=LinkPurpose.claim, created_by=steward, emailable=True
+    )
+    live_job = enqueue_link_delivery(
+        db_session, person=live, issued=live_issued, journaler_display_name="Mary"
+    )
+    stale_job = enqueue_link_delivery(
+        db_session, person=stale, issued=stale_issued, journaler_display_name="Mary"
+    )
+    issue_link(db_session, person=stale, purpose=LinkPurpose.claim, created_by=steward)
+
+    run_email_tick(db_session)
+
+    messages = [json.loads(p.read_text(encoding="utf-8")) for p in mailbox.glob("*.json")]
+    assert [m["to"] for m in messages] == ["ruth@example.com"]
+    assert live_issued.url in messages[0]["text"]
+    db_session.refresh(live_job)
+    db_session.refresh(stale_job)
+    assert live_job.status is EmailJobStatus.sent
+    assert stale_job.status is EmailJobStatus.sent

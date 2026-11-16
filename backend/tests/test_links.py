@@ -4,16 +4,23 @@ Service-level, so the rules are pinned independently of the HTTP surface that ph
 screens will drive.
 """
 
+import logging
+import re
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
-from factories import make_person
+from factories import make_person, make_steward
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from evertold import db
+from evertold.auth.link_secret import link_secret_path
 from evertold.auth.links import (
     LinkUnusableError,
+    deliverable_link_url,
+    derive_link_token,
     issue_link,
     link_state,
     links_for,
@@ -21,8 +28,8 @@ from evertold.auth.links import (
     reset_password_url,
 )
 from evertold.auth.tokens import hash_token
-from evertold.models import LinkPurpose, LinkToken
-from evertold.models.base import utcnow
+from evertold.models import LinkPurpose, LinkToken, Person
+from evertold.models.base import new_id, utcnow
 
 
 def test_issued_link_is_stored_hashed_only(db_session: Session) -> None:
@@ -237,3 +244,141 @@ def test_password_reset_link_invalidation_is_scoped_to_its_own_purpose(
     assert db_session.get(LinkToken, first_reset_issued.token.id).used_at is not None
     assert db_session.get(LinkToken, second_reset_issued.token.id).used_at is None
     assert db_session.get(LinkToken, claim_issued.token.id).used_at is None
+
+
+# --- Emailed (derivable) links -------------------------------------------------------
+
+_URLSAFE_43 = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def test_derive_link_token_is_stable_and_shaped(db_session: Session) -> None:
+    """Same id -> same token (send time must reproduce what issue time hashed); different
+    ids -> different tokens; and the shape matches `token_urlsafe(32)` so nothing
+    downstream can tell a derived token from a random one."""
+    first_id, second_id = new_id(), new_id()
+
+    first = derive_link_token(first_id)
+
+    assert derive_link_token(first_id) == first
+    assert derive_link_token(second_id) != first
+    assert _URLSAFE_43.fullmatch(first)
+    assert _URLSAFE_43.fullmatch(derive_link_token(second_id))
+
+
+def test_emailable_issue_hash_matches_derivation(db_session: Session) -> None:
+    person = make_person(db_session, name="Grandma")
+    steward = make_person(db_session, name="Sam", steward=True)
+
+    issued = issue_link(
+        db_session, person=person, purpose=LinkPurpose.invite, created_by=steward, emailable=True
+    )
+
+    derived = derive_link_token(issued.token.id)
+    assert issued.emailable is True
+    assert issued.raw_token == derived
+    assert hash_token(derived) == issued.token.token_hash
+    assert derived != issued.token.token_hash
+    assert issued.url.endswith(f"/join#{derived}")
+
+
+def test_deliverable_link_url_happy(client: TestClient, app_db: Session) -> None:
+    """The send-time URL carries a token that actually redeems — the whole point."""
+    sam = make_steward(app_db, name="Sam")
+    issued = issue_link(
+        app_db, person=sam, purpose=LinkPurpose.password_reset, created_by=sam, emailable=True
+    )
+
+    url = deliverable_link_url(app_db, issued.token.id)
+
+    assert url is not None
+    assert url == issued.url
+    assert "/reset-password#" in url
+    assert "/join#" not in url
+    raw = url.split("#", 1)[1]
+    response = client.post(
+        "/api/auth/reset", json={"token": raw, "password": "new-correct-horse-9"}
+    )
+    assert response.status_code == 200
+
+
+def _no_id(session: Session) -> str | None:
+    return None
+
+
+def _unknown_id(session: Session) -> str | None:
+    return new_id()
+
+
+def _emailable(session: Session) -> LinkToken:
+    person = make_person(session, name="Grandma")
+    return issue_link(
+        session, person=person, purpose=LinkPurpose.claim, created_by=person, emailable=True
+    ).token
+
+
+def _used_id(session: Session) -> str | None:
+    token = _emailable(session)
+    token.used_at = utcnow()
+    session.commit()
+    return token.id
+
+
+def _expired_id(session: Session) -> str | None:
+    token = _emailable(session)
+    # Exactly now is already expired — the same exclusive boundary as redemption.
+    token.expires_at = utcnow()
+    session.commit()
+    return token.id
+
+
+def _reissued_old_id(session: Session) -> str | None:
+    token = _emailable(session)
+    owner = session.get(Person, token.person_id)
+    assert owner is not None
+    issue_link(session, person=owner, purpose=LinkPurpose.claim, created_by=owner, emailable=True)
+    return token.id
+
+
+def _non_emailable_id(session: Session) -> str | None:
+    """A random on-screen link's id: the derivation cannot reproduce it, so it must be
+    suppressed rather than mailing a URL that would not redeem."""
+    person = make_person(session, name="Grandma")
+    return issue_link(session, person=person, purpose=LinkPurpose.claim, created_by=person).token.id
+
+
+@pytest.mark.parametrize(
+    "make_token_id",
+    [_no_id, _unknown_id, _used_id, _expired_id, _reissued_old_id, _non_emailable_id],
+    ids=["no-id", "unknown", "used", "expired", "reissued", "non-emailable"],
+)
+def test_deliverable_link_url_none_cases(
+    db_session: Session, make_token_id: Callable[[Session], str | None]
+) -> None:
+    token_id = make_token_id(db_session)
+
+    assert deliverable_link_url(db_session, token_id) is None
+
+
+def test_deliverable_link_url_secret_replaced(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A lost/replaced link_secret shows up as a hash mismatch: suppress, warn with the id,
+    and never log the (now wrong) derived token or the stored hash."""
+    person = make_person(db_session, name="Grandma")
+    issued = issue_link(
+        db_session, person=person, purpose=LinkPurpose.claim, created_by=person, emailable=True
+    )
+    link_secret_path().write_text("a-completely-different-link-secret", encoding="utf-8")
+    replaced_derivation = derive_link_token(issued.token.id)
+
+    with caplog.at_level(logging.INFO, logger="evertold.auth.links"):
+        assert deliverable_link_url(db_session, issued.token.id) is None
+
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert issued.token.id in warnings[0].getMessage()
+    for record in caplog.records:
+        message = record.getMessage()
+        assert issued.raw_token not in message
+        assert replaced_derivation not in message
+        assert issued.token.token_hash not in message

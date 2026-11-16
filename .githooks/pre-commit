@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blocks a commit that stages a secret. Enable once per clone: git config core.hooksPath .githooks
+set -e
+# Secret scan of the staged diff. --redact: a finding prints rule + file, never the value.
+# Config: repo-root .gitleaks.toml if present, else gitleaks defaults.
+command -v gitleaks >/dev/null 2>&1 \
+  || { echo "pre-commit: gitleaks not installed (winget install Gitleaks.Gitleaks)"; exit 1; }
+gitleaks git --pre-commit --staged --redact --no-banner -l error \
+  || { echo "pre-commit: possible secret staged (gitleaks). False positive: add '# gitleaks:allow' to the line."; exit 1; }

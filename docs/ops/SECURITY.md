@@ -105,6 +105,30 @@ the stored-hashed invariant used to have. The raw token rides in the URL **fragm
 token itself can only ever set one of `Person`'s four notification booleans to `False` — a
 capability strictly weaker than what its owner already has.
 
+## Emailed links
+
+Claim, invite and password-reset links sent by email are **derived, never stored**. A link
+minted for email (`auth/links.py::issue_link(..., emailable=True)`) has the raw token
+`base64url(HMAC-SHA256(link_secret, "evertold-link-v1:" + token_id))`
+(`derive_link_token`, key in `auth/link_secret.py`); the database keeps only `sha256(raw)` as
+for every link, and the `email_job` payload keeps only `link_token_id`. At send time
+`deliverable_link_url` re-derives the token, checks it hashes to the stored value, and builds
+the URL; a used, expired, re-issued or unrecoverable link suppresses the mail instead of
+sending a dead URL. Links shown on screen (re-issue, demo seed) stay random.
+
+- **A database-only copy** (Litestream replica, checkpoint, pre-migration copy) yields
+  nothing: no raw token, and no key to derive one.
+- **A copy of the whole data volume** (database plus `link_secret`) can derive any *unused*
+  emailed link — the same exposure the unsubscribe key accepts. restic snapshots are
+  encrypted client-side.
+- WAL history written before this release may still hold old URLs until it ages out with the
+  Litestream retention; migration `b4e8d2a61c95` scrubs the live database.
+
+**SMTP certificate verification.** `mail/transport.py` verifies the relay's certificate chain
+and hostname against the system CA store on both STARTTLS and implicit TLS. The relay must
+present a publicly valid certificate for `EVERTOLD_SMTP_HOST`; a private-CA relay is not
+supported for now.
+
 ## Logging
 
 `backend/src/evertold/logging_config.py` installs one `dictConfig` for the whole process,

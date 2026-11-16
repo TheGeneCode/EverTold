@@ -17,6 +17,7 @@ from factories import (
     make_entry,
     make_grant,
     make_journal,
+    make_link_payload,
     make_person,
     make_prompt,
     share_entry,
@@ -36,6 +37,7 @@ from evertold.models import (
     EntryStatus,
     Grant,
     Journal,
+    LinkPurpose,
     Notification,
     Person,
     Prompt,
@@ -448,16 +450,12 @@ def test_link_context_reads_the_payload_and_offers_no_unsubscribe(db_session: Se
     person.notify_nudges = False
     person.notify_answers = False
     db_session.commit()
-    payload = {
-        "purpose": "invite",
-        "claim_url": "https://evertold.example.com/join#tok-1",
-        "journaler": "Mary",
-    }
+    payload = make_link_payload(db_session, person, purpose=LinkPurpose.invite)
 
     context = build_context(db_session, _job(person, "link", payload), person)
 
     assert context is not None
-    assert context["claim_url"] == payload["claim_url"]
+    assert "/join#" in context["claim_url"]
     assert context["purpose"] == "invite"
     # Transactional mail: there is nothing to opt out of, so no unsubscribe link is offered.
     assert "unsubscribe_url" not in context

@@ -6,6 +6,11 @@ set windows-shell := ["sh", "-c"]
 # `just ckpt-save alpha-1 --note "manual smoke"` into two arguments and an argparse error.
 set positional-arguments := true
 
+# Wraps the gate recipes' commands: a passing run prints its last 3 lines, a failing run prints
+# everything. Output stays in the conversation and is re-read every turn, so dots are not free.
+# Underscore-prefixed so test_ci_workflow.py's recipe regex does not read it as a recipe.
+_q := 'run() { out=$("$@" 2>&1) || { rc=$?; printf "%s\n" "$out"; return $rc; }; printf "%s\n" "$out" | tail -n 3; }; run'
+
 # List available recipes
 default:
     @just --list
@@ -42,7 +47,7 @@ dev-api-lan ip:
 
 # Backend tests
 test-api:
-    cd backend && uv run pytest -x -q -n auto
+    @cd backend && {{_q}} uv run pytest -x -q -n auto --no-header --tb=short
 
 # The backend suite minus the `ops` marker: everything Python or Svelte feature work can
 # actually break. This is `check-fast`'s backend leg, and the only recipe in the repo that
@@ -51,7 +56,7 @@ test-api:
 # is scripts/, ops/, docker-compose*.yml and the deploy toolkit; run it with `test-api-ops`.
 # See docs/TEST-PERFORMANCE.md §T4.
 test-api-fast:
-    cd backend && uv run pytest -x -q -n auto -m "not ops"
+    @cd backend && {{_q}} uv run pytest -x -q -n auto --no-header --tb=short -m "not ops"
 
 # Only the `ops` set: the tests that shell out to bash/powershell/docker compose to check
 # `scripts/`, `ops/`, `docker-compose*.yml` and the deploy scripts. A plan touching any of those
@@ -63,7 +68,7 @@ test-api-fast:
 # `bash -n` past its subprocess timeout, and the same test passes every time in isolation.
 # The set is small enough that serial is affordable, so it is also flake-free.
 test-api-ops:
-    cd backend && uv run pytest -x -q -m ops
+    @cd backend && {{_q}} uv run pytest -x -q --no-header --tb=short -m ops
 
 # Regenerate ops/nas-canonical/*.baseline.diff after a reviewed script change or a snapshot
 # refresh. Never run it to silence a failing drift test without reading the diff first.
@@ -74,7 +79,7 @@ nas-drift-accept:
 # autogenerate, so they drift like any other source file — and one had already slipped
 # through while the scope was `src tests` alone.
 lint-api:
-    cd backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
+    @cd backend && {{_q}} uv run ruff check --output-format concise src tests alembic && {{_q}} uv run ruff format --check src tests alembic
 
 # The backend gate as GitHub Actions actually runs it: Linux, a uv-managed CPython, and a
 # 4-CPU quota. Reproduces the CI-only failure classes a Windows `just lint-api test-api`
@@ -216,11 +221,11 @@ ckpt-pull name *args:
 
 # Frontend unit tests
 test-web:
-    cd frontend && npm run test:unit -- --run
+    @cd frontend && {{_q}} npm run test:unit -- --run --reporter=dot
 
 # Frontend lint + format check + typecheck
 lint-web:
-    cd frontend && npm run lint && npm run check
+    @cd frontend && {{_q}} npm run lint && {{_q}} npm run check
 
 # Auto-fix formatting in the frontend
 fix-web:
@@ -438,6 +443,16 @@ audit:
 # run (CLAUDE.md §Workflow). Same four recipes ci.yml runs on every push, in the same order:
 # lint before tests, so formatting drift fails in seconds instead of after four minutes.
 check-fast: lint-api test-api-fast lint-web test-web
+
+# Same recipe names as every other repo (check-fast, lint, test, fmt). `check` is NOT the fast tier
+# here: it is the 25-minute check-full alias that docs and test_ci_workflow.py pin.
+lint: lint-api lint-web
+
+# Unit tests of both stacks, minus the `ops` set (see test-api-fast); CI runs the unfiltered suite.
+test: test-api-fast test-web
+
+# Auto-fix lint and formatting in both stacks
+fmt: fix-api fix-web
 
 # Playwright, narrowed to the specs a change actually touches:
 #   just check-e2e-smoke e2e/revoke.spec.ts e2e/auth.spec.ts

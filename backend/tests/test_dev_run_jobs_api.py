@@ -10,7 +10,14 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 from conftest import _app_client
-from factories import make_audience, make_entry, make_grant, make_journal, make_person
+from factories import (
+    make_audience,
+    make_entry,
+    make_grant,
+    make_journal,
+    make_link_payload,
+    make_person,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -18,12 +25,6 @@ from evertold import db
 from evertold.config import get_settings
 from evertold.mail import queue
 from evertold.models import Entry
-
-_LINK_PAYLOAD = {
-    "purpose": "claim",
-    "journaler": "Mary",
-    "claim_url": "https://evertold.example.com/join#tok-1",
-}
 
 # A Sunday at the default digest moment (weekday=6, hour=8 UTC) — mirrors
 # `test_digest_tick.py::_SUNDAY_MOMENT`. Kept local rather than imported so this file's
@@ -65,7 +66,12 @@ def test_run_jobs_route_sends_a_queued_message(
             person = make_person(session, name="Mary")
             person.email = "mary@example.com"
             session.commit()
-            job = queue.enqueue(session, person_id=person.id, kind="link", payload=_LINK_PAYLOAD)
+            job = queue.enqueue(
+                session,
+                person_id=person.id,
+                kind="link",
+                payload=make_link_payload(session, person),
+            )
             assert job is not None
 
         response = test_client.post("/api/dev/run-jobs")

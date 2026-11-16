@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from evertold.auth.links import deliverable_link_url
 from evertold.config import get_settings
 from evertold.models import DeviceSession, EmailJob, LinkPurpose, LinkToken
 from evertold.models.base import utcnow
@@ -341,8 +342,30 @@ def test_forgot_password_queues_a_link_to_reset_password_not_join(
 
     assert response.status_code == 202
     job = app_db.execute(select(EmailJob)).scalars().one()
-    assert "/reset-password#" in job.payload["claim_url"]
-    assert "/join#" not in job.payload["claim_url"]
+    url = deliverable_link_url(app_db, job.payload["link_token_id"])
+    assert url is not None
+    assert "/reset-password#" in url
+    assert "/join#" not in url
+
+
+def test_forgot_password_emailed_url_token_redeems_at_reset(
+    client: TestClient, app_db: Session, mailbox
+) -> None:
+    """The token inside the re-derived URL is the one whose hash is stored: a wiring break
+    between derivation and hashing would mail a link that 400s on redemption."""
+    sam = make_steward(app_db, name="Sam")
+    sam.email = "sam@example.com"
+    app_db.commit()
+    assert client.post(_FORGOT, json={"display_name": "Sam"}).status_code == 202
+    job = app_db.execute(select(EmailJob)).scalars().one()
+    url = deliverable_link_url(app_db, job.payload["link_token_id"])
+    assert url is not None
+
+    raw = url.split("#", 1)[1]
+    response = client.post(_RESET, json={"token": raw, "password": "new-correct-horse-9"})
+
+    assert response.status_code == 200
+    assert deliverable_link_url(app_db, job.payload["link_token_id"]) is None
 
 
 # --- Rate-limit bucket isolation -----------------------------------------------------

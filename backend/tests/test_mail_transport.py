@@ -8,6 +8,7 @@ the code"). This file closes both gaps with mocked `smtplib`, no real network.
 """
 
 import json
+import ssl
 from pathlib import Path
 from typing import Any
 
@@ -123,8 +124,10 @@ class _FakeSmtpClient:
         *,
         calls: list[tuple[Any, ...]],
         raise_on_send: Exception | None = None,
+        context: ssl.SSLContext | None = None,
     ) -> None:
         calls.append(("connect", host, port, timeout))
+        self.connect_context = context
         self._calls = calls
         self._raise_on_send = raise_on_send
 
@@ -134,8 +137,8 @@ class _FakeSmtpClient:
     def __exit__(self, *exc_info: object) -> bool:
         return False
 
-    def starttls(self) -> None:
-        self._calls.append(("starttls",))
+    def starttls(self, context: ssl.SSLContext | None = None) -> None:
+        self._calls.append(("starttls", context))
 
     def login(self, username: str, password: str) -> None:
         self._calls.append(("login", username, password))
@@ -192,7 +195,9 @@ def test_smtp_transport_uses_ssl_variant_when_configured(monkeypatch: pytest.Mon
     monkeypatch.setattr(
         transport_module.smtplib,
         "SMTP_SSL",
-        lambda host, port, timeout: _FakeSmtpClient(host, port, timeout, calls=calls),
+        lambda host, port, timeout, context=None: _FakeSmtpClient(
+            host, port, timeout, calls=calls, context=context
+        ),
     )
     settings = _settings(smtp_use_ssl=True, smtp_use_tls=False)
 
@@ -201,6 +206,43 @@ def test_smtp_transport_uses_ssl_variant_when_configured(monkeypatch: pytest.Mon
     kinds = [call[0] for call in calls]
     assert "connect" in kinds
     assert "starttls" not in kinds  # implicit TLS: no separate STARTTLS handshake
+
+
+def _assert_verifying(context: object) -> None:
+    assert isinstance(context, ssl.SSLContext)
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+
+
+def test_smtp_starttls_uses_verifying_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        transport_module.smtplib,
+        "SMTP",
+        lambda host, port, timeout: _FakeSmtpClient(host, port, timeout, calls=calls),
+    )
+
+    SmtpTransport(_settings(smtp_use_tls=True, smtp_use_ssl=False)).send(_MESSAGE)
+
+    starttls = [call for call in calls if call[0] == "starttls"]
+    assert len(starttls) == 1
+    _assert_verifying(starttls[0][1])
+
+
+def test_smtp_ssl_uses_verifying_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[Any, ...]] = []
+    seen: list[_FakeSmtpClient] = []
+
+    def _make(host: str, port: int, timeout: int, context: object = None) -> _FakeSmtpClient:
+        client = _FakeSmtpClient(host, port, timeout, calls=calls, context=context)  # type: ignore[arg-type]
+        seen.append(client)
+        return client
+
+    monkeypatch.setattr(transport_module.smtplib, "SMTP_SSL", _make)
+
+    SmtpTransport(_settings(smtp_use_ssl=True, smtp_use_tls=False)).send(_MESSAGE)
+
+    _assert_verifying(seen[0].connect_context)
 
 
 def test_smtp_transport_logs_in_only_when_username_configured(

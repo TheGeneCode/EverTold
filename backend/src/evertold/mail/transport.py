@@ -8,6 +8,7 @@ two is a debugging session nobody needs.
 import json
 import logging
 import smtplib
+import ssl
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -54,16 +55,28 @@ def _build_mime(message: OutgoingMessage, *, from_addr: str, from_name: str) -> 
 
 
 class SmtpTransport:
+    """Sends through a real relay over verified TLS.
+
+    The relay must present a certificate valid for `EVERTOLD_SMTP_HOST`. A failed verification
+    (`ssl.SSLCertVerificationError`) is an `OSError` subclass, so it is already wrapped as
+    `TransportError` below: retried, then dead-lettered.
+    """
+
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
     def send(self, message: OutgoingMessage) -> None:
         settings = self._settings
         msg = _build_mime(message, from_addr=settings.mail_from, from_name=settings.mail_from_name)
+        # Verifies the relay's certificate chain and hostname against the system CA store.
+        context = ssl.create_default_context()
         try:
             if settings.smtp_use_ssl:
                 connection = smtplib.SMTP_SSL(
-                    settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout_seconds
+                    settings.smtp_host,
+                    settings.smtp_port,
+                    timeout=settings.smtp_timeout_seconds,
+                    context=context,
                 )
             else:
                 connection = smtplib.SMTP(
@@ -71,7 +84,7 @@ class SmtpTransport:
                 )
             with connection as client:
                 if settings.smtp_use_tls:
-                    client.starttls()
+                    client.starttls(context=context)
                 if settings.smtp_username:
                     client.login(settings.smtp_username, settings.smtp_password or "")
                 client.send_message(msg)

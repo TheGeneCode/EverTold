@@ -1352,3 +1352,44 @@ def test_device_session_migration_round_trip_preserves_sync_op_fk(
         assert row.device_key_hash is None
         assert row.revoked_reason is None
         assert conn.execute(sa.text("PRAGMA foreign_key_check")).fetchall() == []
+
+
+def test_scrub_link_job_urls_migration(migrated_engine: sa.Engine) -> None:
+    """`b4e8d2a61c95` strips the stored raw-token URL from link jobs (BACKLOG #31) and
+    touches nothing else."""
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "89987affba45")
+    engine = db.get_engine()
+
+    person_id, link_job, digest_job = new_id(), new_id(), new_id()
+    link_payload = '{"purpose": "claim", "claim_url": "https://x.example/join#SECRET"}'
+    digest_payload = '{"claim_url": "kept-because-not-a-link-job"}'
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO person (id, display_name, is_steward, created_at) "
+                "VALUES (:id, 'Nan', 0, '2026-01-01T00:00:00+00:00')"
+            ),
+            {"id": person_id},
+        )
+        for job_id, kind, payload in (
+            (link_job, "link", link_payload),
+            (digest_job, "digest", digest_payload),
+        ):
+            conn.execute(
+                sa.text(
+                    "INSERT INTO email_job (id, person_id, kind, payload, due_at, status, "
+                    "attempts) VALUES (:id, :pid, :kind, :payload, '2026-01-01T00:00:00+00:00', "
+                    "'pending', 0)"
+                ),
+                {"id": job_id, "pid": person_id, "kind": kind, "payload": payload},
+            )
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    with db.get_engine().connect() as conn:
+        stored = dict(conn.execute(sa.text("SELECT id, payload FROM email_job")).all())
+    assert "claim_url" not in stored[link_job]
+    assert '"purpose"' in stored[link_job]
+    assert stored[digest_job] == digest_payload

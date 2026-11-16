@@ -6,8 +6,17 @@ yields no usable links. Tokens are single-use and expire after `link_token_ttl_d
 Re-issuing invalidates every prior unused link for the same person and purpose: re-issue is
 the documented recovery path for a lost or leaked link, so the old one must die at that
 moment rather than staying live for the rest of its window.
+
+A link minted *for email* (`emailable=True`) is derived rather than random: its raw token is
+an HMAC of its own id under the data-volume link secret (`auth/link_secret.py`). The outbox
+job then carries only the id, and the URL is re-derived at send time by
+`deliverable_link_url` — so the raw token is never written anywhere, not even into a queued
+email. Links shown on screen stay random. Threat model: docs/ops/SECURITY.md § Emailed links.
 """
 
+import base64
+import hashlib
+import hmac
 import logging
 import secrets
 from collections.abc import Sequence
@@ -18,25 +27,35 @@ from typing import Any, Literal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.auth.link_secret import get_link_secret
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.models import LinkPurpose, LinkToken, Person
-from evertold.models.base import utcnow
+from evertold.models.base import new_id, utcnow
 
 logger = logging.getLogger(__name__)
 
 LINK_TOKEN_BYTES = 32
+
+#: Domain-separates link derivation from any other use of an HMAC key; the version lets a
+#: future scheme change coexist with links already queued under this one.
+_DERIVE_CONTEXT = b"evertold-link-v1:"
 
 LinkState = Literal["active", "used", "expired"]
 
 
 @dataclass(frozen=True)
 class IssuedLink:
-    """A freshly minted link. The raw token exists here and nowhere else."""
+    """A freshly minted link. The raw token exists here and nowhere else.
+
+    `emailable` marks a derived link whose URL `deliverable_link_url` can rebuild at send
+    time; only such a link may be queued for email.
+    """
 
     token: LinkToken
     raw_token: str
     url: str
+    emailable: bool = False
 
 
 class LinkUnusableError(Exception):
@@ -65,6 +84,26 @@ def reset_password_url(raw_token: str) -> str:
     return f"{get_settings().public_base_url.rstrip('/')}/reset-password#{raw_token}"
 
 
+def link_url(purpose: LinkPurpose, raw_token: str) -> str:
+    """The page a link of this purpose opens: reset links to `/reset-password`, the rest
+    to `/join`."""
+    if purpose is LinkPurpose.password_reset:
+        return reset_password_url(raw_token)
+    return claim_url(raw_token)
+
+
+def derive_link_token(token_id: str) -> str:
+    """The raw token of an emailed link, recomputable from its id and the link secret.
+
+    43 urlsafe chars, the same shape as `secrets.token_urlsafe(LINK_TOKEN_BYTES)`, so
+    redemption and the claim page cannot tell a derived token from a random one.
+    """
+    digest = hmac.new(
+        get_link_secret(), _DERIVE_CONTEXT + token_id.encode("utf-8"), hashlib.sha256
+    ).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
 def issue_link(
     session: Session,
     *,
@@ -72,12 +111,21 @@ def issue_link(
     purpose: LinkPurpose,
     created_by: Person,
     grant_payload: dict[str, Any] | None = None,
+    emailable: bool = False,
 ) -> IssuedLink:
-    """Mint a link, invalidating any prior unused link for the same person and purpose."""
+    """Mint a link, invalidating any prior unused link for the same person and purpose.
+
+    `emailable=True` derives the raw token from a fresh id (see `derive_link_token`) so the
+    email outbox can carry the id alone; otherwise the token is random.
+    """
     _invalidate_unused(session, person_id=person.id, purpose=purpose)
 
-    raw_token = secrets.token_urlsafe(LINK_TOKEN_BYTES)
+    token_id = new_id()
+    raw_token = (
+        derive_link_token(token_id) if emailable else secrets.token_urlsafe(LINK_TOKEN_BYTES)
+    )
     token = LinkToken(
+        id=token_id,
         person_id=person.id,
         token_hash=hash_token(raw_token),
         purpose=purpose,
@@ -88,12 +136,43 @@ def issue_link(
     session.add(token)
     session.commit()
     logger.info("Issued a %s link %s for person %s", purpose.value, token.id, person.id)
-    url = (
-        reset_password_url(raw_token)
-        if purpose is LinkPurpose.password_reset
-        else claim_url(raw_token)
+    return IssuedLink(
+        token=token,
+        raw_token=raw_token,
+        url=link_url(purpose, raw_token),
+        emailable=emailable,
     )
-    return IssuedLink(token=token, raw_token=raw_token, url=url)
+
+
+def deliverable_link_url(session: Session, token_id: str | None) -> str | None:
+    """The URL an emailed link job should carry right now, or None to suppress the mail.
+
+    None when: no id (a pre-migration job), no row, used (incl. burned by a re-issue),
+    expired, or the re-derived token no longer hashes to the stored one (link_secret lost or
+    replaced, or a random on-screen link's id — logged WARNING with the token id, never the
+    token). Never raises for any of these: the worker treats None as "sent, nothing to do".
+    """
+    if not token_id:
+        return None
+    token = session.get(LinkToken, token_id)
+    if token is None:
+        logger.info("Suppressed a link email: link %s no longer exists", token_id)
+        return None
+    if token.used_at is not None:
+        logger.info("Suppressed a link email: link %s is already used or superseded", token_id)
+        return None
+    if token.expires_at <= utcnow():
+        logger.info("Suppressed a link email: link %s has expired", token_id)
+        return None
+    raw_token = derive_link_token(token.id)
+    if not hmac.compare_digest(hash_token(raw_token), token.token_hash):
+        logger.warning(
+            "Suppressed a link email: link %s does not match the link secret "
+            "(link_secret lost or replaced?)",
+            token_id,
+        )
+        return None
+    return link_url(token.purpose, raw_token)
 
 
 def _invalidate_unused(session: Session, *, person_id: str, purpose: LinkPurpose) -> None:
