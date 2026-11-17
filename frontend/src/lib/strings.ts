@@ -1055,6 +1055,15 @@ export const strings = {
 		countsHeading: 'What this would do',
 		conflictsHeading: 'Where the two disagree',
 		conflictsIntro: "Nothing is overwritten — we'll keep both versions of these.",
+		replacementsHeading: 'Memories this will replace',
+		replacementsIntro:
+			"The archive has a newer version of these. We'll keep today's version as a private draft for the writer, then use the archive's.",
+		newAudiencesLine: (names: string[]) => `Would also be added to: ${names.join(', ')}`,
+		newAudiencesWarning: 'Only tick this if you expect them to see more than they do today.',
+		resultPreservedCopies: (count: number) =>
+			`Kept ${count} earlier ${count === 1 ? 'version' : 'versions'} as private drafts.`,
+		resultWithheldMemberships: (count: number) =>
+			`${count} group ${count === 1 ? 'membership was' : 'memberships were'} left out because reading access wasn't ticked.`,
 		peopleHeading: 'Choose what to bring back',
 		peopleIntro: 'For each person in the file, say whether they are already someone here.',
 		personActionLabel: 'What should happen to them?',

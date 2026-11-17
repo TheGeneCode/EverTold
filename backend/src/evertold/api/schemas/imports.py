@@ -1,5 +1,6 @@
 """Schemas for importing an archive back into an instance."""
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, Self
 
@@ -12,7 +13,7 @@ if TYPE_CHECKING:
     # Type-only: schemas describe the wire, and importing a domain service at runtime would
     # invert that layering (every router imports schemas, not the other way round).
     from evertold.importer.apply import ImportResult
-    from evertold.importer.plan import ImportPlan
+    from evertold.importer.plan import ImportPlan, PersonCandidate, RecordPlan
     from evertold.importer.reader import Archive
 
 
@@ -27,6 +28,7 @@ class ImportPersonOut(BaseModel):
     has_grant_in_archive: bool
     suggested_action: str
     suggested_restore_grant: bool
+    new_audiences: list[str]
 
 
 class ImportCountsOut(BaseModel):
@@ -37,7 +39,7 @@ class ImportCountsOut(BaseModel):
 
 
 class ImportConflictOut(BaseModel):
-    """One record the archive and this instance disagree about, named for the diff screen."""
+    """One record named for the diff screen — a conflict or a replacement."""
 
     collection: str
     key: str
@@ -68,6 +70,45 @@ def _conflict_title(collection: str, record: dict[str, Any] | None) -> str | Non
     return value if isinstance(value, str) and value else None
 
 
+def _record_rows(
+    plan: "ImportPlan",
+    records_by_key: dict[str, dict[str, dict[str, Any]]],
+    predicate: Callable[["RecordPlan"], bool],
+) -> list[ImportConflictOut]:
+    """Plan records matching `predicate`, named for the diff screen.
+
+    Capped at 50: a diff screen a Steward can actually read, not a dump of every row a
+    heavily-diverged archive disagrees about.
+    """
+    return [
+        ImportConflictOut(
+            collection=record.collection,
+            key=record.key,
+            title=_conflict_title(
+                record.collection, records_by_key[record.collection].get(record.key)
+            ),
+            reason=record.reason,
+        )
+        for record in plan.records
+        if predicate(record)
+    ][:50]
+
+
+def _person_out(candidate: "PersonCandidate", new_audiences: list[str]) -> ImportPersonOut:
+    """A person row; anyone the archive would add to a new audience is not pre-ticked."""
+    return ImportPersonOut(
+        archive_person_id=candidate.archive_person_id,
+        display_name=candidate.display_name,
+        match=candidate.match.value,
+        local_person_id=candidate.local_person_id,
+        is_journaler=candidate.is_journaler,
+        has_grant_in_archive=candidate.has_grant_in_archive,
+        suggested_action=candidate.suggested_action.value,
+        suggested_restore_grant=candidate.already_has_local_grant and not new_audiences,
+        new_audiences=new_audiences,
+    )
+
+
 class ImportPlanOut(BaseModel):
     """What an import would do, for the Steward's review screen before anything is written."""
 
@@ -82,6 +123,7 @@ class ImportPlanOut(BaseModel):
     totals: ImportCountsOut
     by_collection: dict[str, ImportCountsOut]
     conflicts: list[ImportConflictOut]
+    replacements: list[ImportConflictOut]
     people: list[ImportPersonOut]
 
     @classmethod
@@ -103,20 +145,16 @@ class ImportPlanOut(BaseModel):
             for collection, records in archive_records.items()
         }
 
-        # Capped at 50: a diff screen a Steward can actually read, not a dump of every row a
-        # heavily-diverged archive disagrees about.
-        conflicts = [
-            ImportConflictOut(
-                collection=record.collection,
-                key=record.key,
-                title=_conflict_title(
-                    record.collection, records_by_key[record.collection].get(record.key)
-                ),
-                reason=record.reason,
-            )
-            for record in plan.records
-            if record.disposition == Disposition.conflict
-        ][:50]
+        conflicts = _record_rows(
+            plan, records_by_key, lambda record: record.disposition == Disposition.conflict
+        )
+        replacements = _record_rows(
+            plan,
+            records_by_key,
+            lambda record: (
+                record.collection == "entries" and record.disposition == Disposition.updated
+            ),
+        )
 
         counts = plan.counts()
         return cls(
@@ -133,17 +171,9 @@ class ImportPlanOut(BaseModel):
                 collection: ImportCountsOut(**tally) for collection, tally in counts.items()
             },
             conflicts=conflicts,
+            replacements=replacements,
             people=[
-                ImportPersonOut(
-                    archive_person_id=candidate.archive_person_id,
-                    display_name=candidate.display_name,
-                    match=candidate.match.value,
-                    local_person_id=candidate.local_person_id,
-                    is_journaler=candidate.is_journaler,
-                    has_grant_in_archive=candidate.has_grant_in_archive,
-                    suggested_action=candidate.suggested_action.value,
-                    suggested_restore_grant=candidate.already_has_local_grant,
-                )
+                _person_out(candidate, plan.new_memberships.get(candidate.archive_person_id, []))
                 for candidate in plan.people
             ],
         )

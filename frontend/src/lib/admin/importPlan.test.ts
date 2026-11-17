@@ -27,6 +27,7 @@ function plan(totals: Partial<ImportCounts> = {}, people: ImportPerson[] = []): 
 		totals: counts(totals),
 		by_collection: {},
 		conflicts: [],
+		replacements: [],
 		people
 	};
 }
@@ -41,6 +42,7 @@ function person(overrides: Partial<ImportPerson> = {}): ImportPerson {
 		has_grant_in_archive: false,
 		suggested_action: 'map',
 		suggested_restore_grant: false,
+		new_audiences: [],
 		...overrides
 	};
 }
@@ -124,6 +126,21 @@ describe('defaultDecisions', () => {
 		expect(defaultDecisions(people)).toEqual([
 			{ archive_person_id: 'a1', action: 'map', local_person_id: 'l1', restore_grant: false }
 		]);
+	});
+
+	it('honours an unticked suggestion for someone gaining a new audience', () => {
+		const people = [
+			person({
+				archive_person_id: 'a1',
+				suggested_action: 'map',
+				local_person_id: 'l1',
+				has_grant_in_archive: true,
+				suggested_restore_grant: false,
+				new_audiences: ['X']
+			})
+		];
+
+		expect(defaultDecisions(people)[0].restore_grant).toBe(false);
 	});
 
 	it('ticks the grant when the server already suggests restoring it', () => {

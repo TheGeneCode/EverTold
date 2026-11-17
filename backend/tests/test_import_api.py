@@ -8,6 +8,7 @@ import zipfile
 
 from factories import (
     login_as,
+    make_audience,
     make_entry,
     make_grant,
     make_journal,
@@ -15,7 +16,7 @@ from factories import (
     steward_client,
 )
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from evertold.attachments import blobs
@@ -23,7 +24,15 @@ from evertold.attachments.service import add_attachment, attachment_root
 from evertold.config import get_settings
 from evertold.export.scope import ExportScope, ScopeKind
 from evertold.export.service import build_archive
-from evertold.models import Entry, EntryStatus, Grant, GrantRole, Journal, Person
+from evertold.models import (
+    AudienceMember,
+    Entry,
+    EntryStatus,
+    Grant,
+    GrantRole,
+    Journal,
+    Person,
+)
 
 _PREVIEW = "/api/admin/import/preview"
 _APPLY = "/api/admin/import/apply"
@@ -343,3 +352,77 @@ def test_import_spool_is_deleted_on_error(client: TestClient) -> None:
     response = client.post(_PREVIEW, files=_upload(b"not a zip at all"))
 
     assert response.status_code == 400
+
+
+def _export_journal(session: Session, journaler: Person, journal: Journal) -> bytes:
+    scope = ExportScope(kind=ScopeKind.journal, journal_id=journal.id)
+    path = build_archive(session, journaler.id, scope)
+    try:
+        return path.read_bytes()
+    finally:
+        path.unlink()
+
+
+def test_preview_lists_replaced_entries(client: TestClient, app_db: Session) -> None:
+    """An `updated` entry is named in `replacements` (by the archive's title), not `conflicts`."""
+    journaler = make_person(app_db, name="journaler")
+    journal = make_journal(app_db, journaler)
+    entry = make_entry(app_db, journal, title="Grandpa's boat", body="original body")
+    entry.rev = 5
+    app_db.commit()
+    payload = _export_journal(app_db, journaler, journal)
+
+    # Local row falls behind the archive: same lineage compares `rev`, so the archive is newer.
+    # Core UPDATE: an ORM flush would bump `rev` again (`sync/revision.py::touch`).
+    app_db.execute(update(Entry).where(Entry.id == entry.id).values(body="older local body", rev=1))
+    app_db.commit()
+
+    steward_client(client)
+    body = client.post(_PREVIEW, files=_upload(payload)).json()
+
+    assert [row["title"] for row in body["replacements"]] == ["Grandpa's boat"]
+    assert body["replacements"][0]["key"] == entry.id
+    assert body["conflicts"] == []
+
+
+def _viewer_with_dropped_membership(app_db: Session) -> tuple[bytes, str]:
+    """An archive naming a Viewer (who keeps a local grant) in an audience this instance lost."""
+    journaler = make_person(app_db, name="journaler")
+    viewer = make_person(app_db, name="viewer")
+    journal = make_journal(app_db, journaler)
+    make_grant(app_db, journal, viewer, role=GrantRole.viewer)
+    audience = make_audience(app_db, journal, [viewer], name="Cousins")
+    make_entry(app_db, journal)
+    payload = _export_journal(app_db, journaler, journal)
+    app_db.query(AudienceMember).filter_by(audience_id=audience.id).delete()
+    app_db.commit()
+    return payload, viewer.id
+
+
+def test_preview_unticks_restore_for_new_audience(client: TestClient, app_db: Session) -> None:
+    payload, viewer_id = _viewer_with_dropped_membership(app_db)
+
+    steward_client(client)
+    people = client.post(_PREVIEW, files=_upload(payload)).json()["people"]
+
+    row = next(p for p in people if p["archive_person_id"] == viewer_id)
+    assert row["new_audiences"] == ["Cousins"]
+    assert row["suggested_restore_grant"] is False
+
+
+def test_preview_keeps_restore_tick_without_new_audience(
+    client: TestClient, app_db: Session
+) -> None:
+    journaler = make_person(app_db, name="journaler")
+    viewer = make_person(app_db, name="viewer")
+    journal = make_journal(app_db, journaler)
+    make_grant(app_db, journal, viewer, role=GrantRole.viewer)
+    make_entry(app_db, journal)
+    payload = _export_journal(app_db, journaler, journal)
+
+    steward_client(client)
+    people = client.post(_PREVIEW, files=_upload(payload)).json()["people"]
+
+    row = next(p for p in people if p["archive_person_id"] == viewer.id)
+    assert row["new_audiences"] == []
+    assert row["suggested_restore_grant"] is True

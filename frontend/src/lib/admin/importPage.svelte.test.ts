@@ -36,6 +36,7 @@ function person(overrides: Partial<ImportPerson> = {}): ImportPerson {
 		has_grant_in_archive: false,
 		suggested_action: 'map',
 		suggested_restore_grant: false,
+		new_audiences: [],
 		...overrides
 	};
 }
@@ -53,6 +54,7 @@ function plan(people: ImportPerson[], totals: Partial<ImportCounts> = {}): Impor
 		totals: { new: 0, updated: 0, identical: 0, conflict: 0, ...totals },
 		by_collection: {},
 		conflicts: [],
+		replacements: [],
 		people
 	};
 }
@@ -256,5 +258,53 @@ describe('admin/import — duplicate map blocks submit', () => {
 
 		expect(screen.getByTestId('import-problem')).toBeInTheDocument();
 		expect(screen.getByTestId('import-submit')).toBeDisabled();
+	});
+});
+
+describe('admin/import — replaced memories and new audiences', () => {
+	const row = (key: string, title: string) => ({
+		collection: 'entries',
+		key,
+		title,
+		reason: 'The archive is newer.'
+	});
+
+	it('renders a replacements section with one row per replaced memory', async () => {
+		await renderWithPlan({
+			...plan([person()]),
+			replacements: [row('e1', 'Boat'), row('e2', 'Farm')]
+		});
+
+		expect(screen.getByTestId('import-replacements')).toBeInTheDocument();
+		expect(screen.getAllByTestId('import-replacement-row')).toHaveLength(2);
+	});
+
+	it('omits the replacements section when nothing is replaced', async () => {
+		await renderWithPlan(plan([person()]));
+
+		expect(screen.queryByTestId('import-replacements')).not.toBeInTheDocument();
+	});
+
+	it('names the new audiences under the restore box', async () => {
+		const joiner = person({
+			has_grant_in_archive: true,
+			new_audiences: ['Everyone']
+		});
+		await renderWithPlan(plan([joiner]));
+
+		expect(screen.getByTestId('import-person-new-audiences')).toHaveTextContent('Everyone');
+	});
+
+	it('reports kept-beside copies and withheld memberships on the result', async () => {
+		vi.mocked(applyImport).mockResolvedValue(
+			result({ preserved_copy_ids: ['c1', 'c2'], withheld_memberships: 1 })
+		);
+		const user = await renderWithPlan(plan([person()], { updated: 1 }));
+
+		await user.click(screen.getByTestId('import-submit'));
+
+		const done = await screen.findByTestId('import-result');
+		expect(done).toHaveTextContent('Kept 2 earlier versions as private drafts.');
+		expect(done).toHaveTextContent('1 group membership was left out');
 	});
 });

@@ -17,6 +17,7 @@
 		matchLabel,
 		planSummary
 	} from '$lib/admin/importPlan';
+	import ImportRecordList from '$lib/components/ImportRecordList.svelte';
 	import { strings } from '$lib/strings';
 
 	/**
@@ -187,21 +188,26 @@
 			</table>
 		</section>
 
+		{#if plan.replacements.length > 0}
+			<ImportRecordList
+				heading={strings.importArchive.replacementsHeading}
+				intro={strings.importArchive.replacementsIntro}
+				rows={plan.replacements}
+				testid="import-replacements"
+				rowTestid="import-replacement-row"
+				labelFor={collectionLabel}
+			/>
+		{/if}
+
 		{#if plan.conflicts.length > 0}
-			<section class="flex flex-col gap-3">
-				<h2 class="text-xl font-semibold">{strings.importArchive.conflictsHeading}</h2>
-				<p class="text-neutral-700">{strings.importArchive.conflictsIntro}</p>
-				<ul class="flex flex-col gap-2" data-testid="import-conflicts">
-					{#each plan.conflicts as conflict (conflict.collection + conflict.key)}
-						<li class="rounded-xl border border-neutral-300 p-3" data-testid="import-conflict-row">
-							<span class="font-semibold"
-								>{conflict.title ?? collectionLabel(conflict.collection)}</span
-							>
-							<span class="block text-neutral-700">{conflict.reason}</span>
-						</li>
-					{/each}
-				</ul>
-			</section>
+			<ImportRecordList
+				heading={strings.importArchive.conflictsHeading}
+				intro={strings.importArchive.conflictsIntro}
+				rows={plan.conflicts}
+				testid="import-conflicts"
+				rowTestid="import-conflict-row"
+				labelFor={collectionLabel}
+			/>
 		{/if}
 
 		<section class="flex flex-col gap-4">
@@ -264,6 +270,12 @@
 									/>
 									<span>{strings.importArchive.restoreGrantLabel}</span>
 								</label>
+								{#if person.new_audiences.length > 0}
+									<div class="text-neutral-700" data-testid="import-person-new-audiences">
+										<p>{strings.importArchive.newAudiencesLine(person.new_audiences)}</p>
+										<p>{strings.importArchive.newAudiencesWarning}</p>
+									</div>
+								{/if}
 							{/if}
 						{/if}
 					</li>
@@ -320,6 +332,12 @@
 						</li>
 					{/each}
 				</ul>
+			{/if}
+			{#if result.preserved_copy_ids.length > 0}
+				<p>{strings.importArchive.resultPreservedCopies(result.preserved_copy_ids.length)}</p>
+			{/if}
+			{#if result.withheld_memberships > 0}
+				<p>{strings.importArchive.resultWithheldMemberships(result.withheld_memberships)}</p>
 			{/if}
 		</section>
 	{/if}

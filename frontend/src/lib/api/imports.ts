@@ -82,6 +82,7 @@ export interface ImportPerson {
 	has_grant_in_archive: boolean;
 	suggested_action: PersonAction;
 	suggested_restore_grant: boolean;
+	new_audiences: string[];
 }
 
 /** Mirrors `ImportPlanOut`. */
@@ -97,6 +98,7 @@ export interface ImportPlan {
 	totals: ImportCounts;
 	by_collection: Record<string, ImportCounts>;
 	conflicts: ImportConflict[];
+	replacements: ImportConflict[];
 	people: ImportPerson[];
 }
 
