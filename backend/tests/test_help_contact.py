@@ -40,7 +40,9 @@ def test_patch_me_omitting_phone_leaves_it(client: TestClient, app_db: Session) 
     app_db.commit()
     login_as(client, app_db, steward)
 
-    response = client.patch("/api/auth/me", json={"email": "a@b.c"})
+    response = client.patch(
+        "/api/auth/me", json={"email": "a@b.c", "current_password": "correct-horse-battery"}
+    )
 
     assert response.status_code == 200, response.text
     # Omission is not a clear: the phone is untouched.
@@ -215,7 +217,14 @@ def test_patch_me_sets_email_and_phone_in_one_request(client: TestClient, app_db
     steward = make_steward(app_db, name="Sam")
     login_as(client, app_db, steward)
 
-    response = client.patch("/api/auth/me", json={"email": "sam@example.com", "phone": "555-0134"})
+    response = client.patch(
+        "/api/auth/me",
+        json={
+            "email": "sam@example.com",
+            "phone": "555-0134",
+            "current_password": "correct-horse-battery",
+        },
+    )
 
     assert response.status_code == 200, response.text
     assert response.json()["email"] == "sam@example.com"

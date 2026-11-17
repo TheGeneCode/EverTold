@@ -28,7 +28,12 @@ from evertold.api.schemas import (
     ResetPasswordIn,
 )
 from evertold.auth.deps import CurrentPersonDep, resolve_current_person
-from evertold.auth.links import LinkUnusableError, issue_link, redeem_link
+from evertold.auth.links import (
+    LinkUnusableError,
+    invalidate_unused_links,
+    issue_link,
+    redeem_link,
+)
 from evertold.auth.passwords import hash_password, needs_rehash, verify_password
 from evertold.auth.ratelimit import RateLimit, client_bucket, limiter
 from evertold.auth.sessions import (
@@ -55,6 +60,7 @@ _ALREADY_SET_UP = "Evertold is already set up."
 # would confirm which Steward names are real.
 _BAD_CREDENTIALS = "That name and password don't match."
 _TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a few minutes and try again."
+_REAUTH_FAILED = "That password isn't right, so your email wasn't changed."
 
 
 def _steward_exists(db: Session) -> bool:
@@ -215,6 +221,7 @@ def me(current: CurrentPersonDep) -> PersonOut:
 @router.patch("/me")
 def patch_me(
     payload: MePatch,
+    request: Request,
     current: CurrentPersonDep,
     db: Annotated[Session, Depends(get_session)],
 ) -> PersonOut:
@@ -223,7 +230,26 @@ def patch_me(
     Only sent fields change, so a client that omits `email` leaves it alone; sending an
     explicit null clears it, which is how "actually, don't email me" works. The Steward's
     help-line phone follows the same set-only rule.
+
+    A Steward *changing* their email must re-enter their password (BACKLOG #34b): `/forgot`
+    mails a reset link to that address, so a stolen session that could rewrite it could take
+    the account over. Re-sending the unchanged address (the autosave fires on blur) and phone
+    edits need no password; non-Stewards have none, so `current_password` is ignored for them.
     """
+    person = current.person
+    if "email" in payload.model_fields_set and person.is_steward and payload.email != person.email:
+        # Its own bucket, not `login`'s: a Steward fumbling Settings must not lock themselves
+        # out of signing in — and without a limit this route would be a password oracle for a
+        # stolen session.
+        _enforce_rate_limit(request, "reauth")
+        # `verify_password(None, ...)` runs the dummy hash, so a Steward row with no
+        # `password_hash` (should not exist) fails closed in the same time as a wrong password.
+        if not verify_password(person.password_hash, payload.current_password or ""):
+            logger.warning(
+                "Refused an email change for Steward %s: password check failed", person.id
+            )
+            raise HTTPException(status_code=403, detail=_REAUTH_FAILED)
+
     changed = False
     if "email" in payload.model_fields_set:
         current.person.email = payload.email
@@ -296,6 +322,9 @@ def reset_password(
     """Redeem a password-reset link: set the new password, revoke every other live session
     for this Steward, and sign this browser in — the same shape `claim()` returns.
 
+    A reset is the recovery path after a suspected compromise, so every unused
+    claim/invite/reset link for this person dies with it (BACKLOG #34).
+
     Every rejection (unknown/used/expired token, a token of the wrong purpose, or a person
     who is no longer a live Steward) answers the same `400` with `_RESET_UNUSABLE` — nothing
     here may tell an unauthenticated caller which case occurred.
@@ -325,6 +354,7 @@ def reset_password(
     # `_sign_in`'s if there are no other live devices) durably ties the new password to the
     # now-consumed token in one transaction — see `redeem_link`'s docstring.
     person.password_hash = hash_password(payload.password)
+    burned = invalidate_unused_links(db, person_id=person.id)
 
     for device in people_service.list_devices(db, person.id):
         # Same idiom `people/service.py::remove_person` uses: `revoke_session` commits per
@@ -335,7 +365,11 @@ def reset_password(
         # for the Steward — while every other device stays revoked and locked out.
         revoke_session(db, device, reason=RevokeReason.password_reset)
 
-    logger.info("Password reset for Steward %s; other sessions revoked", person.id)
+    logger.info(
+        "Password reset for Steward %s; other sessions revoked, %d unused links burned",
+        person.id,
+        burned,
+    )
     return _sign_in(db, request, response, person)
 
 
@@ -414,6 +448,18 @@ def claim(
         # route must never produce. Answered as "unusable", the same kind copy an expired link
         # gets: there is nothing an elder holding the wrong link can act on in the difference.
         logger.warning("Refused a claim for removed person %s", person.id)
+        return JSONResponse(
+            status_code=400,
+            content=ClaimUnusableOut(steward_name=_steward_name(db)).model_dump(),
+        )
+
+    if token.purpose not in (LinkPurpose.claim, LinkPurpose.invite):
+        # A reset link redeemed here would sign the Steward in without ever changing the
+        # password — the reset's revocations would never run (BACKLOG #33). Same kind 400 as
+        # any unusable link. `get_session` closes without committing, so the `used_at` stamp
+        # rolls back with the request (as it does for the removed-person branch above) and
+        # the reset link stays usable on `/reset` for its real owner.
+        logger.warning("Refused a claim redemption of a %s link", token.purpose.value)
         return JSONResponse(
             status_code=400,
             content=ClaimUnusableOut(steward_name=_steward_name(db)).model_dump(),

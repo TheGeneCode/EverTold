@@ -57,9 +57,15 @@ export function claim(token: string): Promise<ClaimResult> {
 	return request<ClaimResult>('/auth/claim', { method: 'POST', body: { token } });
 }
 
-/** The Viewer's optional email capture on the claim page. It exists nowhere else. */
-export function saveMyEmail(email: string | null): Promise<Person> {
-	return request<Person>('/auth/me', { method: 'PATCH', body: { email } });
+/**
+ * The Viewer's optional email capture on the claim page — also the Steward's own address,
+ * which needs their password (`currentPassword`).
+ */
+export function saveMyEmail(email: string | null, currentPassword?: string): Promise<Person> {
+	return request<Person>('/auth/me', {
+		method: 'PATCH',
+		body: { email, ...(currentPassword ? { current_password: currentPassword } : {}) }
+	});
 }
 
 export function forgotPassword(display_name: string): Promise<void> {

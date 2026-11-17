@@ -10,6 +10,7 @@
 	import { wipeMirror } from '$lib/sync/mirror';
 	import { readAuth } from '$lib/sync/session';
 	import { strings } from '$lib/strings';
+	import PasswordField from '$lib/components/PasswordField.svelte';
 
 	let { open, onclose }: { open: boolean; onclose: () => void } = $props();
 
@@ -19,6 +20,8 @@
 	let refreshed = $state(false);
 
 	let email = $state('');
+	let savedEmail = $state('');
+	let emailPassword = $state('');
 	let notifyNudge = $state(false);
 	let notifyDigest = $state(false);
 	let notifyAnswered = $state(false);
@@ -53,6 +56,7 @@
 		try {
 			const prefs = await fetchMyPrefs();
 			email = prefs.email ?? '';
+			savedEmail = email;
 			notifyNudge = prefs.nudge;
 			notifyDigest = prefs.digest;
 			notifyAnswered = prefs.answered;
@@ -66,6 +70,23 @@
 		notifyError = '';
 		try {
 			await saveMyEmail(email.trim() === '' ? null : email.trim());
+		} catch (caught) {
+			notifyError = errorMessage(caught);
+		}
+	}
+
+	/**
+	 * A Steward's email change needs their password, because `/forgot` mails that address.
+	 * The Steward is the tech-comfortable role, so an explicit save here does not break the
+	 * elder-facing autosave rule (UX-PRINCIPLES §5).
+	 */
+	async function saveStewardEmail() {
+		notifyError = '';
+		const value = email.trim();
+		try {
+			await saveMyEmail(value === '' ? null : value, emailPassword);
+			savedEmail = value;
+			emailPassword = '';
 		} catch (caught) {
 			notifyError = errorMessage(caught);
 		}
@@ -194,10 +215,28 @@
 					type="email"
 					autocomplete="email"
 					bind:value={email}
-					onchange={saveEmail}
+					onchange={isSteward ? undefined : saveEmail}
 					data-testid="settings-email"
 				/>
 			</label>
+			{#if isSteward && email.trim() !== savedEmail}
+				<div class="mt-3 flex flex-col gap-3">
+					<PasswordField
+						label={strings.settings.emailPasswordLabel}
+						bind:value={emailPassword}
+						autocomplete="current-password"
+						testid="settings-email-password"
+					/>
+					<button
+						type="button"
+						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+						onclick={saveStewardEmail}
+						data-testid="settings-email-save"
+					>
+						{strings.settings.emailSave}
+					</button>
+				</div>
+			{/if}
 			{#if email.trim() === ''}
 				<p class="mt-2 text-neutral-600">{strings.settings.notifyNeedsEmail}</p>
 			{/if}

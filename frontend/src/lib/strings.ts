@@ -236,6 +236,9 @@ export const strings = {
 		linkNoAddress: (name: string) => `We don't have an email address for ${name} yet.`,
 		contactHeading: 'Contact and notifications',
 		contactEmailLabel: 'Their email',
+		contactStewardEmailNone: 'No email yet',
+		contactStewardEmailHint:
+			'A Steward changes their own email from Settings, with their password.',
 		notifyNudges: 'When a new question is ready for them',
 		notifyDigest: 'Their weekly summary email',
 		notifyAnswers: 'When someone answers a question they asked',
@@ -874,6 +877,8 @@ export const strings = {
 	},
 	settings: {
 		title: 'Settings',
+		emailPasswordLabel: 'Your password (needed to change your email)',
+		emailSave: 'Save my email',
 		textSizeHeading: 'Text size',
 		textSizeNormal: 'Normal',
 		textSizeLarge: 'Larger',

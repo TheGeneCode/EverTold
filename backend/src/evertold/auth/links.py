@@ -19,7 +19,7 @@ import hashlib
 import hmac
 import logging
 import secrets
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Literal
@@ -118,7 +118,7 @@ def issue_link(
     `emailable=True` derives the raw token from a fresh id (see `derive_link_token`) so the
     email outbox can carry the id alone; otherwise the token is random.
     """
-    _invalidate_unused(session, person_id=person.id, purpose=purpose)
+    invalidate_unused_links(session, person_id=person.id, purposes=(purpose,))
 
     token_id = new_id()
     raw_token = (
@@ -175,8 +175,15 @@ def deliverable_link_url(session: Session, token_id: str | None) -> str | None:
     return link_url(token.purpose, raw_token)
 
 
-def _invalidate_unused(session: Session, *, person_id: str, purpose: LinkPurpose) -> None:
-    """Burn this person's outstanding links of one purpose.
+def invalidate_unused_links(
+    session: Session,
+    *,
+    person_id: str,
+    purposes: Iterable[LinkPurpose] = tuple(LinkPurpose),
+) -> int:
+    """Burn this person's outstanding links of the given purposes (default: every purpose).
+
+    Returns the number burned. Does not commit; callers commit.
 
     Done through the ORM rather than a Core `update()`: `link_token` carries no `rev`
     today, but "every write goes through the unit of work" is easier to keep universally
@@ -187,7 +194,7 @@ def _invalidate_unused(session: Session, *, person_id: str, purpose: LinkPurpose
         session.execute(
             sa.select(LinkToken).where(
                 LinkToken.person_id == person_id,
-                LinkToken.purpose == purpose,
+                LinkToken.purpose.in_(list(purposes)),
                 LinkToken.used_at.is_(None),
             )
         )
@@ -198,6 +205,7 @@ def _invalidate_unused(session: Session, *, person_id: str, purpose: LinkPurpose
     for token in stale:
         token.used_at = now
         logger.info("Invalidated the superseded link %s", token.id)
+    return len(stale)
 
 
 def redeem_link(session: Session, raw_token: str) -> LinkToken:

@@ -540,16 +540,24 @@
 		<h2 class="text-xl font-semibold">{strings.admin.contactHeading}</h2>
 
 		{#if person}
-			<label class="flex flex-col gap-1">
-				<span>{strings.admin.contactEmailLabel}</span>
-				<input
-					class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
-					type="email"
-					value={person.email ?? ''}
-					onchange={(event) => saveContactEmail((event.target as HTMLInputElement).value)}
-					data-testid="person-email"
-				/>
-			</label>
+			{#if person.is_steward}
+				<div class="flex flex-col gap-1">
+					<span>{strings.admin.contactEmailLabel}</span>
+					<p data-testid="person-email">{person.email ?? strings.admin.contactStewardEmailNone}</p>
+					<p class="text-neutral-600">{strings.admin.contactStewardEmailHint}</p>
+				</div>
+			{:else}
+				<label class="flex flex-col gap-1">
+					<span>{strings.admin.contactEmailLabel}</span>
+					<input
+						class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
+						type="email"
+						value={person.email ?? ''}
+						onchange={(event) => saveContactEmail((event.target as HTMLInputElement).value)}
+						data-testid="person-email"
+					/>
+				</label>
+			{/if}
 			<label class="flex min-h-touch items-center gap-2">
 				<input
 					type="checkbox"

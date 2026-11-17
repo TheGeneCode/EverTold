@@ -79,6 +79,7 @@ check catches it. A caller over the limit gets `413` with plain-language copy; a
 | Route group | Limit | Window | Bucket key | Setting |
 |---|---|---|---|---|
 | Login | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address | `login_attempts_per_hour` |
+| Re-auth (a Steward's email change on `PATCH /api/auth/me`) | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address, own `reauth` bucket | `login_attempts_per_hour` |
 | Bootstrap/claim | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address | `claim_attempts_per_hour` |
 | Unsubscribe | `EVERTOLD_UNSUBSCRIBE_ATTEMPTS_PER_HOUR` (default 30) | 1 hour | Client address | `unsubscribe_attempts_per_hour` |
 | Sync (`/api/sync/pull`, `/api/sync/push`) | `EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE` (default 120) | 1 minute | Device session, falling back to client address | `sync_attempts_per_minute` |
@@ -129,6 +130,19 @@ sending a dead URL. Links shown on screen (re-issue, demo seed) stay random.
 and hostname against the system CA store on both STARTTLS and implicit TLS. The relay must
 present a publicly valid certificate for `EVERTOLD_SMTP_HOST`; a private-CA relay is not
 supported for now.
+
+## A Steward's email
+
+A Steward's email is where `/forgot` sends the password-reset link, so whoever controls it can
+take the account. Changing it therefore needs the current password: `PATCH /api/auth/me`
+checks `current_password` (`api/auth.py::patch_me`) and answers 403 on a mismatch. The check
+counts into its own `reauth` rate-limit bucket, so a stolen session cannot brute-force the
+password through this route, and a Steward fumbling Settings cannot lock themselves out of
+login. Re-sending the unchanged address and phone edits need no password; non-Stewards have
+no password and are unaffected. The admin contact patch (`PATCH /api/admin/people/{id}/contact`)
+refuses to change any Steward's email, the caller's own included, with a 409 pointing at
+their Settings, so there is one password prompt, not two. Mailing a notice to the old address
+was rejected: it warns but does not prevent.
 
 ## Logging
 

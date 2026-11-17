@@ -98,7 +98,7 @@ def reissue_link(
     """Re-issue a link, which kills every prior unused link of the same purpose."""
     person = service.get_person(db, person_id)
     grant_payload = None
-    if payload.purpose is LinkPurpose.invite:
+    if LinkPurpose(payload.purpose) is LinkPurpose.invite:
         previous = next(
             (
                 token
@@ -111,7 +111,7 @@ def reissue_link(
     issued = issue_link(
         db,
         person=person,
-        purpose=payload.purpose,
+        purpose=LinkPurpose(payload.purpose),
         created_by=current.person,
         grant_payload=grant_payload,
     )

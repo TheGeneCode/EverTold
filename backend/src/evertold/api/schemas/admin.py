@@ -163,7 +163,8 @@ class LinkOut(BaseModel):
 
 
 class LinkReissueIn(BaseModel):
-    purpose: LinkPurpose = LinkPurpose.claim
+    # Only `/forgot` mints `password_reset` links (BACKLOG #33), so an admin re-issue cannot.
+    purpose: Literal["claim", "invite"] = "claim"
 
 
 class LinkSendIn(BaseModel):

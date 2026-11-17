@@ -18,7 +18,7 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from evertold.auth.links import _invalidate_unused
+from evertold.auth.links import invalidate_unused_links
 from evertold.auth.passwords import hash_password
 from evertold.auth.sessions import revoke_session
 from evertold.models import (
@@ -31,7 +31,6 @@ from evertold.models import (
     Grant,
     GrantRole,
     Journal,
-    LinkPurpose,
     Person,
     RevokeReason,
 )
@@ -475,8 +474,7 @@ def remove_person(session: Session, *, person_id: str, actor_person_id: str) -> 
         # `revoked_at`.
         revoke_session(session, device, reason=RevokeReason.person_removed)
 
-    for purpose in (LinkPurpose.claim, LinkPurpose.invite):
-        _invalidate_unused(session, person_id=person_id, purpose=purpose)
+    invalidate_unused_links(session, person_id=person_id)
 
     written = (
         session.execute(sa.select(Journal).where(Journal.journaler_person_id == person_id))

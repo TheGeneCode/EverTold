@@ -156,4 +156,24 @@ describe('saveMyEmail — the null/omitted distinction the claim page depends on
 			expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ email: 'x@y.com' }) })
 		);
 	});
+
+	it('sends current_password only when one is given', async () => {
+		const spy = stubFetch();
+
+		await saveMyEmail('x@y.com', 'hunter2');
+		await saveMyEmail('x@y.com');
+
+		expect(spy).toHaveBeenNthCalledWith(
+			1,
+			'/api/auth/me',
+			expect.objectContaining({
+				body: JSON.stringify({ email: 'x@y.com', current_password: 'hunter2' })
+			})
+		);
+		expect(spy).toHaveBeenNthCalledWith(
+			2,
+			'/api/auth/me',
+			expect.objectContaining({ body: JSON.stringify({ email: 'x@y.com' }) })
+		);
+	});
 });

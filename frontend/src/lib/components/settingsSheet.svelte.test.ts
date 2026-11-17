@@ -2,6 +2,7 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsSheet from './SettingsSheet.svelte';
 import { goto } from '$app/navigation';
+import { saveMyEmail } from '$lib/api/auth';
 import { ApiError } from '$lib/api/client';
 import { fetchMyPrefs, saveMyPrefs, type NotificationPrefs } from '$lib/api/prefs';
 import { db } from '$lib/sync/db';
@@ -246,5 +247,48 @@ describe('the settings sheet — sign out', () => {
 		await vi.waitFor(() =>
 			expect(screen.queryByTestId('settings-sign-out')).not.toBeInTheDocument()
 		);
+	});
+});
+
+describe('the settings sheet — Steward email change needs a password', () => {
+	it('does not autosave a Steward email edit; shows a password box and saves with it', async () => {
+		await seedAuth('j-1', true);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+		vi.mocked(saveMyEmail).mockResolvedValue({} as never);
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+		await screen.findByTestId('settings-sign-out');
+		const email = screen.getByTestId('settings-email');
+		expect(screen.queryByTestId('settings-email-password')).not.toBeInTheDocument();
+
+		await fireEvent.input(email, { target: { value: 'new@example.com' } });
+		await fireEvent.change(email);
+		expect(saveMyEmail).not.toHaveBeenCalled();
+
+		await fireEvent.input(await screen.findByTestId('settings-email-password'), {
+			target: { value: 'hunter2-hunter2' }
+		});
+		await fireEvent.click(screen.getByTestId('settings-email-save'));
+
+		await vi.waitFor(() =>
+			expect(saveMyEmail).toHaveBeenCalledWith('new@example.com', 'hunter2-hunter2')
+		);
+		await vi.waitFor(() =>
+			expect(screen.queryByTestId('settings-email-password')).not.toBeInTheDocument()
+		);
+	});
+
+	it('keeps autosaving a non-Steward email edit with no password box', async () => {
+		await seedAuth('j-1', false);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+		vi.mocked(saveMyEmail).mockResolvedValue({} as never);
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+		const email = await screen.findByTestId('settings-email');
+		await fireEvent.input(email, { target: { value: 'new@example.com' } });
+		await fireEvent.change(email);
+
+		await vi.waitFor(() => expect(saveMyEmail).toHaveBeenCalledTimes(1));
+		expect(screen.queryByTestId('settings-email-password')).not.toBeInTheDocument();
 	});
 });

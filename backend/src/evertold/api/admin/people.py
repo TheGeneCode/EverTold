@@ -28,6 +28,7 @@ from evertold.api.schemas import (
 from evertold.auth.deps import StewardDep
 from evertold.auth.links import issue_link, link_state, links_for
 from evertold.db import get_session
+from evertold.journals.service import ConflictStateError
 from evertold.mail.prefs import TOGGLE_BY_KIND, all_preferences
 from evertold.models import Journal, LinkPurpose, Person
 from evertold.people import service
@@ -319,8 +320,16 @@ def patch_person_contact(
 
     An elder never opens a settings screen to type their own address (UX-PRINCIPLES §15 and
     the whole claim-link design), so this is the only path by which a Journaler gets one.
+
+    A *Steward's* email is refused here (409), the caller's own row included: `/forgot` mails
+    the reset link to it, so it changes only through `PATCH /api/auth/me` with their password
+    (BACKLOG #34b). Re-sending the unchanged address and the mail toggles still work.
     """
     person = service.get_person(db, person_id)
+    if "email" in payload.model_fields_set and person.is_steward and payload.email != person.email:
+        raise ConflictStateError(
+            "A Steward changes their own email, from their Settings, with their password."
+        )
     changed = False
     if "email" in payload.model_fields_set:
         person.email = payload.email
