@@ -504,6 +504,13 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
   permission logic there. A Viewer's archive is exactly what a Viewer's sync pull would
   mirror, with no second rule to keep in sync. Scopes: whole journal / date-or-era /
   entry-id selection / single entry.
+- **A Viewer's archive is exactly what that Viewer can already read.** For `not is_owner`,
+  `resolve()` keeps only live attachments and reactions (tombstones are owner-only, as in
+  `attachments/service.py::readable_attachment`), the caller's own grant and audience
+  memberships, the audiences they belong to, and entry shares naming them or one of their
+  audiences. `data/people.json` keeps every key but nulls `email`, `email_verified_at` and
+  `phone` (`canonical.py::person_public_record`); importers ignore those fields. An owner's
+  archive is the whole sharing graph and contact details — the family's walk-away copy.
 - **Entries are the one place export *does* invent its own rule, on purpose.** A Journaler
   or Steward (`rows.is_owner`) gets every entry in the journal unfiltered — private, draft,
   and trashed included — rather than the `visible_entry_filter` result `list_entries`/search/

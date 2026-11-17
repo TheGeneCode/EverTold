@@ -10,6 +10,13 @@ archive is the *whole* journal, private entries and drafts and trash included, e
 neither can read those entries through any other path. `resolve()` is the only place that
 carve-out is allowed to exist; do not add a matching branch to `visible_entry_filter` itself,
 and do not let a non-owner caller (a Viewer) reach it.
+
+A non-owner archive is exactly what that Viewer can already read: entries under
+`visible_entry_filter`, live attachments and reactions only (tombstones are owner-only, as in
+`attachments/service.py::readable_attachment`), only their own grant, audience memberships
+and the audiences they belong to, only entry shares naming them or one of their audiences,
+and people as names only (the writer withholds contact details). Otherwise a Viewer's export
+leaks removed photos, the family's contact details and the sharing graph (BACKLOG #32).
 """
 
 import logging
@@ -137,35 +144,41 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
 
     entry_ids_found = [entry.id for entry in entries]
 
+    # Audiences this caller belongs to; only consulted for non-owners.
+    my_audience_ids = sa.select(AudienceMember.audience_id).where(
+        AudienceMember.person_id == person_id
+    )
+
     # Scoped by the already-resolved entry set, so it inherits the visibility decision rather
-    # than making a new one — same reasoning as `reactions` below. Tombstoned rows included
-    # (see `canonical.py::attachment_record`'s note): the archive is the family's whole
-    # history, and the owner carve-out above already puts trashed entries in it.
+    # than making a new one — same reasoning as `reactions` below. Owners get tombstoned rows
+    # too (see `canonical.py::attachment_record`'s note): the archive is the family's whole
+    # history. A non-owner gets live rows only, mirroring `readable_attachment`.
+    attachment_query = sa.select(Attachment).where(Attachment.entry_id.in_(entry_ids_found))
+    if not is_owner:
+        attachment_query = attachment_query.where(Attachment.deleted_at.is_(None))
     attachments = list(
         session.execute(
-            sa.select(Attachment)
-            .where(Attachment.entry_id.in_(entry_ids_found))
-            .order_by(Attachment.entry_id, Attachment.position, Attachment.created_at)
+            attachment_query.order_by(
+                Attachment.entry_id, Attachment.position, Attachment.created_at
+            )
         ).scalars()
     )
 
-    entry_shares = list(
-        session.execute(
-            sa.select(EntryShare)
-            .where(EntryShare.entry_id.in_(entry_ids_found))
-            .order_by(EntryShare.id)
-        ).scalars()
-    )
+    share_query = sa.select(EntryShare).where(EntryShare.entry_id.in_(entry_ids_found))
+    if not is_owner:
+        share_query = share_query.where(
+            sa.or_(EntryShare.person_id == person_id, EntryShare.audience_id.in_(my_audience_ids))
+        )
+    entry_shares = list(session.execute(share_query.order_by(EntryShare.id)).scalars())
 
-    # Live and tombstoned: "export must always work" (CLAUDE.md) is unconditional, so a
-    # withdrawn reaction still belongs in the archive's data even though it will not appear in
-    # journal.md's sentences (export/markdown.py handles that filter).
+    # Owners get live and tombstoned: "export must always work" (CLAUDE.md), so a withdrawn
+    # reaction still belongs in an owner's archive data even though it will not appear in
+    # journal.md's sentences (export/markdown.py handles that filter). Non-owners: live only.
+    reaction_query = sa.select(Reaction).where(Reaction.entry_id.in_(entry_ids_found))
+    if not is_owner:
+        reaction_query = reaction_query.where(Reaction.deleted_at.is_(None))
     reactions = list(
-        session.execute(
-            sa.select(Reaction)
-            .where(Reaction.entry_id.in_(entry_ids_found))
-            .order_by(Reaction.created_at, Reaction.id)
-        ).scalars()
+        session.execute(reaction_query.order_by(Reaction.created_at, Reaction.id)).scalars()
     )
 
     if is_journaler or (person is not None and person.is_steward):
@@ -215,26 +228,23 @@ def resolve(session: Session, person_id: str, scope: ExportScope) -> ScopedRows:
         else []
     )
 
-    audiences = list(
-        session.execute(
-            sa.select(Audience).where(Audience.journal_id == journal.id).order_by(Audience.id)
-        ).scalars()
-    )
+    audience_query = sa.select(Audience).where(Audience.journal_id == journal.id)
+    if not is_owner:
+        audience_query = audience_query.where(Audience.id.in_(my_audience_ids))
+    audiences = list(session.execute(audience_query.order_by(Audience.id)).scalars())
     audience_ids = [audience.id for audience in audiences]
+    member_query = sa.select(AudienceMember).where(AudienceMember.audience_id.in_(audience_ids))
+    grant_query = sa.select(Grant).where(Grant.journal_id == journal.id)
+    if not is_owner:
+        member_query = member_query.where(AudienceMember.person_id == person_id)
+        grant_query = grant_query.where(Grant.person_id == person_id)
     audience_members = list(
         session.execute(
-            sa.select(AudienceMember)
-            .where(AudienceMember.audience_id.in_(audience_ids))
-            .order_by(AudienceMember.audience_id, AudienceMember.person_id)
+            member_query.order_by(AudienceMember.audience_id, AudienceMember.person_id)
         ).scalars()
     )
-
     grants = list(
-        session.execute(
-            sa.select(Grant)
-            .where(Grant.journal_id == journal.id)
-            .order_by(Grant.journal_id, Grant.person_id)
-        ).scalars()
+        session.execute(grant_query.order_by(Grant.journal_id, Grant.person_id)).scalars()
     )
 
     referenced_person_ids: set[str] = {journal.journaler_person_id}

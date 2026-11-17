@@ -245,6 +245,39 @@ def test_viewer_export_is_scoped(client: TestClient, app_db: Session) -> None:
     assert manifest["generated_by"]["role"] == "viewer"
 
 
+def test_viewer_export_people_have_no_contact_details(client: TestClient, app_db: Session) -> None:
+    """BACKLOG #32 wiring: the route's serializer choice and the live-only attachment scope,
+    seen from the zip a Viewer actually downloads."""
+    from evertold.attachments.service import add_attachment, trash_attachment
+
+    journaler = make_person(app_db, name="Ruth")
+    viewer = make_person(app_db, name="Ann")
+    journaler.email = "ruth@example.test"
+    journaler.phone = "+15550100"
+    viewer.email = "ann@example.test"
+    journal = make_journal(app_db, journaler)
+    make_audience(app_db, journal, [viewer], name="family", default=True)
+    make_grant(app_db, journal, viewer)
+    entry = make_entry(app_db, journal)
+    app_db.commit()
+    live = add_attachment(app_db, journaler.id, entry.id, [b"\xff\xd8\xff\xe0" + b"\x00" * 28])
+    trashed = add_attachment(app_db, journaler.id, entry.id, [b"\xff\xd8\xff\xe0" + b"\x01" * 28])
+    trash_attachment(app_db, journaler.id, trashed.id)
+    login_as(client, app_db, viewer)
+
+    response = client.get(f"/api/journals/{journal.id}/export")
+
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as zf:
+        people = json.loads(zf.read("data/people.json"))
+        names = set(zf.namelist())
+    assert {p["display_name"] for p in people} == {"Ruth", "Ann"}
+    assert all(p["email"] is None and p["phone"] is None for p in people)
+    assert all(p["email_verified_at"] is None for p in people)
+    assert f"media/{live.sha256}" in names
+    assert f"media/{trashed.sha256}" not in names
+
+
 def test_stranger_gets_404(client: TestClient, app_db: Session) -> None:
     """No relationship reads as no journal — the same answer an unknown id gets.
 

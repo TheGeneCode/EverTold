@@ -22,6 +22,7 @@ from evertold.export.canonical import (
     grant_record,
     journal_record,
     life_fact_record,
+    person_public_record,
     person_record,
     prompt_record,
     reaction_record,
@@ -94,9 +95,10 @@ def _write_scoped_archive(
     Takes `rows` rather than resolving again: `resolve` is the permission query, and running
     it twice per export would double every read for a result that cannot legitimately differ.
     """
+    serialize_person = person_record if rows.is_owner else person_public_record
     data_bytes: dict[str, bytes] = {
         "data/journal.json": dump_json(journal_record(rows.journal)),
-        "data/people.json": dump_json([person_record(p) for p in rows.people]),
+        "data/people.json": dump_json([serialize_person(p) for p in rows.people]),
         "data/grants.json": dump_json([grant_record(g) for g in rows.grants]),
         "data/audiences.json": dump_json([audience_record(a) for a in rows.audiences]),
         "data/audience_members.json": dump_json(

@@ -193,6 +193,34 @@ def test_reimporting_an_applied_archive_asks_for_no_further_decisions(
     }, plan.counts()
 
 
+def test_viewer_export_round_trips_through_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Viewer's narrowed archive (own grant/memberships only, no contact details) must still
+    pass the reader's shape checks and apply cleanly; the re-export from the target, by the
+    same Viewer, carries the same content."""
+    with _fresh_instance(tmp_path, monkeypatch, "source") as source:
+        journaler_id, journal_id = _build_referencing_journal(source)
+        viewer = source.execute(
+            sa.select(Person).where(Person.display_name == "viewer")
+        ).scalar_one()
+        viewer_id = viewer.id
+        payload = _export_bytes(source, viewer_id, journal_id)
+    assert json.loads(members_of(payload)["data/people.json"])
+    assert all(p["email"] is None for p in json.loads(members_of(payload)["data/people.json"]))
+
+    with _fresh_instance(tmp_path, monkeypatch, "target") as target:
+        _import(target, payload)
+        again = _export_bytes(target, viewer_id, journal_id)
+
+    first = content_members(payload)
+    second = content_members(again)
+    assert set(first) == set(second)
+    for name in first:
+        assert first[name] == second[name], name
+    assert journaler_id in {p["id"] for p in json.loads(first["data/people.json"])}
+
+
 def test_roundtrip_manifest_counts_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with _fresh_instance(tmp_path, monkeypatch, "source") as source:
         journaler_id, journal_id = _build_sample_journal(source)
