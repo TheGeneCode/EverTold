@@ -248,19 +248,19 @@ fi
 
 # --force: the app's own entrypoint has already migrated a fresh (empty) database by the
 # time this runs, so it has no .demo-seed marker and demo_seed would otherwise refuse it.
-dc exec -T app uv run --no-sync python -m evertold.demo_seed --force
+dc exec -T -u evertold app python -m evertold.demo_seed --force
 
 dc up -d litestream backup
 sleep 3 # let litestream open the now-stable file before anything starts writing to it again
 
 # --- 4. Write the manifest, and copy it (plus a search-check fixture) out ------------------
 
-dc exec -T app uv run --no-sync python -m evertold.ops.manifest write /data/drill-manifest.json
+dc exec -T -u evertold app python -m evertold.ops.manifest write /data/drill-manifest.json
 
 # A claim link for the journal that owns one of the manifest's sampled entries, so the HTTP
 # verify pass (step 9) can sign in and prove the search index over *that* entry really came
 # back — not just that some row with a matching hash exists.
-dc exec -T app uv run --no-sync python - <<'PY'
+dc exec -T -u evertold app python - <<'PY'
 import json
 from pathlib import Path
 
@@ -289,7 +289,7 @@ PY
 # Re-written after the fixture: the manifest must be the LAST word on what the database
 # contains, including the fixture's own link_token row -- otherwise verify() would flag that
 # row as unexpected drift after every single restore, which is not a real fault.
-dc exec -T app uv run --no-sync python -m evertold.ops.manifest write /data/drill-manifest.json
+dc exec -T -u evertold app python -m evertold.ops.manifest write /data/drill-manifest.json
 
 # /data is a named volume (not a host path), so getting these out means `compose cp` against
 # the running container rather than a plain host `cp`.
@@ -412,13 +412,13 @@ if [ -n "$boot_body" ]; then
         record "sqlite foreign_key_check" "FAIL" "${fk_out:-non-empty violation list}"
     fi
 
-    if dc exec -T app uv run --no-sync python -m evertold.ops.manifest verify /data/drill-manifest.json >/tmp/evertold-drill-manifest-verify.log 2>&1; then
+    if dc exec -T -u evertold app python -m evertold.ops.manifest verify /data/drill-manifest.json >/tmp/evertold-drill-manifest-verify.log 2>&1; then
         record "manifest verify" "PASS" "row counts, entry digest, and sample all matched"
     else
         record "manifest verify" "FAIL" "$(tail -5 /tmp/evertold-drill-manifest-verify.log | tr '\n' '; ')"
     fi
 
-    if dc exec -T app uv run --no-sync python -m evertold.search.maintenance >/tmp/evertold-drill-fts.log 2>&1; then
+    if dc exec -T -u evertold app python -m evertold.search.maintenance >/tmp/evertold-drill-fts.log 2>&1; then
         record "FTS rebuild" "PASS" "$(tail -1 /tmp/evertold-drill-fts.log)"
     else
         record "FTS rebuild" "FAIL" "$(tail -5 /tmp/evertold-drill-fts.log | tr '\n' '; ')"
@@ -447,7 +447,7 @@ if [ -n "$boot_body" ]; then
         record "HTTP search round-trip" "FAIL" "claim of the search-check link failed"
     fi
 
-    if dc exec -T app uv run --no-sync python -m evertold.ops.manifest write /data/drill-restored-manifest.json >/dev/null 2>&1; then
+    if dc exec -T -u evertold app python -m evertold.ops.manifest write /data/drill-restored-manifest.json >/dev/null 2>&1; then
         dc cp app:/data/drill-restored-manifest.json "${DRILL_DIR_DOCKER}/artifacts/drill-restored-manifest.json" >/dev/null 2>&1 || true
     fi
 fi

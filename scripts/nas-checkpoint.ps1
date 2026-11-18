@@ -118,11 +118,10 @@ function Invoke-Nas([string]$Cmd) {
 }
 
 function Invoke-Ckpt([string]$CkptArgs) {
-    # `uv run --no-sync` is required: the image installs the project into /app/.venv, so the
-    # container's bare /usr/local/bin/python cannot import evertold at all. Same reason
-    # scripts/entrypoint.sh starts uvicorn through uv.
+    # `-u evertold` is required: the app runs as uid 10001 and a root exec would leave
+    # root-owned files in /data. Bare `python` is the venv's (the image prepends it to PATH).
     try {
-        Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml exec -T app uv run --no-sync python -m evertold.checkpoint $CkptArgs"
+        Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml exec -T -u evertold app python -m evertold.checkpoint $CkptArgs"
     } catch {
         # A 'No module named evertold.checkpoint' above this line means the running image was
         # built before the checkpoint feature landed -- a stale deployment, not a broken script.
@@ -243,11 +242,14 @@ switch ($Action) {
 
         $healthVerified = $false
         try {
+            # Runs as root on purpose (no -u): the entrypoint's chown repair is bypassed too, so /data may
+            # hold root-owned files an unprivileged restore could not replace; the app's next start
+            # re-chowns whatever this writes.
             # --entrypoint '' bypasses scripts/entrypoint.sh (the migration gate + uvicorn):
             # this throwaway container exists only to run one command. --force is correct
             # here -- the confirmation above is the guard, the lock probe is meaningless in a
             # throwaway container, and the pre-restore auto-checkpoint still happens regardless.
-            Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --entrypoint '' app uv run --no-sync python -m evertold.checkpoint restore $Name --force"
+            Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --entrypoint '' app python -m evertold.checkpoint restore $Name --force"
         } finally {
             # Restart in the finally so a failed restore never leaves the family's instance
             # down -- this is the actual fix, not belt-and-braces on top of the lock probe.

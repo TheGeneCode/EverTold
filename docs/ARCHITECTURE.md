@@ -545,7 +545,8 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
 - `docker-compose.yml` + `docker-compose.prod.yml`: `app` (uvicorn, serves SPA + API, runs
   scheduler), `cloudflared` (tunnel-only ingress), `litestream` (continuous replication to a
   second NAS volume), `backup` sidecar (nightly restic snapshot to an off-site repository +
-  the uptime dead-man's-switch ping). `data/` volume holds SQLite + attachment blobs
+  the uptime dead-man's-switch ping). The app process runs as uid 10001, not root
+  (`docs/ops/SECURITY.md` § The app runs unprivileged). `data/` volume holds SQLite + attachment blobs
   (`data/attachments/`, covered by restic, not Litestream — see `docs/ops/BACKUPS.md`).
 - Domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
   family-facing paths (double-login would break elder UX); consider Access for `/admin`

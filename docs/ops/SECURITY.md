@@ -189,6 +189,24 @@ fails at boot rather than silently disabling logging).
 - Entry bodies are never logged by any code path — nothing in the app has a reason to log a
   family's memories, and the redaction filter exists only to catch tokens, not content.
 
+## The app runs unprivileged
+
+The `app` container's process runs as uid/gid 10001 (`evertold`), never root, so a
+code-execution bug in the app is not root over the family's database and attachments
+(BACKLOG #43). `scripts/entrypoint.sh` starts as root only to `chown` anything in `/data`
+not already owned by 10001 (a cheap scan on a normal boot), then drops privileges with
+`setpriv --no-new-privs` before migrations or uvicorn run. The uid is the contract: changing
+it means a one-time chown of every deployed `./data`, which the next start does by itself.
+
+The Litestream and backup sidecars stay root. Root can read and write 10001's files, and
+SQLite running as root gives any `-wal`/`-shm` it creates the database file's owner. The
+chown repair on start covers anything root-run restores leave behind.
+
+**Ad-hoc commands in the app container need `-u evertold`** (`docker compose exec -T -u
+evertold app python -m ...`). A bare `exec` runs as root and creates root-owned files in
+`/data`. The read-only health probes are exempt. `test_no_root_exec_of_app_python_in_scripts`
+pins this for `scripts/` and `docs/ops/`.
+
 ## Accepted advisories
 
 | Advisory | Package | Why it's accepted | Reviewed |

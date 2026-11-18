@@ -5,6 +5,10 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
 Not what you're after if you're looking to snapshot and revert local test state for a testing
 session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS.md) instead.
 
+> **First deploy after the non-root change:** the app's entrypoint `chown`s `./data` to uid
+> 10001 on start. That can take a few seconds on a large attachment store and needs no manual
+> step.
+
 ## The three ways an update happens
 
 | Route | Command | When |

@@ -807,20 +807,53 @@ def test_nas_update_supports_force() -> None:
     )
 
 
-def test_nas_checkpoint_runs_python_through_uv() -> None:
-    """The image installs the project into /app/.venv via `uv sync`, so the container's bare
-    `/usr/local/bin/python` cannot import `evertold` (ModuleNotFoundError). Every in-container
-    checkpoint invocation must go through `uv run --no-sync`, the same way
-    `scripts/entrypoint.sh` starts uvicorn."""
+def test_nas_checkpoint_execs_as_app_user() -> None:
+    """The app runs as uid 10001 (BACKLOG #43). Every in-container checkpoint invocation must
+    pass `-u evertold`, or the CLI creates root-owned files in /data that the unprivileged app
+    can no longer write. Bare `python` is the venv's: the image puts /app/.venv/bin on PATH."""
     content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
     module_lines = [
-        line for line in content.splitlines() if "compose" in line and "evertold.checkpoint" in line
+        line
+        for line in content.splitlines()
+        if "compose" in line and " exec " in line and "evertold.checkpoint" in line
     ]
     assert module_lines, "expected at least one in-container checkpoint invocation"
+    # The restore path is a `run --entrypoint ''` as root on purpose (see nas-checkpoint.ps1).
     for line in module_lines:
-        assert "uv run --no-sync python -m evertold.checkpoint" in line, (
-            f"the container's system python has no evertold package: {line!r}"
+        assert "-u evertold app python -m evertold.checkpoint" in line, (
+            f"checkpoint CLI must run as the unprivileged app user: {line!r}"
         )
+
+
+def test_runtime_image_creates_unprivileged_user() -> None:
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    runtime = dockerfile.rsplit("\nFROM ", 1)[1]
+    assert "useradd" in runtime and "--uid 10001" in runtime
+    assert "--shell /usr/sbin/nologin evertold" in runtime, "`exec -u evertold` needs this name"
+
+
+def test_entrypoint_drops_privileges_before_running_python() -> None:
+    content = (REPO_ROOT / "scripts" / "entrypoint.sh").read_text(encoding="utf-8")
+    code = "\n".join(ln for ln in content.splitlines() if not ln.lstrip().startswith("#"))
+    assert "--no-new-privs" in code
+    drop = code.index("setpriv --reuid=")
+    assert drop < code.index("python -m evertold.ops.migrate")
+    assert drop < code.index("uvicorn evertold.main:app")
+    assert code.index("chown") < drop, "ownership repair must precede the privilege drop"
+
+
+def test_no_root_exec_of_app_python_in_scripts() -> None:
+    """Any `exec -T app python -m ...` / `uv run ...` without `-u` runs as root and leaves
+    root-owned files in /data. Read-only `python -c` health probes are exempt."""
+    root_exec = re.compile(r"\bexec\b[^|\n]*\bapp (?:uv run|python -m|python -$|python <)")
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{n}"
+        for pattern in ("scripts/*.sh", "scripts/*.ps1", "docs/ops/*.md")
+        for path in sorted(REPO_ROOT.glob(pattern))
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if root_exec.search(line) and " -u evertold " not in line
+    ]
+    assert offenders == []
 
 
 def test_nas_checkpoint_hands_scp_forward_slash_local_paths() -> None:

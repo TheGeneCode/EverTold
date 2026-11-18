@@ -68,7 +68,7 @@ powershell -File scripts/nas-checkpoint.ps1 -Action enable -Force
 ```
 
 **This must be removed before any real family's data is on the instance.** Either run the
-CLI's `disable` in the container (`docker compose ... exec -T app uv run --no-sync python -m
+CLI's `disable` in the container (`docker compose ... exec -T -u evertold app python -m
 evertold.checkpoint disable`) or delete the marker file directly on the NAS host: `rm <repo>/data/.testing-instance`.
 
 **What a NAS restore costs.** The app container is stopped for the length of the restore
@@ -93,12 +93,12 @@ from inside the NAS repo checkout:
 
 ```
 cd <repo> && sudo -n /usr/local/bin/docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-    exec -T app uv run --no-sync python -m evertold.checkpoint <command> [args...]
+    exec -T -u evertold app python -m evertold.checkpoint <command> [args...]
 ```
 
-(`uv run --no-sync` is required: the image installs the project into `/app/.venv` with
-`uv sync`, so the container's bare `/usr/local/bin/python` cannot import `evertold` --
-the same reason `scripts/entrypoint.sh` starts uvicorn through `uv run`.)
+(`-u evertold` is required: the app runs as uid 10001, and a root exec would create
+root-owned files in `/data`. Bare `python` is the project venv's, because the image puts
+`/app/.venv/bin` first on `PATH`.)
 
 (`restore` additionally needs the container stopped first and started again after -- see
 `scripts/nas-checkpoint.ps1`'s `restore` branch for the exact sequence if doing this by hand.)

@@ -11,6 +11,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from evertold.auth.sessions import touch_session
 from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.models import (
@@ -66,6 +67,14 @@ def ensure_dev_fixture(session: Session) -> None:
         select(DeviceSession).where(DeviceSession.token_hash == token_hash)
     ).scalar_one_or_none()
     if existing is not None:
+        # The promise is a *live* session on every boot, not just a row: Steward sessions
+        # expire on idle (steward_session_ttl_days), and a dev database left alone past
+        # that would otherwise boot with the publicised cookie already dead. A revoked
+        # session is a deliberate act and is left revoked.
+        if existing.revoked_at is None:
+            touch_session(session, existing)
+        else:
+            logger.warning("Dev fixture session %s is revoked; not reviving it", existing.id)
         steward = session.get(Person, existing.person_id)
         assert steward is not None  # the FK guarantees this
         _ensure_journal_and_facts(session, steward)

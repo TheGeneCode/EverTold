@@ -1,6 +1,7 @@
 """The dev fixture must be opt-in, idempotent, and invisible in production config."""
 
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from evertold.auth.tokens import hash_token
 from evertold.config import get_settings
 from evertold.main import create_app
 from evertold.models import Audience, DeviceSession, Journal, LifeFact, Person, Relation
+from evertold.models.base import utcnow
 from evertold.prompts.facts import build_context
 
 
@@ -155,6 +157,23 @@ def test_dev_seed_is_idempotent_across_startups(seeded_client: TestClient) -> No
         assert _count(session, Journal) == 1
         assert _count(session, Audience) == 1
         assert _count(session, LifeFact) == 5
+
+
+def test_dev_seed_session_is_live_after_reboot_on_a_long_idle_database(
+    seeded_client: TestClient,
+) -> None:
+    """The fixture promises a *live* Steward session on every boot. A dev database left idle
+    past the Steward TTL must not boot with the publicised cookie already expired."""
+    stale = utcnow() - timedelta(days=get_settings().steward_session_ttl_days + 1)
+    with db.session_scope() as session:
+        device = session.execute(select(DeviceSession)).scalar_one()
+        device.last_seen_at = stale
+        session.commit()
+
+    for test_client in _boot_app():
+        test_client.cookies.set(get_settings().session_cookie_name, "dev-steward-token")
+        assert test_client.get("/api/auth/me").status_code == 200
+        break
 
 
 def test_dev_seed_off_by_default_creates_nothing(client: TestClient) -> None:
