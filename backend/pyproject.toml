@@ -25,7 +25,10 @@ dev = [
     "pytest-xdist>=3.6",
     "ruff>=0.12",
     "hypothesis>=6.100",
-    "httpx2>=2.7.0",
+    # Floor: first release clear of the 2.x security advisories. Cap: 2.16.0 changes
+    # starlette TestClient behaviour so tests that switch the signed-in user across
+    # requests fail (e.g. test_admin_grants::test_revoke_ends_reads); lift once understood.
+    "httpx2>=2.12.0,<2.16",
     "pip-audit>=2.7",
     "filelock>=3.13",
 ]
