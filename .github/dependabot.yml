@@ -17,6 +17,10 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps(api)"
+    # pyproject.toml caps are deliberate (each carries its reason). The default strategy
+    # widens a cap to admit the new release (`<9.2` -> `<9.3`), so only move the lockfile.
+    # Majors and the genekit git-tag pin need manifest edits: upgrade those by hand / `/genekit`.
+    versioning-strategy: lockfile-only
     groups:
       uv-minor-patch:
         update-types: ["minor", "patch"]
