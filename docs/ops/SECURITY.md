@@ -48,7 +48,7 @@ rate-limit bucketing (login attempts, claim attempts, unsubscribe attempts).
 - **Off (default).** `request.client.host` is used directly. Correct for any deployment
   where the app is directly reachable — a forwarded-for header from an untrusted network
   would otherwise let any caller forge an address and walk past the rate limits entirely.
-- **On.** Only ever set in `docker-compose.prod.yml`'s tunnel-only production block. `cloudflared`
+- **On.** Set by `docker-compose.prod.yml` (the app service's `environment:`, which outranks `.env`), never in `.env`. `cloudflared`
   originates its connection to the Cloudflare edge outbound, so nothing can reach the app
   without passing through the edge that sets `CF-Connecting-IP` — that header wins.
   `X-Forwarded-For`'s leftmost hop is the fallback if `CF-Connecting-IP` is absent.

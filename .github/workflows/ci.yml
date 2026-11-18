@@ -33,7 +33,7 @@ jobs:
       # here so a failed step says which check failed and so the backend and frontend jobs stay
       # parallel. The tiers in the justfile exist for the 600s ceiling on a local agent run
       # (docs/TEST-PERFORMANCE.md §T2); CI's coverage is unchanged by them.
-      - uses: extractions/setup-just@v4
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
@@ -61,9 +61,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: extractions/setup-just@v4
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           # One pin for CI and `nvm use` alike — see frontend/.nvmrc.
           node-version-file: frontend/.nvmrc

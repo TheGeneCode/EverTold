@@ -1191,9 +1191,10 @@ contract phase 5's Steward screen reads — are in
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `CLOUDFLARE_TUNNEL_TOKEN` | required (prod) | — | Cloudflare Tunnel connector token. The sole ingress in production; compose refuses to start without it. |
-| `EVERTOLD_TRUSTED_PROXY` | optional | `0` | Set `1` only in the tunnel-only shape, where `CF-Connecting-IP` can't be forged by a caller. Never set where a port is published directly. |
+| `EVERTOLD_TRUSTED_PROXY` | optional | `0` | Keep `0` in `.env`. `docker-compose.prod.yml` sets `1` for the app itself (tunnel-only shape, where `CF-Connecting-IP` can't be forged). Never set where a port is published directly. |
+| `EVERTOLD_DEV_BIND` | optional | `127.0.0.1` | Compose-only. Host address the dev override publishes port 8081 on; `0.0.0.0` opts in to LAN/phone testing. Unused by the app and by production. |
 | `LITESTREAM_REPLICA_PATH` | required (prod) | — | Host path of the **second** NAS volume Litestream continuously replicates to. Must be a genuinely different physical volume/share than `./data`. |
-| `RESTIC_REPOSITORY` | required (prod) | — | restic repository URL for the nightly off-site snapshot, e.g. `rest:http://desktop.lan:8000/evertold`. See `docs/ops/BACKUPS.md` for the one-time desktop setup and the Backblaze B2 swap. |
+| `RESTIC_REPOSITORY` | required (prod) | — | restic repository URL for the nightly off-site snapshot, e.g. `rest:http://evertold:CHANGE-ME@desktop.lan:8000/evertold/` (user/password from the desktop's `.htpasswd`). See `docs/ops/BACKUPS.md` for the one-time desktop setup and the Backblaze B2 swap. |
 | `RESTIC_REPOSITORY_LABEL` | optional | `desktop` | Free-text label shown on the Steward's backup screen. |
 | `RESTIC_PASSWORD_FILE` | required (prod) | — | Host path to a file containing only the restic repository password — a file, not an env var, so it never appears in `docker inspect`. **Not recoverable if lost**; back it up off the NAS. |
 

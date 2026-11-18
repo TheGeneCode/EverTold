@@ -88,15 +88,28 @@ Do this once, on the Windows desktop PC that will host the restic repository.
    from the [restic/rest-server releases page](https://github.com/restic/rest-server/releases)
    and place it somewhere durable, e.g. `C:\rest-server\rest-server.exe`.
 2. **Create the data directory**: `C:\restic-repos`.
-3. **Run it once by hand** to confirm it starts:
+3. **Create the password file.** rest-server authenticates with an htpasswd file. Generate a
+   bcrypt entry for the user `evertold` without installing Apache, using the Docker Desktop
+   already on that PC (pick a long random password; do not reuse the restic repository
+   password):
    ```
-   C:\rest-server\rest-server.exe --path C:\restic-repos --listen :8000 --no-auth
+   docker run --rm httpd:2.4-alpine htpasswd -nbB evertold <a long random password>
    ```
-   `--no-auth` is deliberate: the repository is append-only-enforced by restic itself
-   (`restic init` with the server started in append-only mode is the actual access
-   control), and the desktop is never reachable outside the LAN. Stop it with Ctrl+C once
-   you've confirmed it listens.
-4. **Register it with Task Scheduler** so it survives reboots and doesn't need anyone
+   Save the single output line as `C:\rest-server\.htpasswd`. Store the password with the
+   restic password backup (step 7); it also goes into `RESTIC_REPOSITORY` (step 8).
+4. **Run it once by hand** to confirm it starts:
+   ```
+   C:\rest-server\rest-server.exe --path C:\restic-repos --listen :8000 --htpasswd-file C:\rest-server\.htpasswd --private-repos
+   ```
+   `--private-repos` confines the `evertold` user to `/evertold/`. The repository directory
+   (`C:\restic-repos\evertold`) already has that name, so nothing moves. Append-only mode is
+   **not** used: the nightly `restic forget --prune` (`ops/backup/restic-backup.sh`) needs
+   delete rights, and restic itself does not enforce append-only; only the server can. The
+   credential is what keeps other LAN devices from deleting the only off-NAS copy. Residual
+   risk: credentials cross the LAN in plain HTTP. Snapshot contents stay encrypted
+   client-side, so a sniffer could delete but not read. Stop it with Ctrl+C once you've
+   confirmed it listens.
+5. **Register it with Task Scheduler** so it survives reboots and doesn't need anyone
    logged in:
    - Task Scheduler → **Create Task** (not "Create Basic Task" — you need the extra
      options).
@@ -104,13 +117,13 @@ Do this once, on the Windows desktop PC that will host the restic repository.
      not**; check **Run with highest privileges**.
    - Triggers tab: **New** → **At startup**.
    - Actions tab: **New** → Program: `C:\rest-server\rest-server.exe`; Arguments:
-     `--path C:\restic-repos --listen :8000 --no-auth`.
+     `--path C:\restic-repos --listen :8000 --htpasswd-file C:\rest-server\.htpasswd --private-repos`.
    - Save, then right-click the task → **Run** to start it without rebooting.
-5. **Open the Windows Firewall for TCP 8000 on the Private profile only.** Windows Defender
+6. **Open the Windows Firewall for TCP 8000 on the Private profile only.** Windows Defender
    Firewall → Advanced Settings → Inbound Rules → New Rule → Port → TCP 8000 → Allow the
    connection → check **Private** only (leave **Domain** and **Public** unchecked) → name
    it `restic rest-server`.
-6. **Generate the repository password.** Anything long and random — a password manager's
+7. **Generate the repository password.** Anything long and random — a password manager's
    generator is fine. Save it to a file on the NAS at the path
    `RESTIC_PASSWORD_FILE` points at (see `.env.example`), and **also** write it down or
    store it somewhere off the NAS: a password manager, a printed copy in a drawer,
@@ -121,8 +134,17 @@ Do this once, on the Windows desktop PC that will host the restic repository.
    snapshot — the entire backup history — becomes permanently unreadable. Treat it with
    the same care as the family's actual memories, because losing it is equivalent to never
    having backed them up.
-7. Set `RESTIC_REPOSITORY=rest:http://desktop.lan:8000/evertold` in the NAS's `.env`
-   (swap `desktop.lan` for the desktop's actual LAN hostname or static IP).
+8. Set `RESTIC_REPOSITORY=rest:http://evertold:<the htpasswd password>@desktop.lan:8000/evertold/`
+   in the NAS's `.env` (swap `desktop.lan` for the desktop's actual LAN hostname or static
+   IP; use letters and digits in the password, or percent-encode URL-special characters).
+   The user and password must match `.htpasswd`.
+
+### Migrating an existing desktop
+
+Already running rest-server with `--no-auth`? In order: stop the `restic rest-server` task;
+create `.htpasswd` (step 3); change the task's arguments (step 5) and start it; update
+`RESTIC_REPOSITORY` in the NAS's `.env` (step 8); run `just nas-env`; check the next
+nightly status on the backup screen is green.
 
 The `backup` sidecar's first run will call `restic init` automatically the first time it
 finds no existing repository at that path — no manual `restic init` step is needed.

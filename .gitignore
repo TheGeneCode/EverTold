@@ -39,6 +39,7 @@ preview.json
 # curl cookie jars (dev/test session tokens)
 jar
 *.cookiejar
+cookies.txt
 
 # OS / editor
 .DS_Store

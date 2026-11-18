@@ -29,6 +29,10 @@ services:
     # only the cpu cgroup itself, so this one file still comes up unchanged on a VPS. Weights are
     # relative and only bite under contention, which is the case that mattered anyway: when the
     # NAS is busy the app outranks the backup job, which outranks the two sidecars.
+    environment:
+      # The tunnel is this stack's only ingress, so CF-Connecting-IP is the edge's word,
+      # not a caller's. Wins over env_file — prod is correct whatever .env says (BACKLOG #40).
+      - EVERTOLD_TRUSTED_PROXY=1
     cpu_shares: 1024
     deploy:
       resources:

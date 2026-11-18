@@ -1,5 +1,5 @@
 # --- Stage 1: build the SPA -------------------------------------------------
-FROM node:24-slim AS frontend-build
+FROM node:24-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS frontend-build
 WORKDIR /frontend
 
 # Dependencies first so a source-only change reuses the npm ci layer.
@@ -13,7 +13,7 @@ RUN npm run build
 # git is needed only here: uv.lock has git-sourced packages (genekit), which `uv sync`
 # fetches by shelling out to git, and the slim uv image ships without it. Keeping it in a
 # builder stage keeps git out of the runtime image.
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS backend-build
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim@sha256:531f855bda2c73cd6ef67d56b733b357cea384185b3022bd09f05e002cd144ca AS backend-build
 WORKDIR /app
 
 RUN apt-get update \
@@ -33,7 +33,7 @@ RUN uv sync --frozen --no-dev
 # --- Stage 3: runtime (backend + static bundle) ----------------------------
 # Same base as backend-build so the venv's interpreter symlinks resolve, and `uv` stays
 # available for the entrypoint's `uv run --no-sync`.
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim@sha256:531f855bda2c73cd6ef67d56b733b357cea384185b3022bd09f05e002cd144ca
 WORKDIR /app
 
 ENV EVERTOLD_DATA_DIR=/data \

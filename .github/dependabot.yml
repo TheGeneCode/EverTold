@@ -7,3 +7,45 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: "ci"
+  - package-ecosystem: "uv"
+    directory: "/backend"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps(api)"
+    groups:
+      uv-minor-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps(web)"
+    groups:
+      npm-minor-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "docker"
+    directories: ["/", "/ops"]
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps(image)"
+    groups:
+      docker-minor-patch:
+        update-types: ["minor", "patch"]
+  # A PR here is a prompt, not an auto-merge. cloudflared/litestream bumps still follow
+  # docs/ops/UPDATE.md (pinned deliberately so an unattended pull never swaps the ingress).
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps(compose)"
+    groups:
+      compose-minor-patch:
+        update-types: ["minor", "patch"]

@@ -101,10 +101,46 @@ def test_dev_bare_compose_publishes_override_port_and_has_no_cloudflared(
     yaml = pytest.importorskip("yaml")
     doc = yaml.safe_load(result.stdout)
     app_ports = doc["services"]["app"].get("ports", [])
-    assert any(p.get("published") == "8081" for p in app_ports), (
-        f"dev override should publish 8081, got ports={app_ports}"
+    published = [p for p in app_ports if p.get("published") == "8081"]
+    assert published, f"dev override should publish 8081, got ports={app_ports}"
+    assert published[0].get("host_ip") == "127.0.0.1", (
+        f"dev port must stay off the LAN by default, got {published[0]}"
     )
     assert "cloudflared" not in doc["services"]
+
+
+def test_dev_bind_override_is_honoured(tmp_path: Path) -> None:
+    """`EVERTOLD_DEV_BIND=0.0.0.0` is the explicit opt-in for phone testing over the LAN."""
+    env = tmp_path / "bind.env"
+    env.write_text("EVERTOLD_DEV_BIND=0.0.0.0\n", encoding="utf-8")
+    result = _run_compose(["config", "--format", "json"], env)
+
+    assert result.returncode == 0, result.stderr
+    ports = json.loads(result.stdout)["services"]["app"].get("ports", [])
+    published = [p for p in ports if p.get("published") == "8081"]
+    assert published and published[0].get("host_ip") == "0.0.0.0"
+
+
+def test_prod_compose_forces_trusted_proxy(tmp_path: Path) -> None:
+    """The prod overlay's `environment:` outranks `env_file`, so a stray
+    `EVERTOLD_TRUSTED_PROXY=0` (or any value) in `.env` cannot turn it off in production."""
+    env = tmp_path / "proxy.env"
+    env.write_text(
+        "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
+        "LITESTREAM_REPLICA_PATH=/tmp/qa-litestream-replica\n"
+        "RESTIC_REPOSITORY=/tmp/qa-restic-repo\n"
+        "RESTIC_PASSWORD_FILE=/tmp/qa-restic-password\n"
+        "EVERTOLD_TRUSTED_PROXY=0\n",
+        encoding="utf-8",
+    )
+    result = _run_compose(
+        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "--format", "json"],
+        env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    app_env = json.loads(result.stdout)["services"]["app"]["environment"]
+    assert app_env["EVERTOLD_TRUSTED_PROXY"] == "1"
 
 
 def test_base_file_alone_publishes_no_port_and_has_no_cloudflared(

@@ -4,7 +4,10 @@
 #
 # Production explicitly passes `-f docker-compose.yml -f docker-compose.prod.yml`, and
 # naming any file with -f suppresses this override — that is what keeps the NAS tunnel-only.
+#
+# Port 8081 binds to localhost by default so the dev stack is not open to the LAN. Set
+# EVERTOLD_DEV_BIND=0.0.0.0 in .env to test from a phone (keep EVERTOLD_TRUSTED_PROXY=0).
 services:
   app:
     ports:
-      - "8081:8000"
+      - "${EVERTOLD_DEV_BIND:-127.0.0.1}:8081:8000"
