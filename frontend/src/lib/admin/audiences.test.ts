@@ -4,9 +4,9 @@ import {
 	eligibleMembers,
 	memberSummary,
 	missingDefaultWarning
-} from '$lib/admin/audiences';
-import type { AdminAudience, AdminPerson } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+} from '#lib/admin/audiences.ts';
+import type { AdminAudience, AdminPerson } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 
 function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 	const role = overrides.role ?? 'viewer';

@@ -5,8 +5,8 @@ import {
 	patchPersonContact,
 	retryEmailJob,
 	sendLinkByEmail
-} from '$lib/api/adminEmail';
-import { ApiError } from '$lib/api/client';
+} from '#lib/api/adminEmail.ts';
+import { ApiError } from '#lib/api/client.ts';
 
 /**
  * Mirrors `api/admin.test.ts`: every wrapper here calls `request()` with no injectable

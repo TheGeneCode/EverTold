@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { MirrorEntry, MirrorJournal } from '$lib/sync/db';
-import { strings } from '$lib/strings';
-import { feedItems, type FeedItem, highestRev, newCount, relativeDay } from '$lib/viewer/feed';
+import type { MirrorEntry, MirrorJournal } from '#lib/sync/db.ts';
+import { strings } from '#lib/strings.ts';
+import { feedItems, type FeedItem, highestRev, newCount, relativeDay } from '#lib/viewer/feed.ts';
 
 /**
- * Local fixtures rather than `$lib/sync/test-helpers`: this spec runs in the `server` Vitest
+ * Local fixtures rather than `#lib/sync/test-helpers`: this spec runs in the `server` Vitest
  * project, which has no IndexedDB, and the helpers pull in the Dexie singleton.
  */
 

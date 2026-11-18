@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { fetchHealth, describeHealth, type HealthView } from '$lib/health';
-	import { strings } from '$lib/strings';
+	import { fetchHealth, describeHealth, type HealthView } from '#lib/health.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let view = $state<HealthView | null>(null);
 	let failed = $state(false);

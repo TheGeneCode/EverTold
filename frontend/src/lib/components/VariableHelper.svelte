@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { collectionOf, type FactContext } from '$lib/prompts/facts';
-	import { joinLabels, relationLabel } from '$lib/prompts/labels';
-	import { strings } from '$lib/strings';
+	import { collectionOf, type FactContext } from '#lib/prompts/facts.ts';
+	import { joinLabels, relationLabel } from '#lib/prompts/labels.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * A row of chips that drop a template variable into the question being written.

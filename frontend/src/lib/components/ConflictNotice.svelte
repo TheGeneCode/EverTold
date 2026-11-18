@@ -2,10 +2,10 @@
 	import { onMount } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { entryHeading } from '$lib/journaler/entryDisplay';
-	import { engine } from '$lib/sync/engine';
-	import { pendingConflicts, type ConflictPair } from '$lib/sync/conflicts';
-	import { strings } from '$lib/strings';
+	import { entryHeading } from '#lib/journaler/entryDisplay.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { pendingConflicts, type ConflictPair } from '#lib/sync/conflicts.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let pairs = $state<ConflictPair[]>([]);
 

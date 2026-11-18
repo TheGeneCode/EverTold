@@ -1,4 +1,4 @@
-import type { CachedAuth } from '$lib/sync/session';
+import type { CachedAuth } from '#lib/sync/session.ts';
 
 let current = $state.raw<CachedAuth | null>(null);
 

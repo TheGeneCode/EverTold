@@ -399,10 +399,16 @@ prod-profile-check:
 # pip-audit has no way to audit an environment that contains a local editable install: even
 # with --skip-editable, --strict still treats the skip itself as fatal (pypa/pip-audit#763),
 # and evertold-backend is always installed editable under uv. So this audits a requirements
-# list exported from uv.lock instead of the live environment, with the `-e .` self-reference
-# stripped — real dependencies only, --strict still means what it says.
+# list exported from uv.lock instead of the live environment — real dependencies only, --strict
+# still means what it says.
+#
+# --strict also fails on any requirement PyPI cannot resolve, so everything not from the
+# registry is left out by name: the project itself (--no-emit-project) and genekit, the
+# first-party git dependency (--no-emit-package). Their own dependencies are still exported
+# and audited. A new git/path dependency must be added here; backend/tests/test_ci_workflow.py
+# (test_audit_export_omits_every_package_pypi_cannot_resolve) fails until it is.
 audit:
-    cd backend && uv export --format requirements.txt --no-hashes 2>/dev/null | grep -v '^-e \.$' > /tmp/evertold-pip-audit-reqs.txt
+    cd backend && uv export --format requirements.txt --no-hashes --no-emit-project --no-emit-package genekit 2>/dev/null > /tmp/evertold-pip-audit-reqs.txt
     cd backend && uv run pip-audit --strict -r /tmp/evertold-pip-audit-reqs.txt --progress-spinner off; status=$?; rm -f /tmp/evertold-pip-audit-reqs.txt; exit $status
     cd frontend && npm audit --audit-level=high
 

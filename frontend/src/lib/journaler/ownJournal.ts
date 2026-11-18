@@ -1,7 +1,7 @@
-import { fetchMe } from '$lib/api/auth';
-import { listJournals } from '$lib/api/journals';
-import { db } from '$lib/sync/db';
-import { readAuth } from '$lib/sync/session';
+import { fetchMe } from '#lib/api/auth.ts';
+import { listJournals } from '#lib/api/journals.ts';
+import { db } from '#lib/sync/db.ts';
+import { readAuth } from '#lib/sync/session.ts';
 
 /**
  * The id of the journal this person writes in — cache first.

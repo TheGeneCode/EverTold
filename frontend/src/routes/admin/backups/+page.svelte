@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { ApiError } from '$lib/api/client';
-	import { getBackupStatus, type BackupStatus } from '$lib/api/adminBackups';
-	import { banner, remedy, targetSummary } from '$lib/admin/backupHealth';
-	import { strings } from '$lib/strings';
+	import { ApiError } from '#lib/api/client.ts';
+	import { getBackupStatus, type BackupStatus } from '#lib/api/adminBackups.ts';
+	import { banner, remedy, targetSummary } from '#lib/admin/backupHealth.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let status = $state<BackupStatus | null>(null);
 	let error = $state('');

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { db } from '$lib/sync/db';
-import { enqueue } from '$lib/sync/outbox';
-import { chipFor } from '$lib/sync/status';
+import { db } from '#lib/sync/db.ts';
+import { enqueue } from '#lib/sync/outbox.ts';
+import { chipFor } from '#lib/sync/status.ts';
 
 describe('chipFor', () => {
 	beforeEach(async () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { strings } from '$lib/strings';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * The banner `/write` shows when it has picked up an unfinished story rather than opening a

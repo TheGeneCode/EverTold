@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
-import { applyPull, readCursor, wipeMirror } from '$lib/sync/mirror';
-import { enqueue, pendingCount } from '$lib/sync/outbox';
-import { makeEntry, makeFact, makePrompt, makeReaction } from '$lib/sync/test-helpers';
+import type { EvertoldDb } from '#lib/sync/db.ts';
+import { applyPull, readCursor, wipeMirror } from '#lib/sync/mirror.ts';
+import { enqueue, pendingCount } from '#lib/sync/outbox.ts';
+import { makeEntry, makeFact, makePrompt, makeReaction } from '#lib/sync/test-helpers.ts';
 import { page, withFreshDb } from './helpers';
 
 let db: EvertoldDb;

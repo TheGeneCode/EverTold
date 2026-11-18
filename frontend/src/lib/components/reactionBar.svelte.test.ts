@@ -1,12 +1,12 @@
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import ReactionBar from '$lib/components/ReactionBar.svelte';
-import { strings } from '$lib/strings';
-import { db } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { putReaction } from '$lib/sync/mirror';
-import { myEmoji, toggleReaction } from '$lib/sync/reactions';
-import { makeReaction } from '$lib/sync/test-helpers';
+import ReactionBar from '#lib/components/ReactionBar.svelte';
+import { strings } from '#lib/strings.ts';
+import { db } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { putReaction } from '#lib/sync/mirror.ts';
+import { myEmoji, toggleReaction } from '#lib/sync/reactions.ts';
+import { makeReaction } from '#lib/sync/test-helpers.ts';
 
 /**
  * The reaction bar's own contract, isolated from the page it mounts on: the accessibility
@@ -14,12 +14,12 @@ import { makeReaction } from '$lib/sync/test-helpers';
  * free-entry gate. `viewer/askPage/` is the model for mounting over a real mirror.
  */
 
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
-vi.mock('$lib/sync/reactions', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/reactions')>();
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/reactions.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/reactions.ts')>();
 	return {
 		...actual,
 		toggleReaction: vi.fn(actual.toggleReaction),
@@ -47,7 +47,7 @@ describe('the reaction bar', () => {
 		vi.clearAllMocks();
 		vi.mocked(engine.subscribe).mockReturnValue(() => {});
 		const realReactions =
-			await vi.importActual<typeof import('$lib/sync/reactions')>('$lib/sync/reactions');
+			await vi.importActual<typeof import('#lib/sync/reactions.ts')>('#lib/sync/reactions.ts');
 		vi.mocked(toggleReaction).mockImplementation(realReactions.toggleReaction);
 		vi.mocked(myEmoji).mockImplementation(realReactions.myEmoji);
 		await db.reactions.clear();
@@ -250,7 +250,7 @@ describe('the reaction bar', () => {
 	// the newer, correct one back to unpressed.
 	it('an out-of-order refresh does not clobber a newer, correct mirror read with a stale one', async () => {
 		const realMyEmoji = (
-			await vi.importActual<typeof import('$lib/sync/reactions')>('$lib/sync/reactions')
+			await vi.importActual<typeof import('#lib/sync/reactions.ts')>('#lib/sync/reactions.ts')
 		).myEmoji;
 		let releaseFirstCall = (): void => {};
 		vi.mocked(myEmoji).mockImplementationOnce(async (...args) => {

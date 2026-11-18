@@ -1,5 +1,5 @@
-import type { Prompt } from '$lib/api/prompts';
-import { strings } from '$lib/strings';
+import type { Prompt } from '#lib/api/prompts.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure display logic for the Journaler's "My questions" list, in the same shape as

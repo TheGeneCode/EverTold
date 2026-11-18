@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Relation } from '$lib/api/facts';
+import type { Relation } from '#lib/api/facts.ts';
 import {
 	buildContext,
 	collectionOf,
@@ -7,8 +7,8 @@ import {
 	RELATIONS,
 	ROLE_HOMETOWN,
 	ROLE_SELF
-} from '$lib/prompts/facts';
-import { fact, hometown, member, self } from '$lib/prompts/test-helpers';
+} from '#lib/prompts/facts.ts';
+import { fact, hometown, member, self } from '#lib/prompts/test-helpers.ts';
 
 describe('buildContext eligibility', () => {
 	it('buildContext excludes suggestions and tombstones', () => {

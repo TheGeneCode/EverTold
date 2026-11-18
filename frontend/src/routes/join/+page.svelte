@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '$lib/api/client';
-	import { claim, saveMyEmail, type ClaimResult } from '$lib/api/auth';
-	import { rememberClaimIntent } from '$lib/boot/claimIntent';
-	import { strings } from '$lib/strings';
+	import { ApiError } from '#lib/api/client.ts';
+	import { claim, saveMyEmail, type ClaimResult } from '#lib/api/auth.ts';
+	import { rememberClaimIntent } from '#lib/boot/claimIntent.ts';
+	import { strings } from '#lib/strings.ts';
 
 	type Phase = 'working' | 'steward' | 'journaler' | 'viewer' | 'unusable' | 'missing';
 

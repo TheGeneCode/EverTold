@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { forgotPassword } from '$lib/api/auth';
-	import { strings } from '$lib/strings';
+	import { forgotPassword } from '#lib/api/auth.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let displayName = $state('');
 	let working = $state(false);

@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { entryHeading, entryPreview, memoryDateSummary } from '$lib/journaler/entryDisplay';
-	import { strings } from '$lib/strings';
-	import type { MirrorEntry, MirrorJournal } from '$lib/sync/db';
-	import { listEntries } from '$lib/sync/entries';
-	import { cachedJournal } from '$lib/sync/journals';
+	import { entryHeading, entryPreview, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
+	import { strings } from '#lib/strings.ts';
+	import type { MirrorEntry, MirrorJournal } from '#lib/sync/db.ts';
+	import { listEntries } from '#lib/sync/entries.ts';
+	import { cachedJournal } from '#lib/sync/journals.ts';
 
 	/**
 	 * One journal, end to end — the same mirror list My Journal renders, read by the family

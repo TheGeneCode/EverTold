@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachmentBlobUrl } from '$lib/api/attachments';
+import { attachmentBlobUrl } from '#lib/api/attachments.ts';
 
 describe('attachmentBlobUrl', () => {
 	it('encodes the id', () => {

@@ -1,10 +1,10 @@
-import type { Attachment } from '$lib/api/attachments';
-import type { Entry } from '$lib/api/entries';
-import type { LifeFact } from '$lib/api/facts';
-import type { Journal } from '$lib/api/journals';
-import type { Prompt } from '$lib/api/prompts';
-import type { Reaction } from '$lib/api/reactions';
-import { EvertoldDb } from '$lib/sync/db';
+import type { Attachment } from '#lib/api/attachments.ts';
+import type { Entry } from '#lib/api/entries.ts';
+import type { LifeFact } from '#lib/api/facts.ts';
+import type { Journal } from '#lib/api/journals.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import type { Reaction } from '#lib/api/reactions.ts';
+import { EvertoldDb } from '#lib/sync/db.ts';
 
 /**
  * Shared fixtures for the sync specs.

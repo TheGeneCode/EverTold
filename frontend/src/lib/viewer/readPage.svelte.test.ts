@@ -1,14 +1,14 @@
 import { render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ReadPage from '../../routes/(viewer)/read/[id]/+page.svelte';
-import type { MirrorPrompt } from '$lib/sync/db';
-import { db } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { cachedJournal } from '$lib/sync/journals';
-import { publicQuestionsAbout, putEntry, putJournals, putPrompt } from '$lib/sync/mirror';
-import { rememberAuth } from '$lib/sync/session';
-import { makeEntry, makeJournal, makePrompt } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import type { MirrorPrompt } from '#lib/sync/db.ts';
+import { db } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { cachedJournal } from '#lib/sync/journals.ts';
+import { publicQuestionsAbout, putEntry, putJournals, putPrompt } from '#lib/sync/mirror.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry, makeJournal, makePrompt } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The family's public questions on a story: mirror-only, above Ask, and silent when nobody but
@@ -19,17 +19,17 @@ import { strings } from '$lib/strings';
 vi.mock('$app/state', () => ({
 	page: { params: { id: 'entry-1' }, url: new URL('http://localhost/read/entry-1') }
 }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
-vi.mock('$lib/sync/journals', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/journals')>();
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/journals.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/journals.ts')>();
 	return { ...actual, cachedJournal: vi.fn(actual.cachedJournal) };
 });
-vi.mock('$lib/sync/mirror', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/mirror')>();
+vi.mock('#lib/sync/mirror.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/mirror.ts')>();
 	return { ...actual, publicQuestionsAbout: vi.fn(actual.publicQuestionsAbout) };
 });
 
@@ -56,11 +56,11 @@ describe('the story page — family questions', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		vi.mocked(cachedJournal).mockImplementation(
-			(await vi.importActual<typeof import('$lib/sync/journals')>('$lib/sync/journals'))
+			(await vi.importActual<typeof import('#lib/sync/journals.ts')>('#lib/sync/journals.ts'))
 				.cachedJournal
 		);
 		vi.mocked(publicQuestionsAbout).mockImplementation(
-			(await vi.importActual<typeof import('$lib/sync/mirror')>('$lib/sync/mirror'))
+			(await vi.importActual<typeof import('#lib/sync/mirror.ts')>('#lib/sync/mirror.ts'))
 				.publicQuestionsAbout
 		);
 		await db.entries.clear();
@@ -237,7 +237,7 @@ describe('the story page — family questions', () => {
 		// all, so a tick landing in that window must be a no-op — never a call with `reader: null`
 		// that would defeat `publicQuestionsAbout`'s self-exclusion.
 		const realCachedJournal = (
-			await vi.importActual<typeof import('$lib/sync/journals')>('$lib/sync/journals')
+			await vi.importActual<typeof import('#lib/sync/journals.ts')>('#lib/sync/journals.ts')
 		).cachedJournal;
 		let releaseJournal: (() => void) | undefined;
 		vi.mocked(cachedJournal).mockImplementation(

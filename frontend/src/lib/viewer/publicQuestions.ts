@@ -1,5 +1,5 @@
-import type { MirrorPrompt } from '$lib/sync/db';
-import { strings } from '$lib/strings';
+import type { MirrorPrompt } from '#lib/sync/db.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The family's questions, as the family reads them.

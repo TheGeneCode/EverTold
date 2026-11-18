@@ -1,6 +1,6 @@
-import type { MirrorEntry, MirrorJournal } from '$lib/sync/db';
-import { entryHeading, entryPreview } from '$lib/journaler/entryDisplay';
-import { strings } from '$lib/strings';
+import type { MirrorEntry, MirrorJournal } from '#lib/sync/db.ts';
+import { entryHeading, entryPreview } from '#lib/journaler/entryDisplay.ts';
+import { strings } from '#lib/strings.ts';
 
 export interface FeedItem {
 	readonly entryId: string;

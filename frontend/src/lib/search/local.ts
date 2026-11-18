@@ -8,17 +8,17 @@
  * same reasons: trash out (a memory you put away is not offered back), drafts in (an
  * unfinished story is exactly what its writer is hunting for).
  */
-import { cachedJournals } from '$lib/sync/journals';
-import { listAllEntries } from '$lib/sync/entries';
-import type { MirrorEntry, MirrorJournal } from '$lib/sync/db';
-import { makeSnippet, markAll, stripMarkup, terms } from '$lib/search/highlight';
-import { rank, type Candidate } from '$lib/search/ranking';
+import { cachedJournals } from '#lib/sync/journals.ts';
+import { listAllEntries } from '#lib/sync/entries.ts';
+import type { MirrorEntry, MirrorJournal } from '#lib/sync/db.ts';
+import { makeSnippet, markAll, stripMarkup, terms } from '#lib/search/highlight.ts';
+import { rank, type Candidate } from '#lib/search/ranking.ts';
 import {
 	EMPTY_RESULT,
 	type SearchGroup,
 	type SearchHit,
 	type SearchResult
-} from '$lib/search/types';
+} from '#lib/search/types.ts';
 
 /**
  * How many entries one device search may return. The server's `MAX_HITS`, restated rather

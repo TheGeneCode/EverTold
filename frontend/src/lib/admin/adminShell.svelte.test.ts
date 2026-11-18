@@ -2,9 +2,9 @@ import { render as mount, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminLayout from '../../routes/admin/+layout.svelte';
-import { authState } from '$lib/boot/authState.svelte';
-import { db } from '$lib/sync/db';
-import { rememberAuth, type CachedAuth } from '$lib/sync/session';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import { db } from '#lib/sync/db.ts';
+import { rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
 
 const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
 
@@ -16,9 +16,9 @@ const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
  * Dexie cache (`guardShell`) and `authState` (`ShellSwitch`) directly.
  */
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$lib/api/auth', () => ({
+vi.mock('#lib/api/auth.ts', () => ({
 	logout: vi.fn(),
 	fetchMe: vi.fn(() =>
 		Promise.resolve({
@@ -30,7 +30,7 @@ vi.mock('$lib/api/auth', () => ({
 		})
 	)
 }));
-vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn(() => Promise.resolve([])) }));
+vi.mock('#lib/api/journals.ts', () => ({ listJournals: vi.fn(() => Promise.resolve([])) }));
 
 const STEWARD = 'steward-1';
 

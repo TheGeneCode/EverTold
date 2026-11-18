@@ -3,21 +3,21 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
-	import { authState } from '$lib/boot/authState.svelte';
-	import ConflictNotice from '$lib/components/ConflictNotice.svelte';
-	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
-	import ShellSwitch from '$lib/components/ShellSwitch.svelte';
-	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
-	import { waitingQuestionCount } from '$lib/journaler/questionsBadge';
-	import { guardShell } from '$lib/shell/guard';
-	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
-	import { stickyHeader } from '$lib/shell/stickyHeader';
-	import { strings } from '$lib/strings';
-	import { db } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { getOffered, listPile } from '$lib/sync/prompts';
-	import { readAuth } from '$lib/sync/session';
+	import { fetchHelpContact, type HelpContact } from '#lib/api/auth.ts';
+	import { authState } from '#lib/boot/authState.svelte.ts';
+	import ConflictNotice from '#lib/components/ConflictNotice.svelte';
+	import SettingsSheet from '#lib/components/SettingsSheet.svelte';
+	import ShellSwitch from '#lib/components/ShellSwitch.svelte';
+	import { applyTextSize, readTextSize } from '#lib/journaler/prefs.ts';
+	import { waitingQuestionCount } from '#lib/journaler/questionsBadge.ts';
+	import { guardShell } from '#lib/shell/guard.ts';
+	import { reserveBottomBarSpace } from '#lib/shell/bottomBar.ts';
+	import { stickyHeader } from '#lib/shell/stickyHeader.ts';
+	import { strings } from '#lib/strings.ts';
+	import { db } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { getOffered, listPile } from '#lib/sync/prompts.ts';
+	import { readAuth } from '#lib/sync/session.ts';
 
 	let { children } = $props();
 
@@ -48,7 +48,7 @@
 	 * disappears between visits (§10). A pure Journaler's four-tab bar is untouched.
 	 *
 	 * Derived rather than copied at mount: a grant given (or a journal received) while the app is
-	 * open now shows up on the next foreground, with no relaunch (`$lib/boot/identity.ts`).
+	 * open now shows up on the next foreground, with no relaunch (`#lib/boot/identity.ts`).
 	 */
 	const hasGrants = $derived(authState.current?.has_grants ?? false);
 	/**
@@ -146,7 +146,7 @@
 		 writer's own doorway to search is this button and the field on My Journal. -->
 		<a
 			class="flex min-h-touch items-center rounded-xl border border-neutral-400 px-4"
-			href={resolve('/find')}
+			href={resolve('/(journaler)/find')}
 			data-testid="journaler-search"
 		>
 			{strings.search.journalerAction}
@@ -206,7 +206,7 @@
 			class="mx-auto grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"
 		>
 			<a
-				href={resolve('/home')}
+				href={resolve('/(journaler)/home')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/home') ? 'page' : undefined}
 				data-testid="tab-home"
@@ -228,7 +228,7 @@
 				<span class="break-words">{strings.journaler.tabHome}</span>
 			</a>
 			<a
-				href={resolve('/write')}
+				href={resolve('/(journaler)/write')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/write') ? 'page' : undefined}
 				data-testid="tab-write"
@@ -250,7 +250,7 @@
 				<span class="break-words">{strings.journaler.tabWrite}</span>
 			</a>
 			<a
-				href={resolve('/questions')}
+				href={resolve('/(journaler)/questions')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/questions') ? 'page' : undefined}
 				data-testid="tab-questions"
@@ -287,7 +287,7 @@
 				{/if}
 			</a>
 			<a
-				href={resolve('/journal')}
+				href={resolve('/(journaler)/journal')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/journal') ? 'page' : undefined}
 				data-testid="tab-journal"
@@ -311,7 +311,7 @@
 
 			{#if hasGrants}
 				<a
-					href={resolve('/feed')}
+					href={resolve('/(viewer)/feed')}
 					class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 					aria-current={isActive('/feed') ? 'page' : undefined}
 					data-testid="tab-family"

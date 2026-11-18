@@ -1,4 +1,4 @@
-import { type EvertoldDb } from '$lib/sync/db';
+import { type EvertoldDb } from '#lib/sync/db.ts';
 
 /**
  * How much of the family's writing this device has already shown its owner.

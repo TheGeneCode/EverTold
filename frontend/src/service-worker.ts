@@ -1,7 +1,8 @@
 /// <reference types="@sveltejs/kit" />
 /// <reference lib="webworker" />
 
-import { build, files, version } from '$service-worker';
+import { version } from '$app/env';
+import { assets, immutable } from '$app/manifest';
 
 /**
  * The app shell, cached so an installed Evertold opens instantly and works with no network.
@@ -21,11 +22,19 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 
 const CACHE = `evertold-${version}`;
 /**
- * `'/'` is added by hand: this is an SPA with `fallback: 'index.html'` and nothing
- * prerendered, so the shell HTML appears in neither `build` nor `files` — and without it here
- * the offline navigation fallback below would have nothing to serve.
+ * `$app/manifest` paths are relative to `paths.base`, which this app never sets (see the
+ * `sveltekit()` options in `vite.config.ts`), so the root-relative URL is just `/` + path.
+ * `prerendered` is deliberately absent: nothing is prerendered (`+layout.ts` sets
+ * `prerender = false`).
  */
-const PRECACHE = ['/', ...build, ...files];
+const rootRelative = ({ path }: { path: string }): string => `/${path}`;
+
+/**
+ * `'/'` is added by hand: this is an SPA with `fallback: 'index.html'` and nothing
+ * prerendered, so the shell HTML appears in neither `immutable` nor `assets` — and without it
+ * here the offline navigation fallback below would have nothing to serve.
+ */
+const PRECACHE = ['/', ...immutable.map(rootRelative), ...assets.map(rootRelative)];
 
 sw.addEventListener('install', (event) => {
 	// `vite dev` never bumps `version` (see below), so a worker installed early in a dev

@@ -1,17 +1,17 @@
 import { render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupsPage from '../../routes/admin/backups/+page.svelte';
-import { getBackupStatus, type BackupStatus, type BackupTarget } from '$lib/api/adminBackups';
-import { ApiError } from '$lib/api/client';
-import { strings } from '$lib/strings';
+import { getBackupStatus, type BackupStatus, type BackupTarget } from '#lib/api/adminBackups.ts';
+import { ApiError } from '#lib/api/client.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The Steward's `/admin/backups` screen. Sits here rather than beside the route, mirroring
  * `factsPage.svelte.test.ts` and `emailPage.svelte.test.ts`.
  */
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/adminBackups', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/adminBackups.ts', () => ({
 	getBackupStatus: vi.fn()
 }));
 

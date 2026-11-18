@@ -8,8 +8,8 @@ import {
 	reorderPrompt,
 	retirePrompt,
 	setCadence
-} from '$lib/api/adminPrompts';
-import { ApiError } from '$lib/api/client';
+} from '#lib/api/adminPrompts.ts';
+import { ApiError } from '#lib/api/client.ts';
 
 /**
  * Pins what each `adminPrompts.ts` wrapper sends and where, in the same shape as

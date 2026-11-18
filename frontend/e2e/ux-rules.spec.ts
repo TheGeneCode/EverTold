@@ -209,7 +209,7 @@ async function assertTabsFitHere(page: Page, scope: string): Promise<void> {
  * §19 says 500 items must look as intentional as 0.
  *
  * The header is allowed to give up its place when there is genuinely no room for it:
- * `$lib/shell/stickyHeader.ts` pins it only while the header and the fixed bottom bar together
+ * `#lib/shell/stickyHeader.ts` pins it only while the header and the fixed bottom bar together
  * leave at least half the viewport for content, because at 200% font scale on a 390px phone the
  * bar alone takes about half of it (docs/UX-AUDIT.md finding #4). So this asserts the *pairing*
  * rather than stickiness: a control may only be off-screen on a screen whose chrome budget was
@@ -677,7 +677,7 @@ function roundBox(box: LayoutBox | null): LayoutBox | null {
  * ever see.
  *
  * Polled until two consecutive reads agree, for the same reason `assertTabsFitHere` above
- * polls: the bar's own height is republished by a `ResizeObserver` (`$lib/shell/bottomBar.ts`)
+ * polls: the bar's own height is republished by a `ResizeObserver` (`#lib/shell/bottomBar.ts`)
  * a frame after layout settles, so a single synchronous read right after navigation can catch a
  * mid-transition value — reproduced on `mobile-iphone`, where `viewer-search`'s bar read back at
  * double height on the second visit before settling to the first visit's value.

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { strings } from '$lib/strings';
+	import { strings } from '#lib/strings.ts';
 
 	/** Chromium's deferred install prompt, if this browser offered one. */
 	let deferred = $state<BeforeInstallPromptEvent | null>(null);

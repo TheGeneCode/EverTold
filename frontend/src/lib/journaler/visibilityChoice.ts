@@ -1,5 +1,5 @@
-import type { Visibility } from '$lib/api/entries';
-import { strings } from '$lib/strings';
+import type { Visibility } from '#lib/api/entries.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure decision logic for the visibility picker.

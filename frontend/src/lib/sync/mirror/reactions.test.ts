@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
+import type { EvertoldDb } from '#lib/sync/db.ts';
 import {
 	applyPull,
 	entryReactions,
@@ -7,8 +7,8 @@ import {
 	putReaction,
 	reactionFor,
 	readCursor
-} from '$lib/sync/mirror';
-import { makeReaction } from '$lib/sync/test-helpers';
+} from '#lib/sync/mirror.ts';
+import { makeReaction } from '#lib/sync/test-helpers.ts';
 import { page, withFreshDb } from './helpers';
 
 let db: EvertoldDb;

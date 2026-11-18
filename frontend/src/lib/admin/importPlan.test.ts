@@ -6,9 +6,9 @@ import {
 	localPeopleOptions,
 	matchLabel,
 	planSummary
-} from '$lib/admin/importPlan';
-import type { ImportCounts, ImportDecision, ImportPerson, ImportPlan } from '$lib/api/imports';
-import { strings } from '$lib/strings';
+} from '#lib/admin/importPlan.ts';
+import type { ImportCounts, ImportDecision, ImportPerson, ImportPlan } from '#lib/api/imports.ts';
+import { strings } from '#lib/strings.ts';
 
 function counts(overrides: Partial<ImportCounts> = {}): ImportCounts {
 	return { new: 0, updated: 0, identical: 0, conflict: 0, ...overrides };

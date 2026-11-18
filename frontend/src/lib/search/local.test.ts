@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { MirrorEntry, MirrorJournal } from '$lib/sync/db';
-import { MAX_HITS, searchMirror } from '$lib/search/local';
-import { EMPTY_RESULT } from '$lib/search/types';
+import type { MirrorEntry, MirrorJournal } from '#lib/sync/db.ts';
+import { MAX_HITS, searchMirror } from '#lib/search/local.ts';
+import { EMPTY_RESULT } from '#lib/search/types.ts';
 
 /**
- * Local fixtures rather than `$lib/sync/test-helpers`, for the reason `viewer/feed.test.ts`
+ * Local fixtures rather than `#lib/sync/test-helpers`, for the reason `viewer/feed.test.ts`
  * gives: this spec runs in the `server` Vitest project and `searchMirror` is pure — it is
  * handed rows, it does not go looking for them.
  */

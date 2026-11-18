@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { findPair, keepBoth, keepOne, pendingConflicts } from '$lib/sync/conflicts';
-import { db } from '$lib/sync/db';
-import { listEntries } from '$lib/sync/entries';
-import { putEntry } from '$lib/sync/mirror';
-import { rememberAuth } from '$lib/sync/session';
-import { makeEntry } from '$lib/sync/test-helpers';
+import { findPair, keepBoth, keepOne, pendingConflicts } from '#lib/sync/conflicts.ts';
+import { db } from '#lib/sync/db.ts';
+import { listEntries } from '#lib/sync/entries.ts';
+import { putEntry } from '#lib/sync/mirror.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry } from '#lib/sync/test-helpers.ts';
 
 // Same contract as entries.test.ts: these assertions are about the mirror and the outbox, not
 // about racing a real sync cycle.
-vi.mock('$lib/sync/engine', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/engine.ts', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 /** The original and its conflict copy, both in the mirror. */
 async function seedPair(

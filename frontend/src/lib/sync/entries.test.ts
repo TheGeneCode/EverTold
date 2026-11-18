@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { syncPull, syncPush } from '$lib/sync/api';
-import { db } from '$lib/sync/db';
+import { syncPull, syncPush } from '#lib/sync/api.ts';
+import { db } from '#lib/sync/db.ts';
 import {
 	createEntry,
 	getEntry,
@@ -10,18 +10,18 @@ import {
 	publishEntry,
 	setVisibility,
 	trashEntry
-} from '$lib/sync/entries';
-import { getMirrorEntry, putEntry } from '$lib/sync/mirror';
-import { makeEntry } from '$lib/sync/test-helpers';
+} from '#lib/sync/entries.ts';
+import { getMirrorEntry, putEntry } from '#lib/sync/mirror.ts';
+import { makeEntry } from '#lib/sync/test-helpers.ts';
 
 // The facade's contract is "mirror + outbox, then *ask* the engine to sync". Stubbing the
 // engine is what keeps these assertions about the queue rather than about a race with it.
-vi.mock('$lib/sync/engine', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/engine.ts', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 // Real implementation by default (a Dexie read) -- overridden in exactly one test to simulate
 // one call being slower than another, without changing any other test's timing.
-vi.mock('$lib/sync/mirror', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/mirror')>();
+vi.mock('#lib/sync/mirror.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/mirror.ts')>();
 	return { ...actual, getMirrorEntry: vi.fn(actual.getMirrorEntry) };
 });
 

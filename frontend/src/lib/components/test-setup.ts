@@ -2,7 +2,7 @@
 // any spec, which is why the matchers and the teardown live here rather than in each file.
 //
 // jsdom ships no IndexedDB, and the elder-facing components mount straight onto the mirror
-// (`FactForm` writes through `$lib/sync/facts`), so their specs would fail at import time
+// (`FactForm` writes through `#lib/sync/facts.ts`), so their specs would fail at import time
 // without one. Same reasoning as `src/lib/sync/test-setup.ts`: Dexie resolves the global when
 // the module-level `new EvertoldDb()` runs, which is far too early for an import inside a spec.
 import 'fake-indexeddb/auto';

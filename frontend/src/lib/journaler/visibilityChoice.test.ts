@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { strings } from '$lib/strings';
+import { strings } from '#lib/strings.ts';
 import { decideVisibility, type VisibilityTargets } from './visibilityChoice';
 
 const none: VisibilityTargets = { audience_ids: [], person_ids: [] };

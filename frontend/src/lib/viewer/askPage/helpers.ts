@@ -1,11 +1,11 @@
 import { fireEvent, screen } from '@testing-library/svelte';
 import { vi } from 'vitest';
-import { listAsks, type Ask } from '$lib/api/asks';
-import { db } from '$lib/sync/db';
-import { cachedJournals } from '$lib/sync/journals';
-import { myAsks, putJournals, putPrompt } from '$lib/sync/mirror';
-import { rememberAuth } from '$lib/sync/session';
-import { makeJournal, makePrompt } from '$lib/sync/test-helpers';
+import { listAsks, type Ask } from '#lib/api/asks.ts';
+import { db } from '#lib/sync/db.ts';
+import { cachedJournals } from '#lib/sync/journals.ts';
+import { myAsks, putJournals, putPrompt } from '#lib/sync/mirror.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeJournal, makePrompt } from '#lib/sync/test-helpers.ts';
 
 /**
  * Fixtures, seeds and resets shared by the `askPage/*.svelte.test.ts` specs. Every spec mocks
@@ -94,7 +94,7 @@ export async function resetAskPage(): Promise<void> {
 	vi.clearAllMocks();
 	vi.mocked(listAsks).mockRejectedValue(new Error('offline'));
 	vi.mocked(cachedJournals).mockImplementation(
-		(await vi.importActual<typeof import('$lib/sync/journals')>('$lib/sync/journals'))
+		(await vi.importActual<typeof import('#lib/sync/journals.ts')>('#lib/sync/journals.ts'))
 			.cachedJournals
 	);
 	await db.entries.clear();
@@ -109,7 +109,7 @@ export async function resetAskPage(): Promise<void> {
 export async function resetAskedList(): Promise<void> {
 	await resetAskPage();
 	vi.mocked(myAsks).mockImplementation(
-		(await vi.importActual<typeof import('$lib/sync/mirror')>('$lib/sync/mirror')).myAsks
+		(await vi.importActual<typeof import('#lib/sync/mirror.ts')>('#lib/sync/mirror.ts')).myAsks
 	);
 	await setUrl();
 	await seedViewer();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildContext, EMPTY_CONTEXT } from '$lib/prompts/facts';
-import { expand, fanoutRelations, isFanout, normalize, render } from '$lib/prompts/template';
-import { hometown, member, self } from '$lib/prompts/test-helpers';
+import { buildContext, EMPTY_CONTEXT } from '#lib/prompts/facts.ts';
+import { expand, fanoutRelations, isFanout, normalize, render } from '#lib/prompts/template.ts';
+import { hometown, member, self } from '#lib/prompts/test-helpers.ts';
 
 /**
  * The traps that are JavaScript's alone.

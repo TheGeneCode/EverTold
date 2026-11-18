@@ -1,9 +1,9 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import FactForm from '$lib/components/FactForm.svelte';
-import { db, type MirrorFact } from '$lib/sync/db';
-import { makeFact } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import FactForm from '#lib/components/FactForm.svelte';
+import { db, type MirrorFact } from '#lib/sync/db.ts';
+import { makeFact } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The rule this component exists to keep: an elder never loses an answer, and never has to
@@ -14,10 +14,10 @@ import { strings } from '$lib/strings';
  * is stubbed, so these run without a network and without racing a push.
  */
 
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 const JOURNAL = 'journal-1';
 

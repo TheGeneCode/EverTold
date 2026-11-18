@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { strings } from '$lib/strings';
+	import { strings } from '#lib/strings.ts';
 
 	let {
 		label,

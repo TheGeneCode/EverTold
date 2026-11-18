@@ -1,6 +1,6 @@
-import { request } from '$lib/api/client';
-import type { Page } from '$lib/api/page';
-import type { Prompt, PromptSource, PromptState } from '$lib/api/prompts';
+import { request } from '#lib/api/client.ts';
+import type { Page } from '#lib/api/page.ts';
+import type { Prompt, PromptSource, PromptState } from '#lib/api/prompts.ts';
 
 /** Mirrors `AskOut` in backend/src/evertold/api/schemas/prompts.py. */
 export interface Ask {

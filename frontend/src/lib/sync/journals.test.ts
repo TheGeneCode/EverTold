@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { listJournals } from '$lib/api/journals';
-import { db } from '$lib/sync/db';
-import { cachedJournal, cachedJournals, refreshJournals } from '$lib/sync/journals';
-import { putJournals } from '$lib/sync/mirror';
-import { makeJournal } from '$lib/sync/test-helpers';
+import { listJournals } from '#lib/api/journals.ts';
+import { db } from '#lib/sync/db.ts';
+import { cachedJournal, cachedJournals, refreshJournals } from '#lib/sync/journals.ts';
+import { putJournals } from '#lib/sync/mirror.ts';
+import { makeJournal } from '#lib/sync/test-helpers.ts';
 
 /**
  * `journals.ts` is the cache-first / network-refresh shape the handoff calls out as
@@ -14,7 +14,7 @@ import { makeJournal } from '$lib/sync/test-helpers';
  * Hard-wired to the app's singleton `db` (like `entries.test.ts`), so isolation is a wipe.
  */
 
-vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
+vi.mock('#lib/api/journals.ts', () => ({ listJournals: vi.fn() }));
 
 const mockedListJournals = vi.mocked(listJournals);
 

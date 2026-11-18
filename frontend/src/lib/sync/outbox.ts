@@ -1,6 +1,6 @@
-import type { EvertoldDb, OutboxAction, OutboxOp } from '$lib/sync/db';
-import { uuidv7 } from '$lib/sync/ids';
-import { readAuth } from '$lib/sync/session';
+import type { EvertoldDb, OutboxAction, OutboxOp } from '#lib/sync/db.ts';
+import { uuidv7 } from '#lib/sync/ids.ts';
+import { readAuth } from '#lib/sync/session.ts';
 
 export interface EnqueueInput {
 	/** Defaults to `'entry'` so existing callers are untouched. */

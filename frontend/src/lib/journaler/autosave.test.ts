@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAutosave, DEFAULT_DELAY_MS } from '$lib/journaler/autosave';
+import { createAutosave, DEFAULT_DELAY_MS } from '#lib/journaler/autosave.ts';
 
 /**
  * The autosave engine is the highest-risk module in the writing feature: a dropped save is a

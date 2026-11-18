@@ -573,7 +573,7 @@ export const strings = {
 		bellAnswered: (name: string) => `${name} answered your question`,
 		bellAsked: (name: string) => `${name} asked you a question`,
 		bellMarkAll: 'Mark all as read',
-		// `relativeDay` in `$lib/viewer/feed.ts`; every other day is an Intl-formatted date.
+		// `relativeDay` in `#lib/viewer/feed.ts`; every other day is an Intl-formatted date.
 		whenToday: 'Today',
 		whenYesterday: 'Yesterday',
 		// §13: says what is true rather than hiding it. Shown only when the shell could not

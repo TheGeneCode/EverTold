@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reseedRecord, reseedValue } from '$lib/admin/reseed';
+import { reseedRecord, reseedValue } from '#lib/admin/reseed.ts';
 
 interface Row {
 	id: string;

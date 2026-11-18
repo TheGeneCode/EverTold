@@ -4,8 +4,8 @@ import {
 	personSummary,
 	relationshipLabels,
 	roleLabel
-} from '$lib/admin/people';
-import { strings } from '$lib/strings';
+} from '#lib/admin/people.ts';
+import { strings } from '#lib/strings.ts';
 import { journal, person } from './helpers';
 
 describe('relationshipLabels', () => {

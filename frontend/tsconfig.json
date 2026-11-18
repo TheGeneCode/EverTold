@@ -1,7 +1,6 @@
 {
-	"extends": "./.svelte-kit/tsconfig.json",
+	"extends": "$app/tsconfig",
 	"compilerOptions": {
-		"rewriteRelativeImportExtensions": true,
 		"allowJs": true,
 		"checkJs": true,
 		"esModuleInterop": true,
@@ -9,12 +8,21 @@
 		"resolveJsonModule": true,
 		"skipLibCheck": true,
 		"sourceMap": true,
+		"allowImportingTsExtensions": true,
 		"strict": true,
 		"moduleResolution": "bundler"
-	}
-	// Path aliases are handled by https://svelte.dev/docs/kit/configuration#alias
-	// except $lib which is handled by https://svelte.dev/docs/kit/configuration#files
-	//
-	// To make changes to top-level options such as include and exclude, we recommend extending
-	// the generated config; see https://svelte.dev/docs/kit/configuration#typescript
+	},
+	// Kit 3 writes the parent config to node_modules/$app/tsconfig.json and leaves include/exclude
+	// to us (https://svelte.dev/docs/kit/configuration#typescript). This list reproduces what kit 2
+	// generated, so the checked file set did not change with the upgrade. The service worker stays
+	// excluded as before; service-worker.test.ts still pulls it in through its import.
+	// Path aliases: #lib is package.json `imports`; others via https://svelte.dev/docs/kit/configuration#alias
+	"include": [
+		".svelte-kit/types/**/$types.d.ts",
+		"src/**/*.js",
+		"src/**/*.ts",
+		"src/**/*.svelte",
+		"vite.config.ts"
+	],
+	"exclude": ["node_modules/**", "src/service-worker.ts", "src/service-worker/**"]
 }

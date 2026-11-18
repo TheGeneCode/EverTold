@@ -1,4 +1,4 @@
-import { request } from '$lib/api/client';
+import { request } from '#lib/api/client.ts';
 
 /** Mirrors `JournalOut` in backend/src/evertold/api/schemas/journals.py. */
 export interface Journal {
@@ -33,7 +33,7 @@ export function listJournals(fetchFn?: typeof fetch): Promise<Journal[]> {
 /**
  * The groups the Journaler can share an entry with.
  *
- * Not `listAudiences` from `$lib/api/admin.ts` — every `/admin` route is Steward-only, so
+ * Not `listAudiences` from `#lib/api/admin.ts` — every `/admin` route is Steward-only, so
  * the Journaler would get a 403 from their own visibility picker.
  */
 export function listJournalAudiences(

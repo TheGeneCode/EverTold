@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import SearchScreen from '$lib/components/SearchScreen.svelte';
-import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
-import { makeGroup, makeHit, makeResult } from '$lib/search/test-helpers';
-import { EMPTY_RESULT, type SearchHit } from '$lib/search/types';
-import { strings } from '$lib/strings';
+import SearchScreen from '#lib/components/SearchScreen.svelte';
+import { entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
+import { makeGroup, makeHit, makeResult } from '#lib/search/test-helpers.ts';
+import { EMPTY_RESULT, type SearchHit } from '#lib/search/types.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The one search screen both shells render — see `SearchScreen.svelte`'s own doc comment.
@@ -14,9 +14,9 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/search') } }));
-vi.mock('$lib/search/run', () => ({ runSearch: vi.fn() }));
+vi.mock('#lib/search/run.ts', () => ({ runSearch: vi.fn() }));
 
-import { runSearch } from '$lib/search/run';
+import { runSearch } from '#lib/search/run.ts';
 
 const RECENT_KEY = 'evertold:recent-searches';
 

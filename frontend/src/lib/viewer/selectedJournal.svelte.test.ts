@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { MirrorJournal } from '$lib/sync/db';
-import { makeJournal } from '$lib/sync/test-helpers';
-import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
+import type { MirrorJournal } from '#lib/sync/db.ts';
+import { makeJournal } from '#lib/sync/test-helpers.ts';
+import { selectedJournal } from '#lib/viewer/selectedJournal.svelte.ts';
 
 /**
  * Pins the merge rule `settle()` adds on top of `pickSelectedJournal` (already covered on its

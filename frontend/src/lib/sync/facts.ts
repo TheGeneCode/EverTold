@@ -1,9 +1,9 @@
-import type { LifeFactInput } from '$lib/api/facts';
-import { db, type MirrorFact } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { uuidv7 } from '$lib/sync/ids';
-import { confirmedFacts, getMirrorFact, listMirrorFacts, putFact } from '$lib/sync/mirror';
-import { enqueue } from '$lib/sync/outbox';
+import type { LifeFactInput } from '#lib/api/facts.ts';
+import { db, type MirrorFact } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { uuidv7 } from '#lib/sync/ids.ts';
+import { confirmedFacts, getMirrorFact, listMirrorFacts, putFact } from '#lib/sync/mirror.ts';
+import { enqueue } from '#lib/sync/outbox.ts';
 
 /**
  * Every Journaler life-fact read and write goes through here — the fact half of `prompts.ts`.

@@ -37,8 +37,8 @@
  *    with no `m` flag.** Both are spelled out at their patterns.
  */
 
-import { formatEra, ageIn, yearWhenAge, type Era } from '$lib/prompts/agemath';
-import { collectionOf, RELATIONS, type FactContext, type FactRef } from '$lib/prompts/facts';
+import { formatEra, ageIn, yearWhenAge, type Era } from '#lib/prompts/agemath.ts';
+import { collectionOf, RELATIONS, type FactContext, type FactRef } from '#lib/prompts/facts.ts';
 
 // One pattern for both token shapes so a single pass can tell them apart. `each` is matched
 // before the plain-name alternative, otherwise `{each sibling}` would fail to match at all

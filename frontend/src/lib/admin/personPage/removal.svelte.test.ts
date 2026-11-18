@@ -1,23 +1,23 @@
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PersonPage from '../../../routes/admin/people/[id]/+page.svelte';
-import { ApiError } from '$lib/api/client';
+import { ApiError } from '#lib/api/client.ts';
 import {
 	fetchRemovalImpact,
 	listPeople,
 	removePerson,
 	restorePerson,
 	type AdminPerson
-} from '$lib/api/admin';
-import { strings } from '$lib/strings';
+} from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 import { deferred, impact, person, resetPersonPageMocks } from './helpers';
 
 vi.mock('$app/state', () => import('./mocks').then((m) => m.appState()));
 vi.mock('$app/navigation', () => import('./mocks').then((m) => m.appNavigation()));
-vi.mock('$app/paths', () => import('./mocks').then((m) => m.appPaths()));
-vi.mock('$lib/admin/issued.svelte', () => import('./mocks').then((m) => m.issued()));
-vi.mock('$lib/api/admin', () => import('./mocks').then((m) => m.adminApi()));
-vi.mock('$lib/api/adminEmail', () => import('./mocks').then((m) => m.adminEmailApi()));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/admin/issued.svelte', () => import('./mocks').then((m) => m.issued()));
+vi.mock('#lib/api/admin.ts', () => import('./mocks').then((m) => m.adminApi()));
+vi.mock('#lib/api/adminEmail.ts', () => import('./mocks').then((m) => m.adminEmailApi()));
 
 beforeEach(resetPersonPageMocks);
 
@@ -86,10 +86,7 @@ describe('taking somebody out of the family', () => {
 		const removeButton = screen.getByTestId('person-remove');
 
 		expect(warnings).toHaveTextContent("Grandma's journal");
-		// `$app/paths`'s `resolve` is mocked to ignore route params in this file (see the
-		// prompts-link test in `relationships.svelte.test.ts`), so the id substitution itself is an e2e concern — this only
-		// pins that the link renders at all, gated correctly on entry_count.
-		expect(exportLink).toHaveAttribute('href', '/admin/journals/[id]/export');
+		expect(exportLink).toHaveAttribute('href', '/admin/journals/journal-1/export');
 		// §7 requires the consequences to be readable before the tap: warnings, then the
 		// "save a copy first" link, then the button — never the other way round.
 		expect(

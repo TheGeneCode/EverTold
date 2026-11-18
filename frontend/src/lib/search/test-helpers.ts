@@ -1,9 +1,9 @@
-import type { SearchGroup, SearchHit, SearchResult } from '$lib/search/types';
+import type { SearchGroup, SearchHit, SearchResult } from '#lib/search/types.ts';
 
 /**
  * Shared fixtures for the search specs.
  *
- * Mirrors `$lib/sync/test-helpers.ts`: a wire-shaped default for each shape, override only
+ * Mirrors `#lib/sync/test-helpers.ts`: a wire-shaped default for each shape, override only
  * what the assertion cares about.
  */
 

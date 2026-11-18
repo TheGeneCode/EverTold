@@ -1,21 +1,21 @@
 <script lang="ts">
 	import './layout.css';
-	import favicon from '$lib/assets/favicon.svg';
+	import favicon from '#lib/assets/favicon.svg';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { fetchAuthStatus, type AuthStatus } from '$lib/api/auth';
-	import { ApiError } from '$lib/api/client';
-	import { identity, refreshIdentity } from '$lib/boot/identity';
-	import { takeClaimIntent } from '$lib/boot/claimIntent';
-	import { requestPersistence } from '$lib/pwa/storage';
-	import { watchForUpdates } from '$lib/pwa/update';
-	import { decideBootRoute, landingRouteFor } from '$lib/session';
-	import { db } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { wipeMirror } from '$lib/sync/mirror';
-	import { forgetAuth, readAuth } from '$lib/sync/session';
-	import { strings } from '$lib/strings';
+	import { fetchAuthStatus, type AuthStatus } from '#lib/api/auth.ts';
+	import { ApiError } from '#lib/api/client.ts';
+	import { identity, refreshIdentity } from '#lib/boot/identity.ts';
+	import { takeClaimIntent } from '#lib/boot/claimIntent.ts';
+	import { requestPersistence } from '#lib/pwa/storage.ts';
+	import { watchForUpdates } from '#lib/pwa/update.ts';
+	import { decideBootRoute, LANDING_ROUTE_ID, landingRouteFor } from '#lib/session.ts';
+	import { db } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { wipeMirror } from '#lib/sync/mirror.ts';
+	import { forgetAuth, readAuth } from '#lib/sync/session.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let { children } = $props();
 	let ready = $state(false);
@@ -84,7 +84,7 @@
 			);
 			// A person with neither a journal nor a grant legitimately lands on '/': there is no
 			// app to send them to, and an empty feed would look broken rather than explain itself.
-			if (to !== '/') await goto(resolve(to), { replaceState: true });
+			if (to !== '/') await goto(resolve(LANDING_ROUTE_ID[to]), { replaceState: true });
 		} finally {
 			landing = false;
 		}

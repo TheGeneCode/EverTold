@@ -1,6 +1,6 @@
-import { isRemoved } from '$lib/admin/removal';
-import { writtenJournalId } from '$lib/admin/people';
-import type { AdminPerson, PersonGrant } from '$lib/api/admin';
+import { isRemoved } from '#lib/admin/removal.ts';
+import { writtenJournalId } from '#lib/admin/people.ts';
+import type { AdminPerson, PersonGrant } from '#lib/api/admin.ts';
 
 /**
  * Pure presentation logic for the grant section, split out for the same reason

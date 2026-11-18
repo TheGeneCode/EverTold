@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { ApiError } from '$lib/api/client';
+	import { ApiError } from '#lib/api/client.ts';
 	import {
 		fetchEmailStatus,
 		listEmailJobs,
 		retryEmailJob,
 		type EmailJob,
 		type EmailStatus
-	} from '$lib/api/adminEmail';
-	import { jobStatusLabel, summaryLine } from '$lib/admin/emailHealth';
-	import { strings } from '$lib/strings';
+	} from '#lib/api/adminEmail.ts';
+	import { jobStatusLabel, summaryLine } from '#lib/admin/emailHealth.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let status = $state<EmailStatus | null>(null);
 	let deadJobs = $state<EmailJob[]>([]);

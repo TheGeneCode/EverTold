@@ -7,8 +7,8 @@
 		markAllNotificationsRead,
 		markNotificationRead,
 		type Notification
-	} from '$lib/api/notifications';
-	import { strings } from '$lib/strings';
+	} from '#lib/api/notifications.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * What is new for a Viewer: the questions they asked that have since been answered.
@@ -164,7 +164,7 @@
 								 crossing is legitimate and already established by `ShellSwitch`. -->
 							<a
 								class="flex min-h-touch-lg w-full flex-col justify-center rounded-2xl border border-neutral-300 p-4"
-								href={resolve('/questions')}
+								href={resolve('/(journaler)/questions')}
 								onclick={() => openAnswer(item.id)}
 								data-testid="bell-item"
 							>

@@ -4,10 +4,10 @@
 	// unsubscribe_url). `kind` — which toggle to flip — is not a secret, so it travels in the
 	// query string instead.
 	import { page } from '$app/state';
-	import { fetchAuthStatus } from '$lib/api/auth';
-	import { saveMyPrefs, type NotificationPrefs } from '$lib/api/prefs';
-	import { applyUnsubscribe } from '$lib/api/unsubscribe';
-	import { strings } from '$lib/strings';
+	import { fetchAuthStatus } from '#lib/api/auth.ts';
+	import { saveMyPrefs, type NotificationPrefs } from '#lib/api/prefs.ts';
+	import { applyUnsubscribe } from '#lib/api/unsubscribe.ts';
+	import { strings } from '#lib/strings.ts';
 
 	type Phase = 'working' | 'done' | 'failed';
 	type ToggleKind = 'nudge' | 'digest' | 'answered' | 'asked' | 'all';

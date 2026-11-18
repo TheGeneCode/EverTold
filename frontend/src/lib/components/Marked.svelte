@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Mark } from '$lib/search/types';
+	import type { Mark } from '#lib/search/types.ts';
 
 	/**
 	 * Text with its matches emphasised — as text nodes, never as HTML.

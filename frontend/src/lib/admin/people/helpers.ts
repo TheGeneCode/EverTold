@@ -1,6 +1,6 @@
-import type { AdminDevice, AdminLink, AdminPerson, PersonJournal } from '$lib/api/admin';
+import type { AdminDevice, AdminLink, AdminPerson, PersonJournal } from '#lib/api/admin.ts';
 
-/** Fixtures shared by the `people/*.test.ts` specs, one file per concern of `$lib/admin/people`. */
+/** Fixtures shared by the `people/*.test.ts` specs, one file per concern of `#lib/admin/people.ts`. */
 
 export function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 	// `roles` defaults from the (possibly overridden) `role`, so every existing single-role

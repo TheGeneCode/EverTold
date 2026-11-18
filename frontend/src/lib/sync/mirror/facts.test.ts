@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
-import { applyPull, confirmedFacts, listMirrorFacts, readCursor } from '$lib/sync/mirror';
-import { makeEntry, makeFact } from '$lib/sync/test-helpers';
+import type { EvertoldDb } from '#lib/sync/db.ts';
+import { applyPull, confirmedFacts, listMirrorFacts, readCursor } from '#lib/sync/mirror.ts';
+import { makeEntry, makeFact } from '#lib/sync/test-helpers.ts';
 import { page, withFreshDb } from './helpers';
 
 let db: EvertoldDb;

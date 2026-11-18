@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import EntryEditor from '$lib/components/EntryEditor.svelte';
-	import ResumeDraftNotice from '$lib/components/ResumeDraftNotice.svelte';
-	import { ownJournalId } from '$lib/journaler/ownJournal';
-	import { readResumeNoticeSuppressed, suppressResumeNotice } from '$lib/journaler/prefs';
-	import { pickResumableDraft } from '$lib/journaler/resumeDraft';
-	import type { MirrorEntry, MirrorPrompt } from '$lib/sync/db';
-	import { db } from '$lib/sync/db';
-	import { listEntries } from '$lib/sync/entries';
-	import { getPrompt } from '$lib/sync/prompts';
-	import { readAuth } from '$lib/sync/session';
-	import { strings } from '$lib/strings';
+	import EntryEditor from '#lib/components/EntryEditor.svelte';
+	import ResumeDraftNotice from '#lib/components/ResumeDraftNotice.svelte';
+	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import { readResumeNoticeSuppressed, suppressResumeNotice } from '#lib/journaler/prefs.ts';
+	import { pickResumableDraft } from '#lib/journaler/resumeDraft.ts';
+	import type { MirrorEntry, MirrorPrompt } from '#lib/sync/db.ts';
+	import { db } from '#lib/sync/db.ts';
+	import { listEntries } from '#lib/sync/entries.ts';
+	import { getPrompt } from '#lib/sync/prompts.ts';
+	import { readAuth } from '#lib/sync/session.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let journalId = $state<string | null>(null);
 	let failed = $state(false);
@@ -24,8 +24,6 @@
 	const answeredPromptId = $derived(page.url.searchParams.get('prompt') || null);
 	/** The escape hatch from the banner: Write still has to be able to mean a blank page. */
 	const forceNew = $derived(page.url.searchParams.get('new') === '1');
-	/** Where "Start a new story instead" goes — see the lint note at its `<a>` below. */
-	const newHref = `${resolve('/write')}?new=1`;
 
 	/** The unfinished story this visit picked up, or null for a blank page. */
 	let resumed = $state<MirrorEntry | null>(null);
@@ -145,18 +143,13 @@
 			 and an escape hatch that lives inside it would vanish with it, leaving no way back to a
 			 blank page. Positioned below the banner when shown, understated — §5 keeps writing the
 			 one primary action on this screen, and this is a way out, not a second invitation. -->
-		<!-- eslint-disable svelte/no-navigation-without-resolve -- the destination *is*
-			 `resolve('/write')`; the rule only recognises the call as the whole attribute value, and
-			 a query string is the one thing `resolve` cannot carry (same precedent as `find()` in
-			 `/journal`). Reported on the attribute, so it needs the block form, not next-line. -->
 		<a
 			class="mt-1 inline-flex min-h-touch items-center text-neutral-700 underline"
-			href={newHref}
+			href={resolve('/(journaler)/write?new=1')}
 			data-testid="resume-draft-new"
 		>
 			{strings.resumeDraft.startNew}
 		</a>
-		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	{/if}
 	<!-- The editor seeds its text once at mount, so it has to be rebuilt when the story it is
 		 seeded from changes — navigating from /write to /write?new=1 without this would keep

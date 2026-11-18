@@ -1,8 +1,13 @@
-import { db, type MirrorReaction } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { uuidv7 } from '$lib/sync/ids';
-import { entryReactions, listAllMirrorReactions, putReaction, reactionFor } from '$lib/sync/mirror';
-import { enqueue } from '$lib/sync/outbox';
+import { db, type MirrorReaction } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { uuidv7 } from '#lib/sync/ids.ts';
+import {
+	entryReactions,
+	listAllMirrorReactions,
+	putReaction,
+	reactionFor
+} from '#lib/sync/mirror.ts';
+import { enqueue } from '#lib/sync/outbox.ts';
 
 /**
  * Every reaction read and write goes through here — the reaction sibling of `entries.ts` and

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ApiError } from '$lib/api/client';
+	import { ApiError } from '#lib/api/client.ts';
 	import {
 		createAudience,
 		deleteAudience,
@@ -9,10 +9,10 @@
 		updateAudience,
 		type AdminAudience,
 		type AdminPerson
-	} from '$lib/api/admin';
-	import { eligibleMembers, memberSummary, missingDefaultWarning } from '$lib/admin/audiences';
-	import { reseedRecord } from '$lib/admin/reseed';
-	import { strings } from '$lib/strings';
+	} from '#lib/api/admin.ts';
+	import { eligibleMembers, memberSummary, missingDefaultWarning } from '#lib/admin/audiences.ts';
+	import { reseedRecord } from '#lib/admin/reseed.ts';
+	import { strings } from '#lib/strings.ts';
 
 	interface JournalGroups {
 		journalId: string;

@@ -2,13 +2,13 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { drawPrompt } from '$lib/api/prompts';
-	import { db, type MirrorPrompt } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { putPrompt } from '$lib/sync/mirror';
-	import { getOffered, skipPrompt, snoozePrompt } from '$lib/sync/prompts';
-	import { isPending } from '$lib/sync/outbox';
-	import { strings } from '$lib/strings';
+	import { drawPrompt } from '#lib/api/prompts.ts';
+	import { db, type MirrorPrompt } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { putPrompt } from '#lib/sync/mirror.ts';
+	import { getOffered, skipPrompt, snoozePrompt } from '#lib/sync/prompts.ts';
+	import { isPending } from '#lib/sync/outbox.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let { journalId }: { journalId: string } = $props();
 
@@ -87,7 +87,7 @@
 
 	function answer(): void {
 		if (prompt === null) return;
-		void goto(resolve(`/write?prompt=${prompt.id}`));
+		void goto(resolve(`/(journaler)/write?prompt=${prompt.id}`));
 	}
 
 	async function skip(): Promise<void> {

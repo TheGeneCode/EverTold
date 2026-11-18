@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { reactionSentences } from '$lib/reactions/sentences';
-	import { strings } from '$lib/strings';
-	import type { MirrorReaction } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { listEntryReactions } from '$lib/sync/reactions';
+	import { reactionSentences } from '#lib/reactions/sentences.ts';
+	import { strings } from '#lib/strings.ts';
+	import type { MirrorReaction } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { listEntryReactions } from '#lib/sync/reactions.ts';
 
 	/**
 	 * Any reader's view of who reacted to one memory — "Jill sent a heart ❤️ and a hug 🫂",

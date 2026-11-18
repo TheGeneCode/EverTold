@@ -70,8 +70,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      # `npm ci` runs the `prepare` script (`svelte-kit sync`), which generates the
-      # ./.svelte-kit types that eslint and svelte-check both read.
+      # `npm ci` runs the `prepare` script (`svelte-kit sync`), which generates
+      # node_modules/$app/tsconfig.json (the parent frontend/tsconfig.json extends) as well as
+      # the ./.svelte-kit types that eslint and svelte-check both read.
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci

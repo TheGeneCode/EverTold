@@ -1,5 +1,5 @@
-import type { MirrorReaction } from '$lib/sync/db';
-import { strings } from '$lib/strings';
+import type { MirrorReaction } from '#lib/sync/db.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Turning reactions into sentences any reader can read — the one place any reader's view of a

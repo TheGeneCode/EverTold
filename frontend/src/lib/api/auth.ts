@@ -1,4 +1,4 @@
-import { request } from '$lib/api/client';
+import { request } from '#lib/api/client.ts';
 
 /** Mirrors `AuthStatusOut` in backend/src/evertold/api/schemas/auth.py. */
 export interface AuthStatus {

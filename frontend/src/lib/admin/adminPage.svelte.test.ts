@@ -1,9 +1,9 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminPage from '../../routes/admin/+page.svelte';
-import { listAudiences, listPeople } from '$lib/api/admin';
-import type { AdminPerson, PersonJournal } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+import { listAudiences, listPeople } from '#lib/api/admin.ts';
+import type { AdminPerson, PersonJournal } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * `routes/admin/+page.svelte` had no Vitest coverage at all before this pass — only the pure
@@ -15,9 +15,9 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/admin/issued.svelte', () => ({ holdIssued: vi.fn() }));
-vi.mock('$lib/api/admin', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/admin/issued.svelte.ts', () => ({ holdIssued: vi.fn() }));
+vi.mock('#lib/api/admin.ts', () => ({
 	listPeople: vi.fn(),
 	listAudiences: vi.fn(),
 	createJournaler: vi.fn(),
@@ -246,7 +246,10 @@ describe('the main people list and the removed split', () => {
 			expect.stringContaining('Ruth'),
 			expect.stringContaining('Sam')
 		]);
-		expect(removedRows[0]).toHaveAttribute('href', '/admin/people/[id]');
+		expect(removedRows.map((row) => row.getAttribute('href'))).toEqual([
+			'/admin/people/r-1',
+			'/admin/people/r-2'
+		]);
 	});
 
 	it('formats a removed_at from earlier today without throwing (same-day boundary)', async () => {

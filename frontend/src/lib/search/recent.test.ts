@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearRecent, MAX_RECENT, readRecent, rememberSearch } from '$lib/search/recent';
+import { clearRecent, MAX_RECENT, readRecent, rememberSearch } from '#lib/search/recent.ts';
 
 /**
  * The unit suite runs in the `node` environment, which has no `localStorage` — the same shape

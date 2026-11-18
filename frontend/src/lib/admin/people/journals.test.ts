@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readJournals, writtenJournalId } from '$lib/admin/people';
+import { readJournals, writtenJournalId } from '#lib/admin/people.ts';
 import { journal, person } from './helpers';
 
 describe('writtenJournalId', () => {

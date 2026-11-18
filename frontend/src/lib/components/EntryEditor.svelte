@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
-	import type { Entry } from '$lib/api/entries';
-	import MemoryDatePicker from '$lib/components/MemoryDatePicker.svelte';
-	import SaveBar from '$lib/components/SaveBar.svelte';
-	import { answerAudienceFor } from '$lib/journaler/answerAudience';
-	import { createAutosave, type AutosaveStatus } from '$lib/journaler/autosave';
-	import type { EntryFields, MemoryDate } from '$lib/journaler/fields';
-	import { nextAnnouncement, STALL_AFTER_MS } from '$lib/journaler/saveAnnouncement';
-	import { engine } from '$lib/sync/engine';
-	import { createEntry, patchEntry } from '$lib/sync/entries';
-	import type { MirrorPrompt } from '$lib/sync/db';
-	import { markAnswered } from '$lib/sync/prompts';
-	import { chipFor, type ChipState } from '$lib/sync/status';
-	import { strings } from '$lib/strings';
+	import type { Entry } from '#lib/api/entries.ts';
+	import MemoryDatePicker from '#lib/components/MemoryDatePicker.svelte';
+	import SaveBar from '#lib/components/SaveBar.svelte';
+	import { answerAudienceFor } from '#lib/journaler/answerAudience.ts';
+	import { createAutosave, type AutosaveStatus } from '#lib/journaler/autosave.ts';
+	import type { EntryFields, MemoryDate } from '#lib/journaler/fields.ts';
+	import { nextAnnouncement, STALL_AFTER_MS } from '#lib/journaler/saveAnnouncement.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { createEntry, patchEntry } from '#lib/sync/entries.ts';
+	import type { MirrorPrompt } from '#lib/sync/db.ts';
+	import { markAnswered } from '#lib/sync/prompts.ts';
+	import { chipFor, type ChipState } from '#lib/sync/status.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let {
 		entry = null,

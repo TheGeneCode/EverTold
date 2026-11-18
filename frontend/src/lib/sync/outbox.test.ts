@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
+import type { EvertoldDb } from '#lib/sync/db.ts';
 import {
 	ack,
 	CLAIM_TIMEOUT_MS,
@@ -9,9 +9,9 @@ import {
 	pendingCount,
 	pendingEntityIds,
 	recordFailure
-} from '$lib/sync/outbox';
-import { rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { freshDb } from '$lib/sync/test-helpers';
+} from '#lib/sync/outbox.ts';
+import { rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
+import { freshDb } from '#lib/sync/test-helpers.ts';
 
 /**
  * Coalescing is the correctness core of the feature, not a size optimisation: the server

@@ -1,5 +1,5 @@
-import { ApiError } from '$lib/api/client';
-import { strings } from '$lib/strings';
+import { ApiError } from '#lib/api/client.ts';
+import { strings } from '#lib/strings.ts';
 
 /** Reads a JSON body, tolerating an empty or malformed one. Mirrors `client.ts`'s private helper. */
 async function readBody(response: Response): Promise<unknown> {

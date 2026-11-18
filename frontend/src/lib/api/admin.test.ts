@@ -16,9 +16,9 @@ import {
 	restorePerson,
 	revokeDevice,
 	revokeJournal
-} from '$lib/api/admin';
-import { ApiError } from '$lib/api/client';
-import { strings } from '$lib/strings';
+} from '#lib/api/admin.ts';
+import { ApiError } from '#lib/api/client.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * `listPeople`, `listLinks`, `listDevices`, and `listAudiences` take an injectable `fetchFn`;

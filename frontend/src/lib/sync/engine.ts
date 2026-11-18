@@ -1,6 +1,6 @@
-import { ApiError } from '$lib/api/client';
-import { syncPull, syncPush } from '$lib/sync/api';
-import { db as defaultDb, type EvertoldDb, type OutboxOp } from '$lib/sync/db';
+import { ApiError } from '#lib/api/client.ts';
+import { syncPull, syncPush } from '#lib/sync/api.ts';
+import { db as defaultDb, type EvertoldDb, type OutboxOp } from '#lib/sync/db.ts';
 import {
 	applyPull,
 	dropReaction,
@@ -10,8 +10,8 @@ import {
 	putPrompt,
 	putReaction,
 	readCursor
-} from '$lib/sync/mirror';
-import { ack, claim, pendingCount, recordFailure } from '$lib/sync/outbox';
+} from '#lib/sync/mirror.ts';
+import { ack, claim, pendingCount, pendingEntityIds, recordFailure } from '#lib/sync/outbox.ts';
 
 export type SyncState = 'idle' | 'syncing' | 'offline';
 
@@ -120,30 +120,72 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 			// instead, the way `api/sync.py` pairs `payload.ops` with its outcomes server-side.
 			const opById = new Map(batch.map((op) => [op.op_id, op]));
 
-			for (const result of results) {
-				// The server's row is authoritative the moment it answers; writing it back
-				// now means the chip can flip to "Safe" without waiting for the pull.
-				if (result.entry !== null) await putEntry(db, result.entry);
-				// A conflict copy is a real entry the Journaler must see. Phase 5 renders the
-				// notice; putting it in the mirror here is what makes that possible.
-				if (result.conflict_entry !== null) await putEntry(db, result.conflict_entry);
-				if (result.prompt !== null) await putPrompt(db, result.prompt);
-				if (result.fact !== null) await putFact(db, result.fact);
-				// A reaction is keyed on (entry, person, emoji) under a UNIQUE index, so the
-				// server may answer with a row this person minted on another device — a
-				// different id for the same intent. Write the authoritative row first, then
-				// drop the local guess: a reader between the two sees one row, never none.
-				// `result.reaction === null` is a real "applied" outcome (a clear with nothing
-				// to clear); the optimistic local tombstone is already the right end state, so
-				// there is nothing to do. Do not "fix" this into an error branch.
-				if (result.reaction !== null) {
-					await putReaction(db, result.reaction);
-					const op = opById.get(result.op_id);
-					if (op !== undefined && result.reaction.id !== op.entity_id) {
-						await dropReaction(db, op.entity_id);
+			// The server's row is authoritative *as of this op* — but the writer may have made a
+			// newer local write to the same entity while the push was in flight (ticking a reader
+			// right after the empty-selection fallback queued `private`). That write is already
+			// in the mirror and still queued; writing this older snapshot over it would revert
+			// what the writer sees until the newer op's own result lands, and anything reading
+			// the mirror in between (Save's confirmation, `publishEntry`) would act on the stale
+			// value. So skip any row whose entity still has a pending op — that op's result
+			// carries the newer authoritative row. Same rule `applyPull` enforces for pulls
+			// (mirror.ts `applyEntityPage`). One transaction with the outbox, so no local
+			// enqueue can slip between the pending check and the write.
+			await db.transaction(
+				'rw',
+				[db.entries, db.prompts, db.facts, db.reactions, db.outbox],
+				async () => {
+					const touched = new Set<string>();
+					for (const result of results) {
+						const op = opById.get(result.op_id);
+						if (op !== undefined) touched.add(op.entity_id);
+						for (const row of [
+							result.entry,
+							result.conflict_entry,
+							result.prompt,
+							result.fact,
+							result.reaction
+						]) {
+							if (row !== null) touched.add(row.id);
+						}
+					}
+					const pending = await pendingEntityIds(db, [...touched]);
+					const settled = (row: { id: string }): boolean => !pending.has(row.id);
+
+					for (const result of results) {
+						// Writing the server's row back now means the chip can flip to "Safe"
+						// without waiting for the pull.
+						if (result.entry !== null && settled(result.entry)) await putEntry(db, result.entry);
+						// A conflict copy is a real entry the Journaler must see. Phase 5 renders the
+						// notice; putting it in the mirror here is what makes that possible.
+						if (result.conflict_entry !== null && settled(result.conflict_entry)) {
+							await putEntry(db, result.conflict_entry);
+						}
+						if (result.prompt !== null && settled(result.prompt)) {
+							await putPrompt(db, result.prompt);
+						}
+						if (result.fact !== null && settled(result.fact)) await putFact(db, result.fact);
+						// A reaction is keyed on (entry, person, emoji) under a UNIQUE index, so the
+						// server may answer with a row this person minted on another device — a
+						// different id for the same intent. Write the authoritative row first, then
+						// drop the local guess: a reader between the two sees one row, never none.
+						// `result.reaction === null` is a real "applied" outcome (a clear with nothing
+						// to clear); the optimistic local tombstone is already the right end state, so
+						// there is nothing to do. Do not "fix" this into an error branch. A newer
+						// local op on the local guess's id skips both halves, for the rule above.
+						const op = opById.get(result.op_id);
+						if (
+							result.reaction !== null &&
+							settled(result.reaction) &&
+							(op === undefined || !pending.has(op.entity_id))
+						) {
+							await putReaction(db, result.reaction);
+							if (op !== undefined && result.reaction.id !== op.entity_id) {
+								await dropReaction(db, op.entity_id);
+							}
+						}
 					}
 				}
-			}
+			);
 
 			// Deliberately no "short batch means drained" shortcut: the editor enqueues while
 			// this loop awaits the network, and the elder's last keystroke landing in the very

@@ -1,5 +1,5 @@
-import { safeStorage } from '$lib/journaler/storage';
-import type { MirrorJournal } from '$lib/sync/db';
+import { safeStorage } from '#lib/journaler/storage.ts';
+import type { MirrorJournal } from '#lib/sync/db.ts';
 
 /**
  * Which journal the Viewer's Journal tab is currently pointed at.

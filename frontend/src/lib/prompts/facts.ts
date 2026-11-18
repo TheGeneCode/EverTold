@@ -9,7 +9,7 @@
  * tombstoned. A Viewer's unconfirmed suggestion never personalizes anything.
  */
 
-import type { LifeFact, Relation } from '$lib/api/facts';
+import type { LifeFact, Relation } from '#lib/api/facts.ts';
 
 // `life_fact.role` values with exactly one meaningful holder per journal. Anything else is a
 // collection member, keyed by `relation`.
@@ -19,7 +19,7 @@ export const ROLE_HOMETOWN = 'hometown';
 /**
  * Every relation the server's `Relation` enum defines, in its declaration order
  * (`backend/src/evertold/models/misc.py`). Kept in step with the `Relation` union in
- * `$lib/api/facts`; a new relation must be added in both places.
+ * `#lib/api/facts.ts`; a new relation must be added in both places.
  */
 export const RELATIONS: readonly Relation[] = [
 	'sibling',

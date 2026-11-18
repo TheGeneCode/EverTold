@@ -1,14 +1,14 @@
 /**
  * How the Steward's facts panel divides a journal's life facts into sections.
  *
- * Pure functions over the REST payload, the same shape as `$lib/admin/prompts.ts` — the page
+ * Pure functions over the REST payload, the same shape as `#lib/admin/prompts.ts` — the page
  * stays markup, and the grouping is testable without mounting anything.
  */
 
-import type { LifeFact, LifeFactKind, Relation } from '$lib/api/facts';
-import { compareFacts, RELATIONS, ROLE_HOMETOWN, ROLE_SELF } from '$lib/prompts/facts';
-import { relationLabel } from '$lib/prompts/labels';
-import { strings } from '$lib/strings';
+import type { LifeFact, LifeFactKind, Relation } from '#lib/api/facts.ts';
+import { compareFacts, RELATIONS, ROLE_HOMETOWN, ROLE_SELF } from '#lib/prompts/facts.ts';
+import { relationLabel } from '#lib/prompts/labels.ts';
+import { strings } from '#lib/strings.ts';
 
 /** One section of the Details table, and one option in the "Add a detail" picker. */
 export interface FactGroup {

@@ -1,6 +1,6 @@
-import type { Ask } from '$lib/api/asks';
-import type { MirrorJournal, MirrorPrompt } from '$lib/sync/db';
-import { strings } from '$lib/strings';
+import type { Ask } from '#lib/api/asks.ts';
+import type { MirrorJournal, MirrorPrompt } from '#lib/sync/db.ts';
+import { strings } from '#lib/strings.ts';
 
 export type AskStatus =
 	| { readonly kind: 'waiting' }

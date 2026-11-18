@@ -1,10 +1,10 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { fetchMe } from '$lib/api/auth';
-import { listJournals } from '$lib/api/journals';
-import { landingRouteFor, type LandingFacts } from '$lib/session';
-import { db } from '$lib/sync/db';
-import { readAuth } from '$lib/sync/session';
+import { fetchMe } from '#lib/api/auth.ts';
+import { listJournals } from '#lib/api/journals.ts';
+import { LANDING_ROUTE_ID, landingRouteFor, type LandingFacts } from '#lib/session.ts';
+import { db } from '#lib/sync/db.ts';
+import { readAuth } from '#lib/sync/session.ts';
 
 /**
  * Confirms the signed-in person actually belongs on the calling shell, redirecting them to
@@ -65,6 +65,6 @@ async function applyDecision(
 	facts: LandingFacts
 ): Promise<boolean> {
 	if (belongsHere(facts)) return true;
-	await goto(resolve(landingRouteFor(facts)), { replaceState: true });
+	await goto(resolve(LANDING_ROUTE_ID[landingRouteFor(facts)]), { replaceState: true });
 	return false;
 }

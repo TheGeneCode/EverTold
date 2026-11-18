@@ -1,11 +1,11 @@
-import type { EmailJob, EmailStatus } from '$lib/api/adminEmail';
-import { daysSince } from '$lib/admin/people';
-import { strings } from '$lib/strings';
+import type { EmailJob, EmailStatus } from '#lib/api/adminEmail.ts';
+import { daysSince } from '#lib/admin/people.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure presentation logic for the Steward's email screen: these functions choose which piece
  * of copy applies, they never author it. `now` is injectable so the tests need no clock
- * mocking, mirroring `$lib/admin/people.ts`'s split.
+ * mocking, mirroring `#lib/admin/people.ts`'s split.
  */
 
 export function jobStatusLabel(job: EmailJob, now: Date = new Date()): string {

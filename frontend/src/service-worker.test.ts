@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 /**
  * The service worker is exercised at the module boundary: fake `self`, `caches`, `location`,
  * and `fetch` globals stand in for the browser APIs, and the four `sw.addEventListener`
  * handlers registered at import time are driven with hand-rolled Extendable/Fetch/Message
- * events. `$service-worker` is SvelteKit's virtual module (build/files/version), so it is
- * mocked rather than resolved for real.
+ * events. `$app/manifest` (immutable/assets, base-relative `{ path }` entries) and `$app/env`
+ * (version) are SvelteKit virtual modules, so they are mocked rather than resolved for real. The
+ * mock paths carry no leading slash, exactly as a real build emits them, so the precache
+ * assertions below prove the worker maps them back to the same root-relative URLs.
  *
  * Globals must be stubbed *before* the module is imported: `const sw = self as ...` captures
  * whatever `self` is at that instant, and the listeners are registered against it once.
@@ -13,10 +15,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * dispatch, so `beforeEach` re-stubs `caches`/`fetch` per test without needing to re-import.
  */
 
-vi.mock('$service-worker', () => ({
-	build: ['/_app/immutable/entry.js'],
-	files: ['/favicon.svg', '/icons/icon-192.png'],
-	version: 'test-version'
+vi.mock('$app/manifest', () => ({
+	immutable: [{ path: '_app/immutable/entry.js' }],
+	assets: [{ path: 'favicon.svg' }, { path: 'icons/icon-192.png' }],
+	prerendered: [],
+	routes: []
+}));
+vi.mock('$app/env', () => ({
+	version: 'test-version',
+	dev: false,
+	browser: true,
+	building: false
 }));
 
 const BASE = 'https://evertold.example';
@@ -160,9 +169,12 @@ vi.stubGlobal('caches', new FakeCacheStorage());
 
 await import('./service-worker');
 
-function runLifecycleEvent(type: 'install' | 'activate'): Promise<unknown> {
+function runLifecycleEvent(
+	type: 'install' | 'activate',
+	target: EventTarget = fakeSelf
+): Promise<unknown> {
 	const event = new FakeExtendableEvent(type);
-	fakeSelf.dispatchEvent(event);
+	target.dispatchEvent(event);
 	return event.settled();
 }
 
@@ -195,6 +207,20 @@ describe('install', () => {
 		expect(cache?.has('/favicon.svg')).toBe(true);
 		expect(cache?.has('/icons/icon-192.png')).toBe(true);
 		expect(cache?.size).toBe(4);
+	});
+
+	it('hands addAll root-relative URLs with exactly one leading slash', async () => {
+		// `$app/manifest` paths are base-relative; a missing `/` would resolve against the
+		// worker's own URL, and a doubled one (`//_app/...`) is a protocol-relative URL to a
+		// host named `_app` — either way install rejects or caches the wrong thing.
+		const addAll = vi.spyOn(FakeCache.prototype, 'addAll');
+		onTestFinished(() => addAll.mockRestore());
+
+		await runLifecycleEvent('install');
+
+		expect(addAll).toHaveBeenCalledOnce();
+		const urls = addAll.mock.calls[0]?.[0] ?? [];
+		expect(urls.filter((url) => !/^\/(?!\/)/.test(url))).toEqual([]);
 	});
 
 	it('fails the whole install if any single precache URL cannot be fetched', async () => {
@@ -383,7 +409,7 @@ describe('fetch — offline fallback', () => {
 });
 
 describe('dev mode — no interception', () => {
-	// `$service-worker`'s `version` is fixed for the life of one `vite dev` process (it only
+	// `$app/env`'s `version` is fixed for the life of one `vite dev` process (it only
 	// changes on a fresh server start), so a worker that cached anything early in a dev session
 	// would keep serving that snapshot indefinitely, out of step with whatever Vite's dev
 	// server would otherwise have served for a since-edited module. The guard exists so dev
@@ -430,5 +456,34 @@ describe('message — deferred activation', () => {
 		fakeSelf.dispatchEvent(new FakeMessageEvent('evertold:activate-update'));
 
 		expect(skipWaitingMock).toHaveBeenCalledOnce();
+	});
+});
+
+describe('install — empty manifest', () => {
+	// `immutable` is empty under `vite dev`, and nothing guarantees `static/` is non-empty; the
+	// hand-added `'/'` must survive both, or the offline navigation fallback has nothing to
+	// serve. A fresh copy of the worker is imported against its own `self`, so the listeners the
+	// top-level import registered on `fakeSelf` do not also fire and pollute the cache.
+	const emptySelf = Object.assign(new EventTarget(), {
+		clients: { claim: claimMock },
+		skipWaiting: skipWaitingMock
+	});
+
+	beforeAll(async () => {
+		vi.resetModules();
+		vi.doMock('$app/manifest', () => ({ immutable: [], assets: [], prerendered: [], routes: [] }));
+		vi.stubGlobal('self', emptySelf);
+		await import('./service-worker');
+		vi.stubGlobal('self', fakeSelf);
+	});
+
+	it('precaches only the shell', async () => {
+		const addAll = vi.spyOn(FakeCache.prototype, 'addAll');
+		onTestFinished(() => addAll.mockRestore());
+
+		await runLifecycleEvent('install', emptySelf);
+
+		expect(addAll).toHaveBeenCalledExactlyOnceWith(['/']);
+		expect(fakeCaches.get(CACHE_NAME)?.size).toBe(1);
 	});
 });

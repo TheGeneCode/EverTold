@@ -1,16 +1,16 @@
 import { render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FeedPage from '../../routes/(viewer)/feed/+page.svelte';
-import { db } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { putJournals } from '$lib/sync/mirror';
-import { rememberAuth } from '$lib/sync/session';
-import { makeEntry, makeJournal } from '$lib/sync/test-helpers';
-import { readSeenRev } from '$lib/viewer/readState';
-import { strings } from '$lib/strings';
+import { db } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { putJournals } from '#lib/sync/mirror.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry, makeJournal } from '#lib/sync/test-helpers.ts';
+import { readSeenRev } from '#lib/viewer/readState.ts';
+import { strings } from '#lib/strings.ts';
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
 

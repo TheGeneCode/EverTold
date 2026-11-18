@@ -1,10 +1,10 @@
 import { render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import NeedsLinkPage from './+page.svelte';
-import { fetchHelpContact } from '$lib/api/auth';
+import { fetchHelpContact } from '#lib/api/auth.ts';
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/auth', () => ({ fetchHelpContact: vi.fn() }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/auth.ts', () => ({ fetchHelpContact: vi.fn() }));
 
 describe('the needs-link page', () => {
 	it('renders a tel: link when a phone exists', async () => {

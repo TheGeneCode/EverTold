@@ -4,7 +4,7 @@
  * must never wait on a network round trip to make words bigger or to stop being told
  * something they already know.
  */
-import { safeStorage } from '$lib/journaler/storage';
+import { safeStorage } from '#lib/journaler/storage.ts';
 
 export type TextSize = 'normal' | 'xl';
 

@@ -1,5 +1,5 @@
-import type { AdminDevice, AdminPerson } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+import type { AdminDevice, AdminPerson } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Whether this person can already open Evertold somewhere. Mirrors

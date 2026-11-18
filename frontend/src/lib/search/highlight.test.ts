@@ -6,7 +6,7 @@ import {
 	markAll,
 	stripMarkup,
 	terms
-} from '$lib/search/highlight';
+} from '#lib/search/highlight.ts';
 
 /**
  * The same table as `backend/tests/test_search_highlight.py` and the tokeniser half of

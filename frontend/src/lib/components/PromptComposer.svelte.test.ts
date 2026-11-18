@@ -1,9 +1,9 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import PromptComposer from '$lib/components/PromptComposer.svelte';
-import { buildContext, type FactContext } from '$lib/prompts/facts';
-import { hometown, member, self } from '$lib/prompts/test-helpers';
-import { strings } from '$lib/strings';
+import PromptComposer from '#lib/components/PromptComposer.svelte';
+import { buildContext, type FactContext } from '#lib/prompts/facts.ts';
+import { hometown, member, self } from '#lib/prompts/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The composer's job is that nobody queues four questions believing they queued one.

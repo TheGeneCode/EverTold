@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { answerAudienceFor, OPEN } from '$lib/journaler/answerAudience';
-import { makePrompt } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import { answerAudienceFor, OPEN } from '#lib/journaler/answerAudience.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 describe('answerAudienceFor', () => {
 	it('narrows for a private question from somebody else', () => {

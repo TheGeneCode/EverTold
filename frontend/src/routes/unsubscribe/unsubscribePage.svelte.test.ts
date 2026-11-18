@@ -1,9 +1,9 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UnsubscribePage from './+page.svelte';
-import { fetchAuthStatus } from '$lib/api/auth';
-import { saveMyPrefs, type NotificationPrefs } from '$lib/api/prefs';
-import { applyUnsubscribe } from '$lib/api/unsubscribe';
+import { fetchAuthStatus } from '#lib/api/auth.ts';
+import { saveMyPrefs, type NotificationPrefs } from '#lib/api/prefs.ts';
+import { applyUnsubscribe } from '#lib/api/unsubscribe.ts';
 
 const mockUrl = vi.hoisted(() => ({
 	current: new URL('http://localhost/unsubscribe?kind=digest')
@@ -16,9 +16,9 @@ vi.mock('$app/state', () => ({
 		}
 	}
 }));
-vi.mock('$lib/api/auth', () => ({ fetchAuthStatus: vi.fn() }));
-vi.mock('$lib/api/unsubscribe', () => ({ applyUnsubscribe: vi.fn() }));
-vi.mock('$lib/api/prefs', () => ({ saveMyPrefs: vi.fn() }));
+vi.mock('#lib/api/auth.ts', () => ({ fetchAuthStatus: vi.fn() }));
+vi.mock('#lib/api/unsubscribe.ts', () => ({ applyUnsubscribe: vi.fn() }));
+vi.mock('#lib/api/prefs.ts', () => ({ saveMyPrefs: vi.fn() }));
 
 beforeEach(() => {
 	vi.mocked(fetchAuthStatus).mockResolvedValue({ setup_complete: true, signed_in: false });

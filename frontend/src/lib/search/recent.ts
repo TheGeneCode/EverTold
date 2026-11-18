@@ -6,7 +6,7 @@
  * Steward's laptop. Stored through `safeStorage` for the same reason every other preference
  * is: a browser with site data blocked must degrade to "no history", never to a crash.
  */
-import { safeStorage } from '$lib/journaler/storage';
+import { safeStorage } from '#lib/journaler/storage.ts';
 
 const KEY = 'evertold:recent-searches';
 

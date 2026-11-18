@@ -1,25 +1,22 @@
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import NotificationBell from '$lib/components/NotificationBell.svelte';
+import NotificationBell from '#lib/components/NotificationBell.svelte';
 import {
 	listNotifications,
 	markAllNotificationsRead,
 	markNotificationRead,
 	type Notification
-} from '$lib/api/notifications';
-import { strings } from '$lib/strings';
+} from '#lib/api/notifications.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The bell is online-only and must fail silently: with no signal it renders as a bell with no
  * count, never as an error and never as a confident zero.
  */
 
-vi.mock('$app/paths', () => ({
-	resolve: (path: string, params?: Record<string, string>) =>
-		path === '/questions' ? '/questions' : `/read/${params?.id ?? ''}`
-}));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
-vi.mock('$lib/api/notifications', () => ({
+vi.mock('#lib/api/notifications.ts', () => ({
 	listNotifications: vi.fn(),
 	markNotificationRead: vi.fn(),
 	markAllNotificationsRead: vi.fn()

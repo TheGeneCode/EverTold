@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ReactionSentences from './ReactionSentences.svelte';
 import HomePage from '../../routes/(journaler)/home/+page.svelte';
 import EntryPage from '../../routes/(journaler)/entries/[id]/+page.svelte';
-import { HOME_LIMIT } from '$lib/reactions/sentences';
-import { strings } from '$lib/strings';
-import { db, type MirrorReaction } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { putReaction } from '$lib/sync/mirror';
-import { listAllReactions, listEntryReactions } from '$lib/sync/reactions';
-import { rememberAuth } from '$lib/sync/session';
-import { makeEntry, makeJournal, makeReaction } from '$lib/sync/test-helpers';
+import { HOME_LIMIT } from '#lib/reactions/sentences.ts';
+import { strings } from '#lib/strings.ts';
+import { db, type MirrorReaction } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { putReaction } from '#lib/sync/mirror.ts';
+import { listAllReactions, listEntryReactions } from '#lib/sync/reactions.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry, makeJournal, makeReaction } from '#lib/sync/test-helpers.ts';
 
 /**
  * Component tests for reaction sentence rendering. Three surfaces:
@@ -19,28 +19,26 @@ import { makeEntry, makeJournal, makeReaction } from '$lib/sync/test-helpers';
  * 3. The entry route itself, for the trash-gate boundary check
  */
 
-vi.mock('$app/paths', () => ({
-	resolve: (_path: string, params?: Record<string, string>) => `/entries/${params?.id ?? ''}`
-}));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/state', () => ({
 	page: { params: { id: 'entry-1' }, url: new URL('http://localhost/entries/entry-1') }
 }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
-vi.mock('$lib/api/auth', () => ({
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/api/auth.ts', () => ({
 	fetchMe: vi.fn(() => Promise.reject(new Error('offline')))
 }));
-vi.mock('$lib/api/journals', () => ({
+vi.mock('#lib/api/journals.ts', () => ({
 	listJournals: vi.fn(() => Promise.reject(new Error('offline')))
 }));
 // Real by default (the pattern already used in `viewer/askPage/`): most tests run the
 // genuine mirror reads, and only the out-of-order tests below reach for `mockImplementationOnce`
 // to hold one specific call back so a stale response resolves after a fresher one.
-vi.mock('$lib/sync/reactions', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/reactions')>();
+vi.mock('#lib/sync/reactions.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/reactions.ts')>();
 	return {
 		...actual,
 		listEntryReactions: vi.fn(actual.listEntryReactions),
@@ -185,7 +183,7 @@ describe('the entry-page reaction sentences', () => {
 	// existing in the source.
 	it('an out-of-order initial load does not clobber a newer, correct mirror read with a stale one', async () => {
 		const realListEntryReactions = (
-			await vi.importActual<typeof import('$lib/sync/reactions')>('$lib/sync/reactions')
+			await vi.importActual<typeof import('#lib/sync/reactions.ts')>('#lib/sync/reactions.ts')
 		).listEntryReactions;
 		let releaseFirstCall = (): void => {};
 		vi.mocked(listEntryReactions).mockImplementationOnce(async (...args) => {
@@ -548,7 +546,7 @@ describe("home's recent reactions", () => {
 		});
 
 		const realListAllReactions = (
-			await vi.importActual<typeof import('$lib/sync/reactions')>('$lib/sync/reactions')
+			await vi.importActual<typeof import('#lib/sync/reactions.ts')>('#lib/sync/reactions.ts')
 		).listAllReactions;
 		let releaseFirstCall = (): void => {};
 		vi.mocked(listAllReactions).mockImplementationOnce(async () => {

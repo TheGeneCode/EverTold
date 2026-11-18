@@ -1,6 +1,6 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import AskVisibilityChoice from '$lib/components/AskVisibilityChoice.svelte';
+import AskVisibilityChoice from '#lib/components/AskVisibilityChoice.svelte';
 
 describe('the ask visibility choice', () => {
 	it('renders two radios at touch size, with the public one checked', async () => {

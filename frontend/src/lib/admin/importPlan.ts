@@ -1,5 +1,5 @@
-import type { ImportDecision, ImportPerson, ImportPlan } from '$lib/api/imports';
-import { strings } from '$lib/strings';
+import type { ImportDecision, ImportPerson, ImportPlan } from '#lib/api/imports.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure display logic for the import screen. As with `admin/audiences.ts`, these functions

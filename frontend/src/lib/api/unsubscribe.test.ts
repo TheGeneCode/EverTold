@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyUnsubscribe } from '$lib/api/unsubscribe';
+import { applyUnsubscribe } from '#lib/api/unsubscribe.ts';
 
 function stubFetch(status = 200, body: unknown = { ok: true }): ReturnType<typeof vi.fn> {
 	const spy = vi.fn(async () => new Response(JSON.stringify(body), { status }));

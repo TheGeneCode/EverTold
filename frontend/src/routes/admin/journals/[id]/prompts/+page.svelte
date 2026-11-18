@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { listPeople, type AdminPerson } from '$lib/api/admin';
+	import { listPeople, type AdminPerson } from '#lib/api/admin.ts';
 	import {
 		composeJournalFanout,
 		composeJournalPrompt,
@@ -9,17 +9,17 @@
 		reorderPrompt,
 		retirePrompt,
 		setCadence
-	} from '$lib/api/adminPrompts';
-	import { ApiError } from '$lib/api/client';
-	import { listJournalFacts } from '$lib/api/facts';
-	import type { Journal } from '$lib/api/journals';
-	import type { Prompt } from '$lib/api/prompts';
-	import { groupByState, movePrompt, reorderable, sourceLabel } from '$lib/admin/prompts';
-	import { reseedValue } from '$lib/admin/reseed';
-	import PromptComposer from '$lib/components/PromptComposer.svelte';
-	import { buildContext, RELATIONS, type FactContext } from '$lib/prompts/facts';
-	import { joinLabels, relationLabel } from '$lib/prompts/labels';
-	import { strings } from '$lib/strings';
+	} from '#lib/api/adminPrompts.ts';
+	import { ApiError } from '#lib/api/client.ts';
+	import { listJournalFacts } from '#lib/api/facts.ts';
+	import type { Journal } from '#lib/api/journals.ts';
+	import type { Prompt } from '#lib/api/prompts.ts';
+	import { groupByState, movePrompt, reorderable, sourceLabel } from '#lib/admin/prompts.ts';
+	import { reseedValue } from '#lib/admin/reseed.ts';
+	import PromptComposer from '#lib/components/PromptComposer.svelte';
+	import { buildContext, RELATIONS, type FactContext } from '#lib/prompts/facts.ts';
+	import { joinLabels, relationLabel } from '#lib/prompts/labels.ts';
+	import { strings } from '#lib/strings.ts';
 
 	// `VariableHelper` only offers a button for `child`/`sibling` (the two groups a family
 	// reliably has words for -- see its own comment), and a `{spouse}` scalar chip covers
@@ -37,7 +37,7 @@
 	/**
 	 * The Steward's control panel over one journal's pile.
 	 *
-	 * Online-only by design (see `$lib/api/adminPrompts.ts`): the offline outbox pushes as the
+	 * Online-only by design (see `#lib/api/adminPrompts.ts`): the offline outbox pushes as the
 	 * signed-in person and the sync push path is journaler-only, so a Steward's write into
 	 * someone else's journal has to travel by admin REST. The elder's own screens are the ones
 	 * that must survive a dead connection.
@@ -50,7 +50,7 @@
 	let prompts = $state<Prompt[]>([]);
 	let promptsTruncated = $state(false);
 	// Online REST rather than the offline mirror: this whole screen is admin-scoped and online
-	// (see `$lib/api/adminPrompts.ts`), and the Steward's device is a connected one.
+	// (see `#lib/api/adminPrompts.ts`), and the Steward's device is a connected one.
 	let context = $state<FactContext | null>(null);
 	let loaded = false;
 	let error = $state('');

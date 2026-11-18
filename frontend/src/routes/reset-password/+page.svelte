@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '$lib/api/client';
-	import { resetPassword } from '$lib/api/auth';
-	import { strings } from '$lib/strings';
-	import { db } from '$lib/sync/db';
-	import { adoptIdentity } from '$lib/sync/session';
-	import PasswordField from '$lib/components/PasswordField.svelte';
+	import { ApiError } from '#lib/api/client.ts';
+	import { resetPassword } from '#lib/api/auth.ts';
+	import { strings } from '#lib/strings.ts';
+	import { db } from '#lib/sync/db.ts';
+	import { adoptIdentity } from '#lib/sync/session.ts';
+	import PasswordField from '#lib/components/PasswordField.svelte';
 
 	type Phase = 'working' | 'form' | 'done' | 'missing' | 'unusable';
 

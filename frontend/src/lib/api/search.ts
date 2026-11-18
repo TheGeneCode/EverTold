@@ -1,5 +1,5 @@
-import { request } from '$lib/api/client';
-import type { SearchResult } from '$lib/search/types';
+import { request } from '#lib/api/client.ts';
+import type { SearchResult } from '#lib/search/types.ts';
 
 /**
  * Everything the caller may read that matches `query`, from the server.

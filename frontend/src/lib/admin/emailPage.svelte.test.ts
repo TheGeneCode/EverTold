@@ -7,15 +7,15 @@ import {
 	retryEmailJob,
 	type EmailJob,
 	type EmailStatus
-} from '$lib/api/adminEmail';
+} from '#lib/api/adminEmail.ts';
 
 /**
  * The Steward's `/admin/email` screen. Sits here rather than beside the route, mirroring
  * `factsPage.svelte.test.ts` and `importPage.svelte.test.ts`.
  */
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/adminEmail', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/adminEmail.ts', () => ({
 	fetchEmailStatus: vi.fn(),
 	listEmailJobs: vi.fn(),
 	retryEmailJob: vi.fn()

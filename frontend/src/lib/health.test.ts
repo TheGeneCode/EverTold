@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { describeHealth, fetchHealth, type HealthReport } from '$lib/health';
-import { strings } from '$lib/strings';
+import { describeHealth, fetchHealth, type HealthReport } from '#lib/health.ts';
+import { strings } from '#lib/strings.ts';
 
 function report(overrides: Partial<HealthReport['database']> = {}): HealthReport {
 	return {

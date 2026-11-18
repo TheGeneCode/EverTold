@@ -2,10 +2,10 @@
  * One result shape for both sources.
  *
  * The field names match `SearchOut` in `backend/src/evertold/api/schemas/search.py` exactly, so
- * `$lib/api/search.ts` returns the parsed body unmapped. The offline path in `local.ts`
+ * `#lib/api/search.ts` returns the parsed body unmapped. The offline path in `local.ts`
  * constructs the same object, which is what lets one component render either.
  */
-import type { OccurredPrecision } from '$lib/api/entries';
+import type { OccurredPrecision } from '#lib/api/entries.ts';
 
 /** Half-open `[start, end)` character offsets. Sorted, non-overlapping. */
 export type Mark = readonly [number, number];

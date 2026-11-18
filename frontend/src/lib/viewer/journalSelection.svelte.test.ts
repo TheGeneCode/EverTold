@@ -3,15 +3,15 @@ import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ViewerLayout from '../../routes/(viewer)/+layout.svelte';
 import AskPage from '../../routes/(viewer)/ask/+page.svelte';
-import { fetchHelpContact } from '$lib/api/auth';
-import { authState } from '$lib/boot/authState.svelte';
-import { db } from '$lib/sync/db';
-import { putJournals } from '$lib/sync/mirror';
-import { askQuestion } from '$lib/sync/prompts';
-import { rememberAuth } from '$lib/sync/session';
-import { makeEntry, makeJournal } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
-import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
+import { fetchHelpContact } from '#lib/api/auth.ts';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import { db } from '#lib/sync/db.ts';
+import { putJournals } from '#lib/sync/mirror.ts';
+import { askQuestion } from '#lib/sync/prompts.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry, makeJournal } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
+import { selectedJournal } from '#lib/viewer/selectedJournal.svelte.ts';
 
 /**
  * One question, asked of both halves of the Viewer shell at once: whose journal is this reader
@@ -26,29 +26,28 @@ import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 vi.mock('$app/state', () => ({
 	page: { url: new URL('http://localhost/ask'), params: {} }
 }));
-vi.mock('$app/paths', () => ({
-	resolve: (path: string, params?: Record<string, string>) =>
-		params?.id === undefined ? path : `${path}:${params.id}`
-}));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
-vi.mock('$lib/api/notifications', () => ({
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/api/notifications.ts', () => ({
 	listNotifications: vi.fn(() => Promise.reject(new Error('offline'))),
 	markNotificationRead: vi.fn(),
 	markAllNotificationsRead: vi.fn()
 }));
 // Offline throughout: both halves must reach the same answer from the mirror alone.
-vi.mock('$lib/api/journals', () => ({
+vi.mock('#lib/api/journals.ts', () => ({
 	listJournals: vi.fn(() => Promise.reject(new Error('offline')))
 }));
-vi.mock('$lib/api/auth', () => ({ fetchHelpContact: vi.fn() }));
-vi.mock('$lib/api/asks', () => ({ listAsks: vi.fn(() => Promise.reject(new Error('offline'))) }));
+vi.mock('#lib/api/auth.ts', () => ({ fetchHelpContact: vi.fn() }));
+vi.mock('#lib/api/asks.ts', () => ({
+	listAsks: vi.fn(() => Promise.reject(new Error('offline')))
+}));
 // The real mirror write, spied so the send can be held to the journal the header actually names.
-vi.mock('$lib/sync/prompts', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/prompts')>();
+vi.mock('#lib/sync/prompts.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/prompts.ts')>();
 	return { ...actual, askQuestion: vi.fn(actual.askQuestion) };
 });
 

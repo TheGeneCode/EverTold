@@ -1,6 +1,6 @@
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import Marked from '$lib/components/Marked.svelte';
+import Marked from '#lib/components/Marked.svelte';
 
 /**
  * `Marked` slices `text` on `marks` and wraps each slice in `<mark>` as a real DOM node — never

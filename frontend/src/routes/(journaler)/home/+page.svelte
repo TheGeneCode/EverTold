@@ -1,14 +1,18 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { fetchMe, type Person } from '$lib/api/auth';
-	import TodaysQuestion from '$lib/components/TodaysQuestion.svelte';
-	import { entryHeading } from '$lib/journaler/entryDisplay';
-	import { ownJournalId } from '$lib/journaler/ownJournal';
-	import { HOME_LIMIT, reactionSentences, type ReactionSentence } from '$lib/reactions/sentences';
-	import { strings } from '$lib/strings';
-	import { db, type MirrorEntry, type MirrorReaction } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { listAllReactions } from '$lib/sync/reactions';
+	import { fetchMe, type Person } from '#lib/api/auth.ts';
+	import TodaysQuestion from '#lib/components/TodaysQuestion.svelte';
+	import { entryHeading } from '#lib/journaler/entryDisplay.ts';
+	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import {
+		HOME_LIMIT,
+		reactionSentences,
+		type ReactionSentence
+	} from '#lib/reactions/sentences.ts';
+	import { strings } from '#lib/strings.ts';
+	import { db, type MirrorEntry, type MirrorReaction } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { listAllReactions } from '#lib/sync/reactions.ts';
 
 	let person = $state<Person | null>(null);
 	let journalId = $state<string | null>(null);
@@ -148,7 +152,7 @@
 		 action on this screen. Same testid and destination as before — only the styling changed,
 		 so a Journaler who wants to start a blank entry still can. -->
 	<a
-		href={resolve('/write')}
+		href={resolve('/(journaler)/write')}
 		class="mt-6 flex min-h-touch items-center justify-center underline"
 		data-testid="home-write"
 	>

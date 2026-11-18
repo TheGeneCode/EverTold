@@ -1,4 +1,4 @@
-import { request } from '$lib/api/client';
+import { request } from '#lib/api/client.ts';
 
 /** Mirrors `Staleness`. */
 export type BackupStaleness = 'fresh' | 'late' | 'stale' | 'missing';

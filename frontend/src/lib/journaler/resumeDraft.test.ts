@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { pickResumableDraft } from '$lib/journaler/resumeDraft';
-import type { MirrorEntry } from '$lib/sync/db';
-import { makeEntry } from '$lib/sync/test-helpers';
+import { pickResumableDraft } from '#lib/journaler/resumeDraft.ts';
+import type { MirrorEntry } from '#lib/sync/db.ts';
+import { makeEntry } from '#lib/sync/test-helpers.ts';
 
 function mirror(overrides: Parameters<typeof makeEntry>[0] = {}): MirrorEntry {
 	return { ...makeEntry(overrides), is_deleted: 0 as const, is_conflict: 0 as const };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
-import { applyPull, getMirrorPrompt, offeredPrompt, pilePrompts } from '$lib/sync/mirror';
-import { makePrompt } from '$lib/sync/test-helpers';
+import type { EvertoldDb } from '#lib/sync/db.ts';
+import { applyPull, getMirrorPrompt, offeredPrompt, pilePrompts } from '#lib/sync/mirror.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
 import { page, withFreshDb } from './helpers';
 
 let db: EvertoldDb;

@@ -9,7 +9,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '$lib/api/client';
+	import { ApiError } from '#lib/api/client.ts';
 	import {
 		fetchRemovalImpact,
 		giveJournal,
@@ -32,27 +32,27 @@
 		type IssuedLink,
 		type PersonGrant,
 		type RemovalImpact
-	} from '$lib/api/admin';
-	import { patchPersonContact, sendLinkByEmail } from '$lib/api/adminEmail';
-	import { takeIssued } from '$lib/admin/issued.svelte';
-	import { grantableJournals } from '$lib/admin/grants';
-	import { promotionDelivery, promotionExplain } from '$lib/admin/promotion';
-	import { reseedRecord } from '$lib/admin/reseed';
+	} from '#lib/api/admin.ts';
+	import { patchPersonContact, sendLinkByEmail } from '#lib/api/adminEmail.ts';
+	import { takeIssued } from '#lib/admin/issued.svelte.ts';
+	import { grantableJournals } from '#lib/admin/grants.ts';
+	import { promotionDelivery, promotionExplain } from '#lib/admin/promotion.ts';
+	import { reseedRecord } from '#lib/admin/reseed.ts';
 	import {
 		exportFirstJournalId,
 		isRemoved,
 		removalBlockedReason,
 		removalPermanentlyBlocked,
 		removalWarnings
-	} from '$lib/admin/removal';
+	} from '#lib/admin/removal.ts';
 	import {
 		deviceStatusLabel,
 		linkStatusLabel,
 		partitionDevices,
 		personRelationshipLines,
 		writtenJournalId
-	} from '$lib/admin/people';
-	import { strings } from '$lib/strings';
+	} from '#lib/admin/people.ts';
+	import { strings } from '#lib/strings.ts';
 
 	const personId = page.params.id ?? '';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifiedViewerRoutes, journalSwitchDestination } from '$lib/viewer/journalSwitch';
+import { classifiedViewerRoutes, journalSwitchDestination } from '#lib/viewer/journalSwitch.ts';
 
 /**
  * The per-route rule for the Viewer's journal switcher, exercised on the pure function rather

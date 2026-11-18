@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { MirrorPrompt } from '$lib/sync/db';
-import { makePrompt } from '$lib/sync/test-helpers';
-import { familyQuestion, familyQuestions } from '$lib/viewer/publicQuestions';
-import { strings } from '$lib/strings';
+import type { MirrorPrompt } from '#lib/sync/db.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
+import { familyQuestion, familyQuestions } from '#lib/viewer/publicQuestions.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * `answered` is read from the prompt's own state, never from an entry lookup — this list must

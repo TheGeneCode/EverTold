@@ -1,10 +1,10 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AudiencesPage from '../../routes/admin/audiences/+page.svelte';
-import { deleteAudience, listAudiences, listPeople, updateAudience } from '$lib/api/admin';
-import type { AdminAudience, AdminPerson } from '$lib/api/admin';
-import { ApiError } from '$lib/api/client';
-import { strings } from '$lib/strings';
+import { deleteAudience, listAudiences, listPeople, updateAudience } from '#lib/api/admin.ts';
+import type { AdminAudience, AdminPerson } from '#lib/api/admin.ts';
+import { ApiError } from '#lib/api/client.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Backlog #15: every action on the groups screen ends in `refresh()`, and `refresh()` used to
@@ -14,7 +14,7 @@ import { strings } from '$lib/strings';
  * refresh nobody asked it to react to, and an unedited one still tracks the server.
  */
 
-vi.mock('$lib/api/admin', () => ({
+vi.mock('#lib/api/admin.ts', () => ({
 	listPeople: vi.fn(),
 	listAudiences: vi.fn(),
 	createAudience: vi.fn(),

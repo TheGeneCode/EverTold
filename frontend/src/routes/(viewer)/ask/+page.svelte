@@ -1,23 +1,23 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { listAsks } from '$lib/api/asks';
-	import type { PromptVisibility } from '$lib/api/prompts';
-	import AskRow from '$lib/components/AskRow.svelte';
-	import AskVisibilityChoice from '$lib/components/AskVisibilityChoice.svelte';
-	import PromptComposer from '$lib/components/PromptComposer.svelte';
-	import { entryHeading } from '$lib/journaler/entryDisplay';
-	import { strings } from '$lib/strings';
-	import { db, type MirrorEntry, type MirrorJournal, type MirrorPrompt } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { getEntry } from '$lib/sync/entries';
-	import { cachedJournals } from '$lib/sync/journals';
-	import { myAsks, publicQuestionsFor } from '$lib/sync/mirror';
-	import { askQuestion, editAsk, setAskWithdrawn } from '$lib/sync/prompts';
-	import { readAuth } from '$lib/sync/session';
-	import { mergeAsks, type AskListItem } from '$lib/viewer/asks';
-	import { familyQuestions, type FamilyQuestion } from '$lib/viewer/publicQuestions';
-	import { readableJournals } from '$lib/viewer/selection';
-	import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
+	import { listAsks } from '#lib/api/asks.ts';
+	import type { PromptVisibility } from '#lib/api/prompts.ts';
+	import AskRow from '#lib/components/AskRow.svelte';
+	import AskVisibilityChoice from '#lib/components/AskVisibilityChoice.svelte';
+	import PromptComposer from '#lib/components/PromptComposer.svelte';
+	import { entryHeading } from '#lib/journaler/entryDisplay.ts';
+	import { strings } from '#lib/strings.ts';
+	import { db, type MirrorEntry, type MirrorJournal, type MirrorPrompt } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { getEntry } from '#lib/sync/entries.ts';
+	import { cachedJournals } from '#lib/sync/journals.ts';
+	import { myAsks, publicQuestionsFor } from '#lib/sync/mirror.ts';
+	import { askQuestion, editAsk, setAskWithdrawn } from '#lib/sync/prompts.ts';
+	import { readAuth } from '#lib/sync/session.ts';
+	import { mergeAsks, type AskListItem } from '#lib/viewer/asks.ts';
+	import { familyQuestions, type FamilyQuestion } from '#lib/viewer/publicQuestions.ts';
+	import { readableJournals } from '#lib/viewer/selection.ts';
+	import { selectedJournal } from '#lib/viewer/selectedJournal.svelte.ts';
 
 	/**
 	 * Asking a question, and seeing what became of the ones already asked.

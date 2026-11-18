@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { factsForSlot, SLOTS, summarize } from '$lib/journaler/factSlots';
-import { makeFact } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import { factsForSlot, SLOTS, summarize } from '#lib/journaler/factSlots.ts';
+import { makeFact } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * `factSlots.ts` has no component wrapped around it in the other specs — `FactForm` and

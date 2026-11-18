@@ -1,4 +1,9 @@
-import { SURFACE_ROUTES, type LandingFacts, type LandingRoute, type Surface } from '$lib/session';
+import {
+	SURFACE_ROUTES,
+	type LandingFacts,
+	type LandingRoute,
+	type Surface
+} from '#lib/session.ts';
 
 /** One offer in the switcher: where it goes, and which surface it is. */
 export interface SurfaceLink {

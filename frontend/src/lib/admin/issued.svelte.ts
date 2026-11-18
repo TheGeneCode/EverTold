@@ -1,4 +1,4 @@
-import type { IssuedLink } from '$lib/api/admin';
+import type { IssuedLink } from '#lib/api/admin.ts';
 
 /**
  * The most recently issued link, held in memory only between the create screen and the

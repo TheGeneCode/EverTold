@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { authState } from '$lib/boot/authState.svelte';
-import type { CachedAuth } from '$lib/sync/session';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import type { CachedAuth } from '#lib/sync/session.ts';
 
 /**
  * Pins the `$state.raw` decision documented on `authState.svelte.ts` directly, rather than only

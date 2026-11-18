@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { grantableJournals } from './grants';
-import type { AdminPerson, PersonGrant, PersonJournal } from '$lib/api/admin';
+import type { AdminPerson, PersonGrant, PersonJournal } from '#lib/api/admin.ts';
 
 /**
  * `journals` defaults from `role`/`journal_id` when not given explicitly, so every existing

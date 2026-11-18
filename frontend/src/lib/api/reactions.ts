@@ -1,4 +1,4 @@
-import { request } from '$lib/api/client';
+import { request } from '#lib/api/client.ts';
 
 /** Mirrors `ReactionOut` in backend/src/evertold/api/schemas/reactions.py. */
 export interface Reaction {

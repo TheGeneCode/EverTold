@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LifeFactInput } from '$lib/api/facts';
-import { syncPull, syncPush } from '$lib/sync/api';
-import { db } from '$lib/sync/db';
+import type { LifeFactInput } from '#lib/api/facts.ts';
+import { syncPull, syncPush } from '#lib/sync/api.ts';
+import { db } from '#lib/sync/db.ts';
 import {
 	confirmFact,
 	getFact,
@@ -10,15 +10,15 @@ import {
 	restoreFact,
 	saveFact,
 	trashFact
-} from '$lib/sync/facts';
-import { putFact } from '$lib/sync/mirror';
-import { enqueue, isPending } from '$lib/sync/outbox';
-import { makeFact } from '$lib/sync/test-helpers';
+} from '#lib/sync/facts.ts';
+import { putFact } from '#lib/sync/mirror.ts';
+import { enqueue, isPending } from '#lib/sync/outbox.ts';
+import { makeFact } from '#lib/sync/test-helpers.ts';
 
 // Same contract as prompts.test.ts's facade tests: mirror + outbox, then *ask* the engine to
 // sync, so these assertions are about the queue rather than a race with it.
-vi.mock('$lib/sync/engine', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/engine.ts', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 const RUTH: LifeFactInput = { kind: 'person', name: 'Ruth', relation: 'sibling' };
 

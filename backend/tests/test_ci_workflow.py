@@ -21,6 +21,7 @@ true and delete the drift protection without turning a single test red.
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
 JUSTFILE = REPO_ROOT / "justfile"
+UV_LOCK = REPO_ROOT / "backend" / "uv.lock"
 
 # Recipe declarations sit at column 0: a name, optional parameters, then a colon. `set`
 # lines (`set positional-arguments := true`) match the same shape, so they are excluded by
@@ -907,3 +909,28 @@ def test_e2e_browser_install_retries_each_attempt_under_its_own_timeout() -> Non
     assert int(step_cap[1]) >= int(attempt[1]) * attempts, (
         "the step timeout must cover every attempt, or it truncates the last retry"
     )
+
+
+def test_audit_export_omits_every_package_pypi_cannot_resolve() -> None:
+    """`pip-audit --strict` looks every exported requirement up on PyPI and treats "could not
+    be audited" as fatal, so a lockfile package from anywhere but the registry (the editable
+    project itself, a git or path dependency such as genekit) fails the whole audit. Each must
+    be left out of the export by name; its own dependencies are still emitted and audited.
+    A new non-registry dependency fails here, where the fix is obvious, instead of in the
+    weekly audit job."""
+    lock = tomllib.loads(UV_LOCK.read_text(encoding="utf-8"))
+    off_index = {
+        package["name"]: package["source"]
+        for package in lock["package"]
+        if "registry" not in package["source"]
+    }
+    body = _recipe_body("audit")
+
+    for name, source in off_index.items():
+        if source == {"editable": "."}:
+            assert "--no-emit-project" in body, "the editable project must not reach pip-audit"
+        else:
+            assert f"--no-emit-package {name}" in body, (
+                f"`{name}` comes from {source}, not PyPI; `audit` must pass "
+                f"`--no-emit-package {name}` to `uv export`"
+            )

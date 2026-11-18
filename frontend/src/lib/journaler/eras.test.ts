@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eraShortcuts } from '$lib/journaler/eras';
+import { eraShortcuts } from '#lib/journaler/eras.ts';
 
 // A fixed clock keeps every expectation stable regardless of when the suite runs.
 const NOW = new Date('2026-07-20');

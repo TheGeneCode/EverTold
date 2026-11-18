@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askVisibilityOptions } from '$lib/viewer/askVisibility';
+import { askVisibilityOptions } from '#lib/viewer/askVisibility.ts';
 
 describe('askVisibilityOptions', () => {
 	it('puts public first', () => {

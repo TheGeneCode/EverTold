@@ -1,9 +1,15 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { OccurredPrecision } from '$lib/api/entries';
-	import { eraShortcuts } from '$lib/journaler/eras';
-	import { UNDATED, parseYear, yearEnd, yearStart, type MemoryDate } from '$lib/journaler/fields';
-	import { strings } from '$lib/strings';
+	import type { OccurredPrecision } from '#lib/api/entries.ts';
+	import { eraShortcuts } from '#lib/journaler/eras.ts';
+	import {
+		UNDATED,
+		parseYear,
+		yearEnd,
+		yearStart,
+		type MemoryDate
+	} from '#lib/journaler/fields.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let {
 		precision = 'unknown',

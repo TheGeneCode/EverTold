@@ -1,11 +1,11 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ForgotPasswordPage from './+page.svelte';
-import { forgotPassword } from '$lib/api/auth';
-import { strings } from '$lib/strings';
+import { forgotPassword } from '#lib/api/auth.ts';
+import { strings } from '#lib/strings.ts';
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/auth', () => ({ forgotPassword: vi.fn() }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/auth.ts', () => ({ forgotPassword: vi.fn() }));
 
 beforeEach(() => {
 	vi.mocked(forgotPassword).mockReset();

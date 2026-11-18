@@ -1,9 +1,9 @@
-import type { MirrorJournal } from '$lib/sync/db';
+import type { MirrorJournal } from '#lib/sync/db.ts';
 import {
 	pickSelectedJournal,
 	readSelectedJournalId,
 	writeSelectedJournalId
-} from '$lib/viewer/selection';
+} from '#lib/viewer/selection.ts';
 
 /**
  * Whose journal this Viewer is currently pointed at — held reactively, in one place, for the

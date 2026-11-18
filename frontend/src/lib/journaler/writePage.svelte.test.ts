@@ -1,11 +1,11 @@
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WritePage from '../../routes/(journaler)/write/+page.svelte';
-import { db } from '$lib/sync/db';
-import { listEntries } from '$lib/sync/entries';
-import { putEntry, putPrompt } from '$lib/sync/mirror';
-import { rememberAuth } from '$lib/sync/session';
-import { makeEntry, makePrompt } from '$lib/sync/test-helpers';
+import { db } from '#lib/sync/db.ts';
+import { listEntries } from '#lib/sync/entries.ts';
+import { putEntry, putPrompt } from '#lib/sync/mirror.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry, makePrompt } from '#lib/sync/test-helpers.ts';
 
 /**
  * `/write` used to always seed a blank composer. Now it resumes the newest unfinished story
@@ -14,13 +14,13 @@ import { makeEntry, makePrompt } from '$lib/sync/test-helpers';
  * pure selection logic in isolation.
  */
 
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
-vi.mock('$lib/sync/entries', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/entries')>();
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/entries.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/entries.ts')>();
 	return { ...actual, listEntries: vi.fn(actual.listEntries) };
 });
 

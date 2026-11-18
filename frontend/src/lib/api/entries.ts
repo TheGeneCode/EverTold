@@ -1,6 +1,6 @@
-import { request } from '$lib/api/client';
-import type { Attachment } from '$lib/api/attachments';
-import type { Page } from '$lib/api/page';
+import { request } from '#lib/api/client.ts';
+import type { Attachment } from '#lib/api/attachments.ts';
+import type { Page } from '#lib/api/page.ts';
 
 export type EntryStatus = 'draft' | 'published';
 export type Visibility = 'standing' | 'private' | 'custom';
@@ -26,7 +26,7 @@ export interface Entry {
 	 */
 	answered_prompt_text: string | null;
 	conflict_of_entry_id: string | null;
-	/** Metadata only — fetch bytes lazily via `$lib/api/attachments.ts::attachmentBlobUrl`. */
+	/** Metadata only — fetch bytes lazily via `#lib/api/attachments.ts::attachmentBlobUrl`. */
 	attachments: Attachment[];
 	created_at: string;
 	updated_at: string;
@@ -62,7 +62,7 @@ export function createEntry(journalId: string, draft: EntryDraft): Promise<Entry
 
 /**
  * No production caller today — both journal screens read the offline mirror
- * (`$lib/sync/entries.ts`), not this endpoint. Kept honest for a future one: the server returns
+ * (`#lib/sync/entries.ts`), not this endpoint. Kept honest for a future one: the server returns
  * a `Page`, and a caller that treated it as a bare array would silently render `{items, ...}`.
  */
 export function listEntries(

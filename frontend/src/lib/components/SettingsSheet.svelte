@@ -1,16 +1,21 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { logout, saveMyEmail } from '$lib/api/auth';
-	import { ApiError } from '$lib/api/client';
-	import { fetchMyPrefs, saveMyPrefs } from '$lib/api/prefs';
-	import { applyTextSize, readTextSize, writeTextSize, type TextSize } from '$lib/journaler/prefs';
-	import { db } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { wipeMirror } from '$lib/sync/mirror';
-	import { readAuth } from '$lib/sync/session';
-	import { strings } from '$lib/strings';
-	import PasswordField from '$lib/components/PasswordField.svelte';
+	import { logout, saveMyEmail } from '#lib/api/auth.ts';
+	import { ApiError } from '#lib/api/client.ts';
+	import { fetchMyPrefs, saveMyPrefs } from '#lib/api/prefs.ts';
+	import {
+		applyTextSize,
+		readTextSize,
+		writeTextSize,
+		type TextSize
+	} from '#lib/journaler/prefs.ts';
+	import { db } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { wipeMirror } from '#lib/sync/mirror.ts';
+	import { readAuth } from '#lib/sync/session.ts';
+	import { strings } from '#lib/strings.ts';
+	import PasswordField from '#lib/components/PasswordField.svelte';
 
 	let { open, onclose }: { open: boolean; onclose: () => void } = $props();
 
@@ -312,7 +317,7 @@
 				<p class="mt-1 text-neutral-600">{strings.facts.intro}</p>
 				<a
 					class="mt-2 inline-flex min-h-touch items-center underline"
-					href={resolve('/about')}
+					href={resolve('/(journaler)/about')}
 					data-testid="settings-about-link"
 				>
 					{strings.journaler.aboutYou}
@@ -324,7 +329,7 @@
 				<p class="mt-1 text-neutral-600">{strings.settings.trashExplain}</p>
 				<a
 					class="mt-2 inline-flex min-h-touch items-center underline"
-					href="{resolve('/journal')}?view=trash"
+					href={resolve('/(journaler)/journal?view=trash')}
 					data-testid="settings-trash-link"
 				>
 					{strings.settings.trashOpen}
@@ -355,7 +360,7 @@
 			<section class="mt-6">
 				<a
 					class="mt-2 inline-flex min-h-touch items-center underline"
-					href={resolve('/export')}
+					href={resolve('/(journaler)/export')}
 					data-testid="settings-export-link"
 				>
 					{strings.exportArchive.settingsLink}

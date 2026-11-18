@@ -1,9 +1,15 @@
 import Dexie from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db, EvertoldDb } from '$lib/sync/db';
-import { listMirrorJournals, myAsks, putJournals, putPrompt, wipeMirror } from '$lib/sync/mirror';
-import { askQuestion, editAsk, setAskWithdrawn } from '$lib/sync/prompts';
-import { freshDb, makeJournal, makePrompt } from '$lib/sync/test-helpers';
+import { db, EvertoldDb } from '#lib/sync/db.ts';
+import {
+	listMirrorJournals,
+	myAsks,
+	putJournals,
+	putPrompt,
+	wipeMirror
+} from '#lib/sync/mirror.ts';
+import { askQuestion, editAsk, setAskWithdrawn } from '#lib/sync/prompts.ts';
+import { freshDb, makeJournal, makePrompt } from '#lib/sync/test-helpers.ts';
 
 /**
  * A Viewer's ask is the one write that reaches the outbox from outside a journal's own
@@ -14,8 +20,8 @@ import { freshDb, makeJournal, makePrompt } from '$lib/sync/test-helpers';
 
 // Same contract as prompts.test.ts: mirror + outbox, then *ask* the engine to sync, so these
 // assertions are about the queue rather than a race with it.
-vi.mock('$lib/sync/engine', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/engine.ts', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 describe('askQuestion', () => {
 	beforeEach(async () => {

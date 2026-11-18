@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseYear, UNDATED, yearEnd, yearStart } from '$lib/journaler/fields';
+import { parseYear, UNDATED, yearEnd, yearStart } from '#lib/journaler/fields.ts';
 
 /**
  * `parseYear` is the single gate standing between a half-typed year and a saved date

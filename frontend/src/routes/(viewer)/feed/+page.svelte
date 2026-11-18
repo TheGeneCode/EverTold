@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { strings } from '$lib/strings';
-	import { db, type MirrorJournal } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { listAllEntries } from '$lib/sync/entries';
-	import { cachedJournals } from '$lib/sync/journals';
-	import { readAuth } from '$lib/sync/session';
-	import { feedItems, highestRev, newCount, type FeedItem } from '$lib/viewer/feed';
-	import { markSeen, readSeenRev } from '$lib/viewer/readState';
-	import { readableJournals } from '$lib/viewer/selection';
+	import { strings } from '#lib/strings.ts';
+	import { db, type MirrorJournal } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { listAllEntries } from '#lib/sync/entries.ts';
+	import { cachedJournals } from '#lib/sync/journals.ts';
+	import { readAuth } from '#lib/sync/session.ts';
+	import { feedItems, highestRev, newCount, type FeedItem } from '#lib/viewer/feed.ts';
+	import { markSeen, readSeenRev } from '#lib/viewer/readState.ts';
+	import { readableJournals } from '#lib/viewer/selection.ts';
 
 	/**
 	 * Home: what the family has written, newest first.

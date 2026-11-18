@@ -1,5 +1,5 @@
-import { strings } from '$lib/strings';
-import type { ChipState } from '$lib/sync/status';
+import { strings } from '#lib/strings.ts';
+import type { ChipState } from '#lib/sync/status.ts';
 
 /**
  * What a screen reader hears about autosave, and — more importantly — what it does *not* hear.

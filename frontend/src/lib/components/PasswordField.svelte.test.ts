@@ -1,7 +1,7 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import PasswordField from '$lib/components/PasswordField.svelte';
-import { strings } from '$lib/strings';
+import PasswordField from '#lib/components/PasswordField.svelte';
+import { strings } from '#lib/strings.ts';
 
 /**
  * BACKLOG.md #10: a password could only be typed blind, with no way to check what landed in

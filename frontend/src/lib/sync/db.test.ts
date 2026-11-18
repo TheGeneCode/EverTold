@@ -1,7 +1,7 @@
 import Dexie from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
-import { db, EvertoldDb } from '$lib/sync/db';
-import { makePrompt } from '$lib/sync/test-helpers';
+import { db, EvertoldDb } from '#lib/sync/db.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
 
 /**
  * The version(5) upgrade that backstops person-scoping (`outbox.test.ts`, `session.test.ts`)

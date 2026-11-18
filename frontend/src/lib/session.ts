@@ -1,5 +1,6 @@
-import type { AuthStatus, Person } from '$lib/api/auth';
-import type { Journal } from '$lib/api/journals';
+import type { AuthStatus, Person } from '#lib/api/auth.ts';
+import type { Journal } from '#lib/api/journals.ts';
+import type { RouteId } from '$app/types';
 
 export type BootRoute =
 	{ kind: 'stay' } | { kind: 'redirect'; to: '/setup' | '/login' | '/needs-link' };
@@ -23,6 +24,18 @@ const PUBLIC_PATHS = [
 ] as const;
 
 export type LandingRoute = '/admin' | '/home' | '/feed' | '/';
+
+/**
+ * The SvelteKit route id behind each landing pathname — what `resolve()` takes. The two differ
+ * only for routes inside a `(group)`. Kept beside `LandingRoute` rather than replacing it: the
+ * pathname is what the rest of the app compares URLs against.
+ */
+export const LANDING_ROUTE_ID = {
+	'/admin': '/admin',
+	'/home': '/(journaler)/home',
+	'/feed': '/(viewer)/feed',
+	'/': '/'
+} as const satisfies Record<LandingRoute, RouteId>;
 
 /** The three apps a person can hold. Named once here; `SURFACE_ROUTES` maps each to its
  *  route and to the fact that has to be true before it is a real destination. */
@@ -94,7 +107,7 @@ export const SURFACE_ROUTES: Record<
  * destinations; it never invents one.
  *
  * Stated over `LandingFacts` rather than over `Person` + `Journal[]` because the offline boot
- * path has only the flags: the persisted session (`$lib/sync/session`) caches exactly these,
+ * path has only the flags: the persisted session (`#lib/sync/session.ts`) caches exactly these,
  * never the full rows.
  *
  * `intent` is what a single claim link was *for*, and it outranks `default_surface` for that

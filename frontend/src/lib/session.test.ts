@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { decideBootRoute, decideLandingRoute, landingRouteFor } from '$lib/session';
-import type { AuthStatus, Person } from '$lib/api/auth';
-import type { Journal } from '$lib/api/journals';
+import {
+	decideBootRoute,
+	decideLandingRoute,
+	LANDING_ROUTE_ID,
+	landingRouteFor,
+	SURFACE_ROUTES
+} from '#lib/session.ts';
+import { fakeResolve } from '#lib/testing/appPaths.ts';
+import type { AuthStatus, Person } from '#lib/api/auth.ts';
+import type { Journal } from '#lib/api/journals.ts';
 
 function status(setup_complete: boolean, signed_in: boolean): AuthStatus {
 	return { setup_complete, signed_in };
@@ -428,5 +435,18 @@ describe('landingRouteFor — the claim-link intent', () => {
 		for (const facts of cases) {
 			expect(landingRouteFor(facts, null)).toBe(landingRouteFor(facts));
 		}
+	});
+});
+
+describe('LANDING_ROUTE_ID', () => {
+	it('resolves every landing route id back to its own pathname', () => {
+		for (const [pathname, id] of Object.entries(LANDING_ROUTE_ID)) {
+			expect(fakeResolve(id)).toBe(pathname);
+		}
+	});
+
+	it('covers every landing route', () => {
+		const surfaces = Object.values(SURFACE_ROUTES).map((r) => r.route);
+		expect(Object.keys(LANDING_ROUTE_ID).sort()).toEqual([...surfaces, '/'].sort());
 	});
 });

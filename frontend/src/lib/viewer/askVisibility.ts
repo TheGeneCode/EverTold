@@ -1,5 +1,5 @@
-import type { PromptVisibility } from '$lib/api/prompts';
-import { strings } from '$lib/strings';
+import type { PromptVisibility } from '#lib/api/prompts.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The asker's audience control, as copy.

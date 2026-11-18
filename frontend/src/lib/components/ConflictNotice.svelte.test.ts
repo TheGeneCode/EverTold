@@ -1,21 +1,20 @@
 import { render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import ConflictNotice from '$lib/components/ConflictNotice.svelte';
-import { pendingConflicts, type ConflictPair } from '$lib/sync/conflicts';
-import type { MirrorEntry } from '$lib/sync/db';
+import ConflictNotice from '#lib/components/ConflictNotice.svelte';
+import { pendingConflicts, type ConflictPair } from '#lib/sync/conflicts.ts';
+import type { MirrorEntry } from '#lib/sync/db.ts';
 
 /**
  * The banner is ambient status chrome, same class as the header and tab bar around it — it
  * must never survive onto a printed keepsake (layout.css `@media print { .no-print { ... } }`).
  */
 
-vi.mock('$app/paths', () => ({
-	resolve: (path: string, params?: Record<string, string>) => `/conflicts/${params?.id ?? ''}`
-}));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
-vi.mock('$lib/sync/engine', () => ({ engine: { subscribe: vi.fn(() => vi.fn()) } }));
-vi.mock('$lib/sync/conflicts', async () => {
-	const actual = await vi.importActual<typeof import('$lib/sync/conflicts')>('$lib/sync/conflicts');
+vi.mock('#lib/sync/engine.ts', () => ({ engine: { subscribe: vi.fn(() => vi.fn()) } }));
+vi.mock('#lib/sync/conflicts.ts', async () => {
+	const actual =
+		await vi.importActual<typeof import('#lib/sync/conflicts.ts')>('#lib/sync/conflicts.ts');
 	return { ...actual, pendingConflicts: vi.fn() };
 });
 

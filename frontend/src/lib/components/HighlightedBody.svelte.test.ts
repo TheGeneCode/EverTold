@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import HighlightedBody from '$lib/components/HighlightedBody.svelte';
+import HighlightedBody from '#lib/components/HighlightedBody.svelte';
 
 /**
  * `HighlightedBody` had zero coverage of its own before this pass — every existing spec exercised

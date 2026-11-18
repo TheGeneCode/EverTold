@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { Entry } from '$lib/api/entries';
-	import VisibilityOverride from '$lib/components/VisibilityOverride.svelte';
-	import { confirmationFor } from '$lib/journaler/entryDisplay';
+	import type { Entry } from '#lib/api/entries.ts';
+	import VisibilityOverride from '#lib/components/VisibilityOverride.svelte';
+	import { confirmationFor } from '#lib/journaler/entryDisplay.ts';
 	// Through the outbox, not the wire: publishing is a Journaler write like any other, and
 	// offline it must queue rather than fail (UX-PRINCIPLES §13).
-	import { publishEntry } from '$lib/sync/entries';
-	import { strings } from '$lib/strings';
+	import { publishEntry } from '#lib/sync/entries.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let {
 		entry,
@@ -89,7 +89,7 @@
 
 		<a
 			class="mt-4 flex min-h-touch items-center justify-center underline"
-			href={resolve('/journal')}
+			href={resolve('/(journaler)/journal')}
 			data-testid="save-back"
 		>
 			{strings.journal.backToJournal}

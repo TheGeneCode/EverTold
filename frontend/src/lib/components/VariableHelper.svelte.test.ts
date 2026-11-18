@@ -1,9 +1,9 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import VariableHelper from '$lib/components/VariableHelper.svelte';
-import { buildContext } from '$lib/prompts/facts';
-import { member, self } from '$lib/prompts/test-helpers';
-import { strings } from '$lib/strings';
+import VariableHelper from '#lib/components/VariableHelper.svelte';
+import { buildContext } from '#lib/prompts/facts.ts';
+import { member, self } from '#lib/prompts/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 const NO_COLLECTIONS = buildContext([self('Marjorie', 1942)]);
 const WITH_SIBLING = buildContext([

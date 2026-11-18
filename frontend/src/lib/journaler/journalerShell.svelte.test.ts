@@ -2,15 +2,15 @@ import { render as mount, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JournalerLayout from '../../routes/(journaler)/+layout.svelte';
-import { fetchHelpContact } from '$lib/api/auth';
-import { authState } from '$lib/boot/authState.svelte';
-import { db, toMirrorPrompt } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { putPrompt } from '$lib/sync/mirror';
-import { getOffered, listPile } from '$lib/sync/prompts';
-import { rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { makePrompt } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import { fetchHelpContact } from '#lib/api/auth.ts';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import { db, toMirrorPrompt } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { putPrompt } from '#lib/sync/mirror.ts';
+import { getOffered, listPile } from '#lib/sync/prompts.ts';
+import { rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The tab bar is the elder's whole map of the app (§2), so what is in it is load-bearing.
@@ -20,20 +20,20 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/home') } }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 // Real by default (delegates to the actual mirror-backed implementation) so every existing
 // test keeps exercising the real read path; the race test below overrides one call at a time
 // via `mockImplementationOnce`/`mockResolvedValueOnce` to force a specific resolution order.
-vi.mock('$lib/sync/prompts', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/prompts')>();
+vi.mock('#lib/sync/prompts.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/prompts.ts')>();
 	return { ...actual, listPile: vi.fn(actual.listPile), getOffered: vi.fn(actual.getOffered) };
 });
-vi.mock('$lib/api/auth', () => ({
+vi.mock('#lib/api/auth.ts', () => ({
 	fetchHelpContact: vi.fn(),
 	fetchMe: vi.fn(() =>
 		Promise.resolve({
@@ -50,7 +50,7 @@ vi.mock('$lib/api/auth', () => ({
 // `guardShell`'s network fallback, only reached when a test mounts with no remembered session
 // (see "renders four tabs when there is no remembered session to read grants from" below) —
 // every other test here seeds one and never touches this.
-vi.mock('$lib/api/journals', () => ({
+vi.mock('#lib/api/journals.ts', () => ({
 	listJournals: vi.fn(() =>
 		Promise.resolve([{ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }])
 	)

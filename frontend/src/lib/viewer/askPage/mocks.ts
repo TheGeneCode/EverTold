@@ -13,12 +13,6 @@ export function appState() {
 	return { page: { url: new URL('http://localhost/ask') } };
 }
 
-export function appPaths() {
-	return {
-		resolve: (_path: string, params?: Record<string, string>) => `/read/${params?.id ?? ''}`
-	};
-}
-
 export function syncEngine() {
 	return {
 		engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
@@ -39,17 +33,17 @@ export function asksApi() {
 // test to simulate a load-time or send-time failure without changing every other test's
 // otherwise-real behaviour.
 export async function syncJournals(importOriginal: ImportOriginal) {
-	const actual = await importOriginal<typeof import('$lib/sync/journals')>();
+	const actual = await importOriginal<typeof import('#lib/sync/journals.ts')>();
 	return { ...actual, cachedJournals: vi.fn(actual.cachedJournals) };
 }
 
 export async function syncPrompts(importOriginal: ImportOriginal) {
-	const actual = await importOriginal<typeof import('$lib/sync/prompts')>();
+	const actual = await importOriginal<typeof import('#lib/sync/prompts.ts')>();
 	return { ...actual, askQuestion: vi.fn(actual.askQuestion) };
 }
 
 export async function syncMirror(importOriginal: ImportOriginal) {
-	const actual = await importOriginal<typeof import('$lib/sync/mirror')>();
+	const actual = await importOriginal<typeof import('#lib/sync/mirror.ts')>();
 	return {
 		...actual,
 		myAsks: vi.fn(actual.myAsks),

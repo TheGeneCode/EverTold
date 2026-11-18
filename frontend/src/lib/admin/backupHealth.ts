@@ -1,10 +1,10 @@
-import type { BackupStaleness, BackupStatus, BackupTarget } from '$lib/api/adminBackups';
-import { strings } from '$lib/strings';
+import type { BackupStaleness, BackupStatus, BackupTarget } from '#lib/api/adminBackups.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure presentation logic for the Steward's backups screen: these functions choose which
  * piece of copy applies, they never author it. `now` is injectable so tests need no clock
- * mocking, mirroring `$lib/admin/emailHealth.ts`'s split.
+ * mocking, mirroring `#lib/admin/emailHealth.ts`'s split.
  */
 
 export type Tone = 'ok' | 'warn' | 'alarm';

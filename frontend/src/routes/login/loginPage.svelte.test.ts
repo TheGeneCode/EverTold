@@ -1,7 +1,7 @@
 import { render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import LoginPage from './+page.svelte';
-import { strings } from '$lib/strings';
+import { strings } from '#lib/strings.ts';
 
 /**
  * This route had zero test coverage before the "Forgot your password?" link was added, and no
@@ -9,12 +9,12 @@ import { strings } from '$lib/strings';
  * one new element, not a full test of the sign-in flow.
  */
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/auth', () => ({ login: vi.fn() }));
-vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
-vi.mock('$lib/session', () => ({ decideLandingRoute: vi.fn(() => '/admin') }));
-vi.mock('$lib/sync/db', () => ({ db: {} }));
-vi.mock('$lib/sync/session', () => ({ adoptIdentity: vi.fn() }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/auth.ts', () => ({ login: vi.fn() }));
+vi.mock('#lib/api/journals.ts', () => ({ listJournals: vi.fn() }));
+vi.mock('#lib/session.ts', () => ({ decideLandingRoute: vi.fn(() => '/admin') }));
+vi.mock('#lib/sync/db.ts', () => ({ db: {} }));
+vi.mock('#lib/sync/session.ts', () => ({ adoptIdentity: vi.fn() }));
 
 describe('the login page — forgot-password link', () => {
 	it('renders a link to /forgot-password with the right copy, outside the sign-in form', () => {

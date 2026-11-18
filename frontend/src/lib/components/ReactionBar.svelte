@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { isEmoji } from '$lib/reactions/emoji';
-	import { DEFAULTS, PALETTE } from '$lib/reactions/palette';
-	import { strings } from '$lib/strings';
-	import { engine } from '$lib/sync/engine';
-	import { myEmoji, toggleReaction } from '$lib/sync/reactions';
+	import { isEmoji } from '#lib/reactions/emoji.ts';
+	import { DEFAULTS, PALETTE } from '#lib/reactions/palette.ts';
+	import { strings } from '#lib/strings.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { myEmoji, toggleReaction } from '#lib/sync/reactions.ts';
 
 	/**
 	 * The reaction row under a shared memory: five worded defaults, a "More…" disclosure over a

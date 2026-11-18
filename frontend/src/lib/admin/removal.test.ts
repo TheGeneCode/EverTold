@@ -8,8 +8,8 @@ import {
 	removalWarnings,
 	removedPeople
 } from './removal';
-import { strings } from '$lib/strings';
-import type { AdminPerson, RemovalImpact } from '$lib/api/admin';
+import { strings } from '#lib/strings.ts';
+import type { AdminPerson, RemovalImpact } from '#lib/api/admin.ts';
 
 function makeImpact(overrides: Partial<RemovalImpact> = {}): RemovalImpact {
 	return {

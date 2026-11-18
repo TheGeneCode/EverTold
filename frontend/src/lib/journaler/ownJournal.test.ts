@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchMe } from '$lib/api/auth';
-import { listJournals, type Journal } from '$lib/api/journals';
-import { ownJournalId } from '$lib/journaler/ownJournal';
-import { readAuth } from '$lib/sync/session';
-import type { CachedAuth } from '$lib/sync/session';
+import { fetchMe } from '#lib/api/auth.ts';
+import { listJournals, type Journal } from '#lib/api/journals.ts';
+import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+import { readAuth } from '#lib/sync/session.ts';
+import type { CachedAuth } from '#lib/sync/session.ts';
 
 // This suite runs in the `node` project, which has no real IndexedDB (see vite.config.ts) —
-// `$lib/sync/db` is never imported directly, only through the mocked `readAuth`.
-vi.mock('$lib/api/auth', () => ({ fetchMe: vi.fn() }));
-vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
-vi.mock('$lib/sync/session', () => ({ readAuth: vi.fn() }));
+// `#lib/sync/db` is never imported directly, only through the mocked `readAuth`.
+vi.mock('#lib/api/auth.ts', () => ({ fetchMe: vi.fn() }));
+vi.mock('#lib/api/journals.ts', () => ({ listJournals: vi.fn() }));
+vi.mock('#lib/sync/session.ts', () => ({ readAuth: vi.fn() }));
 
 const me = vi.mocked(fetchMe);
 const journals = vi.mocked(listJournals);

@@ -277,7 +277,7 @@ sequenceDiagram
   online-only.
 - **Client storage:** Dexie tables mirroring the schema + `outbox`; `navigator.storage.persist()`
   requested at install; mirror is disposable and fully rebuildable from `/sync/pull {cursor: 0}`.
-- **Client engine** (`$lib/sync/engine.ts`): one cycle = drain the outbox with `/sync/push`,
+- **Client engine** (`#lib/sync/engine.ts`): one cycle = drain the outbox with `/sync/push`,
   then pull pages until `has_more` is false. **Push before pull**, so a just-written entry comes
   back authoritative in the same cycle instead of being outshone by a stale pulled copy. The
   cycle is **single-flight** — a trigger arriving mid-run joins the in-flight run rather than
@@ -287,14 +287,14 @@ sequenceDiagram
   per-op (a network failure means the network is down, so retrying op 2 sooner than op 1 buys
   nothing), and is cleared on any success and on `online`.
 - **Reads are mirror-only** — never "mirror, then network on miss". Every journaler *and*
-  viewer screen renders from the mirror through `$lib/sync/entries.ts` and writes optimistically
+  viewer screen renders from the mirror through `#lib/sync/entries.ts` and writes optimistically
   to the mirror + outbox, which is what makes offline the same code path rather than a degraded
   mode. The Viewer's family feed is a consequence of this rule, not an exception to it: it is a
-  Dexie query over `listAllMirrorEntries` composed by `$lib/viewer/feed.ts`, deliberately **not**
+  Dexie query over `listAllMirrorEntries` composed by `#lib/viewer/feed.ts`, deliberately **not**
   a `/feed` endpoint, which would be a second read path re-deriving `visible_entry_filter`. Only
   the boot gate may `wipeMirror`, and only on an *awaited* signed-out/401 answer.
 - **Journals are the one cached entity that does not sync.** They carry no `rev` and never
-  travel through `pull`, so `$lib/sync/journals.ts` is cache-first with a background refresh from
+  travel through `pull`, so `#lib/sync/journals.ts` is cache-first with a background refresh from
   `GET /api/journals`: the shell names whose journal a tab points at on an offline boot, and
   corrects it when there is a connection. That refresh **replaces** the cache rather than
   merging into it — with no tombstone stream, an upsert-only cache would keep naming a journal
@@ -312,8 +312,9 @@ sequenceDiagram
 ## PWA shell
 
 **Workbox via `vite-plugin-pwa` was dropped** in favour of SvelteKit's built-in service worker
-(`frontend/src/service-worker.ts`). `$service-worker` already supplies the exact precache
-manifest (`build`, `files`, `version`) and SvelteKit registers the file automatically, so the
+(`frontend/src/service-worker.ts`). `$app/manifest` already supplies the exact precache
+manifest (`immutable`, `assets`; base-relative paths, mapped to root-relative URLs), `$app/env`
+supplies `version`, and SvelteKit registers the file automatically, so the
 plugin's remaining value was manifest generation — a thirty-line JSON file we want to control
 anyway. The project is also on Vite 8, ahead of where the plugin's docs sit.
 
@@ -327,7 +328,7 @@ anyway. The project is also on Vite 8, ahead of where the plugin's docs sit.
 - **`'/'` is precached by hand.** Nothing is prerendered (SPA with `fallback: index.html`), so
   the shell appears in neither `build` nor `files`, and the offline navigation fallback needs it.
 - **Updates land between sessions.** The new worker never calls `skipWaiting()` itself; the page
-  (`$lib/pwa/update.ts`) tells it to activate only once the **outbox is empty** and the page is
+  (`#lib/pwa/update.ts`) tells it to activate only once the **outbox is empty** and the page is
   **hidden**. Claiming a client can reload it, and UX-PRINCIPLES §11 forbids anything that
   interrupts writing — so there is no update prompt either.
 - **`navigator.storage.persist()`** is requested best-effort at boot and never surfaced. The
@@ -426,19 +427,19 @@ before serialising (`highlight.to_utf16`). `GET /api/search` returns 200 with
 empty groups for a blank or punctuation-only query: an elder mid-keystroke is not a bad
 request. Client: offline search over the Journaler's own mirror (Dexie scan is fine at family
 scale), returning the same shape tagged `source: "device"` so one component renders both —
-`$lib/search/` holds line-for-line ports of the highlighter and ranker (the one deliberate
+`#lib/search/` holds line-for-line ports of the highlighter and ranker (the one deliberate
 duplication in the codebase, so both sources agree about where a match begins) and `runSearch`
 tries the server first, falling back to the mirror on any failure but a 401.
 
-One screen serves both shells: `$lib/components/SearchScreen.svelte`, mounted by
+One screen serves both shells: `#lib/components/SearchScreen.svelte`, mounted by
 `(viewer)/search` and `(journaler)/find`, which differ only in where a hit leads and whether a
 draft may carry a badge. The two paths differ because route groups do not change the URL, and
 `/search` went to the Viewer because that shell has a search *tab* — the Journaler's tab bar
 already carries four tabs plus a conditional fifth, so the writer reaches search through a
 header button and the field on My Journal instead. Search runs on submit, never per keystroke.
-Offsets become `<mark>` in `$lib/components/Marked.svelte`, which slices text and renders the
+Offsets become `<mark>` in `#lib/components/Marked.svelte`, which slices text and renders the
 slices as text nodes; nothing in the search path is ever parsed as HTML. A hit links to its
-reading view with `?q=` appended rather than an offset, and `$lib/components/HighlightedBody.svelte`
+reading view with `?q=` appended rather than an offset, and `#lib/components/HighlightedBody.svelte`
 re-finds those words in the body that is actually on screen — right even when the story was
 edited between the search and the tap — then scrolls the first match into view.
 

@@ -10,9 +10,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { expand, render } from '$lib/prompts/template';
-import type { Era } from '$lib/prompts/agemath';
-import type { FactContext, FactRef } from '$lib/prompts/facts';
+import { expand, render } from '#lib/prompts/template.ts';
+import type { Era } from '#lib/prompts/agemath.ts';
+import type { FactContext, FactRef } from '#lib/prompts/facts.ts';
 
 // Resolved from this file, not from cwd: the `server` Vitest project runs from `frontend/`,
 // but a future runner may not. A missing fixture is a hard failure, never a skip -- a

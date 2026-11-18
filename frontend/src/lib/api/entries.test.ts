@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Mock the HTTP wrapper so the tests assert the exact path and body each helper builds,
 // without a network. `vi.hoisted` makes the spy available to the hoisted `vi.mock` factory.
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
-vi.mock('$lib/api/client', () => ({ request: requestMock }));
+vi.mock('#lib/api/client.ts', () => ({ request: requestMock }));
 
-import { listEntries, setVisibility } from '$lib/api/entries';
+import { listEntries, setVisibility } from '#lib/api/entries.ts';
 
 beforeEach(() => {
 	requestMock.mockReset();

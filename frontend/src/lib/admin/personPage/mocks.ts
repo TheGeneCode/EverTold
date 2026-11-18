@@ -15,10 +15,6 @@ export function appNavigation() {
 	return { goto: vi.fn() };
 }
 
-export function appPaths() {
-	return { resolve: (path: string) => path };
-}
-
 export function issued() {
 	return { takeIssued: vi.fn() };
 }

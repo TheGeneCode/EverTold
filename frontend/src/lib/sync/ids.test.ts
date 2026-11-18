@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { uuidv7 } from '$lib/sync/ids';
+import { uuidv7 } from '#lib/sync/ids.ts';
 
 /**
  * These ids are minted offline and stored by the server as-is, so a malformed one is a 422

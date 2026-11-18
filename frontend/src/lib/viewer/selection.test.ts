@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { MirrorJournal } from '$lib/sync/db';
-import { pickSelectedJournal, readableJournals } from '$lib/viewer/selection';
+import type { MirrorJournal } from '#lib/sync/db.ts';
+import { pickSelectedJournal, readableJournals } from '#lib/viewer/selection.ts';
 
 function journal(id: string, personId: string): MirrorJournal {
 	return {

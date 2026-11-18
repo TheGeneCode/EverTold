@@ -7,7 +7,7 @@
  * rather than twice.
  */
 
-import { strings } from '$lib/strings';
+import { strings } from '#lib/strings.ts';
 
 /** "sibling" -> "brothers and sisters". Unknown relations fall back to themselves. */
 export function relationLabel(relation: string): string {

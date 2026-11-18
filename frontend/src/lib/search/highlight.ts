@@ -13,7 +13,7 @@
  * converts its offsets to UTF-16 before they reach the wire (`highlight.to_utf16`) so both
  * sources hand this renderer the same kind of number.
  */
-import type { Mark, Snippet } from '$lib/search/types';
+import type { Mark, Snippet } from '#lib/search/types.ts';
 
 /** How much text either side of the first match a snippet carries. */
 export const SNIPPET_RADIUS = 90;

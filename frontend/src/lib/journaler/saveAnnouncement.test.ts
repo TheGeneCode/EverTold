@@ -6,8 +6,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { nextAnnouncement, STALL_AFTER_MS } from '$lib/journaler/saveAnnouncement';
-import { strings } from '$lib/strings';
+import { nextAnnouncement, STALL_AFTER_MS } from '#lib/journaler/saveAnnouncement.ts';
+import { strings } from '#lib/strings.ts';
 
 describe('nextAnnouncement', () => {
 	it('says nothing until the writer has changed something', () => {

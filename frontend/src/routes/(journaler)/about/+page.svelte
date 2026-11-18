@@ -1,11 +1,11 @@
 <script lang="ts">
-	import FactForm from '$lib/components/FactForm.svelte';
-	import { SLOTS, summarize, type SlotId } from '$lib/journaler/factSlots';
-	import { ownDisplayName, ownJournalId } from '$lib/journaler/ownJournal';
-	import type { MirrorFact } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { listFacts } from '$lib/sync/facts';
-	import { strings } from '$lib/strings';
+	import FactForm from '#lib/components/FactForm.svelte';
+	import { SLOTS, summarize, type SlotId } from '#lib/journaler/factSlots.ts';
+	import { ownDisplayName, ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import type { MirrorFact } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { listFacts } from '#lib/sync/facts.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * "About you" — the one screen where an elder tells the app who is in their life.

@@ -1,22 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '$lib/api/client';
-import type { Entry } from '$lib/api/entries';
-import { syncPull, syncPush, type OpResult, type OpStatus } from '$lib/sync/api';
-import type { EvertoldDb } from '$lib/sync/db';
+import { ApiError } from '#lib/api/client.ts';
+import type { Entry } from '#lib/api/entries.ts';
+import { syncPull, syncPush, type OpResult, type OpStatus } from '#lib/sync/api.ts';
+import type { EvertoldDb } from '#lib/sync/db.ts';
 import {
 	BASE_BACKOFF_MS,
 	MAX_BACKOFF_MS,
 	createSyncEngine,
 	type SyncEngine
-} from '$lib/sync/engine';
-import { applyPull, putEntry, readCursor, type PullResponse } from '$lib/sync/mirror';
-import { enqueue, pendingCount } from '$lib/sync/outbox';
-import { adoptIdentity, rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { freshDb, makeEntry, makePrompt, makeReaction } from '$lib/sync/test-helpers';
+} from '#lib/sync/engine.ts';
+import {
+	applyPull,
+	putEntry,
+	putFact,
+	putPrompt,
+	readCursor,
+	type PullResponse
+} from '#lib/sync/mirror.ts';
+import { enqueue, pendingCount } from '#lib/sync/outbox.ts';
+import { adoptIdentity, rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
+import { freshDb, makeEntry, makeFact, makePrompt, makeReaction } from '#lib/sync/test-helpers.ts';
 
 // Stubbed at the wire boundary: everything below `syncPull`/`syncPush` is `fetch`, and the
 // engine's whole job is what it does with their answers.
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 const push = vi.mocked(syncPush);
 const pull = vi.mocked(syncPull);
@@ -433,6 +440,160 @@ describe('sync engine', () => {
 
 		expect(push).toHaveBeenCalledTimes(2);
 		expect(await pendingCount(db)).toBe(0);
+	});
+
+	it('a push result never overwrites a local write made while that push was in flight', async () => {
+		// The server's row in a push result is a snapshot from *before* any op still queued for
+		// the same entity — e.g. picking a reader moments after the empty-selection fallback
+		// saved `private`. Writing it back would revert the mirror under the newer local write
+		// until that op's own push answered, and anything reading the mirror in between (Save's
+		// confirmation) would see the stale value. The pull path parks such rows; so must this.
+		await putEntry(db, makeEntry({ id: 'entry-1', visibility: 'standing', rev: 3 }));
+		await enqueue(db, {
+			entity_id: 'entry-1',
+			action: 'set_visibility',
+			payload: { visibility: 'private', audience_ids: [], person_ids: [] }
+		});
+		let mirrorWhenSecondPushStarted: string | undefined;
+		push.mockImplementation(async (ops) => {
+			const action = ops[0].action;
+			if (action === 'set_visibility' && ops[0].payload.visibility === 'private') {
+				await putEntry(db, makeEntry({ id: 'entry-1', visibility: 'custom', rev: 3 }));
+				await enqueue(db, {
+					entity_id: 'entry-1',
+					action: 'set_visibility',
+					payload: { visibility: 'custom', audience_ids: [], person_ids: ['p-1'] }
+				});
+				return {
+					results: resultsFor(ops, {
+						entry: makeEntry({ id: 'entry-1', visibility: 'private', rev: 4 })
+					})
+				};
+			}
+			mirrorWhenSecondPushStarted = (await db.entries.get('entry-1'))?.visibility;
+			return {
+				results: resultsFor(ops, {
+					entry: makeEntry({ id: 'entry-1', visibility: 'custom', rev: 5 })
+				})
+			};
+		});
+
+		await engine.syncNow();
+
+		expect(push).toHaveBeenCalledTimes(2);
+		expect(mirrorWhenSecondPushStarted).toBe('custom');
+		expect(await db.entries.get('entry-1')).toMatchObject({ visibility: 'custom', rev: 5 });
+	});
+
+	it.each([
+		{
+			entity: 'prompt' as const,
+			action: 'skip' as const,
+			seed: () => putPrompt(db, makePrompt({ id: 'e-1', state: 'skipped' })),
+			stale: () => ({ prompt: makePrompt({ id: 'e-1', state: 'pile', rev: 1 }) }),
+			fresh: () => ({ prompt: makePrompt({ id: 'e-1', state: 'skipped', rev: 2 }) }),
+			read: async () => (await db.prompts.get('e-1'))?.state
+		},
+		{
+			entity: 'fact' as const,
+			action: 'confirm' as const,
+			seed: () => putFact(db, makeFact({ id: 'e-1', status: 'confirmed' })),
+			stale: () => ({ fact: makeFact({ id: 'e-1', status: 'suggested', rev: 1 }) }),
+			fresh: () => ({ fact: makeFact({ id: 'e-1', status: 'confirmed', rev: 2 }) }),
+			read: async () => (await db.facts.get('e-1'))?.status
+		}
+	])(
+		'a $entity push result is skipped while a newer local op is queued, then the next result lands',
+		async ({ entity, action, seed, stale, fresh, read }) => {
+			await enqueue(db, { entity, entity_id: 'e-1', action, payload: {} });
+			let mirrorWhenSecondPushStarted: unknown;
+			push.mockImplementationOnce(async (ops) => {
+				await seed();
+				await enqueue(db, { entity, entity_id: 'e-1', action, payload: {} });
+				return { results: resultsFor(ops, stale()) };
+			});
+			push.mockImplementationOnce(async (ops) => {
+				mirrorWhenSecondPushStarted = await read();
+				return { results: resultsFor(ops, fresh()) };
+			});
+
+			await engine.syncNow();
+
+			expect(push).toHaveBeenCalledTimes(2);
+			// The stale snapshot ('pile' / 'suggested') never reached the mirror.
+			expect(mirrorWhenSecondPushStarted).toBe(entity === 'prompt' ? 'skipped' : 'confirmed');
+			expect(await read()).toBe(entity === 'prompt' ? 'skipped' : 'confirmed');
+			const rev =
+				entity === 'prompt' ? (await db.prompts.get('e-1'))?.rev : (await db.facts.get('e-1'))?.rev;
+			expect(rev).toBe(2);
+		}
+	);
+
+	it('a conflict copy is still mirrored when the winner row is skipped for a queued local op', async () => {
+		// The copy has its own id and no op of its own, so only the winner row is held back.
+		await putEntry(db, makeEntry({ id: 'entry-1', body: 'newest local', rev: 3 }));
+		await queueUpdate('entry-1');
+		push.mockImplementationOnce(async (ops) => {
+			await queueUpdate('entry-1');
+			return {
+				results: resultsFor(ops, {
+					status: 'conflict',
+					entry: makeEntry({ id: 'entry-1', body: 'server winner', rev: 8 }),
+					conflict_entry: makeEntry({ id: 'entry-2', conflict_of_entry_id: 'entry-1', rev: 9 })
+				})
+			};
+		});
+		push.mockImplementationOnce(async (ops) => ({ results: resultsFor(ops) }));
+
+		await engine.syncNow();
+
+		expect((await db.entries.get('entry-2'))?.is_conflict).toBe(1);
+		expect((await db.entries.get('entry-1'))?.body).toBe('newest local');
+	});
+
+	it('a reaction result is neither written nor reconciled while a newer op is queued on the local id', async () => {
+		// Server answers with its own id for the same (entry, person, emoji). Writing it and
+		// dropping the local guess now would erase the elder's just-made toggle from the mirror
+		// under a still-queued `set`.
+		const toggle = (on: boolean): Parameters<typeof enqueue>[1] => ({
+			entity: 'reaction',
+			entity_id: 'local-guess',
+			action: 'set',
+			payload: { entry_id: 'entry-1', emoji: '❤️', on }
+		});
+		await db.reactions.put({ ...makeReaction({ id: 'local-guess' }), is_deleted: 0 });
+		await enqueue(db, toggle(true));
+		let midFlight: { server: unknown; guessDeleted: number | undefined } | undefined;
+		push.mockImplementationOnce(async (ops) => {
+			await db.reactions.put({
+				...makeReaction({ id: 'local-guess', deleted_at: '2026-01-05T00:00:00Z' }),
+				is_deleted: 1
+			});
+			await enqueue(db, toggle(false));
+			return { results: resultsFor(ops, { reaction: makeReaction({ id: 'server-row', rev: 1 }) }) };
+		});
+		push.mockImplementationOnce(async (ops) => {
+			midFlight = {
+				server: await db.reactions.get('server-row'),
+				guessDeleted: (await db.reactions.get('local-guess'))?.is_deleted
+			};
+			return {
+				results: resultsFor(ops, {
+					reaction: makeReaction({
+						id: 'server-row',
+						rev: 2,
+						deleted_at: '2026-01-05T00:00:00Z'
+					})
+				})
+			};
+		});
+
+		await engine.syncNow();
+
+		expect(midFlight).toEqual({ server: undefined, guessDeleted: 1 });
+		// The next op's result supplies the authoritative row and reconciles the guess.
+		expect((await db.reactions.get('server-row'))?.rev).toBe(2);
+		expect(await db.reactions.get('local-guess')).toBeUndefined();
 	});
 
 	it('promotes a deferred pull once the engine acks the op that parked it', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isRetryable, jobStatusLabel, summaryLine } from '$lib/admin/emailHealth';
-import type { EmailJob, EmailStatus } from '$lib/api/adminEmail';
+import { isRetryable, jobStatusLabel, summaryLine } from '#lib/admin/emailHealth.ts';
+import type { EmailJob, EmailStatus } from '#lib/api/adminEmail.ts';
 
 function job(overrides: Partial<EmailJob> = {}): EmailJob {
 	return {

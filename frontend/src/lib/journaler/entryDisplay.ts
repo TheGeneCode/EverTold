@@ -1,5 +1,5 @@
-import type { Entry } from '$lib/api/entries';
-import { strings } from '$lib/strings';
+import type { Entry } from '#lib/api/entries.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure display logic for entry cards and the save confirmation. As with

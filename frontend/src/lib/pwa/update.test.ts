@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pending = vi.fn<() => Promise<number>>();
-vi.mock('$lib/sync/engine', () => ({ engine: { pending: () => pending() } }));
+vi.mock('#lib/sync/engine.ts', () => ({ engine: { pending: () => pending() } }));
 
 const { watchForUpdates } = await import('./update');
 

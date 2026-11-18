@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { roleLabel, sortPeople } from '$lib/admin/people';
-import type { AdminPerson } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+import { roleLabel, sortPeople } from '#lib/admin/people.ts';
+import type { AdminPerson } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 import { person } from './helpers';
 
 describe('roleLabel', () => {

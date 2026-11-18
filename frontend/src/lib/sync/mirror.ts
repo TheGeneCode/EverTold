@@ -1,9 +1,9 @@
 import type { Table } from 'dexie';
-import type { Entry } from '$lib/api/entries';
-import type { LifeFact } from '$lib/api/facts';
-import type { Journal } from '$lib/api/journals';
-import type { Prompt } from '$lib/api/prompts';
-import type { Reaction } from '$lib/api/reactions';
+import type { Entry } from '#lib/api/entries.ts';
+import type { LifeFact } from '#lib/api/facts.ts';
+import type { Journal } from '#lib/api/journals.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import type { Reaction } from '#lib/api/reactions.ts';
 import {
 	CURSOR_KEY,
 	type DeferredPull,
@@ -18,8 +18,8 @@ import {
 	toMirrorJournal,
 	toMirrorPrompt,
 	toMirrorReaction
-} from '$lib/sync/db';
-import { pendingEntityIds } from '$lib/sync/outbox';
+} from '#lib/sync/db.ts';
+import { pendingEntityIds } from '#lib/sync/outbox.ts';
 
 export interface PullResponse {
 	entries: Entry[];

@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from '$lib/sync/db';
-import { putReaction } from '$lib/sync/mirror';
-import { listAllReactions, listEntryReactions, myEmoji, toggleReaction } from '$lib/sync/reactions';
-import { makeReaction } from '$lib/sync/test-helpers';
+import { db } from '#lib/sync/db.ts';
+import { putReaction } from '#lib/sync/mirror.ts';
+import {
+	listAllReactions,
+	listEntryReactions,
+	myEmoji,
+	toggleReaction
+} from '#lib/sync/reactions.ts';
+import { makeReaction } from '#lib/sync/test-helpers.ts';
 
 // Same contract as prompts.test.ts's facade tests: mirror + outbox, then *ask* the engine to
 // sync, so these assertions are about the queue rather than a race with it.
-vi.mock('$lib/sync/engine', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/engine.ts', () => ({ engine: { syncNow: vi.fn(() => Promise.resolve()) } }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 describe('mirror-first reaction facade', () => {
 	beforeEach(async () => {

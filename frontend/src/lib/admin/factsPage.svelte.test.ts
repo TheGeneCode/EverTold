@@ -1,10 +1,10 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FactsPage from '../../routes/admin/journals/[id]/facts/+page.svelte';
-import { confirmFact, listJournalFacts, trashFact, type LifeFact } from '$lib/api/facts';
-import { listPeople } from '$lib/api/admin';
-import { getJournal } from '$lib/api/adminPrompts';
-import { strings } from '$lib/strings';
+import { confirmFact, listJournalFacts, trashFact, type LifeFact } from '#lib/api/facts.ts';
+import { listPeople } from '#lib/api/admin.ts';
+import { getJournal } from '#lib/api/adminPrompts.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The Steward's panel, and the one screen where a Viewer's suggestion is acted on.
@@ -18,10 +18,10 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/state', () => ({ page: { params: { id: 'journal-1' } } }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/admin', () => ({ listPeople: vi.fn() }));
-vi.mock('$lib/api/adminPrompts', () => ({ getJournal: vi.fn() }));
-vi.mock('$lib/api/facts', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/admin.ts', () => ({ listPeople: vi.fn() }));
+vi.mock('#lib/api/adminPrompts.ts', () => ({ getJournal: vi.fn() }));
+vi.mock('#lib/api/facts.ts', () => ({
 	listJournalFacts: vi.fn(),
 	saveJournalFact: vi.fn(),
 	patchJournalFact: vi.fn(),

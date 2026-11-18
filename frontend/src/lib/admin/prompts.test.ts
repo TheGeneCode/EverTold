@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { groupByState, movePrompt, reorderable, sourceLabel } from '$lib/admin/prompts';
-import { makePrompt } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import { groupByState, movePrompt, reorderable, sourceLabel } from '#lib/admin/prompts.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /** A custom pile question — the only kind the Steward's reorder controls act on. */
 function custom(id: string, position: number, createdAt = '2026-01-01T00:00:00Z') {

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
-import type { PullResponse } from '$lib/sync/mirror';
-import { freshDb } from '$lib/sync/test-helpers';
+import type { EvertoldDb } from '#lib/sync/db.ts';
+import type { PullResponse } from '#lib/sync/mirror.ts';
+import { freshDb } from '#lib/sync/test-helpers.ts';
 
-/** Shared setup for the `mirror/*.test.ts` specs, one file per concern of `$lib/sync/mirror`. */
+/** Shared setup for the `mirror/*.test.ts` specs, one file per concern of `#lib/sync/mirror.ts`. */
 
 /**
  * Registers hooks that hand each test a database no other test can reach, and delete it

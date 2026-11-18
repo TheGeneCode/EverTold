@@ -2,20 +2,20 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsSheet from './SettingsSheet.svelte';
 import { goto } from '$app/navigation';
-import { saveMyEmail } from '$lib/api/auth';
-import { ApiError } from '$lib/api/client';
-import { fetchMyPrefs, saveMyPrefs, type NotificationPrefs } from '$lib/api/prefs';
-import { db } from '$lib/sync/db';
-import { rememberAuth } from '$lib/sync/session';
+import { saveMyEmail } from '#lib/api/auth.ts';
+import { ApiError } from '#lib/api/client.ts';
+import { fetchMyPrefs, saveMyPrefs, type NotificationPrefs } from '#lib/api/prefs.ts';
+import { db } from '#lib/sync/db.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/auth', () => ({ logout: vi.fn(), saveMyEmail: vi.fn() }));
-vi.mock('$lib/api/prefs', () => ({ fetchMyPrefs: vi.fn(), saveMyPrefs: vi.fn() }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/auth.ts', () => ({ logout: vi.fn(), saveMyEmail: vi.fn() }));
+vi.mock('#lib/api/prefs.ts', () => ({ fetchMyPrefs: vi.fn(), saveMyPrefs: vi.fn() }));
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()) }
 }));
-vi.mock('$lib/sync/mirror', () => ({ wipeMirror: vi.fn() }));
+vi.mock('#lib/sync/mirror.ts', () => ({ wipeMirror: vi.fn() }));
 
 function prefs(overrides: Partial<NotificationPrefs> = {}): NotificationPrefs {
 	return { email: null, nudge: false, digest: false, answered: false, asked: false, ...overrides };

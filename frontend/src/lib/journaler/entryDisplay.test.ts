@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Entry, EntryStatus, Visibility } from '$lib/api/entries';
+import type { Entry, EntryStatus, Visibility } from '#lib/api/entries.ts';
 import {
 	confirmationFor,
 	entryBadge,
@@ -7,7 +7,7 @@ import {
 	entryPreview,
 	memoryDateSummary
 } from './entryDisplay';
-import { strings } from '$lib/strings';
+import { strings } from '#lib/strings.ts';
 
 function entry(overrides: Partial<Entry> = {}): Entry {
 	return {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchMyPrefs, saveMyPrefs } from '$lib/api/prefs';
+import { fetchMyPrefs, saveMyPrefs } from '#lib/api/prefs.ts';
 
 function stubFetch(status = 200, body: unknown = {}): ReturnType<typeof vi.fn> {
 	const spy = vi.fn(async () => new Response(JSON.stringify(body), { status }));

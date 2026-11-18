@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { ApiError } from '$lib/api/client';
-	import { downloadArchive, journalExportUrl } from '$lib/api/export';
-	import { getJournal } from '$lib/api/adminPrompts';
-	import type { Journal } from '$lib/api/journals';
-	import { strings } from '$lib/strings';
+	import { ApiError } from '#lib/api/client.ts';
+	import { downloadArchive, journalExportUrl } from '#lib/api/export.ts';
+	import { getJournal } from '#lib/api/adminPrompts.ts';
+	import type { Journal } from '#lib/api/journals.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * The Steward's version of `(journaler)/export`: same one primary action, plus the

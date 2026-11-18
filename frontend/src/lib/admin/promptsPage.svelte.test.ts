@@ -1,11 +1,11 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptsPage from '../../routes/admin/journals/[id]/prompts/+page.svelte';
-import { listPeople } from '$lib/api/admin';
-import { getJournal, listJournalPrompts, retirePrompt } from '$lib/api/adminPrompts';
-import { listJournalFacts } from '$lib/api/facts';
-import type { Prompt } from '$lib/api/prompts';
-import { strings } from '$lib/strings';
+import { listPeople } from '#lib/api/admin.ts';
+import { getJournal, listJournalPrompts, retirePrompt } from '#lib/api/adminPrompts.ts';
+import { listJournalFacts } from '#lib/api/facts.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The Steward's prompt panel is the one online screen that reads a genuinely growing REST
@@ -14,9 +14,9 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/state', () => ({ page: { params: { id: 'journal-1' } } }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/admin', () => ({ listPeople: vi.fn() }));
-vi.mock('$lib/api/adminPrompts', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/admin.ts', () => ({ listPeople: vi.fn() }));
+vi.mock('#lib/api/adminPrompts.ts', () => ({
 	getJournal: vi.fn(),
 	listJournalPrompts: vi.fn(),
 	composeJournalPrompt: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock('$lib/api/adminPrompts', () => ({
 	retirePrompt: vi.fn(),
 	setCadence: vi.fn()
 }));
-vi.mock('$lib/api/facts', () => ({ listJournalFacts: vi.fn() }));
+vi.mock('#lib/api/facts.ts', () => ({ listJournalFacts: vi.fn() }));
 
 function prompt(overrides: Partial<Prompt> & Pick<Prompt, 'id'>): Prompt {
 	return {

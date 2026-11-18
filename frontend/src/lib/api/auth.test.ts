@@ -8,7 +8,7 @@ import {
 	logout,
 	resetPassword,
 	saveMyEmail
-} from '$lib/api/auth';
+} from '#lib/api/auth.ts';
 
 /**
  * Only `fetchAuthStatus` takes an injectable `fetchFn`; every other wrapper calls

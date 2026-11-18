@@ -2,13 +2,13 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
-	import ReactionSentences from '$lib/components/ReactionSentences.svelte';
-	import { downloadArchive, entryExportUrl } from '$lib/api/export';
-	import { entryBadge, entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
-	import type { MirrorEntry } from '$lib/sync/db';
-	import { getEntry, trashEntry } from '$lib/sync/entries';
-	import { strings } from '$lib/strings';
+	import HighlightedBody from '#lib/components/HighlightedBody.svelte';
+	import ReactionSentences from '#lib/components/ReactionSentences.svelte';
+	import { downloadArchive, entryExportUrl } from '#lib/api/export.ts';
+	import { entryBadge, entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
+	import type { MirrorEntry } from '#lib/sync/db.ts';
+	import { getEntry, trashEntry } from '#lib/sync/entries.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let entry = $state<MirrorEntry | null>(null);
 	let failed = $state(false);
@@ -43,7 +43,7 @@
 		try {
 			await trashEntry(entry.id);
 			// No confirmation dialog (§12): the trash *is* the undo, and it holds for 30 days.
-			await goto(resolve('/journal'));
+			await goto(resolve('/(journaler)/journal'));
 		} catch {
 			error = strings.errors.generic;
 		}

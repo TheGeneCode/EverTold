@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { holdIssued, takeIssued } from '$lib/admin/issued.svelte';
-import type { IssuedLink } from '$lib/api/admin';
+import { holdIssued, takeIssued } from '#lib/admin/issued.svelte.ts';
+import type { IssuedLink } from '#lib/api/admin.ts';
 
 function link(id = 'l1'): IssuedLink {
 	return {

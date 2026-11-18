@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Person } from '$lib/api/auth';
-import { fetchMe } from '$lib/api/auth';
-import { ApiError } from '$lib/api/client';
-import { listJournals } from '$lib/api/journals';
-import { authState } from '$lib/boot/authState.svelte';
-import { identity, refreshIdentity, resetIdentityRefresh } from '$lib/boot/identity';
-import { db } from '$lib/sync/db';
-import { rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { makeJournal } from '$lib/sync/test-helpers';
+import type { Person } from '#lib/api/auth.ts';
+import { fetchMe } from '#lib/api/auth.ts';
+import { ApiError } from '#lib/api/client.ts';
+import { listJournals } from '#lib/api/journals.ts';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import { identity, refreshIdentity, resetIdentityRefresh } from '#lib/boot/identity.ts';
+import { db } from '#lib/sync/db.ts';
+import { rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
+import { makeJournal } from '#lib/sync/test-helpers.ts';
 
 /**
  * `identity()` and `refreshIdentity()` are the only place `authState` is written, so these pin
  * the publish/refresh contract directly rather than through a mounted shell — the shell specs
  * (`journalerShell.svelte.test.ts`, `viewerShell.svelte.test.ts`) cover the derived-facts side.
  *
- * Real Dexie (`$lib/sync/db`), same as the shell specs — `identity()`'s network-down branch
+ * Real Dexie (`#lib/sync/db`), same as the shell specs — `identity()`'s network-down branch
  * falls back to `readAuth`, which only means something against a real mirror.
  */
 
-vi.mock('$lib/api/auth', () => ({ fetchMe: vi.fn() }));
-vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
+vi.mock('#lib/api/auth.ts', () => ({ fetchMe: vi.fn() }));
+vi.mock('#lib/api/journals.ts', () => ({ listJournals: vi.fn() }));
 
 const STATUS = { setup_complete: true, signed_in: true };
 

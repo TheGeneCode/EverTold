@@ -1,4 +1,4 @@
-import type { MirrorPrompt } from '$lib/sync/db';
+import type { MirrorPrompt } from '#lib/sync/db.ts';
 
 /**
  * How many questions from the family are still waiting for this writer.

@@ -1,4 +1,4 @@
-import { request } from '$lib/api/client';
+import { request } from '#lib/api/client.ts';
 
 export type LifeFactKind = 'person' | 'place' | 'event' | 'freeform';
 export type Relation = 'sibling' | 'child' | 'spouse' | 'parent' | 'friend' | 'pet' | 'other';
@@ -42,7 +42,7 @@ export interface LifeFactInput {
 }
 
 // The Steward's online-only REST surface. The offline mirror-and-outbox facade lives in
-// `$lib/sync/facts` (the Journaler's path); the Steward's panel is admin-scoped and online.
+// `#lib/sync/facts` (the Journaler's path); the Steward's panel is admin-scoped and online.
 
 export function listJournalFacts(journalId: string): Promise<LifeFact[]> {
 	return request<LifeFact[]>(`/admin/journals/${journalId}/facts`);

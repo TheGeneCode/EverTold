@@ -2,16 +2,16 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ResetPasswordPage from './+page.svelte';
 import { goto } from '$app/navigation';
-import { ApiError } from '$lib/api/client';
-import { resetPassword } from '$lib/api/auth';
-import { adoptIdentity } from '$lib/sync/session';
-import { strings } from '$lib/strings';
+import { ApiError } from '#lib/api/client.ts';
+import { resetPassword } from '#lib/api/auth.ts';
+import { adoptIdentity } from '#lib/sync/session.ts';
+import { strings } from '#lib/strings.ts';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/auth', () => ({ resetPassword: vi.fn() }));
-vi.mock('$lib/sync/session', () => ({ adoptIdentity: vi.fn() }));
-vi.mock('$lib/sync/db', () => ({ db: {} }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/auth.ts', () => ({ resetPassword: vi.fn() }));
+vi.mock('#lib/sync/session.ts', () => ({ adoptIdentity: vi.fn() }));
+vi.mock('#lib/sync/db.ts', () => ({ db: {} }));
 
 function personResult(overrides: Record<string, unknown> = {}) {
 	return {

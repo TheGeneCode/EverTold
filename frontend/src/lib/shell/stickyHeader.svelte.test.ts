@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stickyHeader } from '$lib/shell/stickyHeader';
+import { stickyHeader } from '#lib/shell/stickyHeader.ts';
 
 /**
  * `stickyHeader` is a plain-DOM Svelte action (see stickyHeader.ts) — nothing to mount, so this

@@ -1,8 +1,8 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import VisibilityOverride from '$lib/components/VisibilityOverride.svelte';
-import type { Entry } from '$lib/api/entries';
-import { strings } from '$lib/strings';
+import VisibilityOverride from '#lib/components/VisibilityOverride.svelte';
+import type { Entry } from '#lib/api/entries.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The picker cannot generally pre-tick an already-`custom` entry's shares (the entry API
@@ -12,7 +12,7 @@ import { strings } from '$lib/strings';
  * narrowed.
  */
 
-vi.mock('$lib/api/journals', () => ({
+vi.mock('#lib/api/journals.ts', () => ({
 	listJournalAudiences: vi.fn(() => Promise.resolve([])),
 	listJournalReaders: vi.fn(() =>
 		Promise.resolve([
@@ -22,7 +22,7 @@ vi.mock('$lib/api/journals', () => ({
 	)
 }));
 
-vi.mock('$lib/sync/entries', () => ({ setVisibility: vi.fn() }));
+vi.mock('#lib/sync/entries.ts', () => ({ setVisibility: vi.fn() }));
 
 const CUSTOM_ENTRY: Entry = {
 	id: 'entry-1',

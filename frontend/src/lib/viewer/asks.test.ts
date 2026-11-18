@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { Ask } from '$lib/api/asks';
-import type { MirrorPrompt } from '$lib/sync/db';
-import { makeJournal, makePrompt } from '$lib/sync/test-helpers';
+import type { Ask } from '#lib/api/asks.ts';
+import type { MirrorPrompt } from '#lib/sync/db.ts';
+import { makeJournal, makePrompt } from '#lib/sync/test-helpers.ts';
 import {
 	askStatus,
 	askStatusLabel,
 	canChangeAsk,
 	mergeAsks,
 	type AskListItem
-} from '$lib/viewer/asks';
-import { strings } from '$lib/strings';
+} from '#lib/viewer/asks.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * The no-leak rule lives here: the mirror knows a question was answered, only the server knows

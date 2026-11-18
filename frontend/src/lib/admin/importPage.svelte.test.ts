@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ImportPage from '../../routes/admin/import/+page.svelte';
-import { ApiError } from '$lib/api/client';
-import { downloadArchive } from '$lib/api/export';
+import { ApiError } from '#lib/api/client.ts';
+import { downloadArchive } from '#lib/api/export.ts';
 import {
 	applyImport,
 	previewImport,
@@ -11,17 +11,17 @@ import {
 	type ImportPerson,
 	type ImportPlan,
 	type ImportResult
-} from '$lib/api/imports';
+} from '#lib/api/imports.ts';
 
 /**
  * `admin/import/+page.svelte` is the one route in this phase whose stateful decision logic
- * (`setAction`/`setLocalPerson`/`setRestoreGrant`) lives inline rather than in a `$lib` shell —
+ * (`setAction`/`setLocalPerson`/`setRestoreGrant`) lives inline rather than in a `#lib` shell —
  * unlike every other admin screen (see `factsPage.svelte.test.ts`, which mounts its route the
  * same way). Mounted directly here so that logic actually has a test surface.
  */
 
-vi.mock('$lib/api/imports', () => ({ previewImport: vi.fn(), applyImport: vi.fn() }));
-vi.mock('$lib/api/export', () => ({
+vi.mock('#lib/api/imports.ts', () => ({ previewImport: vi.fn(), applyImport: vi.fn() }));
+vi.mock('#lib/api/export.ts', () => ({
 	downloadArchive: vi.fn(),
 	entryExportUrl: (entryId: string) => `/api/entries/${entryId}/export`
 }));

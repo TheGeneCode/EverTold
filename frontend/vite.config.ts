@@ -91,7 +91,7 @@ export default defineConfig({
 					// faster `server` project.
 					//
 					// `boot/identity.test.ts` calls `identity()`/`refreshIdentity()` against the
-					// real `$lib/sync/db` (its network-down fallback only means something against
+					// real `#lib/sync/db.ts` (its network-down fallback only means something against
 					// a real mirror), and `db.ts` opens IndexedDB at module import time — so it
 					// needs this project's `fake-indexeddb/auto` setup, not `server`'s bare node
 					// environment.

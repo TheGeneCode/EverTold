@@ -1,8 +1,8 @@
-import { ApiError } from '$lib/api/client';
-import { searchEntries } from '$lib/api/search';
-import { stripMarkup, terms } from '$lib/search/highlight';
-import { searchThisDevice } from '$lib/search/local';
-import { EMPTY_RESULT, type SearchResult } from '$lib/search/types';
+import { ApiError } from '#lib/api/client.ts';
+import { searchEntries } from '#lib/api/search.ts';
+import { stripMarkup, terms } from '#lib/search/highlight.ts';
+import { searchThisDevice } from '#lib/search/local.ts';
+import { EMPTY_RESULT, type SearchResult } from '#lib/search/types.ts';
 
 /**
  * The longest query the server will accept (`MAX_QUERY_LEN` in `evertold/api/search.py`).

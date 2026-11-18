@@ -1,4 +1,4 @@
-import type { OccurredPrecision } from '$lib/api/entries';
+import type { OccurredPrecision } from '#lib/api/entries.ts';
 
 /**
  * The four columns the memory date picker owns, named exactly as the API names them so a value

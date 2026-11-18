@@ -1,5 +1,5 @@
-import { ApiError } from '$lib/api/client';
-import { strings } from '$lib/strings';
+import { ApiError } from '#lib/api/client.ts';
+import { strings } from '#lib/strings.ts';
 
 export interface ExportSelection {
 	entryIds?: string[];

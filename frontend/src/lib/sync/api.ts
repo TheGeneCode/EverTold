@@ -1,10 +1,10 @@
-import { request } from '$lib/api/client';
-import type { Entry } from '$lib/api/entries';
-import type { LifeFact } from '$lib/api/facts';
-import type { Prompt } from '$lib/api/prompts';
-import type { Reaction } from '$lib/api/reactions';
-import type { OutboxOp } from '$lib/sync/db';
-import type { PullResponse } from '$lib/sync/mirror';
+import { request } from '#lib/api/client.ts';
+import type { Entry } from '#lib/api/entries.ts';
+import type { LifeFact } from '#lib/api/facts.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import type { Reaction } from '#lib/api/reactions.ts';
+import type { OutboxOp } from '#lib/sync/db.ts';
+import type { PullResponse } from '#lib/sync/mirror.ts';
 
 export type OpStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
 

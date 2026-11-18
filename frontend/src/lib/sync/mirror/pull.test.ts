@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Entry } from '$lib/api/entries';
-import type { Prompt } from '$lib/api/prompts';
-import type { EvertoldDb } from '$lib/sync/db';
-import { applyPull, readCursor } from '$lib/sync/mirror';
-import { makeAttachment, makeEntry, makePrompt } from '$lib/sync/test-helpers';
+import type { Entry } from '#lib/api/entries.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import type { EvertoldDb } from '#lib/sync/db.ts';
+import { applyPull, readCursor } from '#lib/sync/mirror.ts';
+import { makeAttachment, makeEntry, makePrompt } from '#lib/sync/test-helpers.ts';
 import { page, withFreshDb } from './helpers';
 
 /**

@@ -2,12 +2,12 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { entryBadge, entryHeading, entryPreview } from '$lib/journaler/entryDisplay';
-	import { ownJournalId } from '$lib/journaler/ownJournal';
-	import type { MirrorEntry } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { listEntries, restoreEntry } from '$lib/sync/entries';
-	import { strings } from '$lib/strings';
+	import { entryBadge, entryHeading, entryPreview } from '#lib/journaler/entryDisplay.ts';
+	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import type { MirrorEntry } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { listEntries, restoreEntry } from '#lib/sync/entries.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let entries = $state<MirrorEntry[]>([]);
 	let loading = $state(true);
@@ -80,10 +80,7 @@
 		event.preventDefault();
 		const trimmed = lookingFor.trim();
 		if (trimmed === '') return;
-		// The destination *is* `resolve('/find')`; the lint rule only recognises the call when it
-		// is the whole argument, and a query string is the one thing `resolve` cannot carry.
-		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		await goto(`${resolve('/find')}?q=${encodeURIComponent(trimmed)}`);
+		await goto(resolve(`/(journaler)/find?q=${encodeURIComponent(trimmed)}`));
 	}
 </script>
 
@@ -132,7 +129,7 @@
 			<p class="text-lg">{strings.journal.empty}</p>
 			<a
 				class="mt-6 inline-flex min-h-touch-lg items-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
-				href={resolve('/write')}
+				href={resolve('/(journaler)/write')}
 			>
 				{strings.journal.emptyAction}
 			</a>

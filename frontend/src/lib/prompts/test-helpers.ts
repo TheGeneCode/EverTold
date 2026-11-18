@@ -1,4 +1,4 @@
-import type { LifeFact, LifeFactStatus, Relation } from '$lib/api/facts';
+import type { LifeFact, LifeFactStatus, Relation } from '#lib/api/facts.ts';
 
 /**
  * A minimal `LifeFact` for the engine tests. Defaults are the ordinary case — confirmed, live,

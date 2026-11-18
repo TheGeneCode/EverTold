@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, request } from '$lib/api/client';
-import { strings } from '$lib/strings';
+import { ApiError, request } from '#lib/api/client.ts';
+import { strings } from '#lib/strings.ts';
 
 function respondWith(status: number, body?: unknown, init: ResponseInit = {}): typeof fetch {
 	return (async () =>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { rememberClaimIntent, resetClaimIntent, takeClaimIntent } from '$lib/boot/claimIntent';
+import { rememberClaimIntent, resetClaimIntent, takeClaimIntent } from '#lib/boot/claimIntent.ts';
 
 beforeEach(() => {
 	resetClaimIntent();

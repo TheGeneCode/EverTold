@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
-import { wipeMirror } from '$lib/sync/mirror';
-import { freshDb } from '$lib/sync/test-helpers';
-import { markSeen, readSeenRev, SEEN_REV_KEY } from '$lib/viewer/readState';
+import type { EvertoldDb } from '#lib/sync/db.ts';
+import { wipeMirror } from '#lib/sync/mirror.ts';
+import { freshDb } from '#lib/sync/test-helpers.ts';
+import { markSeen, readSeenRev, SEEN_REV_KEY } from '#lib/viewer/readState.ts';
 
 describe('the seen-rev watermark', () => {
 	let db: EvertoldDb;

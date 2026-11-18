@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasLiveDevice, promotionDelivery, promotionExplain } from './promotion';
-import type { AdminDevice, AdminPerson } from '$lib/api/admin';
+import type { AdminDevice, AdminPerson } from '#lib/api/admin.ts';
 
 function makePerson(overrides: Partial<AdminPerson> = {}): AdminPerson {
 	return {

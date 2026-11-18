@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '$lib/api/client';
-	import { bootstrap } from '$lib/api/auth';
-	import { strings } from '$lib/strings';
-	import PasswordField from '$lib/components/PasswordField.svelte';
+	import { ApiError } from '#lib/api/client.ts';
+	import { bootstrap } from '#lib/api/auth.ts';
+	import { strings } from '#lib/strings.ts';
+	import PasswordField from '#lib/components/PasswordField.svelte';
 
 	const MIN_PASSWORD_LENGTH = 12;
 

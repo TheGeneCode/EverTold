@@ -1,6 +1,6 @@
-import { listJournals } from '$lib/api/journals';
-import { db, type MirrorJournal } from '$lib/sync/db';
-import { getMirrorJournal, listMirrorJournals, putJournals } from '$lib/sync/mirror';
+import { listJournals } from '#lib/api/journals.ts';
+import { db, type MirrorJournal } from '#lib/sync/db.ts';
+import { getMirrorJournal, listMirrorJournals, putJournals } from '#lib/sync/mirror.ts';
 
 /**
  * Journal reads for the app shell.

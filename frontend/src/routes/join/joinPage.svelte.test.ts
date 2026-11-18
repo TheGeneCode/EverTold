@@ -2,10 +2,10 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JoinPage from './+page.svelte';
 import { goto } from '$app/navigation';
-import { ApiError } from '$lib/api/client';
-import { claim, saveMyEmail, type ClaimResult } from '$lib/api/auth';
-import { resetClaimIntent, takeClaimIntent } from '$lib/boot/claimIntent';
-import { strings } from '$lib/strings';
+import { ApiError } from '#lib/api/client.ts';
+import { claim, saveMyEmail, type ClaimResult } from '#lib/api/auth.ts';
+import { resetClaimIntent, takeClaimIntent } from '#lib/boot/claimIntent.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Phase 2 of viewer-becomes-journaler added `returning` to `ClaimResult` and this page picks
@@ -19,8 +19,8 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/auth', () => ({ claim: vi.fn(), saveMyEmail: vi.fn() }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/auth.ts', () => ({ claim: vi.fn(), saveMyEmail: vi.fn() }));
 
 function claimResult(overrides: Partial<ClaimResult> = {}): ClaimResult {
 	return {

@@ -1,5 +1,5 @@
-import type { Surface } from '$lib/session';
-import type { ClaimResult } from '$lib/api/auth';
+import type { Surface } from '#lib/session.ts';
+import type { ClaimResult } from '#lib/api/auth.ts';
 
 /**
  * What the claim link just redeemed was *for*, held across exactly one navigation.

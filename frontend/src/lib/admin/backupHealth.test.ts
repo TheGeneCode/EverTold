@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ageLabel, banner, remedy, targetSummary, tone } from '$lib/admin/backupHealth';
-import { strings } from '$lib/strings';
-import type { BackupStatus, BackupTarget } from '$lib/api/adminBackups';
+import { ageLabel, banner, remedy, targetSummary, tone } from '#lib/admin/backupHealth.ts';
+import { strings } from '#lib/strings.ts';
+import type { BackupStatus, BackupTarget } from '#lib/api/adminBackups.ts';
 
 function target(overrides: Partial<BackupTarget> = {}): BackupTarget {
 	return {

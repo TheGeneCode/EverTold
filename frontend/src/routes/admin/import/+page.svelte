@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { ApiError } from '$lib/api/client';
-	import { downloadArchive, entryExportUrl } from '$lib/api/export';
+	import { ApiError } from '#lib/api/client.ts';
+	import { downloadArchive, entryExportUrl } from '#lib/api/export.ts';
 	import {
 		applyImport,
 		previewImport,
@@ -8,7 +8,7 @@
 		type ImportPlan,
 		type ImportResult,
 		type PersonAction
-	} from '$lib/api/imports';
+	} from '#lib/api/imports.ts';
 	import {
 		decisionProblem,
 		defaultDecisions,
@@ -16,9 +16,9 @@
 		localPeopleOptions,
 		matchLabel,
 		planSummary
-	} from '$lib/admin/importPlan';
-	import ImportRecordList from '$lib/components/ImportRecordList.svelte';
-	import { strings } from '$lib/strings';
+	} from '#lib/admin/importPlan.ts';
+	import ImportRecordList from '#lib/components/ImportRecordList.svelte';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * The Steward's import screen. Three stages, no modals: choose a file, review what it would

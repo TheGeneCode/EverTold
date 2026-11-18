@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { EvertoldDb } from '$lib/sync/db';
-import { claim, enqueue } from '$lib/sync/outbox';
-import { adoptIdentity, rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { freshDb } from '$lib/sync/test-helpers';
+import type { EvertoldDb } from '#lib/sync/db.ts';
+import { claim, enqueue } from '#lib/sync/outbox.ts';
+import { adoptIdentity, rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
+import { freshDb } from '#lib/sync/test-helpers.ts';
 
 /**
  * `enqueue()` and `claim()` used to read the current session with an un-transacted

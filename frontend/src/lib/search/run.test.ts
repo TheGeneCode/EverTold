@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '$lib/api/client';
-import { searchEntries } from '$lib/api/search';
-import { searchThisDevice } from '$lib/search/local';
-import { MAX_QUERY_LEN, runSearch } from '$lib/search/run';
-import { EMPTY_RESULT, type SearchResult } from '$lib/search/types';
+import { ApiError } from '#lib/api/client.ts';
+import { searchEntries } from '#lib/api/search.ts';
+import { searchThisDevice } from '#lib/search/local.ts';
+import { MAX_QUERY_LEN, runSearch } from '#lib/search/run.ts';
+import { EMPTY_RESULT, type SearchResult } from '#lib/search/types.ts';
 
 // Both halves are stubbed: this suite is about which one is called and when, and the real
 // `local` module reaches for Dexie.
-vi.mock('$lib/api/search', () => ({ searchEntries: vi.fn() }));
-vi.mock('$lib/search/local', () => ({ searchThisDevice: vi.fn() }));
+vi.mock('#lib/api/search.ts', () => ({ searchEntries: vi.fn() }));
+vi.mock('#lib/search/local.ts', () => ({ searchThisDevice: vi.fn() }));
 
 const serverResult: SearchResult = {
 	query: 'ruth',

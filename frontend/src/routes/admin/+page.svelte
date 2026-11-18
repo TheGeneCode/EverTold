@@ -1,24 +1,24 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '$lib/api/client';
+	import { ApiError } from '#lib/api/client.ts';
 	import {
 		createJournaler,
 		createViewer,
 		listAudiences,
 		listPeople,
 		type AdminPerson
-	} from '$lib/api/admin';
-	import { holdIssued } from '$lib/admin/issued.svelte';
+	} from '#lib/api/admin.ts';
+	import { holdIssued } from '#lib/admin/issued.svelte.ts';
 	import {
 		personLinkSummary,
 		personSummary,
 		sortPeople,
 		writtenJournalId,
 		formatDate
-	} from '$lib/admin/people';
-	import { livePeople, removedPeople } from '$lib/admin/removal';
-	import { strings } from '$lib/strings';
+	} from '#lib/admin/people.ts';
+	import { livePeople, removedPeople } from '#lib/admin/removal.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let people = $state<AdminPerson[] | null>(null);
 	let error = $state('');

@@ -1,22 +1,22 @@
 <script lang="ts">
-	import type { LifeFact, LifeFactInput } from '$lib/api/facts';
-	import { factsForSlot, SLOTS, type SlotDef, type SlotId } from '$lib/journaler/factSlots';
-	import { isPlausibleBirthYear, MIN_PLAUSIBLE_YEAR } from '$lib/prompts/agemath';
-	import type { MirrorFact } from '$lib/sync/db';
-	import { saveFact } from '$lib/sync/facts';
-	import { strings } from '$lib/strings';
+	import type { LifeFact, LifeFactInput } from '#lib/api/facts.ts';
+	import { factsForSlot, SLOTS, type SlotDef, type SlotId } from '#lib/journaler/factSlots.ts';
+	import { isPlausibleBirthYear, MIN_PLAUSIBLE_YEAR } from '#lib/prompts/agemath.ts';
+	import type { MirrorFact } from '#lib/sync/db.ts';
+	import { saveFact } from '#lib/sync/facts.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * The guided "About you" form: one question on screen at a time, and nothing to press to
 	 * keep an answer.
 	 *
-	 * Every answer autosaves on blur and on Next through `$lib/sync/facts`, which writes the
+	 * Every answer autosaves on blur and on Next through `#lib/sync/facts.ts`, which writes the
 	 * mirror and the outbox before any network call — so an elder who closes the app half way
 	 * through loses nothing, and there is no unsaved-changes dialog to dismiss
 	 * (UX-PRINCIPLES §5, §9). Every slot is skippable: missing facts are the case the template
 	 * engine was built to degrade through, so the form must never block on one.
 	 *
-	 * The slot sequence is data (`$lib/journaler/factSlots`), not markup, because the `/about`
+	 * The slot sequence is data (`#lib/journaler/factSlots`), not markup, because the `/about`
 	 * read-back list has to name the very same five things.
 	 */
 

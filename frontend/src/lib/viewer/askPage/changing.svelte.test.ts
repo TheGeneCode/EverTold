@@ -1,23 +1,23 @@
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AskPage from '../../../routes/(viewer)/ask/+page.svelte';
-import { engine } from '$lib/sync/engine';
-import { db } from '$lib/sync/db';
-import { strings } from '$lib/strings';
+import { engine } from '#lib/sync/engine.ts';
+import { db } from '#lib/sync/db.ts';
+import { strings } from '#lib/strings.ts';
 import { resetAskedList, seedAsked } from './helpers';
 
 vi.mock('$app/state', () => import('./mocks').then((m) => m.appState()));
-vi.mock('$app/paths', () => import('./mocks').then((m) => m.appPaths()));
-vi.mock('$lib/sync/engine', () => import('./mocks').then((m) => m.syncEngine()));
-vi.mock('$lib/sync/api', () => import('./mocks').then((m) => m.syncApi()));
-vi.mock('$lib/api/asks', () => import('./mocks').then((m) => m.asksApi()));
-vi.mock('$lib/sync/journals', (importOriginal) =>
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/sync/engine.ts', () => import('./mocks').then((m) => m.syncEngine()));
+vi.mock('#lib/sync/api.ts', () => import('./mocks').then((m) => m.syncApi()));
+vi.mock('#lib/api/asks.ts', () => import('./mocks').then((m) => m.asksApi()));
+vi.mock('#lib/sync/journals.ts', (importOriginal) =>
 	import('./mocks').then((m) => m.syncJournals(importOriginal))
 );
-vi.mock('$lib/sync/prompts', (importOriginal) =>
+vi.mock('#lib/sync/prompts.ts', (importOriginal) =>
 	import('./mocks').then((m) => m.syncPrompts(importOriginal))
 );
-vi.mock('$lib/sync/mirror', (importOriginal) =>
+vi.mock('#lib/sync/mirror.ts', (importOriginal) =>
 	import('./mocks').then((m) => m.syncMirror(importOriginal))
 );
 

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import SearchScreen from '$lib/components/SearchScreen.svelte';
-	import type { SearchHit } from '$lib/search/types';
-	import { strings } from '$lib/strings';
+	import SearchScreen from '#lib/components/SearchScreen.svelte';
+	import type { SearchHit } from '#lib/search/types.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * The Journaler's search — the same `SearchScreen` the Viewer gets, pointed at this shell's
@@ -19,7 +19,7 @@
 
 <SearchScreen
 	{readHref}
-	homeHref={resolve('/journal')}
+	homeHref={resolve('/(journaler)/journal')}
 	homeLabel={strings.journal.backToJournal}
 	showDraftBadge
 />

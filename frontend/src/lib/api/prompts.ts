@@ -1,4 +1,4 @@
-import { request } from '$lib/api/client';
+import { request } from '#lib/api/client.ts';
 
 export type PromptSource = 'reservoir' | 'custom' | 'followup';
 // `template` is phase 5's fan-out parent state; modelled here first so the client never

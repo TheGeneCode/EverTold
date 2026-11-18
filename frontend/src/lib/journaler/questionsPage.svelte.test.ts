@@ -1,16 +1,16 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import QuestionsPage from '../../routes/(journaler)/questions/+page.svelte';
-import { db } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { putEntry, putPrompt } from '$lib/sync/mirror';
-import { listPile } from '$lib/sync/prompts';
-import { rememberAuth } from '$lib/sync/session';
-import { makeEntry, makePrompt } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import { db } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { putEntry, putPrompt } from '#lib/sync/mirror.ts';
+import { listPile } from '#lib/sync/prompts.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry, makePrompt } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
-vi.mock('$lib/sync/prompts', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/prompts')>();
+vi.mock('#lib/sync/prompts.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/prompts.ts')>();
 	return { ...actual, listPile: vi.fn(actual.listPile) };
 });
 
@@ -19,15 +19,12 @@ vi.mock('$lib/sync/prompts', async (importOriginal) => {
  * naming the asker above the words.
  */
 
-vi.mock('$app/paths', () => ({
-	resolve: (path: string, params?: Record<string, string>) =>
-		params === undefined ? path : `/entries/${params.id}`
-}));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
-vi.mock('$lib/api/prompts', () => ({ composeFanout: vi.fn() }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/api/prompts.ts', () => ({ composeFanout: vi.fn() }));
 
 const JOURNAL = 'journal-1';
 

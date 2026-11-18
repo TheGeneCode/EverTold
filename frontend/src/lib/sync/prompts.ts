@@ -1,9 +1,9 @@
-import type { PromptVisibility } from '$lib/api/prompts';
-import { db, type MirrorPrompt } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { uuidv7 } from '$lib/sync/ids';
-import { getMirrorPrompt, offeredPrompt, pilePrompts, putPrompt } from '$lib/sync/mirror';
-import { enqueue } from '$lib/sync/outbox';
+import type { PromptVisibility } from '#lib/api/prompts.ts';
+import { db, type MirrorPrompt } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { uuidv7 } from '#lib/sync/ids.ts';
+import { getMirrorPrompt, offeredPrompt, pilePrompts, putPrompt } from '#lib/sync/mirror.ts';
+import { enqueue } from '#lib/sync/outbox.ts';
 
 /**
  * Every Journaler prompt read and write goes through here — the prompt half of

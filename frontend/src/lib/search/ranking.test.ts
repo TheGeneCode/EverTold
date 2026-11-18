@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { merge, rank, tier, TIER_BODY, TIER_NAME, type Candidate } from '$lib/search/ranking';
+import { merge, rank, tier, TIER_BODY, TIER_NAME, type Candidate } from '#lib/search/ranking.ts';
 
 /** The same table as `backend/tests/test_search_ranking.py`; change one, change both. */
 function candidate(entryId: string, overrides: Partial<Candidate> = {}): Candidate {

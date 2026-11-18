@@ -1,5 +1,5 @@
-import type { AdminPerson, RemovalImpact } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+import type { AdminPerson, RemovalImpact } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure presentation logic for taking somebody out of the family, split out for the same reason

@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // convention `entries.test.ts` uses. `vi.hoisted` makes the spy available to the hoisted
 // `vi.mock` factory.
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
-vi.mock('$lib/api/client', () => ({ request: requestMock }));
+vi.mock('#lib/api/client.ts', () => ({ request: requestMock }));
 
-import { searchEntries } from '$lib/api/search';
+import { searchEntries } from '#lib/api/search.ts';
 
 beforeEach(() => {
 	requestMock.mockReset();

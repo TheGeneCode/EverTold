@@ -1,8 +1,8 @@
-import { db, type MirrorEntry } from '$lib/sync/db';
-import { patchEntry, restoreEntry, trashEntry } from '$lib/sync/entries';
-import { getMirrorEntry, listConflicts, markConflictResolved } from '$lib/sync/mirror';
-import { readAuth } from '$lib/sync/session';
-import { strings } from '$lib/strings';
+import { db, type MirrorEntry } from '#lib/sync/db.ts';
+import { patchEntry, restoreEntry, trashEntry } from '#lib/sync/entries.ts';
+import { getMirrorEntry, listConflicts, markConflictResolved } from '#lib/sync/mirror.ts';
+import { readAuth } from '#lib/sync/session.ts';
+import { strings } from '#lib/strings.ts';
 
 export interface ConflictPair {
 	/** The version that won on the server and is already in the journal. */

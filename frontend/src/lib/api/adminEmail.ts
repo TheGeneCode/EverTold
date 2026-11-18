@@ -1,5 +1,5 @@
-import { request } from '$lib/api/client';
-import type { AdminPerson } from '$lib/api/admin';
+import { request } from '#lib/api/client.ts';
+import type { AdminPerson } from '#lib/api/admin.ts';
 
 /** Mirrors `EmailJobOut`. */
 export interface EmailJob {

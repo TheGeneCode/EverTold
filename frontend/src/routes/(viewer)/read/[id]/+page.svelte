@@ -1,23 +1,23 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import type { PromptVisibility } from '$lib/api/prompts';
-	import AskVisibilityChoice from '$lib/components/AskVisibilityChoice.svelte';
-	import HighlightedBody from '$lib/components/HighlightedBody.svelte';
-	import PromptComposer from '$lib/components/PromptComposer.svelte';
-	import ReactionBar from '$lib/components/ReactionBar.svelte';
-	import ReactionSentences from '$lib/components/ReactionSentences.svelte';
-	import { downloadArchive, entryExportUrl } from '$lib/api/export';
-	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
-	import { strings } from '$lib/strings';
-	import { db, type MirrorEntry } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { getEntry } from '$lib/sync/entries';
-	import { cachedJournal } from '$lib/sync/journals';
-	import { publicQuestionsAbout } from '$lib/sync/mirror';
-	import { askQuestion } from '$lib/sync/prompts';
-	import { readAuth } from '$lib/sync/session';
-	import { familyQuestions, type FamilyQuestion } from '$lib/viewer/publicQuestions';
+	import type { PromptVisibility } from '#lib/api/prompts.ts';
+	import AskVisibilityChoice from '#lib/components/AskVisibilityChoice.svelte';
+	import HighlightedBody from '#lib/components/HighlightedBody.svelte';
+	import PromptComposer from '#lib/components/PromptComposer.svelte';
+	import ReactionBar from '#lib/components/ReactionBar.svelte';
+	import ReactionSentences from '#lib/components/ReactionSentences.svelte';
+	import { downloadArchive, entryExportUrl } from '#lib/api/export.ts';
+	import { entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
+	import { strings } from '#lib/strings.ts';
+	import { db, type MirrorEntry } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { getEntry } from '#lib/sync/entries.ts';
+	import { cachedJournal } from '#lib/sync/journals.ts';
+	import { publicQuestionsAbout } from '#lib/sync/mirror.ts';
+	import { askQuestion } from '#lib/sync/prompts.ts';
+	import { readAuth } from '#lib/sync/session.ts';
+	import { familyQuestions, type FamilyQuestion } from '#lib/viewer/publicQuestions.ts';
 
 	/**
 	 * The Viewer's reading view.
@@ -260,7 +260,7 @@
 {:else if failed}
 	<div class="mt-4" data-testid="viewer-entry-error">
 		<p>{strings.viewer.readMissing}</p>
-		<a class="mt-4 inline-flex min-h-touch items-center underline" href={resolve('/feed')}>
+		<a class="mt-4 inline-flex min-h-touch items-center underline" href={resolve('/(viewer)/feed')}>
 			{strings.viewer.readBack}
 		</a>
 	</div>

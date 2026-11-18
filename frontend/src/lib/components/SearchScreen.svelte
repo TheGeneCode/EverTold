@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import Marked from '$lib/components/Marked.svelte';
-	import { entryHeading, memoryDateSummary } from '$lib/journaler/entryDisplay';
-	import { clearRecent, readRecent, rememberSearch } from '$lib/search/recent';
-	import { runSearch } from '$lib/search/run';
-	import type { Mark, SearchHit, SearchResult } from '$lib/search/types';
-	import { strings } from '$lib/strings';
+	import Marked from '#lib/components/Marked.svelte';
+	import { entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
+	import { clearRecent, readRecent, rememberSearch } from '#lib/search/recent.ts';
+	import { runSearch } from '#lib/search/run.ts';
+	import type { Mark, SearchHit, SearchResult } from '#lib/search/types.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * The search screen, rendered by both shells.

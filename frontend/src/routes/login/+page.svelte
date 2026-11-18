@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '$lib/api/client';
-	import { login } from '$lib/api/auth';
-	import { listJournals } from '$lib/api/journals';
-	import { authState } from '$lib/boot/authState.svelte';
-	import { cachedAuthFrom } from '$lib/boot/identity';
-	import { decideLandingRoute, type LandingRoute } from '$lib/session';
-	import { db } from '$lib/sync/db';
-	import { adoptIdentity, rememberAuth } from '$lib/sync/session';
-	import { strings } from '$lib/strings';
-	import PasswordField from '$lib/components/PasswordField.svelte';
+	import { ApiError } from '#lib/api/client.ts';
+	import { login } from '#lib/api/auth.ts';
+	import { listJournals } from '#lib/api/journals.ts';
+	import { authState } from '#lib/boot/authState.svelte.ts';
+	import { cachedAuthFrom } from '#lib/boot/identity.ts';
+	import { LANDING_ROUTE_ID, decideLandingRoute, type LandingRoute } from '#lib/session.ts';
+	import { db } from '#lib/sync/db.ts';
+	import { adoptIdentity, rememberAuth } from '#lib/sync/session.ts';
+	import { strings } from '#lib/strings.ts';
+	import PasswordField from '#lib/components/PasswordField.svelte';
 
 	let displayName = $state('');
 	let password = $state('');
@@ -55,7 +55,7 @@
 			} catch {
 				// Signed in either way — see above.
 			}
-			await goto(resolve(landing), { replaceState: true });
+			await goto(resolve(LANDING_ROUTE_ID[landing]), { replaceState: true });
 		} catch (caught) {
 			if (caught instanceof ApiError) {
 				// 401 gets our own copy so the wording stays warm and identical for a wrong

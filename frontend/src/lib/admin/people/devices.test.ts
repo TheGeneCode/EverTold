@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { deviceStatusLabel, lastSeenLabel, partitionDevices } from '$lib/admin/people';
-import { strings } from '$lib/strings';
+import { deviceStatusLabel, lastSeenLabel, partitionDevices } from '#lib/admin/people.ts';
+import { strings } from '#lib/strings.ts';
 import { device } from './helpers';
 
 describe('lastSeenLabel', () => {

@@ -1,6 +1,6 @@
-import type { Visibility } from '$lib/api/entries';
-import type { Prompt } from '$lib/api/prompts';
-import { strings } from '$lib/strings';
+import type { Visibility } from '#lib/api/entries.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * What the composer should say about who will read this answer, and what it should start at.

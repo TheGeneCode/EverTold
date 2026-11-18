@@ -1,9 +1,9 @@
 import Dexie, { type Table } from 'dexie';
-import type { Entry } from '$lib/api/entries';
-import type { LifeFact } from '$lib/api/facts';
-import type { Journal } from '$lib/api/journals';
-import type { Prompt } from '$lib/api/prompts';
-import type { Reaction } from '$lib/api/reactions';
+import type { Entry } from '#lib/api/entries.ts';
+import type { LifeFact } from '#lib/api/facts.ts';
+import type { Journal } from '#lib/api/journals.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import type { Reaction } from '#lib/api/reactions.ts';
 
 /**
  * A mirrored entry: the wire shape plus derived index columns.
@@ -17,7 +17,7 @@ import type { Reaction } from '$lib/api/reactions';
  * photo library in IndexedDB would blow past the storage budget on exactly the devices whose
  * storage is evictable, and it would make a full re-pull expensive, which is the property
  * that makes this mirror disposable in the first place. Blobs are fetched on demand from
- * `$lib/api/attachments.ts::attachmentBlobUrl` and cached by the browser's HTTP cache.
+ * `#lib/api/attachments.ts::attachmentBlobUrl` and cached by the browser's HTTP cache.
  *
  * No Dexie version bump was needed for this and none should be added: `MirrorEntry extends
  * Entry`, so the nested array simply travels, and `applyPull`'s `bulkPut` replaces the whole

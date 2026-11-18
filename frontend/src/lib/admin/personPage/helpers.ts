@@ -11,8 +11,8 @@ import {
 	type AdminPerson,
 	type IssuedLink,
 	type PersonGrant
-} from '$lib/api/admin';
-import { takeIssued } from '$lib/admin/issued.svelte';
+} from '#lib/api/admin.ts';
+import { takeIssued } from '#lib/admin/issued.svelte.ts';
 
 /**
  * Fixtures and the per-test reset shared by the `personPage/*.svelte.test.ts` specs. Every
@@ -70,7 +70,7 @@ export function person(overrides: Partial<AdminPerson> = {}): AdminPerson {
 	};
 }
 
-export function impact(overrides: Partial<import('$lib/api/admin').RemovalImpact> = {}) {
+export function impact(overrides: Partial<import('#lib/api/admin.ts').RemovalImpact> = {}) {
 	return {
 		person_id: 'person-1',
 		display_name: 'Grandma',

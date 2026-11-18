@@ -1,4 +1,4 @@
-import { engine } from '$lib/sync/engine';
+import { engine } from '#lib/sync/engine.ts';
 
 /**
  * Apply a waiting service-worker update, but only at a moment that cannot cost anyone a word.

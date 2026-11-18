@@ -1,16 +1,16 @@
-import { request } from '$lib/api/client';
-import type { Journal } from '$lib/api/journals';
-import type { Page } from '$lib/api/page';
-import type { FanoutComposeResult, Prompt, PromptPreview } from '$lib/api/prompts';
+import { request } from '#lib/api/client.ts';
+import type { Journal } from '#lib/api/journals.ts';
+import type { Page } from '#lib/api/page.ts';
+import type { FanoutComposeResult, Prompt, PromptPreview } from '#lib/api/prompts.ts';
 
 // Re-exported rather than redeclared: the admin routes are twins of the Journaler ones and
 // return the identical shapes, so one definition must serve both or they will drift.
-export type { FanoutComposeResult, FanoutInstance, PromptPreview } from '$lib/api/prompts';
+export type { FanoutComposeResult, FanoutInstance, PromptPreview } from '#lib/api/prompts.ts';
 
 /**
  * The Steward's online-only view of a journal's question pile.
  *
- * Deliberately **not** routed through `$lib/sync/prompts.ts`: the offline outbox pushes as
+ * Deliberately **not** routed through `#lib/sync/prompts.ts`: the offline outbox pushes as
  * the signed-in person, and the sync push path is journaler-only, so a Steward's write into
  * someone else's journal would be rejected there. A Steward administers from a connected
  * device, so plain REST is the honest shape — the offline story belongs to the elder.
@@ -26,7 +26,7 @@ export interface CadenceSettings {
 /**
  * One journal's settings, for the cadence control's current value.
  *
- * `listJournals` from `$lib/api/journals.ts` cannot answer this: it is scoped to journals the
+ * `listJournals` from `#lib/api/journals.ts` cannot answer this: it is scoped to journals the
  * caller writes or has been granted, and a Steward is neither.
  */
 export function getJournal(journalId: string, fetchFn?: typeof fetch): Promise<Journal> {

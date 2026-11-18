@@ -1,10 +1,10 @@
-import { fetchMe, type AuthStatus, type Person } from '$lib/api/auth';
-import { ApiError } from '$lib/api/client';
-import { listJournals, type Journal } from '$lib/api/journals';
-import { authState } from '$lib/boot/authState.svelte';
-import { db } from '$lib/sync/db';
-import { putJournals } from '$lib/sync/mirror';
-import { adoptIdentity, readAuth, rememberAuth, type CachedAuth } from '$lib/sync/session';
+import { fetchMe, type AuthStatus, type Person } from '#lib/api/auth.ts';
+import { ApiError } from '#lib/api/client.ts';
+import { listJournals, type Journal } from '#lib/api/journals.ts';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import { db } from '#lib/sync/db.ts';
+import { putJournals } from '#lib/sync/mirror.ts';
+import { adoptIdentity, readAuth, rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
 
 /**
  * The session facts, from the two answers that carry them. Pure and exported because `/login`

@@ -5,7 +5,7 @@ import {
 	readTextSize,
 	suppressResumeNotice,
 	writeTextSize
-} from '$lib/journaler/prefs';
+} from '#lib/journaler/prefs.ts';
 
 /**
  * The unit suite runs in the `node` environment (see vite.config.ts): there is no DOM and no

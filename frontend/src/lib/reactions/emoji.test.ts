@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEmoji } from '$lib/reactions/emoji';
+import { isEmoji } from '#lib/reactions/emoji.ts';
 
 describe('isEmoji', () => {
 	it.each(['❤️', '🫂', '😊', '😮', '👏'])('accepts the five defaults (%s)', (value) => {

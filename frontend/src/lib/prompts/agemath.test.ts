@@ -7,7 +7,7 @@ import {
 	isPlausibleBirthYear,
 	MAX_PLAUSIBLE_AGE,
 	yearWhenAge
-} from '$lib/prompts/agemath';
+} from '#lib/prompts/agemath.ts';
 
 /**
  * The boundaries `backend/tests` pins on the Python twin, asserted here on the port. The

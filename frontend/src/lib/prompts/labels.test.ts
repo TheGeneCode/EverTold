@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { joinLabels, missingLabel, relationLabel } from '$lib/prompts/labels';
-import { strings } from '$lib/strings';
+import { joinLabels, missingLabel, relationLabel } from '#lib/prompts/labels.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * `labels.ts` had no dedicated spec file even though the composer and `VariableHelper` both

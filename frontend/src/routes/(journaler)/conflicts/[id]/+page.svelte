@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { findPair, keepBoth, keepOne, pendingConflicts } from '$lib/sync/conflicts';
-	import type { ConflictPair } from '$lib/sync/conflicts';
-	import { strings } from '$lib/strings';
+	import { findPair, keepBoth, keepOne, pendingConflicts } from '#lib/sync/conflicts.ts';
+	import type { ConflictPair } from '#lib/sync/conflicts.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let pair = $state<ConflictPair | null>(null);
 	let loaded = $state(false);
@@ -63,7 +63,10 @@
 
 {#if done !== null}
 	<p class="mt-6 text-lg" role="status" data-testid="conflict-done">{done}</p>
-	<a class="mt-6 inline-flex min-h-touch items-center underline" href={resolve('/journal')}>
+	<a
+		class="mt-6 inline-flex min-h-touch items-center underline"
+		href={resolve('/(journaler)/journal')}
+	>
 		{strings.conflicts.back}
 	</a>
 {:else if pair !== null}
@@ -122,7 +125,10 @@
 	{/if}
 {:else if loaded}
 	<p class="mt-6" data-testid="conflict-none">{strings.conflicts.none}</p>
-	<a class="mt-6 inline-flex min-h-touch items-center underline" href={resolve('/journal')}>
+	<a
+		class="mt-6 inline-flex min-h-touch items-center underline"
+		href={resolve('/(journaler)/journal')}
+	>
 		{strings.conflicts.back}
 	</a>
 {:else}

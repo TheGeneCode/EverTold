@@ -1,13 +1,13 @@
 import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AskPage from '../../../routes/(viewer)/ask/+page.svelte';
-import { db } from '$lib/sync/db';
-import { cachedJournals } from '$lib/sync/journals';
-import { putJournals } from '$lib/sync/mirror';
-import { askQuestion } from '$lib/sync/prompts';
-import { makeEntry, makeJournal } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
-import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
+import { db } from '#lib/sync/db.ts';
+import { cachedJournals } from '#lib/sync/journals.ts';
+import { putJournals } from '#lib/sync/mirror.ts';
+import { askQuestion } from '#lib/sync/prompts.ts';
+import { makeEntry, makeJournal } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
+import { selectedJournal } from '#lib/viewer/selectedJournal.svelte.ts';
 import { ALAN, MARY, resetAskPage, seedViewer, setUrl, typeQuestion, VIEWER } from './helpers';
 
 /**
@@ -17,17 +17,17 @@ import { ALAN, MARY, resetAskPage, seedViewer, setUrl, typeQuestion, VIEWER } fr
  */
 
 vi.mock('$app/state', () => import('./mocks').then((m) => m.appState()));
-vi.mock('$app/paths', () => import('./mocks').then((m) => m.appPaths()));
-vi.mock('$lib/sync/engine', () => import('./mocks').then((m) => m.syncEngine()));
-vi.mock('$lib/sync/api', () => import('./mocks').then((m) => m.syncApi()));
-vi.mock('$lib/api/asks', () => import('./mocks').then((m) => m.asksApi()));
-vi.mock('$lib/sync/journals', (importOriginal) =>
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/sync/engine.ts', () => import('./mocks').then((m) => m.syncEngine()));
+vi.mock('#lib/sync/api.ts', () => import('./mocks').then((m) => m.syncApi()));
+vi.mock('#lib/api/asks.ts', () => import('./mocks').then((m) => m.asksApi()));
+vi.mock('#lib/sync/journals.ts', (importOriginal) =>
 	import('./mocks').then((m) => m.syncJournals(importOriginal))
 );
-vi.mock('$lib/sync/prompts', (importOriginal) =>
+vi.mock('#lib/sync/prompts.ts', (importOriginal) =>
 	import('./mocks').then((m) => m.syncPrompts(importOriginal))
 );
-vi.mock('$lib/sync/mirror', (importOriginal) =>
+vi.mock('#lib/sync/mirror.ts', (importOriginal) =>
 	import('./mocks').then((m) => m.syncMirror(importOriginal))
 );
 
@@ -35,7 +35,8 @@ describe('the ask screen', () => {
 	beforeEach(async () => {
 		await resetAskPage();
 		vi.mocked(askQuestion).mockImplementation(
-			(await vi.importActual<typeof import('$lib/sync/prompts')>('$lib/sync/prompts')).askQuestion
+			(await vi.importActual<typeof import('#lib/sync/prompts.ts')>('#lib/sync/prompts.ts'))
+				.askQuestion
 		);
 		// Module-level and outliving any one mount, exactly like `authState`: without this a
 		// journal chosen by an earlier case is still selected for this one.

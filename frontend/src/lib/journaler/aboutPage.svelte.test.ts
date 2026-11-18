@@ -1,9 +1,9 @@
 import { render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AboutPage from '../../routes/(journaler)/about/+page.svelte';
-import { db } from '$lib/sync/db';
-import { rememberAuth } from '$lib/sync/session';
-import { makeFact } from '$lib/sync/test-helpers';
+import { db } from '#lib/sync/db.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeFact } from '#lib/sync/test-helpers.ts';
 
 /**
  * `/about` is an elder-facing screen, so the bar is the same as Home and My questions: it opens
@@ -13,10 +13,10 @@ import { makeFact } from '$lib/sync/test-helpers';
  * SvelteKit route file and `*.svelte.test.ts` is not one — see `vite.config.ts`.
  */
 
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 const JOURNAL = 'journal-1';
 

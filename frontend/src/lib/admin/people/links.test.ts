@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { linkStatusLabel, personLinkSummary } from '$lib/admin/people';
-import { strings } from '$lib/strings';
+import { linkStatusLabel, personLinkSummary } from '#lib/admin/people.ts';
+import { strings } from '#lib/strings.ts';
 import { link } from './helpers';
 
 describe('linkStatusLabel', () => {

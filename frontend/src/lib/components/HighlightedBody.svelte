@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Marked from '$lib/components/Marked.svelte';
-	import { markAll, terms } from '$lib/search/highlight';
+	import Marked from '#lib/components/Marked.svelte';
+	import { markAll, terms } from '#lib/search/highlight.ts';
 
 	/**
 	 * A story's body, with the words somebody searched for emphasised.

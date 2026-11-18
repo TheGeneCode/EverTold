@@ -1,4 +1,4 @@
-import { strings } from '$lib/strings';
+import { strings } from '#lib/strings.ts';
 
 /** Mirrors `DatabaseHealth` in backend/src/evertold/api/health.py. */
 export interface DatabaseHealth {

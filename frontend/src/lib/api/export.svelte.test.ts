@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '$lib/api/client';
-import { downloadArchive, journalExportUrl } from '$lib/api/export';
-import { strings } from '$lib/strings';
+import { ApiError } from '#lib/api/client.ts';
+import { downloadArchive, journalExportUrl } from '#lib/api/export.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * `.svelte.test.ts` rather than `.test.ts`: `downloadArchive` touches the real DOM (an anchor

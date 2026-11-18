@@ -3,22 +3,22 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
-	import { authState } from '$lib/boot/authState.svelte';
-	import NotificationBell from '$lib/components/NotificationBell.svelte';
-	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
-	import ShellSwitch from '$lib/components/ShellSwitch.svelte';
-	import { applyTextSize, readTextSize } from '$lib/journaler/prefs';
-	import { guardShell } from '$lib/shell/guard';
-	import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
-	import { stickyHeader } from '$lib/shell/stickyHeader';
-	import { strings } from '$lib/strings';
-	import { db, type MirrorJournal } from '$lib/sync/db';
-	import { cachedJournals, refreshJournals } from '$lib/sync/journals';
-	import { readAuth } from '$lib/sync/session';
-	import { journalSwitchDestination } from '$lib/viewer/journalSwitch';
-	import { readableJournals } from '$lib/viewer/selection';
-	import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
+	import { fetchHelpContact, type HelpContact } from '#lib/api/auth.ts';
+	import { authState } from '#lib/boot/authState.svelte.ts';
+	import NotificationBell from '#lib/components/NotificationBell.svelte';
+	import SettingsSheet from '#lib/components/SettingsSheet.svelte';
+	import ShellSwitch from '#lib/components/ShellSwitch.svelte';
+	import { applyTextSize, readTextSize } from '#lib/journaler/prefs.ts';
+	import { guardShell } from '#lib/shell/guard.ts';
+	import { reserveBottomBarSpace } from '#lib/shell/bottomBar.ts';
+	import { stickyHeader } from '#lib/shell/stickyHeader.ts';
+	import { strings } from '#lib/strings.ts';
+	import { db, type MirrorJournal } from '#lib/sync/db.ts';
+	import { cachedJournals, refreshJournals } from '#lib/sync/journals.ts';
+	import { readAuth } from '#lib/sync/session.ts';
+	import { journalSwitchDestination } from '#lib/viewer/journalSwitch.ts';
+	import { readableJournals } from '#lib/viewer/selection.ts';
+	import { selectedJournal } from '#lib/viewer/selectedJournal.svelte.ts';
 
 	/**
 	 * The Viewer's shell — the sibling of `(journaler)/+layout.svelte`, and bound by the same
@@ -218,7 +218,7 @@
 			class="mx-auto grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"
 		>
 			<a
-				href={resolve('/feed')}
+				href={resolve('/(viewer)/feed')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/feed') ? 'page' : undefined}
 				data-testid="tab-feed"
@@ -268,7 +268,7 @@
 			{/if}
 
 			<a
-				href={resolve('/search')}
+				href={resolve('/(viewer)/search')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/search') ? 'page' : undefined}
 				data-testid="tab-search"
@@ -291,7 +291,7 @@
 			</a>
 
 			<a
-				href={resolve('/ask')}
+				href={resolve('/(viewer)/ask')}
 				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
 				aria-current={isActive('/ask') ? 'page' : undefined}
 				data-testid="tab-ask"

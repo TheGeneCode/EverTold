@@ -1,5 +1,5 @@
-import type { AdminAudience, AdminPerson } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+import type { AdminAudience, AdminPerson } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure logic for the groups screen. As with `admin/people.ts`, these functions choose

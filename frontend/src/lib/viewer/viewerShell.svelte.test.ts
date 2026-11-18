@@ -3,16 +3,16 @@ import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ViewerLayout from '../../routes/(viewer)/+layout.svelte';
 import ReadingView from '../../routes/(viewer)/read/[id]/+page.svelte';
-import { fetchHelpContact } from '$lib/api/auth';
+import { fetchHelpContact } from '#lib/api/auth.ts';
 import { goto } from '$app/navigation';
-import { authState } from '$lib/boot/authState.svelte';
-import { db } from '$lib/sync/db';
-import { putJournals, putReaction } from '$lib/sync/mirror';
-import { askQuestion } from '$lib/sync/prompts';
-import { rememberAuth, type CachedAuth } from '$lib/sync/session';
-import { makeEntry, makeJournal, makeReaction } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
-import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import { db } from '#lib/sync/db.ts';
+import { putJournals, putReaction } from '#lib/sync/mirror.ts';
+import { askQuestion } from '#lib/sync/prompts.ts';
+import { rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
+import { makeEntry, makeJournal, makeReaction } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
+import { selectedJournal } from '#lib/viewer/selectedJournal.svelte.ts';
 
 /**
  * The Viewer shell and reading view mount from the mirror with no network at all — the same
@@ -25,32 +25,29 @@ import { selectedJournal } from '$lib/viewer/selectedJournal.svelte';
 vi.mock('$app/state', () => ({
 	page: { url: new URL('http://localhost/feed'), params: { id: 'e1' } }
 }));
-vi.mock('$app/paths', () => ({
-	resolve: (path: string, params?: Record<string, string>) =>
-		params?.id === undefined ? path : `${path}:${params.id}`
-}));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 // The bell rides in the shell's header. Offline here like everything else: it must render as a
 // bell with no count rather than as an error.
-vi.mock('$lib/api/notifications', () => ({
+vi.mock('#lib/api/notifications.ts', () => ({
 	listNotifications: vi.fn(() => Promise.reject(new Error('offline'))),
 	markNotificationRead: vi.fn(),
 	markAllNotificationsRead: vi.fn()
 }));
 // Offline on purpose: the shell must name the journal from the cache, and the help footer must
 // simply not render rather than surfacing an error.
-vi.mock('$lib/api/journals', () => ({
+vi.mock('#lib/api/journals.ts', () => ({
 	listJournals: vi.fn(() => Promise.reject(new Error('offline')))
 }));
-vi.mock('$lib/api/auth', () => ({ fetchHelpContact: vi.fn() }));
+vi.mock('#lib/api/auth.ts', () => ({ fetchHelpContact: vi.fn() }));
 // The real mirror write by default, spied so the follow-up specs can assert what it was given
 // and simulate a rejection without changing every other test's otherwise-real behaviour.
-vi.mock('$lib/sync/prompts', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/sync/prompts')>();
+vi.mock('#lib/sync/prompts.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/sync/prompts.ts')>();
 	return { ...actual, askQuestion: vi.fn(actual.askQuestion) };
 });
 
@@ -151,7 +148,7 @@ describe('the viewer shell', () => {
 		const select = await screen.findByTestId('journal-switcher');
 		await fireEvent.change(select, { target: { value: 'j-alan' } });
 
-		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]:j-alan');
+		expect(goto).toHaveBeenCalledWith('/journals/j-alan');
 	});
 
 	it("sends a reader on one journal's entry to the journal they just chose (BACKLOG #20)", async () => {
@@ -170,7 +167,7 @@ describe('the viewer shell', () => {
 		const select = await screen.findByTestId('journal-switcher');
 		await fireEvent.change(select, { target: { value: 'j-alan' } });
 
-		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]:j-alan');
+		expect(goto).toHaveBeenCalledWith('/journals/j-alan');
 	});
 
 	it('re-reads the live pathname on a second switch rather than a mount-time copy', async () => {
@@ -191,7 +188,7 @@ describe('the viewer shell', () => {
 		const select = await screen.findByTestId('journal-switcher');
 		await fireEvent.change(select, { target: { value: 'j-alan' } });
 		expect(goto).toHaveBeenCalledTimes(1);
-		expect(goto).toHaveBeenCalledWith('/(viewer)/journals/[id]:j-alan');
+		expect(goto).toHaveBeenCalledWith('/journals/j-alan');
 
 		// The reader lands somewhere not scoped to one journal without the shell remounting.
 		await setUrl('http://localhost/feed');

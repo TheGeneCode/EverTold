@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CURSOR_KEY, type EvertoldDb } from '$lib/sync/db';
-import { putEntry, readCursor, readResolvedConflicts } from '$lib/sync/mirror';
-import { claim } from '$lib/sync/outbox';
+import { CURSOR_KEY, type EvertoldDb } from '#lib/sync/db.ts';
+import { putEntry, readCursor, readResolvedConflicts } from '#lib/sync/mirror.ts';
+import { claim } from '#lib/sync/outbox.ts';
 import {
 	adoptIdentity,
 	forgetAuth,
 	readAuth,
 	rememberAuth,
 	type CachedAuth
-} from '$lib/sync/session';
-import { freshDb, makeEntry } from '$lib/sync/test-helpers';
-import { markSeen, readSeenRev } from '$lib/viewer/readState';
+} from '#lib/sync/session.ts';
+import { freshDb, makeEntry } from '#lib/sync/test-helpers.ts';
+import { markSeen, readSeenRev } from '#lib/viewer/readState.ts';
 
 const AUTH: CachedAuth = {
 	status: { setup_complete: true, signed_in: true },

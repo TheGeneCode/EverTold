@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeGroup, makeHit, makeResult } from '$lib/search/test-helpers';
+import { makeGroup, makeHit, makeResult } from '#lib/search/test-helpers.ts';
 
 /**
  * The two route wrappers around `SearchScreen`. Their whole job is which reading view a hit
@@ -9,15 +9,10 @@ import { makeGroup, makeHit, makeResult } from '$lib/search/test-helpers';
  */
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/search') } }));
-vi.mock('$app/paths', () => ({
-	resolve: (path: string, params?: Record<string, string>) => {
-		const withoutGroup = path.replace(/\/\(.*?\)/, '');
-		return params?.id ? withoutGroup.replace('[id]', params.id) : withoutGroup;
-	}
-}));
-vi.mock('$lib/search/run', () => ({ runSearch: vi.fn() }));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/search/run.ts', () => ({ runSearch: vi.fn() }));
 
-import { runSearch } from '$lib/search/run';
+import { runSearch } from '#lib/search/run.ts';
 import ViewerSearchPage from '../../routes/(viewer)/search/+page.svelte';
 import JournalerFindPage from '../../routes/(journaler)/find/+page.svelte';
 

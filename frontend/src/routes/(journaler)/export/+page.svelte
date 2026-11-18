@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { ApiError } from '$lib/api/client';
-	import { downloadArchive, journalExportUrl } from '$lib/api/export';
-	import { strings } from '$lib/strings';
-	import { db } from '$lib/sync/db';
-	import { readAuth } from '$lib/sync/session';
+	import { ApiError } from '#lib/api/client.ts';
+	import { downloadArchive, journalExportUrl } from '#lib/api/export.ts';
+	import { strings } from '#lib/strings.ts';
+	import { db } from '#lib/sync/db.ts';
+	import { readAuth } from '#lib/sync/session.ts';
 
 	/**
 	 * The Journaler's own download. One primary action (UX-PRINCIPLES §3) — no entry-picking

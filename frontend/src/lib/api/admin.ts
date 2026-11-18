@@ -1,5 +1,5 @@
-import { ApiError, request } from '$lib/api/client';
-import { strings } from '$lib/strings';
+import { ApiError, request } from '#lib/api/client.ts';
+import { strings } from '#lib/strings.ts';
 
 /** Mirrors `PersonJournalOut`. `relation` is what `journal_id` could never tell you. */
 export interface PersonJournal {

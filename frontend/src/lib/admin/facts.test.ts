@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { describeFact, FACT_GROUPS, groupFacts, suggestions } from '$lib/admin/facts';
-import { makeFact } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import { describeFact, FACT_GROUPS, groupFacts, suggestions } from '#lib/admin/facts.ts';
+import { makeFact } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
- * `$lib/admin/facts.ts` grouping is the panel's only source of truth for what appears in the
+ * `#lib/admin/facts.ts` grouping is the panel's only source of truth for what appears in the
  * Details table vs. the Suggestions inbox — `factsPage.svelte.test.ts` only ever mounts it with
  * two or three facts. These pin the pure functions directly against the shapes the handoff
  * flagged: a fact with both a role and a relation, an unknown relation, and ordering stability.

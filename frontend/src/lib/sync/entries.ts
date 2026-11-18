@@ -1,14 +1,14 @@
-import type { Entry, EntryDraft, Visibility } from '$lib/api/entries';
-import { db, type MirrorEntry } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { uuidv7 } from '$lib/sync/ids';
+import type { Entry, EntryDraft, Visibility } from '#lib/api/entries.ts';
+import { db, type MirrorEntry } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { uuidv7 } from '#lib/sync/ids.ts';
 import {
 	getMirrorEntry,
 	listAllMirrorEntries,
 	listMirrorEntries,
 	putEntry
-} from '$lib/sync/mirror';
-import { enqueue } from '$lib/sync/outbox';
+} from '#lib/sync/mirror.ts';
+import { enqueue } from '#lib/sync/outbox.ts';
 
 /**
  * Every journaler read and write goes through here.

@@ -1,4 +1,4 @@
-import { strings } from '$lib/strings';
+import { strings } from '#lib/strings.ts';
 
 /** Thrown for any non-2xx response. `detail` is the backend's plain-language copy. */
 export class ApiError extends Error {

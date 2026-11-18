@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import EntryEditor from '$lib/components/EntryEditor.svelte';
-	import type { MirrorEntry } from '$lib/sync/db';
-	import { getEntry } from '$lib/sync/entries';
-	import { strings } from '$lib/strings';
+	import EntryEditor from '#lib/components/EntryEditor.svelte';
+	import type { MirrorEntry } from '#lib/sync/db.ts';
+	import { getEntry } from '#lib/sync/entries.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let entry = $state<MirrorEntry | null>(null);
 	let failed = $state(false);

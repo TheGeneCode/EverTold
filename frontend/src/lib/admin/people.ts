@@ -1,5 +1,5 @@
-import type { AdminDevice, AdminLink, AdminPerson, PersonJournal } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+import type { AdminDevice, AdminLink, AdminPerson, PersonJournal } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure presentation logic for the Steward's screens: these functions choose which piece of

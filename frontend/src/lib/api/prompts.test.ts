@@ -6,8 +6,8 @@ import {
 	previewPrompt,
 	type FanoutComposeResult,
 	type PromptPreview
-} from '$lib/api/prompts';
-import { ApiError } from '$lib/api/client';
+} from '#lib/api/prompts.ts';
+import { ApiError } from '#lib/api/client.ts';
 
 /**
  * Pins what each `prompts.ts` wrapper sends and where, in the same shape as

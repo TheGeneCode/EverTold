@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ImportConflict } from '$lib/api/imports';
+	import type { ImportConflict } from '#lib/api/imports.ts';
 
 	/** A titled list of archive records for the import diff screen (conflicts, replacements). */
 	let {

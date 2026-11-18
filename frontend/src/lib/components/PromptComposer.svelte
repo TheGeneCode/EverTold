@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import VariableHelper from '$lib/components/VariableHelper.svelte';
-	import type { FactContext } from '$lib/prompts/facts';
-	import { joinLabels, missingLabel, relationLabel } from '$lib/prompts/labels';
+	import VariableHelper from '#lib/components/VariableHelper.svelte';
+	import type { FactContext } from '#lib/prompts/facts.ts';
+	import { joinLabels, missingLabel, relationLabel } from '#lib/prompts/labels.ts';
 	import {
 		expand,
 		isFanout,
 		render,
 		type FanoutPlan,
 		type RenderResult
-	} from '$lib/prompts/template';
-	import { strings } from '$lib/strings';
+	} from '#lib/prompts/template.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * One input, two very different callers.
@@ -26,7 +26,7 @@
 	 * knows nothing about life facts gets exactly the plain box it had before: no helper, no
 	 * preview, no fan-out routing.
 	 *
-	 * The preview runs the **local** engine (`$lib/prompts/template`), never the server's
+	 * The preview runs the **local** engine (`#lib/prompts/template`), never the server's
 	 * `/preview` endpoint. It is a pure function over ≤280 characters, so it is instant and it
 	 * works with no signal — and a debounce would only make it feel laggy on the slow devices
 	 * this app targets. `shared/template-cases.json` is what guarantees it agrees with the

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { listPeople, type AdminPerson } from '$lib/api/admin';
-	import { getJournal } from '$lib/api/adminPrompts';
-	import { ApiError } from '$lib/api/client';
+	import { listPeople, type AdminPerson } from '#lib/api/admin.ts';
+	import { getJournal } from '#lib/api/adminPrompts.ts';
+	import { ApiError } from '#lib/api/client.ts';
 	import {
 		confirmFact,
 		listJournalFacts,
@@ -10,10 +10,10 @@
 		saveJournalFact,
 		trashFact,
 		type LifeFact
-	} from '$lib/api/facts';
-	import type { Journal } from '$lib/api/journals';
-	import { describeFact, FACT_GROUPS, groupFacts, suggestions } from '$lib/admin/facts';
-	import { strings } from '$lib/strings';
+	} from '#lib/api/facts.ts';
+	import type { Journal } from '#lib/api/journals.ts';
+	import { describeFact, FACT_GROUPS, groupFacts, suggestions } from '#lib/admin/facts.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * The Steward's panel over one journal's life facts, and the only place a Viewer's

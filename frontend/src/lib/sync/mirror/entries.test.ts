@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Entry } from '$lib/api/entries';
-import { type EvertoldDb, toMirrorEntry } from '$lib/sync/db';
+import type { Entry } from '#lib/api/entries.ts';
+import { type EvertoldDb, toMirrorEntry } from '#lib/sync/db.ts';
 import {
 	applyPull,
 	getMirrorEntry,
@@ -8,8 +8,8 @@ import {
 	listConflicts,
 	listMirrorEntries,
 	markConflictResolved
-} from '$lib/sync/mirror';
-import { makeEntry } from '$lib/sync/test-helpers';
+} from '#lib/sync/mirror.ts';
+import { makeEntry } from '#lib/sync/test-helpers.ts';
 import { page, withFreshDb } from './helpers';
 
 let db: EvertoldDb;

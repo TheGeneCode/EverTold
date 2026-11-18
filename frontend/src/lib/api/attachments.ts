@@ -28,7 +28,7 @@ export interface Attachment {
  * hold a family's photograph in JS memory.
  *
  * The bytes are NEVER written to Dexie or to the service-worker cache — see
- * `$lib/sync/db.ts` and `src/service-worker.ts`. The mirror is a cache of rows.
+ * `#lib/sync/db.ts` and `src/service-worker.ts`. The mirror is a cache of rows.
  */
 export function attachmentBlobUrl(attachmentId: string): string {
 	return `/api/attachments/${encodeURIComponent(attachmentId)}/blob`;

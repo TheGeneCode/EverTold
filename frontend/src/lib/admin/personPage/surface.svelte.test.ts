@@ -1,15 +1,15 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PersonPage from '../../../routes/admin/people/[id]/+page.svelte';
-import { listPeople, setDefaultSurface } from '$lib/api/admin';
+import { listPeople, setDefaultSurface } from '#lib/api/admin.ts';
 import { person, resetPersonPageMocks } from './helpers';
 
 vi.mock('$app/state', () => import('./mocks').then((m) => m.appState()));
 vi.mock('$app/navigation', () => import('./mocks').then((m) => m.appNavigation()));
-vi.mock('$app/paths', () => import('./mocks').then((m) => m.appPaths()));
-vi.mock('$lib/admin/issued.svelte', () => import('./mocks').then((m) => m.issued()));
-vi.mock('$lib/api/admin', () => import('./mocks').then((m) => m.adminApi()));
-vi.mock('$lib/api/adminEmail', () => import('./mocks').then((m) => m.adminEmailApi()));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/admin/issued.svelte', () => import('./mocks').then((m) => m.issued()));
+vi.mock('#lib/api/admin.ts', () => import('./mocks').then((m) => m.adminApi()));
+vi.mock('#lib/api/adminEmail.ts', () => import('./mocks').then((m) => m.adminEmailApi()));
 
 beforeEach(resetPersonPageMocks);
 

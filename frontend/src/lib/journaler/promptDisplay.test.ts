@@ -4,9 +4,9 @@ import {
 	promptPrivacyNote,
 	promptSourceLabel,
 	promptStatusNote
-} from '$lib/journaler/promptDisplay';
-import { makePrompt } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+} from '#lib/journaler/promptDisplay.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 describe('promptSourceLabel', () => {
 	it('names the library for a reservoir question', () => {

@@ -1,16 +1,16 @@
 import { render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PersonPage from '../../../routes/admin/people/[id]/+page.svelte';
-import { listPeople } from '$lib/api/admin';
-import { strings } from '$lib/strings';
+import { listPeople } from '#lib/api/admin.ts';
+import { strings } from '#lib/strings.ts';
 import { person, resetPersonPageMocks } from './helpers';
 
 vi.mock('$app/state', () => import('./mocks').then((m) => m.appState()));
 vi.mock('$app/navigation', () => import('./mocks').then((m) => m.appNavigation()));
-vi.mock('$app/paths', () => import('./mocks').then((m) => m.appPaths()));
-vi.mock('$lib/admin/issued.svelte', () => import('./mocks').then((m) => m.issued()));
-vi.mock('$lib/api/admin', () => import('./mocks').then((m) => m.adminApi()));
-vi.mock('$lib/api/adminEmail', () => import('./mocks').then((m) => m.adminEmailApi()));
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/admin/issued.svelte', () => import('./mocks').then((m) => m.issued()));
+vi.mock('#lib/api/admin.ts', () => import('./mocks').then((m) => m.adminApi()));
+vi.mock('#lib/api/adminEmail.ts', () => import('./mocks').then((m) => m.adminEmailApi()));
 
 beforeEach(resetPersonPageMocks);
 
@@ -191,10 +191,8 @@ describe('what they do here', () => {
 
 		mount(PersonPage);
 
-		// `$app/paths`'s `resolve` is mocked to ignore route params in this file, so the id
-		// substitution itself is an e2e concern (`journalIdFromPersonPage` already exercises the
-		// real thing) — this pins that a Steward who writes gets both links at all, which the
-		// old `person.role === 'journaler'` check denied them.
+		// Pins that a Steward who writes gets both links at all, which the old
+		// `person.role === 'journaler'` check denied them.
 		expect(await screen.findByTestId('person-prompts-link')).toBeInTheDocument();
 		expect(screen.getByTestId('person-facts-link')).toBeInTheDocument();
 	});

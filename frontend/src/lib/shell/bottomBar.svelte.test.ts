@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reserveBottomBarSpace } from '$lib/shell/bottomBar';
+import { reserveBottomBarSpace } from '#lib/shell/bottomBar.ts';
 
 /**
  * `reserveBottomBarSpace` is a plain-DOM Svelte action (see bottomBar.ts) — nothing to mount, so

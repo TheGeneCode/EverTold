@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { fetchHelpContact, type HelpContact } from '$lib/api/auth';
-	import { strings } from '$lib/strings';
+	import { fetchHelpContact, type HelpContact } from '#lib/api/auth.ts';
+	import { strings } from '#lib/strings.ts';
 
 	// Where a signed-out arrival lands when a deep link's session is gone
-	// (`$lib/session.ts::decideBootRoute`). No session exists here, so this reuses the same
+	// (`#lib/session.ts::decideBootRoute`). No session exists here, so this reuses the same
 	// unauthenticated help-contact endpoint the shells already call — never a second one.
 	let help = $state<HelpContact | null>(null);
 

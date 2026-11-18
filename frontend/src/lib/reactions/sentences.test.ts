@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HOME_LIMIT, reactionSentences } from './sentences';
-import type { MirrorReaction } from '$lib/sync/db';
-import { makeReaction } from '$lib/sync/test-helpers';
-import { strings } from '$lib/strings';
+import type { MirrorReaction } from '#lib/sync/db.ts';
+import { makeReaction } from '#lib/sync/test-helpers.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * Pure unit tests for the sentence builder. No DOM, no Dexie — just the grouping and text

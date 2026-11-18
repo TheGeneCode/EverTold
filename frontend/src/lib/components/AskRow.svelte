@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import PromptComposer from '$lib/components/PromptComposer.svelte';
-	import { strings } from '$lib/strings';
-	import { askStatusLabel, canChangeAsk, type AskListItem } from '$lib/viewer/asks';
+	import PromptComposer from '#lib/components/PromptComposer.svelte';
+	import { strings } from '#lib/strings.ts';
+	import { askStatusLabel, canChangeAsk, type AskListItem } from '#lib/viewer/asks.ts';
 
 	/**
 	 * One row in "Questions you have asked": the text, its status, and — while it waits — the

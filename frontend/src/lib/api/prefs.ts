@@ -1,4 +1,4 @@
-import { request } from '$lib/api/client';
+import { request } from '#lib/api/client.ts';
 
 /** Mirrors `NotificationPrefsOut` in backend/src/evertold/api/schemas/notifications.py. */
 export interface NotificationPrefs {

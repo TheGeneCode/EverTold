@@ -1,12 +1,12 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import EntryEditor from '$lib/components/EntryEditor.svelte';
-import { STALL_AFTER_MS } from '$lib/journaler/saveAnnouncement';
-import { db } from '$lib/sync/db';
-import { engine } from '$lib/sync/engine';
-import { ack } from '$lib/sync/outbox';
-import { strings } from '$lib/strings';
-import { makeEntry, makePrompt } from '$lib/sync/test-helpers';
+import EntryEditor from '#lib/components/EntryEditor.svelte';
+import { STALL_AFTER_MS } from '#lib/journaler/saveAnnouncement.ts';
+import { db } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { ack } from '#lib/sync/outbox.ts';
+import { strings } from '#lib/strings.ts';
+import { makeEntry, makePrompt } from '#lib/sync/test-helpers.ts';
 
 /**
  * The audience notice on the composer must be right from the first keystroke and must never
@@ -14,10 +14,10 @@ import { makeEntry, makePrompt } from '$lib/sync/test-helpers';
  * mirror and outbox, same reasoning as `FactForm.svelte.test.ts`: only the engine is stubbed.
  */
 
-vi.mock('$lib/sync/engine', () => ({
+vi.mock('#lib/sync/engine.ts', () => ({
 	engine: { syncNow: vi.fn(() => Promise.resolve()), subscribe: vi.fn(() => () => {}) }
 }));
-vi.mock('$lib/sync/api', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
+vi.mock('#lib/sync/api.ts', () => ({ syncPull: vi.fn(), syncPush: vi.fn() }));
 
 const JOURNAL = 'journal-1';
 
@@ -120,7 +120,7 @@ describe('the autosave announcement', () => {
 	});
 
 	it('announces once, not on every keystroke pause', async () => {
-		// $lib/sync/engine is stubbed for this whole file (top of file), so `patchEntry`'s
+		// #lib/sync/engine is stubbed for this whole file (top of file), so `patchEntry`'s
 		// `engine.syncNow()` is a no-op and the outbox item is never acked — the reachable
 		// settled outcome here is "saved on this device", not "shared". The regression this
 		// guards against (Findings #6) does not depend on which outcome it is: the point is

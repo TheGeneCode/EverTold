@@ -8,9 +8,9 @@
  * them.
  */
 
-import type { LifeFact, LifeFactKind, Relation } from '$lib/api/facts';
-import { compareFacts, ROLE_HOMETOWN, ROLE_SELF } from '$lib/prompts/facts';
-import { strings } from '$lib/strings';
+import type { LifeFact, LifeFactKind, Relation } from '#lib/api/facts.ts';
+import { compareFacts, ROLE_HOMETOWN, ROLE_SELF } from '#lib/prompts/facts.ts';
+import { strings } from '#lib/strings.ts';
 
 export type SlotId = 'birth' | 'hometown' | 'spouse' | 'siblings' | 'children';
 

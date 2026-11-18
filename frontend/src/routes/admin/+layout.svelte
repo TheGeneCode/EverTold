@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { logout } from '$lib/api/auth';
-	import ShellSwitch from '$lib/components/ShellSwitch.svelte';
-	import { guardShell } from '$lib/shell/guard';
-	import { strings } from '$lib/strings';
+	import { logout } from '#lib/api/auth.ts';
+	import ShellSwitch from '#lib/components/ShellSwitch.svelte';
+	import { guardShell } from '#lib/shell/guard.ts';
+	import { strings } from '#lib/strings.ts';
 
 	let { children } = $props();
 	/**

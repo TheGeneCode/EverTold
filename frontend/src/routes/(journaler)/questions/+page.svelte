@@ -1,21 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { composeFanout } from '$lib/api/prompts';
-	import PromptComposer from '$lib/components/PromptComposer.svelte';
-	import { ownJournalId } from '$lib/journaler/ownJournal';
+	import { composeFanout } from '#lib/api/prompts.ts';
+	import PromptComposer from '#lib/components/PromptComposer.svelte';
+	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
 	import {
 		promptAttribution,
 		promptPrivacyNote,
 		promptSourceLabel,
 		promptStatusNote
-	} from '$lib/journaler/promptDisplay';
-	import { buildContext, type FactContext } from '$lib/prompts/facts';
-	import { db, type MirrorPrompt } from '$lib/sync/db';
-	import { engine } from '$lib/sync/engine';
-	import { getEntry } from '$lib/sync/entries';
-	import { confirmedFacts } from '$lib/sync/mirror';
-	import { composePrompt, listPile } from '$lib/sync/prompts';
-	import { strings } from '$lib/strings';
+	} from '#lib/journaler/promptDisplay.ts';
+	import { buildContext, type FactContext } from '#lib/prompts/facts.ts';
+	import { db, type MirrorPrompt } from '#lib/sync/db.ts';
+	import { engine } from '#lib/sync/engine.ts';
+	import { getEntry } from '#lib/sync/entries.ts';
+	import { confirmedFacts } from '#lib/sync/mirror.ts';
+	import { composePrompt, listPile } from '#lib/sync/prompts.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * What is waiting for this writer, and a place to add their own.
@@ -159,7 +159,7 @@
 						 competing call to action. -->
 					<a
 						class="mt-3 inline-flex min-h-touch items-center underline"
-						href={resolve(`/write?prompt=${question.id}`)}
+						href={resolve(`/(journaler)/write?prompt=${question.id}`)}
 						data-testid="question-answer"
 					>
 						{strings.prompts.answerThis}

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { waitingQuestionCount } from '$lib/journaler/questionsBadge';
-import type { Prompt } from '$lib/api/prompts';
-import { toMirrorPrompt, type MirrorPrompt } from '$lib/sync/db';
-import { makePrompt } from '$lib/sync/test-helpers';
+import { waitingQuestionCount } from '#lib/journaler/questionsBadge.ts';
+import type { Prompt } from '#lib/api/prompts.ts';
+import { toMirrorPrompt, type MirrorPrompt } from '#lib/sync/db.ts';
+import { makePrompt } from '#lib/sync/test-helpers.ts';
 
 /** A mirrored fixture — `makePrompt`'s wire shape plus the derived `is_deleted` column. */
 function makeMirrorPrompt(overrides: Partial<Prompt> = {}): MirrorPrompt {

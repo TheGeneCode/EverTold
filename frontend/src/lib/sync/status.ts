@@ -1,5 +1,5 @@
-import { db } from '$lib/sync/db';
-import { isPending } from '$lib/sync/outbox';
+import { db } from '#lib/sync/db.ts';
+import { isPending } from '#lib/sync/outbox.ts';
 
 export type ChipState = 'hidden' | 'pending' | 'local' | 'shared';
 

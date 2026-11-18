@@ -1,4 +1,4 @@
-import type { MirrorEntry } from '$lib/sync/db';
+import type { MirrorEntry } from '#lib/sync/db.ts';
 
 /**
  * Which unfinished story `/write` should pick up, or none.

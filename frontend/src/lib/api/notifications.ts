@@ -1,5 +1,5 @@
-import { request } from '$lib/api/client';
-import type { Page } from '$lib/api/page';
+import { request } from '#lib/api/client.ts';
+import type { Page } from '#lib/api/page.ts';
 
 /** Mirrors `NotificationOut` in backend/src/evertold/api/schemas/notifications.py. */
 export interface Notification {

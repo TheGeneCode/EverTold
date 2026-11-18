@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { PromptVisibility } from '$lib/api/prompts';
-	import { askVisibilityOptions } from '$lib/viewer/askVisibility';
-	import { strings } from '$lib/strings';
+	import type { PromptVisibility } from '#lib/api/prompts.ts';
+	import { askVisibilityOptions } from '#lib/viewer/askVisibility.ts';
+	import { strings } from '#lib/strings.ts';
 
 	/**
 	 * A separate component rather than a `PromptComposer` prop: `PromptComposer` is also

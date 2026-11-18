@@ -2,12 +2,12 @@ import { fireEvent, render as mount, screen, waitFor } from '@testing-library/sv
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LoginPage from '../routes/login/+page.svelte';
 import { goto } from '$app/navigation';
-import { ApiError } from '$lib/api/client';
-import { login } from '$lib/api/auth';
-import { listJournals } from '$lib/api/journals';
-import { authState } from '$lib/boot/authState.svelte';
-import { adoptIdentity, rememberAuth } from '$lib/sync/session';
-import { strings } from '$lib/strings';
+import { ApiError } from '#lib/api/client.ts';
+import { login } from '#lib/api/auth.ts';
+import { listJournals } from '#lib/api/journals.ts';
+import { authState } from '#lib/boot/authState.svelte.ts';
+import { adoptIdentity, rememberAuth } from '#lib/sync/session.ts';
+import { strings } from '#lib/strings.ts';
 
 /**
  * `login/+page.svelte`'s `submit` handler is the one login path with no test coverage at all
@@ -24,11 +24,11 @@ import { strings } from '$lib/strings';
  */
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$lib/api/auth', () => ({ login: vi.fn() }));
-vi.mock('$lib/api/journals', () => ({ listJournals: vi.fn() }));
-vi.mock('$lib/sync/db', () => ({ db: {} }));
-vi.mock('$lib/sync/session', () => ({
+vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
+vi.mock('#lib/api/auth.ts', () => ({ login: vi.fn() }));
+vi.mock('#lib/api/journals.ts', () => ({ listJournals: vi.fn() }));
+vi.mock('#lib/sync/db.ts', () => ({ db: {} }));
+vi.mock('#lib/sync/session.ts', () => ({
 	adoptIdentity: vi.fn(() => Promise.resolve(false)),
 	rememberAuth: vi.fn(() => Promise.resolve())
 }));
