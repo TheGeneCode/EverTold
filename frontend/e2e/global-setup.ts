@@ -1,5 +1,5 @@
 import type { FullConfig } from '@playwright/test';
-import { INSTANCES, type Instance } from './instances';
+import { E2E_SETUP_CODE, INSTANCES, type Instance } from './instances';
 import { STEWARD_NAME, STEWARD_PASSWORD } from './steward';
 
 /**
@@ -40,7 +40,11 @@ async function bootstrap(instance: Instance): Promise<void> {
 	const response = await fetch(`${instance.origin}/api/auth/bootstrap`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ display_name: STEWARD_NAME, password: STEWARD_PASSWORD })
+		body: JSON.stringify({
+			setup_code: E2E_SETUP_CODE,
+			display_name: STEWARD_NAME,
+			password: STEWARD_PASSWORD
+		})
 	});
 
 	if (!response.ok && response.status !== 409) {

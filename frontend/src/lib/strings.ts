@@ -64,6 +64,8 @@ export const strings = {
 	setup: {
 		title: 'Welcome to Evertold',
 		intro: "Let's set up your family's journal. You'll be the helper who looks after it.",
+		codeLabel: 'Setup code',
+		codeHint: "It's in the app's log the first time Evertold starts — run: docker compose logs app",
 		nameLabel: 'Your name',
 		passwordLabel: 'Choose a password',
 		passwordHint: 'At least 12 characters. Write it down somewhere safe.',

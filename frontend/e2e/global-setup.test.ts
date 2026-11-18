@@ -12,7 +12,7 @@ const instances = [
 	{ index: 2, port: 9003, origin: 'http://127.0.0.1:9003', dataDir: '/tmp/i2' }
 ];
 
-vi.mock('./instances', () => ({ INSTANCES: instances }));
+vi.mock('./instances', () => ({ INSTANCES: instances, E2E_SETUP_CODE: 'E2E-SETUP-CODE' }));
 
 const { default: globalSetup } = await import('./global-setup');
 

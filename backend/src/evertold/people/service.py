@@ -41,6 +41,14 @@ logger = logging.getLogger(__name__)
 _STARTER_AUDIENCE_NAME = "Family"
 
 
+def steward_exists(session: Session) -> bool:
+    """True once the first Steward has been created (first-run setup is done)."""
+    found = session.execute(
+        sa.select(Person.id).where(Person.is_steward.is_(True)).limit(1)
+    ).first()
+    return found is not None
+
+
 class PersonNotFoundError(Exception):
     """No such person, or no such journal/audience/device."""
 

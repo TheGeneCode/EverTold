@@ -153,6 +153,19 @@ refuses to change any Steward's email, the caller's own included, with a 409 poi
 their Settings, so there is one password prompt, not two. Mailing a notice to the old address
 was rejected: it warns but does not prevent.
 
+## First-run setup
+
+Threat: `cloudflared` publishes the hostname as soon as the app is healthy, and
+`/api/auth/status` says `setup_complete: false`, so before setup the first stranger to POST
+`/api/auth/bootstrap` would become the Steward. Mechanism: bootstrap needs a setup code
+(`auth/setup_code.py`) — `EVERTOLD_SETUP_CODE` if set, otherwise `XXXX-XXXX-XXXX` minted into
+`data/setup_code` and logged at WARNING on every boot until a Steward exists
+(`docker compose logs app`). Matching ignores case, spaces and hyphens. Order: rate limit, `409`
+if already set up, then `403` on a wrong code, so a finished instance never reveals whether a
+code was right. The code is not deleted afterwards: it is useless once a Steward exists, and
+deleting it would add a write path. Holding `cloudflared` back until setup was rejected —
+compose cannot depend on application state.
+
 ## Logging
 
 `backend/src/evertold/logging_config.py` installs one `dictConfig` for the whole process,

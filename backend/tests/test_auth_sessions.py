@@ -9,7 +9,7 @@ import threading
 from datetime import timedelta
 
 import pytest
-from factories import login_as, make_link, make_person, make_steward, steward_client
+from factories import SETUP_CODE, login_as, make_link, make_person, make_steward, steward_client
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
@@ -44,7 +44,9 @@ _ME = "/api/auth/me"
 
 
 def _bootstrap(client: TestClient, *, name: str = "Sam", password: str = _PASSWORD):  # noqa: ANN202
-    return client.post(_BOOTSTRAP, json={"display_name": name, "password": password})
+    return client.post(
+        _BOOTSTRAP, json={"display_name": name, "password": password, "setup_code": SETUP_CODE}
+    )
 
 
 def _session_cookie(response) -> str | None:  # noqa: ANN001 — httpx Response
@@ -982,7 +984,7 @@ def test_bootstrap_rejects_a_password_over_the_maximum_length(
 def test_bootstrap_email_accepts_blank_and_valid_shapes(
     client: TestClient, app_db: Session, email: str | None, expected: str | None
 ) -> None:
-    payload = {"display_name": "Sam", "password": _PASSWORD}
+    payload = {"display_name": "Sam", "password": _PASSWORD, "setup_code": SETUP_CODE}
     if email is not None:
         payload["email"] = email
 
@@ -994,7 +996,13 @@ def test_bootstrap_email_accepts_blank_and_valid_shapes(
 
 def test_bootstrap_rejects_an_email_with_no_at_sign(client: TestClient, app_db: Session) -> None:
     response = client.post(
-        _BOOTSTRAP, json={"display_name": "Sam", "password": _PASSWORD, "email": "not-an-email"}
+        _BOOTSTRAP,
+        json={
+            "display_name": "Sam",
+            "password": _PASSWORD,
+            "setup_code": SETUP_CODE,
+            "email": "not-an-email",
+        },
     )
 
     assert response.status_code == 422
@@ -1510,3 +1518,41 @@ def test_a_concurrent_steward_revoke_is_not_clobbered_by_a_racing_login(
     fresh_client = TestClient(client.app, base_url="https://testserver")
     fresh_client.cookies.set(get_settings().session_cookie_name, new_token)
     assert fresh_client.get(_ME).status_code == 200
+
+
+def test_bootstrap_rejects_wrong_setup_code(client: TestClient, app_db: Session) -> None:
+    response = client.post(
+        _BOOTSTRAP, json={"display_name": "Sam", "password": _PASSWORD, "setup_code": "WRONG"}
+    )
+
+    assert response.status_code == 403
+    assert client.get("/api/auth/status").json()["setup_complete"] is False
+
+
+def test_bootstrap_accepts_code_case_and_hyphen_insensitive(
+    client: TestClient, app_db: Session
+) -> None:
+    response = client.post(
+        _BOOTSTRAP,
+        json={"display_name": "Sam", "password": _PASSWORD, "setup_code": "test setup code"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_bootstrap_missing_code_is_422(client: TestClient, app_db: Session) -> None:
+    response = client.post(_BOOTSTRAP, json={"display_name": "Sam", "password": _PASSWORD})
+
+    assert response.status_code == 422
+
+
+def test_bootstrap_after_setup_is_409_regardless_of_code(
+    client: TestClient, app_db: Session
+) -> None:
+    steward_client(client)
+
+    response = client.post(
+        _BOOTSTRAP, json={"display_name": "Eve", "password": _PASSWORD, "setup_code": "WRONG"}
+    )
+
+    assert response.status_code == 409

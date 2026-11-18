@@ -42,6 +42,7 @@ from evertold.models.base import new_id, utcnow
 
 # Long enough to satisfy the bootstrap minimum; shared so tests and helpers agree.
 STEWARD_PASSWORD = "correct-horse-battery"
+SETUP_CODE = "TEST-SETUP-CODE"
 
 
 def make_person(session: Session, *, name: str = "P", steward: bool = False) -> Person:
@@ -314,7 +315,10 @@ def steward_client(client: TestClient, *, name: str = "Sam", password: str = STE
     Admin tests exercise the production path this way rather than hand-building a Person
     and a DeviceSession row.
     """
-    response = client.post("/api/auth/bootstrap", json={"display_name": name, "password": password})
+    response = client.post(
+        "/api/auth/bootstrap",
+        json={"display_name": name, "password": password, "setup_code": SETUP_CODE},
+    )
     response.raise_for_status()
     return response.json()
 

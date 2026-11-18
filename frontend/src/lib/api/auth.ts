@@ -38,6 +38,7 @@ export function fetchAuthStatus(fetchFn?: typeof fetch): Promise<AuthStatus> {
 }
 
 export function bootstrap(input: {
+	setup_code: string;
 	display_name: string;
 	password: string;
 	email?: string;

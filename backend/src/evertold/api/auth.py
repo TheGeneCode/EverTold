@@ -44,6 +44,7 @@ from evertold.auth.sessions import (
     set_device_cookie,
     set_session_cookie,
 )
+from evertold.auth.setup_code import setup_code_matches
 from evertold.config import get_settings
 from evertold.db import get_session
 from evertold.mail.producers import enqueue_link_delivery
@@ -59,13 +60,11 @@ _ALREADY_SET_UP = "Evertold is already set up."
 # One message for a wrong password and for a name that does not exist: telling them apart
 # would confirm which Steward names are real.
 _BAD_CREDENTIALS = "That name and password don't match."
+_WRONG_SETUP_CODE = (
+    "That setup code isn't right. It's printed in the app's log (docker compose logs app)."
+)
 _TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a few minutes and try again."
 _REAUTH_FAILED = "That password isn't right, so your email wasn't changed."
-
-
-def _steward_exists(db: Session) -> bool:
-    found = db.execute(select(Person.id).where(Person.is_steward.is_(True)).limit(1)).first()
-    return found is not None
 
 
 def _enforce_rate_limit(request: Request, prefix: str) -> None:
@@ -120,7 +119,7 @@ def auth_status(
 ) -> AuthStatusOut:
     """Never 401s — the SPA calls this before it knows anything about the instance."""
     return AuthStatusOut(
-        setup_complete=_steward_exists(db),
+        setup_complete=people_service.steward_exists(db),
         signed_in=resolve_current_person(request, db) is not None,
     )
 
@@ -132,14 +131,20 @@ def bootstrap(
     response: Response,
     db: Annotated[Session, Depends(get_session)],
 ) -> PersonOut:
-    """Create the very first Steward. Open until one exists, then permanently 409.
+    """Create the very first Steward. Needs the setup code, then is permanently 409.
 
-    Self-hosted instances are stood up by the Steward themselves, so there is no setup
-    code to fetch from a log.
+    Over the public tunnel this route is reachable before anyone has set up the instance, so
+    the first stranger to POST would otherwise become the Steward. The code is
+    `EVERTOLD_SETUP_CODE` or one minted into the data dir and logged on boot
+    (`auth/setup_code.py`). Order: rate limit, 409 if already set up (never revealing whether
+    a code was right), then 403 on a wrong code.
     """
     _enforce_rate_limit(request, "bootstrap")
-    if _steward_exists(db):
+    if people_service.steward_exists(db):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_ALREADY_SET_UP)
+    if not setup_code_matches(payload.setup_code):
+        logger.warning("Refused a bootstrap with a wrong setup code")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_WRONG_SETUP_CODE)
 
     person = Person(
         display_name=payload.display_name,

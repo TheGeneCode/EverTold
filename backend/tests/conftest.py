@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from alembic.script import ScriptDirectory
+from factories import SETUP_CODE
 from fastapi.testclient import TestClient
 from filelock import FileLock
 from sqlalchemy.orm import Session
@@ -61,6 +62,13 @@ def _disable_email_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     """Same reason as the cadence scheduler: no real background thread inside a TestClient
     lifespan. `run_email_tick` is called directly (test_mail_worker.py)."""
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "false")
+
+
+@pytest.fixture(autouse=True)
+def _fixed_setup_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    """First-run bootstrap needs a setup code (BACKLOG #38); pin it so tests never mint one
+    into a data dir or have to read the log."""
+    monkeypatch.setenv("EVERTOLD_SETUP_CODE", SETUP_CODE)
 
 
 @pytest.fixture(autouse=True)

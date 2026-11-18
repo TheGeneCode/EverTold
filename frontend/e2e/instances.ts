@@ -87,10 +87,14 @@ export function backendCommand(port: number): string {
  * The env every e2e backend needs, whichever config booted it. The mail/digest/dev-seed block is
  * the main suite's alone and stays in `playwright.config.ts`.
  */
+/** First-run setup code every e2e backend is started with (`EVERTOLD_SETUP_CODE`). */
+export const E2E_SETUP_CODE = 'E2E-SETUP-CODE';
+
 export function backendEnv(instance: Instance): Record<string, string> {
 	return {
 		EVERTOLD_STATIC_DIR: STATIC_DIR,
 		EVERTOLD_DATA_DIR: instance.dataDir,
+		EVERTOLD_SETUP_CODE: E2E_SETUP_CODE,
 		// Without this the backend falls back to its default (localhost:8000) and every claim
 		// link it mints points at a port nothing is listening on. Per instance, so a link minted
 		// by worker 3's backend opens on worker 3's backend.

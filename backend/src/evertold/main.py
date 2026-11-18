@@ -14,6 +14,7 @@ from evertold.api import api_router
 from evertold.attachments.blobs import BlobError, BlobTooLargeError
 from evertold.attachments.mime import UnsupportedMediaError
 from evertold.attachments.service import TooManyAttachmentsError
+from evertold.auth.setup_code import announce_setup_code
 from evertold.config import get_settings
 from evertold.dev_seed import ensure_dev_fixture
 from evertold.http_paths import is_api_path
@@ -160,6 +161,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Reservoir loaded (%d prompts)", count)
     except OperationalError:
         logger.warning("Reservoir not loaded: database is not migrated yet")
+    try:
+        with db.session_scope() as session:
+            announce_setup_code(session)
+    except OperationalError:
+        logger.warning("Setup code not announced: database is not migrated yet")
     settings = get_settings()
     if settings.dev_seed:
         logger.warning("EVERTOLD_DEV_SEED is on — dev Steward session active")

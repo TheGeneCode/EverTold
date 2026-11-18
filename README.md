@@ -260,6 +260,7 @@ introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` fo
 | `EVERTOLD_STEWARD_SESSION_TTL_DAYS` | optional | `30` | The shorter window for a Steward, who can always re-enter a password. |
 | `EVERTOLD_SESSION_TOUCH_INTERVAL_MINUTES` | optional | `60` | `last_seen_at` is only rewritten once it is older than this, so sliding renewal costs about one write per device per interval instead of one per request. |
 | `EVERTOLD_LINK_TOKEN_TTL_DAYS` | optional | `14` | How long an unused claim or invite link stays valid. |
+| `EVERTOLD_SETUP_CODE` | optional | minted | First-run setup code `/api/auth/bootstrap` requires. Unset or blank: Evertold mints one into the data dir and logs it on every boot until a Steward exists. |
 | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` | optional | `10` | Fixed-window limit on login and bootstrap attempts per client address. Counters are in-process and reset on restart. |
 | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for redeeming claim links. |
 | `EVERTOLD_PASSWORD_RESET_ATTEMPTS_PER_HOUR` | optional | `10` | The same limit for `/auth/forgot` and `/auth/reset`, each on its own bucket. |
@@ -331,9 +332,10 @@ Alembic's, and the tests' — gets `journal_mode=WAL`, `foreign_keys=ON`, and a 
 ### Accounts and sessions
 
 A fresh instance has no accounts. The Steward creates their own by calling `bootstrap`,
-which is open until the first Steward exists and answers `409` forever after — a
-self-hosted family stands the instance up themselves, so there is no setup code to fetch
-from a log. Everyone else (Journalers and Viewers) gets in by [claim link](#claim-links)
+which needs the **setup code** until the first Steward exists and answers `409` forever
+after. The code is `EVERTOLD_SETUP_CODE` if set, otherwise one Evertold mints into the data
+directory and prints in the log on every boot until setup is done (`docker compose logs app`).
+Everyone else (Journalers and Viewers) gets in by [claim link](#claim-links)
 instead — they never have a password at all.
 
 `EVERTOLD_DEV_SEED` predates all of this. It exists only to make the API exercisable before
@@ -344,7 +346,7 @@ knowledge in this repo.
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | `GET` | `/api/auth/status` | none | `{"setup_complete": bool, "signed_in": bool}`. Never `401` — the SPA calls it before it knows anything. |
-| `POST` | `/api/auth/bootstrap` | none | Create the first Steward and sign them in. `409` once one exists. |
+| `POST` | `/api/auth/bootstrap` | none | Create the first Steward and sign them in; body needs `setup_code`. `403` on a wrong code, `409` once a Steward exists. |
 | `POST` | `/api/auth/login` | none | Steward password login. `401` on failure, `429` when rate-limited. |
 | `POST` | `/api/auth/forgot` | none | Request a password-reset link by Steward name. Always `202` with the same body, whether or not the name matched — see below. `429` when rate-limited. |
 | `POST` | `/api/auth/reset` | none | Redeem a reset link and set a new password; revokes every other live session for that Steward and signs this device in. `400` for any unusable/wrong-purpose/ineligible token, `429` when rate-limited. |
@@ -356,7 +358,7 @@ knowledge in this repo.
 ```sh
 curl -i -X POST http://localhost:8000/api/auth/bootstrap \
   -H 'content-type: application/json' \
-  -d '{"display_name":"Sam","password":"correct-horse-battery"}'
+  -d '{"display_name":"Sam","password":"correct-horse-battery","setup_code":"ABCD-EFGH-JKMN"}'
 ```
 
 Passwords are at least 12 characters and stored as argon2 hashes; session, claim, and
@@ -941,7 +943,7 @@ The Steward does everything from the browser; no one else sees these pages.
 
 | Route | What it is for |
 |---|---|
-| `/setup` | First run only. Names the Steward and sets their password, then signs them in. Once an instance is set up this route is gone — `/` sends a signed-out visitor to `/login`. |
+| `/setup` | First run only. Asks for the setup code (from `docker compose logs app`), names the Steward and sets their password, then signs them in. Once an instance is set up this route is gone — `/` sends a signed-out visitor to `/login`. |
 | `/login` | Steward password sign-in. The only login screen in the product. |
 | `/join` | Where a claim link lands. Never redirected away from, in any auth state. |
 | `/admin` | Everyone in the family: role, journal, device count, link state. Add a Journaler or a Viewer from here. Removed people are tucked in a "People you took out" disclosure at the foot of the page. |

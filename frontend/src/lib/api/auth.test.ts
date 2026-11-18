@@ -102,12 +102,20 @@ describe('bootstrap — email is omitted vs sent, never defaulted to null', () =
 	it('omits the email key entirely when the caller does not supply one', async () => {
 		const spy = stubFetch();
 
-		await bootstrap({ display_name: 'Sam', password: 'correct-horse-battery' });
+		await bootstrap({
+			setup_code: 'ABCD-EFGH-JKMN',
+			display_name: 'Sam',
+			password: 'correct-horse-battery'
+		});
 
 		expect(spy).toHaveBeenCalledWith(
 			'/api/auth/bootstrap',
 			expect.objectContaining({
-				body: JSON.stringify({ display_name: 'Sam', password: 'correct-horse-battery' })
+				body: JSON.stringify({
+					setup_code: 'ABCD-EFGH-JKMN',
+					display_name: 'Sam',
+					password: 'correct-horse-battery'
+				})
 			})
 		);
 	});
@@ -116,6 +124,7 @@ describe('bootstrap — email is omitted vs sent, never defaulted to null', () =
 		const spy = stubFetch();
 
 		await bootstrap({
+			setup_code: 'ABCD-EFGH-JKMN',
 			display_name: 'Sam',
 			password: 'correct-horse-battery',
 			email: 'sam@example.com'
@@ -125,6 +134,7 @@ describe('bootstrap — email is omitted vs sent, never defaulted to null', () =
 			'/api/auth/bootstrap',
 			expect.objectContaining({
 				body: JSON.stringify({
+					setup_code: 'ABCD-EFGH-JKMN',
 					display_name: 'Sam',
 					password: 'correct-horse-battery',
 					email: 'sam@example.com'

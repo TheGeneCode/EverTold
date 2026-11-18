@@ -6,6 +6,7 @@ import { expect, scan, test } from './fixtures';
 import { origin } from '../playwright.drill.config';
 import { claimJournalerOn } from './journaler';
 import { STEWARD_NAME, STEWARD_PASSWORD, createJournaler, createViewerLink } from './steward';
+import { E2E_SETUP_CODE } from './instances';
 import { isOnOrigin } from './urls';
 import { claimViewerOn, reloadUntil } from './viewer';
 import { strings } from '../src/lib/strings';
@@ -68,6 +69,7 @@ test.describe.serial('the onboarding friction drill', () => {
 		// The first screen the product ever renders, and nothing has ever scanned it.
 		expect(await scan(stewardPage)).toEqual([]);
 
+		await stewardPage.getByTestId('setup-code').fill(E2E_SETUP_CODE);
 		await stewardPage.getByTestId('setup-name').fill(STEWARD_NAME);
 		await stewardPage.getByTestId('setup-password').fill(STEWARD_PASSWORD);
 		await stewardPage.getByTestId('setup-submit').click();

@@ -97,6 +97,11 @@ works:
 curl -fsS https://<your-hostname>/api/health
 ```
 
+Finally open `https://<your-hostname>/setup`. It asks for a **setup code**: read it from
+`docker compose -f docker-compose.yml -f docker-compose.prod.yml logs app` (the line that
+says `Setup code:`), or set `EVERTOLD_SETUP_CODE` yourself. See
+[SECURITY.md § First-run setup](SECURITY.md#first-run-setup).
+
 ## 8. Verify tunnel-only
 
 From another device on the same LAN (not the NAS itself):

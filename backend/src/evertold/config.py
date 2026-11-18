@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # tree `ops/backup/restic-backup.sh` already snapshots. Litestream replicates the
     # database file ONLY and will never carry these; see docs/ops/BACKUPS.md.
     attachments_dir: Path | None = None
+    # The first-run setup code `/api/auth/bootstrap` demands (BACKLOG #38). Unset (or blank)
+    # means one is minted into data_dir and printed in the app log until a Steward exists.
+    setup_code: str | None = None
     session_cookie_name: str = "evertold_session"
     # The browser's persistent device key lives here, in its own cookie, so that signing out
     # (which clears only the session cookie) still leaves the browser recognisable when it
@@ -215,6 +218,14 @@ class Settings(BaseSettings):
         """How long a session stays live past its last_seen_at."""
         days = self.steward_session_ttl_days if is_steward else self.session_ttl_days
         return timedelta(days=days)
+
+    @field_validator("setup_code", mode="before")
+    @classmethod
+    def _blank_setup_code_is_unset(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
+        """Treat `EVERTOLD_SETUP_CODE=""` (the `.env.example` default) as unset."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("static_dir", mode="before")
     @classmethod

@@ -16,6 +16,7 @@ class AuthStatusOut(BaseModel):
 
 
 class BootstrapIn(BaseModel):
+    setup_code: str = Field(min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=1024)
     email: str | None = None

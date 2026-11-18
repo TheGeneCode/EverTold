@@ -8,6 +8,7 @@
 
 	const MIN_PASSWORD_LENGTH = 12;
 
+	let setupCode = $state('');
 	let displayName = $state('');
 	let password = $state('');
 	let email = $state('');
@@ -24,6 +25,7 @@
 		error = '';
 		try {
 			await bootstrap({
+				setup_code: setupCode.trim(),
 				display_name: displayName,
 				password,
 				email: email.trim() === '' ? undefined : email.trim()
@@ -44,6 +46,21 @@
 	<p>{strings.setup.intro}</p>
 
 	<form class="flex flex-col gap-5" onsubmit={submit}>
+		<!-- Hint shown always: the code is in the app's log, which nobody guesses unprompted. -->
+		<label class="flex flex-col gap-2">
+			<span>{strings.setup.codeLabel}</span>
+			<input
+				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+				type="text"
+				autocomplete="one-time-code"
+				autocapitalize="characters"
+				bind:value={setupCode}
+				data-testid="setup-code"
+				required
+			/>
+			<span class="text-base">{strings.setup.codeHint}</span>
+		</label>
+
 		<label class="flex flex-col gap-2">
 			<span>{strings.setup.nameLabel}</span>
 			<input
