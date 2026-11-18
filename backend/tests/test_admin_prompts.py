@@ -390,6 +390,20 @@ def test_retire_soft_deletes_and_stays_queryable(client: TestClient, app_db: Ses
     assert row.deleted_at is not None
 
 
+def test_retire_stamps_the_journaler_not_the_steward(client: TestClient, app_db: Session) -> None:
+    """BACKLOG #36: a Steward's retire counts as the writer's, so the asker cannot undo it."""
+    steward_client(client)
+    journaler, journal = _journaler_with_journal(app_db)
+    prompt = make_prompt(app_db, journal)
+
+    client.post(f"/api/admin/prompts/{prompt.id}/retire")
+
+    app_db.expire_all()
+    row = app_db.get(Prompt, prompt.id)
+    assert row is not None
+    assert row.deleted_by_person_id == journaler.id
+
+
 def test_retire_is_idempotent(client: TestClient, app_db: Session) -> None:
     steward_client(client)
     _, journal = _journaler_with_journal(app_db)

@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 _LOCKED = "This question has been answered, so it can't be changed now."
 _NOT_FOUND = "We couldn't find that question."
+_REMOVED_BY_WRITER = "This question was set aside in the journal, so it can't be brought back."
 
 
 def is_locked(prompt: Prompt) -> bool:
@@ -138,6 +139,10 @@ def set_own_question_withdrawn(
     Desired-state rather than a `withdraw`/`restore` pair because the client outbox coalesces
     same-action ops in place (the reaction `set` precedent): a tap-untap-tap must arrive as one
     op whose payload is the state the asker last chose, not a sequence that can misorder.
+
+    Ownership rule (BACKLOG #36): only the person who trashed a question can bring it back. A
+    question the Journaler (or a Steward on their behalf) retired stays retired, and so does a
+    row trashed before `deleted_by_person_id` existed (NULL fails closed).
     """
     prompt = _require_own_question(session, person_id, prompt_id)
     # Already in the desired state — a replay, or a coalesced tap-untap. Deliberately **before**
@@ -155,8 +160,12 @@ def set_own_question_withdrawn(
             prompt.state = PromptState.pile
             prompt.offered_at = None
         soft_delete(prompt)
+        prompt.deleted_by_person_id = person_id
     else:
+        if prompt.deleted_by_person_id != person_id:
+            raise ConflictStateError(_REMOVED_BY_WRITER)
         restore(prompt)
+        prompt.deleted_by_person_id = None
     _commit_unless_answered(session, prompt)
     logger.info(
         "Asker %s %s prompt %s", person_id, "withdrew" if withdrawn else "restored", prompt.id

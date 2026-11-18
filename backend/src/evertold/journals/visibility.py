@@ -2,6 +2,7 @@
 
 import sqlalchemy as sa
 from sqlalchemy import ColumnElement
+from sqlalchemy.orm import Session
 
 from evertold.models import (
     Audience,
@@ -110,3 +111,14 @@ def visible_entry_filter(person_id: str) -> ColumnElement[bool]:
     )
 
     return sa.or_(is_journaler, viewer_can_see)
+
+
+def journals_written_by(session: Session, person_id: str) -> frozenset[str]:
+    """Ids of the journals this person writes. Only there may they see life facts rendered
+    into question text (BACKLOG #35), or receive sync tombstones for unpublished
+    entries (BACKLOG #37, phase 3)."""
+    return frozenset(
+        session.execute(
+            sa.select(Journal.id).where(Journal.journaler_person_id == person_id)
+        ).scalars()
+    )

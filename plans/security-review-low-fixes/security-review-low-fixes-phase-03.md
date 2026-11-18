@@ -1,3 +1,9 @@
+## Notes for future plans
+- Any route that can hand a `Prompt` to a non-Journaler must serialise with `PromptOut.for_reader(p, sees_facts=p.journal_id in journals_written_by(...))`, never `model_validate` (BACKLOG #35).
+- `Prompt` now has two FKs to `person`; `Prompt.author` pins `foreign_keys=[author_person_id]`. Any new `Prompt`→`Person` relationship must pin its own `foreign_keys`, or the mapper fails with `AmbiguousForeignKeysError`.
+- Code that soft-deletes a prompt must also set `deleted_by_person_id`, and clear it on restore. A NULL stamp blocks the asker from restoring it (BACKLOG #36).
+- Migration head is now `4e1e82354994`.
+
 ## Phase Context
 Phase 3 of 6. Phases 1–2 closed BACKLOG #33–#36 and added
 `journals/visibility.py::journals_written_by(session, person_id) -> frozenset[str]`, which this

@@ -492,6 +492,7 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
   because an archive with no software to run `describe(emoji)` must still let a family read
   "a heart ❤️" instead of a bare symbol; the importer ignores it and recomputes it on the way
   back in.
+- `prompt.deleted_by_person_id` is trash metadata and is not exported.
 - **One file per collection, not per record.** `data/entries.json` is a JSON array of every
   entry in scope; only `data/journal.json` is a single object, since a journal is exactly
   one row. Deterministic ordering is expressible once this way, an unpacked archive stays

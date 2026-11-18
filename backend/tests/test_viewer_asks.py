@@ -225,7 +225,8 @@ def test_ask_lands_at_the_bottom_of_the_custom_pile(client: TestClient, app_db: 
     assert [p.id for p in pile] == [existing.id, response.json()["id"]]
 
 
-def test_ask_renders_against_journal_facts(client: TestClient, app_db: Session) -> None:
+def test_viewer_ask_response_does_not_render_facts(client: TestClient, app_db: Session) -> None:
+    """BACKLOG #35: a Viewer typing `{name}` must not read the Journaler's facts back."""
     fam = _family(app_db)
     make_life_fact(app_db, _journal(app_db, fam.journal_id), role="self", name="Mary")
     login_as(client, app_db, fam.ruth)
@@ -234,8 +235,23 @@ def test_ask_renders_against_journal_facts(client: TestClient, app_db: Session) 
 
     assert response.status_code == 201
     body = response.json()
-    assert "Mary" in body["rendered_text"]
-    assert body["template_text"] == "What did {name} do then?"
+    assert body["rendered_text"] == body["template_text"] == "What did {name} do then?"
+    assert body["render_context"] == {}
+    app_db.expire_all()
+    stored = app_db.get(Prompt, body["id"])
+    assert stored is not None
+    assert "Mary" in stored.rendered_text
+
+
+def test_list_asks_shows_typed_text(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    make_life_fact(app_db, _journal(app_db, fam.journal_id), role="self", name="Mary")
+    login_as(client, app_db, fam.ruth)
+    _ask_ok(client, fam.journal_id, "What did {name} do then?")
+
+    items = client.get("/api/asks").json()["items"]
+
+    assert items[0]["rendered_text"] == "What did {name} do then?"
 
 
 # --- The asker's view of their questions -------------------------------------------------

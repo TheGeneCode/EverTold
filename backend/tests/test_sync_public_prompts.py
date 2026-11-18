@@ -18,6 +18,7 @@ from factories import (
     make_entry,
     make_grant,
     make_journal,
+    make_life_fact,
     make_person,
     make_prompt,
     share_entry,
@@ -761,3 +762,36 @@ def test_purged_about_entry_ids_leading_the_withdrawn_followup_to_resurface_for_
     page = _pull(client, cursor=0)
 
     assert prompt_id in [row["id"] for row in page["prompts"]]
+
+
+def _public_name_question(client: TestClient, app_db: Session, shared: Shared) -> str:
+    make_life_fact(app_db, shared.journal, role="self", name="Mary")
+    login_as(client, app_db, shared.viewer_a)
+    ask = _ask_op(shared.journal.id, "Tell me about {name}", visibility="public")
+    [result] = _push(client, ask)
+    assert result["status"] == "applied"
+    return ask["entity_id"]
+
+
+def test_sync_pull_redacts_public_viewer_question_for_other_viewer(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    """BACKLOG #35: another Viewer receives the typed words and no fact provenance."""
+    prompt_id = _public_name_question(client, app_db, shared)
+
+    login_as(client, app_db, shared.viewer_b)
+    row = next(r for r in _pull(client, cursor=0)["prompts"] if r["id"] == prompt_id)
+
+    assert row["rendered_text"] == row["template_text"] == "Tell me about {name}"
+    assert row["render_context"] == {}
+
+
+def test_sync_pull_journaler_sees_rendered_viewer_question(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    prompt_id = _public_name_question(client, app_db, shared)
+
+    login_as(client, app_db, shared.journaler)
+    row = next(r for r in _pull(client, cursor=0)["prompts"] if r["id"] == prompt_id)
+
+    assert "Mary" in row["rendered_text"]

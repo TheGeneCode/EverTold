@@ -15,6 +15,7 @@ from factories import (
     make_audience,
     make_grant,
     make_journal,
+    make_life_fact,
     make_person,
     make_prompt,
 )
@@ -32,6 +33,7 @@ from evertold.models import (
     Visibility,
 )
 from evertold.models.base import new_id
+from evertold.prompts.actions import retire_prompt
 
 
 @dataclass
@@ -679,3 +681,40 @@ def test_other_viewer_cannot_withdraw(client: TestClient, app_db: Session, share
     prompt = app_db.get(Prompt, ask["entity_id"])
     assert prompt is not None
     assert prompt.deleted_at is None
+
+
+def test_sync_push_withdraw_result_is_redacted(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    """BACKLOG #35: the op echo carries the typed words, not the fact-rendered ones."""
+    make_life_fact(app_db, shared.journal, role="self", name="Mary")
+    login_as(client, app_db, shared.viewer)
+    ask = _ask_op(shared.journal.id, "Tell me about {name}")
+    assert _push(client, ask)[0]["status"] == "applied"
+
+    [result] = _push(
+        client, _op("prompt", "withdraw", ask["entity_id"], payload={"withdrawn": True})
+    )
+
+    assert result["status"] == "applied"
+    assert result["prompt"]["rendered_text"] == result["prompt"]["template_text"]
+    assert result["prompt"]["render_context"] == {}
+
+
+def test_sync_withdraw_restore_of_retired_question_is_rejected(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    """BACKLOG #36: the asker cannot undo the Journaler's retirement through the outbox."""
+    login_as(client, app_db, shared.viewer)
+    ask = _ask_op(shared.journal.id, "What was the move like?")
+    assert _push(client, ask)[0]["status"] == "applied"
+    retire_prompt(app_db, shared.journaler.id, shared.journal.id, ask["entity_id"])
+
+    [result] = _push(
+        client, _op("prompt", "withdraw", ask["entity_id"], payload={"withdrawn": False})
+    )
+
+    assert result["status"] == "rejected"
+    assert "set aside" in result["detail"]
+    app_db.expire_all()
+    assert app_db.get(Prompt, ask["entity_id"]).deleted_at is not None

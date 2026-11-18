@@ -19,6 +19,7 @@ from evertold.api.schemas import (
 )
 from evertold.auth.deps import CurrentPersonDep
 from evertold.db import get_session
+from evertold.journals.visibility import journals_written_by
 from evertold.notifications import service as notifications
 from evertold.paging import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from evertold.prompts import service
@@ -46,7 +47,9 @@ def ask_question(
         about_entry_id=payload.about_entry_id,
         visibility=payload.visibility,
     )
-    return PromptOut.model_validate(prompt)
+    return PromptOut.for_reader(
+        prompt, sees_facts=journal_id in journals_written_by(db, current.person.id)
+    )
 
 
 @router.get("/asks")

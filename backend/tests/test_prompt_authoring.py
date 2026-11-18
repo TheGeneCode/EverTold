@@ -17,6 +17,7 @@ from evertold.journals.service import ConflictStateError, NotFoundError, create_
 from evertold.models import Grant, Journal, Person, Prompt, PromptState
 from evertold.models.base import utcnow
 from evertold.prompts import authoring
+from evertold.prompts.actions import retire_prompt
 from evertold.prompts.authoring import edit_own_question, is_locked, set_own_question_withdrawn
 from evertold.prompts.composition import clean_question_text
 
@@ -299,3 +300,37 @@ def test_edit_refuses_a_concurrent_withdraw(db_session: Session, cast: Cast) -> 
         assert refreshed is not None
         assert refreshed.template_text == "Original?"
         assert refreshed.deleted_at is not None
+
+
+def test_asker_cannot_restore_journaler_retired_question(db_session: Session, cast: Cast) -> None:
+    """BACKLOG #36: only whoever trashed a question can bring it back."""
+    prompt = make_prompt(db_session, cast.journal, author_person_id=cast.viewer.id)
+    retire_prompt(db_session, cast.journaler.id, cast.journal.id, prompt.id)
+
+    with pytest.raises(ConflictStateError):
+        set_own_question_withdrawn(db_session, cast.viewer.id, prompt.id, withdrawn=False)
+
+    db_session.refresh(prompt)
+    assert prompt.deleted_at is not None
+    assert prompt.deleted_by_person_id == cast.journaler.id
+
+
+def test_asker_can_undo_own_withdrawal(db_session: Session, cast: Cast) -> None:
+    prompt = make_prompt(db_session, cast.journal, author_person_id=cast.viewer.id)
+    set_own_question_withdrawn(db_session, cast.viewer.id, prompt.id, withdrawn=True)
+    assert prompt.deleted_by_person_id == cast.viewer.id
+
+    restored = set_own_question_withdrawn(db_session, cast.viewer.id, prompt.id, withdrawn=False)
+
+    assert restored.deleted_at is None
+    assert restored.deleted_by_person_id is None
+
+
+def test_asker_cannot_restore_pre_migration_trashed_row(db_session: Session, cast: Cast) -> None:
+    prompt = make_prompt(db_session, cast.journal, author_person_id=cast.viewer.id)
+    prompt.deleted_at = utcnow()
+    db_session.commit()
+    assert prompt.deleted_by_person_id is None
+
+    with pytest.raises(ConflictStateError):
+        set_own_question_withdrawn(db_session, cast.viewer.id, prompt.id, withdrawn=False)

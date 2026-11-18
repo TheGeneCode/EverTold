@@ -81,10 +81,15 @@ def return_to_pile(session: Session, person_id: str, journal_id: str, prompt_id:
 
 
 def retire_prompt(session: Session, person_id: str, journal_id: str, prompt_id: str) -> Prompt:
-    """Retire a prompt to the 30-day trash (soft delete). Idempotent; never a hard delete."""
+    """Retire a prompt to the 30-day trash (soft delete). Idempotent; never a hard delete.
+
+    Stamps `deleted_by_person_id` with `person_id`. The admin path passes the journal's
+    Journaler id, so a Steward's retire counts as the writer's: the asker cannot undo it.
+    """
     prompt = _require_prompt(session, person_id, journal_id, prompt_id, allow_trashed=True)
     if prompt.deleted_at is None:
         soft_delete(prompt)
+        prompt.deleted_by_person_id = person_id
         session.commit()
         logger.info("Retired prompt %s", prompt.id)
     return prompt

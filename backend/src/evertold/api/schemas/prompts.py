@@ -57,6 +57,20 @@ class PromptOut(BaseModel):
     deleted_at: datetime | None
     rev: int
 
+    @classmethod
+    def for_reader(cls, prompt: "Prompt", *, sees_facts: bool) -> "PromptOut":
+        """Serialise for a caller who may not be the Journaler.
+
+        `rendered_text`/`render_context` are rendered from the Journaler's confirmed life facts,
+        which are Journaler-only (`api/facts.py`). Anyone else gets the words as typed
+        (`template_text`) and no provenance — a Viewer typing `{name}` must not read facts
+        back out of the response (BACKLOG #35).
+        """
+        out = cls.model_validate(prompt)
+        if sees_facts:
+            return out
+        return out.model_copy(update={"rendered_text": out.template_text, "render_context": {}})
+
 
 def _strip_required_text(value: str) -> str:
     """A question's text, stripped, must still have words in it.
@@ -129,7 +143,8 @@ class AskOut(BaseModel):
             journal_id=ask.prompt.journal_id,
             journal_title=ask.journal_title,
             journaler_display_name=ask.journaler_display_name,
-            rendered_text=ask.prompt.rendered_text,
+            # The asker's own words, never a fact-rendered version (BACKLOG #35).
+            rendered_text=ask.prompt.template_text,
             source=ask.prompt.source,
             state=ask.prompt.state,
             about_entry_id=ask.prompt.about_entry_id,
