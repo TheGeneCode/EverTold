@@ -361,7 +361,7 @@ dev = [
     { name = "httpx2", specifier = ">=2.12.0,<2.16" },
     { name = "hypothesis", specifier = ">=6.100" },
     { name = "pip-audit", specifier = ">=2.7" },
-    { name = "pytest", specifier = ">=8.4" },
+    { name = "pytest", specifier = ">=8.4,<9.2" },
     { name = "pytest-xdist", specifier = ">=3.6" },
     { name = "ruff", specifier = ">=0.12" },
 ]

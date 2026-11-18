@@ -21,7 +21,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=8.4",
+    # Cap: pytest 9.2 renamed _pytest.python.CallSpec2; anyio 4.14 plugin still imports it
+    # (warnings are errors). anyio 4.16 fixes that but trips starlette TestClient warnings.
+    "pytest>=8.4,<9.2",
     "pytest-xdist>=3.6",
     "ruff>=0.12",
     "hypothesis>=6.100",
