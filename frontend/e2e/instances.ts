@@ -109,6 +109,7 @@ export function backendEnv(instance: Instance): Record<string, string> {
 		// visits /unsubscribe dozens of times. Raised for these servers only; the defaults and
 		// their production behaviour are untouched and covered in backend/tests.
 		EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR: '500',
+		EVERTOLD_LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR: '500',
 		EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR: '500',
 		EVERTOLD_UNSUBSCRIBE_ATTEMPTS_PER_HOUR: '500'
 	};

@@ -203,3 +203,39 @@ def test_admin_contact_refuses_steward_email_change(client: TestClient, app_db: 
     app_db.expire_all()
     assert sam.email is None
     assert toggle.status_code == 200
+
+
+def _login(client: TestClient, ip: str, password: str) -> int:
+    return client.post(
+        "/api/auth/login",
+        json={"display_name": "Sam", "password": password},
+        headers={"CF-Connecting-IP": ip},
+    ).status_code
+
+
+def test_login_account_ceiling_spans_addresses(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steward_client(client)
+    monkeypatch.setenv("EVERTOLD_LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR", "2")
+    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
+    get_settings.cache_clear()
+    other = _fresh(client)
+
+    wrong = [_login(other, f"203.0.113.{n}", "wrong-password-xx") for n in (1, 2)]
+    third = _login(other, "203.0.113.3", STEWARD_PASSWORD)
+
+    assert wrong == [401, 401]
+    assert third == 429
+
+
+def test_login_correct_password_does_not_count(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steward_client(client)
+    monkeypatch.setenv("EVERTOLD_LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR", "2")
+    get_settings.cache_clear()
+
+    statuses = [_login(_fresh(client), "127.0.0.1", STEWARD_PASSWORD) for _ in range(3)]
+
+    assert statuses == [200, 200, 200]

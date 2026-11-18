@@ -867,12 +867,11 @@ def test_push_conflict_on_an_already_conflicted_copy_chains_to_a_new_copy(
     assert second["conflict_entry"]["conflict_of_entry_id"] == copy_id
 
 
-def test_push_conflict_copy_id_reaches_a_viewer_only_as_a_tombstone_never_as_an_entry(
+def test_pull_viewer_gets_no_tombstone_for_conflict_copy(
     client: TestClient, app_db: Session, owned: Fixture
 ) -> None:
-    """ARCHITECTURE §Sync protocol: a tombstone may name a row the caller never had — the id
-    is a deliberate, documented leak inside a journal the caller already reads; the body
-    never is. This pins that tradeoff down for the conflict-copy case specifically."""
+    """BACKLOG #37: a conflict copy is a draft, so it never sat in a Viewer's mirror and its
+    id must not surface even as a tombstone. The cursor still moves past it."""
     viewer = make_person(app_db, name="viewer")
     make_grant(app_db, owned.journal, viewer)
     make_audience(app_db, owned.journal, [viewer], name="family", default=True)
@@ -883,18 +882,32 @@ def test_push_conflict_copy_id_reaches_a_viewer_only_as_a_tombstone_never_as_an_
         client,
         _op("update", created["id"], payload={"body": "half-finished"}, base_rev=created["rev"]),
     )
-    copy_id = result["conflict_entry"]["id"]
+    copy = result["conflict_entry"]
 
     login_as(client, app_db, viewer)
     page = _pull(client, cursor=0)
 
-    assert copy_id not in {entry["id"] for entry in page["entries"]}
-    # The id itself is allowed to surface as a tombstone (ARCHITECTURE.md: "the row was
-    # deleted or is simply no longer visible" — the copy was never visible to this viewer,
-    # which the code treats identically to "no longer visible"). If this ever flips to
-    # False, the id has started staying hidden entirely, which would also be fine — but a
-    # silent behavior change either way should fail this test rather than go unnoticed.
-    assert copy_id in {tombstone["id"] for tombstone in page["entry_tombstones"]}
+    assert copy["id"] not in {entry["id"] for entry in page["entries"]}
+    assert copy["id"] not in {tombstone["id"] for tombstone in page["entry_tombstones"]}
+    assert "half-finished" not in str(page)
+    assert page["new_cursor"] >= copy["rev"]
+
+
+def test_pull_viewer_gets_no_tombstone_for_private_draft(
+    client: TestClient, app_db: Session, owned: Fixture
+) -> None:
+    viewer = make_person(app_db, name="viewer")
+    make_grant(app_db, owned.journal, viewer)
+    make_audience(app_db, owned.journal, [viewer], name="family", default=True)
+    draft = _create(client, owned.journal.id, body="not ready")
+    client.patch(f"/api/entries/{draft['id']}", json={"body": "still not ready"})
+
+    login_as(client, app_db, viewer)
+    page = _pull(client, cursor=0)
+
+    assert page["entries"] == []
+    assert page["entry_tombstones"] == []
+    assert page["new_cursor"] >= draft["rev"]
 
 
 # --------------------------------------------------------- push: authorization

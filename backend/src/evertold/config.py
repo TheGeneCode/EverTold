@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # Absolute origin used to build claim URLs the Steward copies or renders as a QR.
     public_base_url: str = "http://localhost:8000"
     login_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
+    # Wrong passwords for one Steward name, from any address; correct passwords never count.
+    login_failures_per_account_per_hour: int = Field(default=20, ge=1, le=1000)
     claim_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     password_reset_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     # Sync is called on every reconnect by every device, so this is a ceiling on abuse, not a

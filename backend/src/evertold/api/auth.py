@@ -174,6 +174,14 @@ def login(
     db: Annotated[Session, Depends(get_session)],
 ) -> PersonOut:
     _enforce_rate_limit(request, "login")
+    account_limit = RateLimit(
+        max_attempts=get_settings().login_failures_per_account_per_hour,
+        window=timedelta(hours=1),
+    )
+    account_bucket = f"login:account:{payload.display_name}"
+    if limiter.blocked(account_bucket, account_limit):
+        logger.warning("Login refused: per-account failure ceiling reached")
+        raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
 
     person = db.execute(
         select(Person).where(
@@ -192,6 +200,7 @@ def login(
     # unknown-name and wrong-password branches the same cost, so timing is no oracle.
     stored_hash = person.password_hash if person is not None else None
     if not verify_password(stored_hash, payload.password) or person is None:
+        limiter.record(account_bucket, account_limit)
         logger.info("Rejected a password login")
         raise HTTPException(status_code=401, detail=_BAD_CREDENTIALS)
 

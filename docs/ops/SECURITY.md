@@ -92,6 +92,15 @@ unauthenticated caller and exists so omitting a session can never be used to byp
 All limits are generous — the point is a ceiling on abuse, not a quota a normal device could
 hit through ordinary use.
 
+Three refinements. Each bucket remembers its own window, so a burst of 1-minute sync buckets
+cannot sweep the 1-hour login buckets. IPv6 addresses bucket by their /64 (IPv4-mapped
+addresses by the IPv4), so one network cannot mint unlimited buckets. And login has a second,
+per-account bucket (`EVERTOLD_LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR`, default 20) keyed on the
+submitted Steward name from every address combined: it counts wrong passwords only, so the
+real Steward's correct password never adds to it. If an attacker exhausts it, `/forgot` →
+`/reset` still signs the Steward in through separate buckets. Unknown names get buckets too,
+so a 429 reveals nothing about whether the name exists.
+
 ## The unsubscribe token
 
 Every other token in this app (session, claim, invite) is random and stored as a hash

@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session
 
 from evertold.facts import service as facts_service
 from evertold.journals import service
-from evertold.journals.visibility import visible_entry_filter
+from evertold.journals.visibility import journals_written_by, visible_entry_filter
 from evertold.models import (
     Entry,
+    EntryStatus,
     Grant,
     Journal,
     LifeFact,
@@ -136,7 +137,11 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     `new_cursor` is then pinned to the last row actually returned, never to a row that was cut.
 
     Entries are scoped to every journal the caller can reach (journaler or grant) and
-    partitioned by `visible_entry_filter`, unchanged from the entry-only pull.
+    partitioned by `visible_entry_filter`, unchanged from the entry-only pull. A row that fails
+    the filter is tombstoned only if this caller could ever have mirrored it: it sits in a
+    journal they write, or it is `published`. Anything else (another person's draft or conflict
+    copy) is dropped from the page silently (BACKLOG #37). It still advances `new_cursor`,
+    because the cursor comes from the whole page, so the row is never fetched again.
 
     Prompts pull **Journaler, author, or public**: a Journaler mirrors every prompt in journals
     they write; anybody mirrors the questions they themselves asked, wherever they are; and
@@ -264,8 +269,21 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     )
 
     live_entries = [row for row in page_entries if row.id in visible_ids]
+    own = journals_written_by(session, person_id)
+    # A row this caller could never have mirrored gets no tombstone (BACKLOG #37): its id,
+    # count and edit timing are themselves information. Only two kinds can ever have been
+    # visible to someone: anything in a journal they write, and a published entry (drafts —
+    # conflict copies included — never pass `visible_entry_filter` for anyone but their
+    # writer, and publishing is one-way: `journals/service.py::publish_entry` is the only
+    # status write after creation). Erring wide is safe; erring narrow would strand a
+    # withdrawn entry in a mirror. Residual, accepted: a published entry private from the
+    # start still tombstones. A suppressed row still advances `new_cursor` (taken from `page`
+    # above), so it is not re-fetched.
     entry_tombstones = [
-        Tombstone(row.id, row.rev) for row in page_entries if row.id not in visible_ids
+        Tombstone(row.id, row.rev)
+        for row in page_entries
+        if row.id not in visible_ids
+        and (row.journal_id in own or row.status == EntryStatus.published)
     ]
 
     # A prompt is live only if it is not itself tombstoned AND this person may still read it.
@@ -300,6 +318,7 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     # A reaction is live only if it is not itself tombstoned AND its memory is still readable
     # by this person. A revoked grant therefore withdraws the reactions along with the entry,
     # by the same mechanism and with no second rule to keep in step.
+    # Not narrowed like entry tombstones: a reaction only exists on an entry someone could read.
     live_reactions = [
         row for row in page_reactions if row.deleted_at is None and row.entry_id in visible_ids
     ]
