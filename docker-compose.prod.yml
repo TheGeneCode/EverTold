@@ -45,7 +45,7 @@ services:
           memory: 256m
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.10.3
+    image: cloudflare/cloudflared:2026.11.0
     # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never
     # swap the ingress out from under a working tunnel. Bump deliberately, see
     # docs/ops/UPDATE.md.
@@ -71,7 +71,7 @@ services:
           memory: 128m
 
   litestream:
-    image: litestream/litestream:0.5.0
+    image: litestream/litestream:0.5.18
     command: replicate -config /etc/litestream.yml
     volumes:
       - ./ops/litestream.yml:/etc/litestream.yml:ro
