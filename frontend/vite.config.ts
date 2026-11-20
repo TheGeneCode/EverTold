@@ -116,6 +116,9 @@ export default defineConfig({
 					// and the real-device story belongs to Playwright (`e2e/`).
 					name: 'client',
 					environment: 'jsdom',
+					// Node 25+ ships its own `localStorage` global, which is undefined without
+					// `--localstorage-file` and shadows jsdom's. Turn it off so jsdom's is used.
+					execArgv: ['--no-experimental-webstorage'],
 					setupFiles: ['./src/lib/components/test-setup.ts'],
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
 					exclude: ['src/lib/sync/**']
