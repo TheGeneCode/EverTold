@@ -36,6 +36,21 @@ MAX_CANDIDATES = 500
 #: it; this only exists so a pathological fact table cannot turn one search into 200 LIKEs.
 MAX_SEED_NAMES = 10
 
+#: Past this many rows in `entry`, the literal pass stops reading every body. Titles are still
+#: LIKE-scanned in full (that is what tiers a memory *called* "Ruth's wedding" above one that
+#: mentions her), but a body is only read if FTS already returned that entry — so the pass
+#: still flags which FTS hits mention a seeded name, at the cost of at most MAX_CANDIDATES
+#: bodies rather than all of them. What is given up past the gate: a body-only match FTS
+#: cannot tokenize its way to (a fragment from the middle of a word).
+#:
+#: Why 5,000: with bodies the length of a written-out memory (~3.3KB), a name search's full
+#: pass costs ~20ms per thousand entries, so 5,000 is about where it reaches 100ms. Below that,
+#: full recall is cheap enough to keep. Gating does not make the pass flat. The title scan
+#: still walks the table, and SQLite stores each title in the same row as its body. But
+#: past the gate it costs a third to a fifth as much. Measurements:
+#: `docs/ENGINEERING-IMPROVEMENTS.md` item 11.
+LITERAL_BODY_SCAN_MAX_ENTRIES = 5000
+
 #: The escape character for LIKE patterns. A person searching for "100%" or "a_b" is typing
 #: text, not wildcards, and unescaped those two characters quietly match everything.
 _LIKE_ESCAPE = "\\"
@@ -106,10 +121,16 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
         return SearchResults(query=searched, groups=(), truncated=False)
 
     seed_names = _seed_names(session, person_id, searched)
+    fts_candidates = _fts_pass(session, searched)
+    body_scope = (
+        [candidate.entry_id for candidate in fts_candidates]
+        if _entry_count(session) > LITERAL_BODY_SCAN_MAX_ENTRIES
+        else None
+    )
     candidates = rank(
         merge(
-            _fts_pass(session, searched),
-            _literal_pass(session, searched, seed_names),
+            fts_candidates,
+            _literal_pass(session, searched, seed_names, body_scope),
         )
     )
     if not candidates:
@@ -241,7 +262,12 @@ def _fts_pass(session: Session, searched: str) -> list[Candidate]:
     ]
 
 
-def _literal_pass(session: Session, searched: str, seed_names: list[str]) -> list[Candidate]:
+def _literal_pass(
+    session: Session,
+    searched: str,
+    seed_names: list[str],
+    body_scope: list[str] | None = None,
+) -> list[Candidate]:
     """Exact/prefix candidates from `entry.title` and `entry.body`.
 
     This pass exists because porter stemming is unreliable on names — the one thing families
@@ -251,27 +277,67 @@ def _literal_pass(session: Session, searched: str, seed_names: list[str]) -> lis
 
     `title_hit` and `name_hit` are set here rather than inferred later: this is the only
     pass that has looked at the real, unstemmed text, so it is the only one that can say so.
+
+    `body_scope` is the LITERAL_BODY_SCAN_MAX_ENTRIES gate. None means one scan over every
+    title and body. A list of ids (the caller passes FTS's candidates) splits the pass in two:
+    a scan over titles only, then a primary-key lookup that reads just those bodies, to flag
+    which FTS hits mention a seeded name. The lookup is skipped when no name was seeded,
+    because FTS has already flagged its own hits as body hits. Two statements, not one with
+    `id IN (...)` inside the scan: there SQLite tests the 500-item list against every row,
+    which cost about half of what the gate saved.
+
+    An empty `body_scope` reads no bodies at all. That is also what happens past the gate
+    when FTS rejected the expression, so that fallback finds titles only.
     """
     phrase = searched.strip()
     name_patterns = [_contains(name) for name in seed_names]
     all_patterns = ([_contains(phrase)] if phrase else []) + name_patterns
     if not all_patterns:
         return []
+    if body_scope is None:
+        return _literal_scan(session, all_patterns, name_patterns, titles=True, bodies=True)
 
-    title_hit = sa.or_(*[_ilike(Entry.title, pattern) for pattern in all_patterns])
-    body_hit = sa.or_(*[_ilike(Entry.body, pattern) for pattern in all_patterns])
-    name_hit: sa.ColumnElement[bool] = (
-        sa.or_(
-            *[
-                sa.or_(_ilike(Entry.title, pattern), _ilike(Entry.body, pattern))
-                for pattern in name_patterns
-            ]
-        )
-        if name_patterns
-        else sa.false()
+    title_candidates = _literal_scan(
+        session, all_patterns, name_patterns, titles=True, bodies=False
+    )
+    if not (name_patterns and body_scope):
+        return title_candidates
+    # `merge` folds an entry found by both statements into one candidate.
+    return title_candidates + _literal_scan(
+        session, all_patterns, name_patterns, titles=False, bodies=True, only=body_scope
     )
 
-    rows = session.execute(
+
+def _literal_scan(
+    session: Session,
+    all_patterns: list[str],
+    name_patterns: list[str],
+    *,
+    titles: bool,
+    bodies: bool,
+    only: list[str] | None = None,
+) -> list[Candidate]:
+    """One LIKE statement over the chosen columns, optionally restricted to `only` ids.
+
+    A column not read contributes `false` to every flag, so a title-only scan can never
+    claim a body hit it did not look for.
+    """
+
+    def matches(
+        read: bool, column: sa.ColumnElement[str | None], patterns: list[str]
+    ) -> sa.ColumnElement[bool]:
+        if not (read and patterns):
+            return sa.false()
+        return sa.or_(*[_ilike(column, pattern) for pattern in patterns])
+
+    title_hit = matches(titles, Entry.title, all_patterns)
+    body_hit = matches(bodies, Entry.body, all_patterns)
+    name_hit = sa.or_(
+        matches(titles, Entry.title, name_patterns),
+        matches(bodies, Entry.body, name_patterns),
+    )
+
+    statement = (
         sa.select(
             Entry.id,
             Entry.journal_id,
@@ -284,7 +350,10 @@ def _literal_pass(session: Session, searched: str, seed_names: list[str]) -> lis
         # Ordered so the MAX_CANDIDATES cap keeps the newest rather than an arbitrary page.
         .order_by(Entry.created_at.desc(), Entry.id.desc())
         .limit(MAX_CANDIDATES)
-    ).all()
+    )
+    if only is not None:
+        statement = statement.where(Entry.id.in_(only))
+    rows = session.execute(statement).all()
     return [
         Candidate(
             entry_id=row.id,
@@ -299,6 +368,16 @@ def _literal_pass(session: Session, searched: str, seed_names: list[str]) -> lis
         )
         for row in rows
     ]
+
+
+def _entry_count(session: Session) -> int:
+    """Every row in `entry`, trash and every journal included, for the body-scan gate.
+
+    Counted across the whole table rather than per journal or per reader, because the
+    literal pass scans the whole table. It measures what the scan costs, not what anyone
+    may see.
+    """
+    return session.execute(sa.select(sa.func.count()).select_from(Entry)).scalar_one()
 
 
 def _seed_names(session: Session, person_id: str, searched: str) -> list[str]:

@@ -413,7 +413,10 @@ its own router because it is neither Journaler-only nor Viewer-only. Two candida
 first and produce **ids only**: FTS5 (porter stemming) over title+body ranked by
 `bm25(entry_fts, 10.0, 1.0)`, so a title match outweighs a body mention; plus a literal
 case-insensitive pass seeded from `life_fact.name`, because stemming is unreliable on exactly
-the thing families search for most. A single `visible_entry_filter` query then decides which
+the thing families search for most. Past `LITERAL_BODY_SCAN_MAX_ENTRIES` (5,000 rows in
+`entry`) the literal pass still scans every title but reads only the bodies FTS already
+returned. The one match it gives up is a body-only fragment from the middle of a word.
+ENGINEERING-IMPROVEMENTS item 11 has the measurements. A single `visible_entry_filter` query then decides which
 of those ids become results, so a pass written later cannot leak by forgetting to check.
 Drafts are kept (their writer is who is hunting for them); **trash is withheld from
 everybody, the Journaler included** — offering back a memory somebody put away is the app

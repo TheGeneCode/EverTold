@@ -38,8 +38,6 @@ def test_every_workflow_action_is_sha_pinned() -> None:
         f"{path.name}: {line.strip()}"
         for path in sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml"))
         for line in path.read_text(encoding="utf-8").splitlines()
-        if "uses:" in line
-        and not line.strip().startswith("#")
-        and not re.search(r"@[0-9a-f]{40}\b", line)
+        if re.match(r"\s*(-\s+)?uses:\s", line) and not re.search(r"@[0-9a-f]{40}\b", line)
     ]
     assert unpinned == []

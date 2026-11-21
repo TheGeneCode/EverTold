@@ -370,3 +370,137 @@ def test_contains_wraps_the_escaped_value_not_the_raw_one() -> None:
     """`_contains` must escape before wrapping in `%…%`, or the wrapping wildcards would be
     the only ones defused and an embedded `%` in the value would still slip through."""
     assert search_service._contains("50%") == "%50\\%%"
+
+
+# --- LITERAL_BODY_SCAN_MAX_ENTRIES gate -------------------------------------------------------
+
+
+@pytest.fixture
+def gated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Force the gated literal pass: any non-empty `entry` table exceeds a limit of 0."""
+    monkeypatch.setattr(search_service, "LITERAL_BODY_SCAN_MAX_ENTRIES", 0)
+
+
+@pytest.mark.usefixtures("gated")
+def test_search_gated_name_mention_in_fts_hit_still_outranks_plain_body_hit(
+    db_session: Session,
+) -> None:
+    """The scoped body lookup must still set name_hit for FTS candidates (TIER_NAME)."""
+    journaler = make_person(db_session, name="Nan")
+    journal = make_journal(db_session, journaler)
+    make_life_fact(db_session, journal, kind=LifeFactKind.person, name="Bessie Jones")
+    named = make_entry(db_session, journal, body="Bessie Jones came round")
+    plain = make_entry(db_session, journal, body="Bessie the cow got out")
+    plain.created_at = datetime(2030, 1, 1, tzinfo=UTC)  # newer, so recency cannot explain it
+    db_session.commit()
+
+    hits = _hits(search(db_session, journaler.id, "Bessie"))
+
+    assert [hit.entry.id for hit in hits] == [named.id, plain.id]
+    assert hits[0].matched_names == ("Bessie Jones",)
+    assert hits[1].matched_names == ()
+
+
+@pytest.mark.usefixtures("gated")
+def test_search_gated_title_hit_still_tiers_above_body_hit(db_session: Session) -> None:
+    """The title-only scan must keep title_hit, which is what puts a title above a body hit."""
+    nan = make_person(db_session, name="Nan")
+    journal = make_journal(db_session, nan)
+    body_only = make_entry(db_session, journal, title="Sunday", body="Ruth was there too")
+    body_only.created_at = datetime(2030, 1, 1, tzinfo=UTC)
+    titled = make_entry(db_session, journal, title="Ruth's wedding", body="a lovely day")
+    db_session.commit()
+
+    hits = _hits(search(db_session, nan.id, "Ruth"))
+
+    assert [hit.entry.id for hit in hits] == [titled.id, body_only.id]
+    assert hits[0].title_marks == ((0, 4),)
+
+
+def test_search_gated_drops_midword_body_only_match_that_ungated_finds(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The documented trade: past the gate, a body fragment FTS cannot tokenize is not read."""
+    nan = make_person(db_session, name="Nan")
+    journal = make_journal(db_session, nan)
+    entry = make_entry(db_session, journal, title="Sunday", body="she was thequiltmaker of town")
+
+    assert [hit.entry.id for hit in _hits(search(db_session, nan.id, "quilt"))] == [entry.id]
+    monkeypatch.setattr(search_service, "LITERAL_BODY_SCAN_MAX_ENTRIES", 0)
+    assert search(db_session, nan.id, "quilt").groups == ()
+
+
+def test_search_gated_with_seed_names_and_no_fts_hits_reads_no_bodies(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """body_scope == [] must skip the body lookup (an empty IN is not a free scan)."""
+    nan = make_person(db_session, name="Nan")
+    journal = make_journal(db_session, nan)
+    make_life_fact(db_session, journal, kind=LifeFactKind.person, name="Ruth")
+    make_entry(db_session, journal, title="Sunday", body="xRuthx is not a word")
+    monkeypatch.setattr(search_service, "LITERAL_BODY_SCAN_MAX_ENTRIES", 0)
+    real_scan = search_service._literal_scan
+    body_reads: list[bool] = []
+
+    def spy(*args: object, **kwargs: object) -> object:
+        body_reads.append(bool(kwargs["bodies"]))
+        return real_scan(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(search_service, "_literal_scan", spy)
+
+    assert search(db_session, nan.id, "Ruth").groups == ()
+    assert body_reads == [False]
+
+
+@pytest.mark.usefixtures("gated")
+def test_search_gated_null_title_with_seed_name_still_flags_name(db_session: Session) -> None:
+    """A NULL title must not break the scoped body lookup or lose the name flag."""
+    nan = make_person(db_session, name="Nan")
+    journal = make_journal(db_session, nan)
+    make_life_fact(db_session, journal, kind=LifeFactKind.person, name="Ruth")
+    make_entry(db_session, journal, title=None, body="Ruth came round on Sunday")
+
+    hits = _hits(search(db_session, nan.id, "Ruth"))
+
+    assert len(hits) == 1
+    assert hits[0].matched_names == ("Ruth",)
+
+
+@pytest.mark.parametrize(("limit", "expect_gated"), [(2, False), (1, True)])
+def test_search_gate_is_strictly_greater_than_entry_count(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int,
+    expect_gated: bool,
+) -> None:
+    """count == limit scans everything; count == limit + 1 is gated."""
+    nan = make_person(db_session, name="Nan")
+    journal = make_journal(db_session, nan)
+    make_entry(db_session, journal, body="Ruth one")
+    make_entry(db_session, journal, body="Ruth two")
+    monkeypatch.setattr(search_service, "LITERAL_BODY_SCAN_MAX_ENTRIES", limit)
+    real_pass = search_service._literal_pass
+    scopes: list[list[str] | None] = []
+
+    def spy(
+        session: Session, searched: str, seed_names: list[str], body_scope: list[str] | None = None
+    ) -> object:
+        scopes.append(body_scope)
+        return real_pass(session, searched, seed_names, body_scope)
+
+    monkeypatch.setattr(search_service, "_literal_pass", spy)
+
+    search(db_session, nan.id, "Ruth")
+
+    assert [scope is not None for scope in scopes] == [expect_gated]
+
+
+@pytest.mark.usefixtures("gated")
+def test_search_gated_title_match_still_filtered_by_visibility(db_session: Session) -> None:
+    """The gated title scan spans the whole table but only yields ids; visibility still rules."""
+    nan = make_person(db_session, name="Nan")
+    journal, viewer = _granted_viewer(db_session, nan)
+    make_entry(db_session, journal, title="Ruth's wedding", visibility=Visibility.private)
+
+    assert search(db_session, viewer.id, "Ruth").groups == ()
+    assert len(_hits(search(db_session, nan.id, "Ruth"))) == 1

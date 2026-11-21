@@ -28,6 +28,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import pytest
 import sqlalchemy as sa
 from factories import make_audience, make_grant, make_journal, make_person
 from sqlalchemy.orm import Session
@@ -36,7 +37,8 @@ from evertold.demo_seed.bulk import bulk_entry_fields
 from evertold.journals.service import list_entries
 from evertold.models import Entry, EntryStatus, GrantRole, Visibility
 from evertold.paging import DEFAULT_PAGE_SIZE
-from evertold.search.service import search
+from evertold.search import service as search_service
+from evertold.search.service import SearchResults, search
 from evertold.sync.service import pull
 
 logger = logging.getLogger(__name__)
@@ -211,17 +213,62 @@ def test_entry_list_first_page_stays_within_budget_for_a_viewer(db_session: Sess
 def test_search_stays_within_budget(db_session: Session) -> None:
     """FTS pass plus the unindexed literal `LIKE` fallback over 3,000 bodies.
 
-    The bound is deliberately loose. `ENGINEERING-IMPROVEMENTS.md` item 11 is the ticket for
-    gating that literal pass, and this test exists to *measure* it, not to force item 11's hand
-    — a bound tight enough to fail here would be pre-empting a decision that has its own session.
+    3,000 is under `LITERAL_BODY_SCAN_MAX_ENTRIES`, so this measures the ungated path: every
+    title and body read. The bound is deliberately loose, for the reason in the module
+    docstring; the gated path has its own test below.
     """
     journal = _large_journal(db_session, _LARGE)
+    assert _LARGE <= search_service.LITERAL_BODY_SCAN_MAX_ENTRIES
 
     seconds, results = _median_seconds(lambda: search(db_session, journal.journaler_id, "quilt"))
 
     assert any(group.hits for group in results.groups)
     logger.info("search for 'quilt' (%d entries): %.4fs", _LARGE, seconds)
     assert seconds < 2.0
+
+
+def test_gated_search_stays_within_budget(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The literal pass past its body-scan gate (`ENGINEERING-IMPROVEMENTS.md` item 11).
+
+    The gate is lowered rather than seeding past it: 5,000+ entries would double this module's
+    seeding cost to measure a path whose shape does not depend on where the threshold sits.
+    """
+    journal = _large_journal(db_session, _LARGE)
+    monkeypatch.setattr(search_service, "LITERAL_BODY_SCAN_MAX_ENTRIES", 0)
+
+    seconds, results = _median_seconds(lambda: search(db_session, journal.journaler_id, "quilt"))
+
+    assert isinstance(results, SearchResults)
+    assert any(group.hits for group in results.groups)
+    logger.info("gated search for 'quilt' (%d entries): %.4fs", _LARGE, seconds)
+    assert seconds < 2.0
+
+
+def test_gated_search_finds_the_same_entries_on_the_bulk_corpus(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gate only gives up body matches that FTS cannot tokenize its way to, such as a
+    fragment from the middle of a word. The bulk corpus contains none, so on it gated and
+    ungated must agree hit for hit. A difference means the gate dropped a hit it was meant to
+    keep.
+
+    Uses the 250-entry journal, not 3,000. At 3,000, "quilt" matches more than
+    `MAX_CANDIDATES` entries, and the two paths fill that cap differently. Ungated, entries
+    that match only in the body take some of the 500 places, and older title hits get pushed
+    out. Gated, the title scan has the cap to itself. The results then differ correctly, so
+    an equality check would fail for the wrong reason.
+    """
+    journal = _large_journal(db_session, _SMALL)
+
+    ungated = search(db_session, journal.journaler_id, "quilt")
+    monkeypatch.setattr(search_service, "LITERAL_BODY_SCAN_MAX_ENTRIES", 0)
+    gated = search(db_session, journal.journaler_id, "quilt")
+
+    ungated_ids = [hit.entry.id for group in ungated.groups for hit in group.hits]
+    assert ungated_ids
+    assert [hit.entry.id for group in gated.groups for hit in group.hits] == ungated_ids
 
 
 def test_sync_pull_first_page_stays_within_budget(db_session: Session) -> None:
