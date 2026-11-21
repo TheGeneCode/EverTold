@@ -1,9 +1,9 @@
-import { render as mount, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FeedPage from '../../routes/(viewer)/feed/+page.svelte';
 import { db } from '#lib/sync/db.ts';
 import { engine } from '#lib/sync/engine.ts';
-import { putJournals } from '#lib/sync/mirror.ts';
+import { MIRROR_WINDOW, putJournals } from '#lib/sync/mirror.ts';
 import { rememberAuth } from '#lib/sync/session.ts';
 import { makeEntry, makeJournal } from '#lib/sync/test-helpers.ts';
 import { readSeenRev } from '#lib/viewer/readState.ts';
@@ -128,6 +128,54 @@ describe('the family feed', () => {
 		expect(screen.queryByTestId('feed-item-new')).toBeNull();
 		expect(screen.queryByTestId('feed-new-count')).toBeNull();
 	});
+	it('windows the list, counts and withholds an unseen memory below the window, and widens on tap', async () => {
+		await seedViewer();
+		await putJournals(db, [MARY]);
+		// 50 newest-written entries with high revs fill the window; the oldest-written one sits
+		// below it with the lowest rev, so a naive highestRev watermark would mark it seen.
+		for (let i = 0; i < MIRROR_WINDOW; i++) {
+			await db.entries.put({
+				...makeEntry({
+					id: `m${String(i).padStart(2, '0')}`,
+					journal_id: 'j-mary',
+					status: 'published',
+					rev: 100 + i,
+					created_at: new Date(Date.UTC(2026, 5, 1, 0, 0, i)).toISOString()
+				}),
+				is_deleted: 0,
+				is_conflict: 0
+			});
+		}
+		await db.entries.put({
+			...makeEntry({
+				id: 'below',
+				journal_id: 'j-mary',
+				status: 'published',
+				rev: 2,
+				created_at: '2026-01-01T00:00:00Z'
+			}),
+			is_deleted: 0,
+			is_conflict: 0
+		});
+
+		mount(FeedPage);
+
+		await screen.findByTestId('feed-list');
+		expect(screen.getAllByTestId('feed-item')).toHaveLength(MIRROR_WINDOW);
+		expect(screen.getByTestId('feed-new-count')).toHaveTextContent(
+			strings.viewer.feedNewBadge(MIRROR_WINDOW + 1)
+		);
+		await vi.waitFor(async () => expect(await readSeenRev(db)).toBe(1));
+
+		await fireEvent.click(screen.getByTestId('feed-show-older'));
+
+		await vi.waitFor(() =>
+			expect(screen.getAllByTestId('feed-item')).toHaveLength(MIRROR_WINDOW + 1)
+		);
+		expect(screen.queryByTestId('feed-show-older')).toBeNull();
+		await vi.waitFor(async () => expect(await readSeenRev(db)).toBe(100 + MIRROR_WINDOW - 1));
+	});
+
 	it('a memory shared while this screen is open arrives without a reload', async () => {
 		// Home reads the mirror at mount, and that read races the pull the boot fired a moment
 		// ago — so an entry whose audience was just widened to this reader lands on the device

@@ -994,7 +994,11 @@ export const strings = {
 		removed: 'Moved to the trash.',
 		restore: 'Put this back',
 		restored: 'Put back in your journal.',
-		backToJournal: 'Back to My Journal'
+		backToJournal: 'Back to My Journal',
+		// Under every mirror-backed story list (My Journal, the trash, a Viewer's journal, the
+		// family feed) once it holds more than one screenful. A button, not infinite scroll: an
+		// elder decides when the list grows, and the list never moves under a finger (§4).
+		showOlder: 'Show older stories'
 	},
 	// The banner `/write` shows when it has picked up an unfinished story rather than opening a
 	// blank page. §13: it says plainly what happened and that nothing was lost, and it is a

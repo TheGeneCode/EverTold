@@ -3,10 +3,15 @@ import { db, type MirrorEntry } from '#lib/sync/db.ts';
 import { engine } from '#lib/sync/engine.ts';
 import { uuidv7 } from '#lib/sync/ids.ts';
 import {
+	type EntryFilter,
 	getMirrorEntry,
 	listAllMirrorEntries,
 	listMirrorEntries,
-	putEntry
+	type MirrorWindow,
+	newMirrorEntries,
+	putEntry,
+	windowAllMirrorEntries,
+	windowMirrorEntries
 } from '#lib/sync/mirror.ts';
 import { enqueue } from '#lib/sync/outbox.ts';
 
@@ -34,6 +39,27 @@ export function listEntries(
  */
 export function listAllEntries(): Promise<MirrorEntry[]> {
 	return listAllMirrorEntries(db);
+}
+
+/** One screenful of `listEntries` — what My Journal and a Viewer's journal render. */
+export function windowEntries(
+	journalId: string,
+	options: { trashed?: boolean; limit: number }
+): Promise<MirrorWindow<MirrorEntry>> {
+	return windowMirrorEntries(db, journalId, options);
+}
+
+/** One screenful of `listAllEntries`, narrowed by `include` — what the family feed renders. */
+export function windowAllEntries(options: {
+	limit: number;
+	include?: EntryFilter;
+}): Promise<MirrorWindow<MirrorEntry>> {
+	return windowAllMirrorEntries(db, options);
+}
+
+/** Everything `include` accepts stamped after `sinceRev` — the feed's unread set. */
+export function newEntries(sinceRev: number, include?: EntryFilter): Promise<MirrorEntry[]> {
+	return newMirrorEntries(db, sinceRev, include);
 }
 
 export function getEntry(entryId: string): Promise<MirrorEntry | undefined> {

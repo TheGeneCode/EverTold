@@ -36,10 +36,13 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
+      statuses: read
     steps:
-      - name: Merge the PR if every check on its head is green
+      - name: Find the Dependabot PR at this commit
+        id: find
         env:
-          GH_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -48,12 +51,33 @@ jobs:
             --json number,headRefOid --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number")
           if [ -z "$pr" ]; then
             echo "No open Dependabot PR at $HEAD_SHA (closed or superseded)."
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      # Read checks with GITHUB_TOKEN: a fine-grained PAT has no Checks permission, so
+      # `gh pr view --json statusCheckRollup` fails with "Resource not accessible".
+      - name: Require every check and status on the head to be green
+        id: green
+        if: steps.find.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          runs=$(gh api --paginate "repos/$GH_REPO/commits/$HEAD_SHA/check-runs?per_page=100" --jq \
+            '.check_runs[] | select(.status != "completed" or ((.conclusion | IN("success","skipped","neutral")) | not))' | wc -l)
+          statuses=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/status" --jq \
+            '[.statuses[] | select(.state != "success")] | length')
+          if [ "$runs" -ne 0 ] || [ "$statuses" -ne 0 ]; then
+            echo "PR #${{ steps.find.outputs.pr }} has pending or failing checks; leaving it open."
             exit 0
           fi
-          not_green=$(gh pr view "$pr" --json statusCheckRollup --jq \
-            '[.statusCheckRollup[] | select(.status != "COMPLETED" or ((.conclusion | IN("SUCCESS","SKIPPED","NEUTRAL")) | not))] | length')
-          if [ "$not_green" -ne 0 ]; then
-            echo "PR #$pr has $not_green pending or failing checks; leaving it open."
-            exit 0
-          fi
-          gh pr merge "$pr" --squash --match-head-commit "$HEAD_SHA"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Merge
+        if: steps.green.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: gh pr merge "${{ steps.find.outputs.pr }}" --squash --match-head-commit "$HEAD_SHA"

@@ -6,10 +6,16 @@
 	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
 	import type { MirrorEntry } from '#lib/sync/db.ts';
 	import { engine } from '#lib/sync/engine.ts';
-	import { listEntries, restoreEntry } from '#lib/sync/entries.ts';
+	import { restoreEntry, windowEntries } from '#lib/sync/entries.ts';
+	import { MIRROR_WINDOW } from '#lib/sync/mirror.ts';
+	import ShowOlderButton from '#lib/components/ShowOlderButton.svelte';
 	import { strings } from '#lib/strings.ts';
 
 	let entries = $state<MirrorEntry[]>([]);
+	let hasMore = $state(false);
+	// How many stories the screen asks for. Widened by "Show older stories", kept across a
+	// background refresh so a sync tick never snaps the list back to its first screenful.
+	let limit = $state(MIRROR_WINDOW);
 	let loading = $state(true);
 	let failed = $state(false);
 	let announcement = $state('');
@@ -20,14 +26,32 @@
 
 	// The mirror is the render source, so this list is the same code path online and off. It
 	// already sorts written-newest-first (a just-written entry has no occurred date and would
-	// otherwise sink below every dated memory) and already filters out the trash.
+	// otherwise sink below every dated memory) and already filters out the trash. Windowed: it
+	// reads one screenful off the index, never the whole journal.
+	//
+	// A sync tick and a "Show older stories" tap can both have a read in flight, and a
+	// narrower one settling last would shrink the list under the reader — hence the token, same
+	// reasoning as the feed's `loadToken`.
+	let refreshToken = 0;
 	async function refresh(id: string, trash: boolean): Promise<void> {
-		entries = await listEntries(id, { trashed: trash });
+		const token = ++refreshToken;
+		const found = await windowEntries(id, { trashed: trash, limit });
+		if (token !== refreshToken) return;
+		entries = found.items;
+		hasMore = found.has_more;
+	}
+
+	function showOlder(): void {
+		limit += MIRROR_WINDOW;
+		const id = journalId;
+		if (id !== null) void refresh(id, isTrash);
 	}
 
 	$effect(() => {
 		// Re-runs when the view flips between the journal and the trash.
 		const trash = isTrash;
+		// The journal and the trash are different lists; each opens at its first screenful.
+		limit = MIRROR_WINDOW;
 		loading = true;
 		failed = false;
 
@@ -176,4 +200,7 @@
 			</li>
 		{/each}
 	</ul>
+	{#if hasMore}
+		<ShowOlderButton onclick={showOlder} testid="journal-show-older" />
+	{/if}
 {/if}

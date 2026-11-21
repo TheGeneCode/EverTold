@@ -3,10 +3,18 @@
 	import { strings } from '#lib/strings.ts';
 	import { db, type MirrorJournal } from '#lib/sync/db.ts';
 	import { engine } from '#lib/sync/engine.ts';
-	import { listAllEntries } from '#lib/sync/entries.ts';
+	import { newEntries, windowAllEntries } from '#lib/sync/entries.ts';
 	import { cachedJournals } from '#lib/sync/journals.ts';
+	import { MIRROR_WINDOW } from '#lib/sync/mirror.ts';
 	import { readAuth } from '#lib/sync/session.ts';
-	import { feedItems, highestRev, newCount, type FeedItem } from '#lib/viewer/feed.ts';
+	import ShowOlderButton from '#lib/components/ShowOlderButton.svelte';
+	import {
+		feedFilter,
+		feedItems,
+		newCount,
+		seenWatermark,
+		type FeedItem
+	} from '#lib/viewer/feed.ts';
 	import { markSeen, readSeenRev } from '#lib/viewer/readState.ts';
 	import { readableJournals } from '#lib/viewer/selection.ts';
 
@@ -14,16 +22,23 @@
 	 * Home: what the family has written, newest first.
 	 *
 	 * Reads the mirror, never a `/feed` endpoint. `pull` already delivers exactly the entries
-	 * this person may see, so Home is a Dexie query plus a sort — and it works offline through
-	 * the same code path rather than as a degraded mode.
+	 * this person may see, so Home is a Dexie query — and it works offline through the same code
+	 * path rather than as a degraded mode.
+	 *
+	 * Windowed: one screenful walked off the index, widened by "Show older stories". The badge
+	 * and the seen watermark come from a separate read of everything new (`newEntries`), so a
+	 * memory below the window is still counted and is never marked seen unshown.
 	 */
 
 	let items = $state<FeedItem[]>([]);
+	let unseen = $state<FeedItem[]>([]);
+	let hasMore = $state(false);
+	let limit = $state(MIRROR_WINDOW);
 	let journals = $state<MirrorJournal[]>([]);
 	let loading = $state(true);
 	let failed = $state(false);
 
-	const unread = $derived(newCount(items));
+	const unread = $derived(newCount(unseen));
 	const firstJournal = $derived(journals[0] ?? null);
 
 	// The mount read and an `engine.subscribe` tick can both have a `load` in flight at once,
@@ -39,26 +54,37 @@
 				failed = true;
 				return;
 			}
-			const [entries, allJournals, seenRev] = await Promise.all([
-				listAllEntries(),
-				cachedJournals(),
-				readSeenRev(db)
+			const [allJournals, seenRev] = await Promise.all([cachedJournals(), readSeenRev(db)]);
+			// The feed's own rule, applied inside the walk so the window counts only rows this
+			// screen will show.
+			const include = feedFilter(allJournals, auth.person_id);
+			const [shown, fresh] = await Promise.all([
+				windowAllEntries({ limit, include }),
+				newEntries(seenRev, include)
 			]);
 			if (token !== loadToken) return;
 			journals = readableJournals(allJournals, auth.person_id);
-			items = feedItems(entries, allJournals, auth.person_id, seenRev);
-			// Drawn from the items actually rendered, not from `entries`: the mirror also
+			items = feedItems(shown.items, allJournals, auth.person_id, seenRev);
+			unseen = feedItems(fresh, allJournals, auth.person_id, seenRev);
+			hasMore = shown.has_more;
+			// Drawn from the items actually rendered, not from the mirror: the mirror also
 			// holds this person's own journal, and a higher-rev entry of their own would mark
-			// a sibling's unread memory as seen. Marked only once the list has been built for
+			// a sibling's unread memory as seen — and capped below any unread memory the window
+			// has not reached yet (`seenWatermark`). Marked only once the list has been built for
 			// the screen — the badge clears because they looked, not because the app opened —
 			// and `markSeen` never lowers the watermark, so a stale tab settling later cannot
 			// re-announce anything.
-			await markSeen(db, highestRev(items));
+			await markSeen(db, seenWatermark(items, unseen));
 		} catch {
 			failed = true;
 		} finally {
 			loading = false;
 		}
+	}
+
+	function showOlder(): void {
+		limit += MIRROR_WINDOW;
+		void load();
 	}
 
 	$effect(() => {
@@ -134,4 +160,7 @@
 			</li>
 		{/each}
 	</ul>
+	{#if hasMore}
+		<ShowOlderButton onclick={showOlder} testid="feed-show-older" />
+	{/if}
 {/if}

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { MirrorEntry, MirrorJournal } from '#lib/sync/db.ts';
 import { strings } from '#lib/strings.ts';
-import { feedItems, type FeedItem, highestRev, newCount, relativeDay } from '#lib/viewer/feed.ts';
+import {
+	feedItems,
+	type FeedItem,
+	highestRev,
+	newCount,
+	relativeDay,
+	seenWatermark
+} from '#lib/viewer/feed.ts';
 
 /**
  * Local fixtures rather than `#lib/sync/test-helpers`: this spec runs in the `server` Vitest
@@ -208,6 +215,55 @@ describe('newCount', () => {
 
 	it('is zero for an empty list', () => {
 		expect(newCount([])).toBe(0);
+	});
+});
+
+describe('seenWatermark', () => {
+	const item = (entryId: string, rev: number): { entryId: string; rev: number } => ({
+		entryId,
+		rev
+	});
+
+	it.each([
+		{ name: 'nothing shown and nothing unseen', shown: [], unseen: [], expected: 0 },
+		{
+			name: 'every unseen item is on screen: highest shown rev',
+			shown: [item('a', 9), item('b', 3)],
+			unseen: [item('a', 9)],
+			expected: 9
+		},
+		{
+			name: 'no unseen items: highest shown rev',
+			shown: [item('a', 4)],
+			unseen: [],
+			expected: 4
+		},
+		{
+			name: 'an unshown unseen item below the shown max caps at its rev - 1',
+			shown: [item('a', 10)],
+			unseen: [item('a', 10), item('hidden', 3)],
+			expected: 2
+		},
+		{
+			name: 'an unshown unseen item above the shown max does not lower the mark below it',
+			shown: [item('a', 5)],
+			unseen: [item('hidden', 8)],
+			expected: 5
+		},
+		{
+			name: 'the lowest of several unshown items wins',
+			shown: [item('a', 20)],
+			unseen: [item('h1', 12), item('h2', 7)],
+			expected: 6
+		},
+		{
+			name: 'nothing shown but something unseen stays unmarked',
+			shown: [],
+			unseen: [item('hidden', 4)],
+			expected: 0
+		}
+	])('$name', ({ shown, unseen, expected }) => {
+		expect(seenWatermark(shown, unseen)).toBe(expected);
 	});
 });
 

@@ -220,6 +220,29 @@ export class EvertoldDb extends Dexie {
 		this.version(8).stores({
 			deferredPulls: 'key, entity_id'
 		});
+		// Additive indexes only (docs/ENGINEERING-IMPROVEMENTS.md item 10): no upgrade function,
+		// earlier versions untouched, every existing index carried forward because `.stores()`
+		// replaces a table's whole list. Dexie re-indexes existing rows on open.
+		//
+		// The `...+created_at+id` compounds are what let a newest-first list *walk* the index in
+		// reverse instead of loading a whole store and sorting it: the key order is the server's
+		// `created_at desc, id desc` (see `mirror.ts::newestFirstWalk`), so `limit()` can stop
+		// after one screenful. `id` is spelled out rather than left to IndexedDB's implicit
+		// primary-key tiebreak, so the order never rests on an engine getting that detail right.
+		// `entries.rev` is the feed's unread query — only rows above the seen watermark are read.
+		// `[journal_id+is_deleted+state]` narrows the pile and the offered prompt to the handful
+		// of rows in those states, instead of every prompt a journal has ever answered.
+		// `myAsks` now walks `[author_person_id+is_deleted+created_at+id]`, so version(7)'s note
+		// that it "still queries on" `author_person_id` is history; that single-column index, like
+		// `prompts.journal_id`, is kept rather than dropped in the same version that adds these.
+		this.version(9).stores({
+			entries:
+				'id, journal_id, is_deleted, is_conflict, conflict_of_entry_id, created_at, rev, [journal_id+is_deleted+created_at+id], [is_deleted+created_at+id]',
+			prompts:
+				'id, journal_id, state, is_deleted, offered_at, position, author_person_id, visibility, about_entry_id, [journal_id+visibility], [about_entry_id+visibility], [journal_id+is_deleted+state], [author_person_id+is_deleted+created_at+id]',
+			reactions:
+				'id, entry_id, person_id, is_deleted, [entry_id+person_id+emoji], [is_deleted+created_at+id]'
+		});
 	}
 }
 

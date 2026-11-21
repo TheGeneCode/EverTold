@@ -1,4 +1,4 @@
-import type { Table } from 'dexie';
+import Dexie, { type Collection, type IndexableType, type Table } from 'dexie';
 import type { Entry } from '#lib/api/entries.ts';
 import type { LifeFact } from '#lib/api/facts.ts';
 import type { Journal } from '#lib/api/journals.ts';
@@ -301,16 +301,84 @@ function newestFirst<T extends { id: string; created_at: string }>(a: T, b: T): 
 }
 
 /**
+ * `newestFirst`'s order, read straight off an index instead of sorted in JS.
+ *
+ * `index` must be a compound whose key is `[...prefix, created_at, id]` (db.ts version(9)).
+ * Walking it in reverse over the `prefix` range yields `created_at desc, id desc` — the
+ * server's order — so a caller can `filter()` and `limit()` without ever loading rows it will
+ * not show. IndexedDB compares strings by UTF-16 code unit, which is the binary collation
+ * SQLite's `ORDER BY` uses; for the ISO timestamps and lowercase UUIDv7 ids both sides store,
+ * that is the same answer `newestFirst`'s `localeCompare` gives.
+ *
+ * A row missing `created_at` or `id` is absent from the index and so from the walk. The wire
+ * types make both non-null, so this drops nothing real.
+ *
+ * The range is `[...prefix]` to `[...prefix, maxKey]`: arrays compare element by element and a
+ * shorter array sorts first, so that spans exactly the prefix's rows. Not `[...prefix, minKey,
+ * minKey]` / `[...prefix, maxKey, maxKey]` — `Dexie.maxKey` is one shared array object, and the
+ * spec's key conversion rejects a key holding the same array twice with a `DataError`.
+ */
+function newestFirstWalk<T>(
+	table: Table<T, string>,
+	index: string,
+	prefix: IndexableType[]
+): Collection<T, string> {
+	return table
+		.where(index)
+		.between([...prefix], [...prefix, Dexie.maxKey])
+		.reverse();
+}
+
+/**
+ * One screenful of a mirror list, and whether there is more past it.
+ *
+ * The mirror's answer to the REST lists' `Page<T>` (docs/ARCHITECTURE.md § REST list
+ * pagination), minus `next_offset`: a screen widens its window and re-reads from the top
+ * rather than following a cursor, so an entry that syncs in while the list is open lands in
+ * its place instead of shifting a page boundary.
+ */
+export interface MirrorWindow<T> {
+	items: T[];
+	has_more: boolean;
+}
+
+/**
+ * The window size the mirror-backed lists open at and widen by. Smaller than the server's
+ * `DEFAULT_PAGE_SIZE` (100) because this one bounds a render on an elder's device, not a
+ * response body.
+ */
+export const MIRROR_WINDOW = 50;
+
+/**
+ * `has_more` from a `limit + 1` read, never from "the window came back full" — the same rule
+ * `paging.py::paginate` keeps, and for the same reason: a list of exactly `limit` rows and one
+ * of forty pages look identical under that guess. Dexie applies `filter()` before `limit()`,
+ * so `limit` counts rows that will actually be shown.
+ */
+async function takeWindow<T>(
+	collection: Collection<T, string>,
+	limit: number
+): Promise<MirrorWindow<T>> {
+	if (!Number.isInteger(limit) || limit < 1) {
+		throw new RangeError(`A mirror window needs a positive whole-number limit, got ${limit}`);
+	}
+	const rows = await collection.limit(limit + 1).toArray();
+	return { items: rows.slice(0, limit), has_more: rows.length > limit };
+}
+
+/**
  * Questions this person asked, newest first. Live rows only — a retired question is
  * tombstoned out of the mirror by `applyPull`, so nothing extra to filter but the soft-delete
  * flag and the hidden fan-out parents.
  *
  * The `id` tiebreak is not decoration: it is what the server's `list_asks` orders by. See
- * `newestFirst`.
+ * `newestFirst`; the order here comes from `newestFirstWalk`, which reads the same order off
+ * `[author_person_id+is_deleted+created_at+id]`.
  */
-export async function myAsks(db: EvertoldDb, personId: string): Promise<MirrorPrompt[]> {
-	const rows = await db.prompts.where('author_person_id').equals(personId).toArray();
-	return rows.filter((row) => row.is_deleted === 0 && row.state !== 'template').sort(newestFirst);
+export function myAsks(db: EvertoldDb, personId: string): Promise<MirrorPrompt[]> {
+	return newestFirstWalk(db.prompts, '[author_person_id+is_deleted+created_at+id]', [personId, 0])
+		.filter((row) => row.state !== 'template')
+		.toArray();
 }
 
 /**
@@ -423,18 +491,57 @@ export async function markConflictResolved(db: EvertoldDb, entryId: string): Pro
 	await db.meta.put({ key: RESOLVED_CONFLICTS_KEY, value: [...resolved] });
 }
 
-/** My Journal's list: live entries, newest-written first, unresolved conflict copies excluded. */
+/** A caller-supplied narrowing of a list, applied before `limit()` counts. */
+export type EntryFilter = (entry: MirrorEntry) => boolean;
+
+/** Everything but an unresolved conflict copy, which stays hidden until its owner decides. */
+async function listedEntries(db: EvertoldDb, include?: EntryFilter): Promise<EntryFilter> {
+	const resolved = await readResolvedConflicts(db);
+	return (row) =>
+		(row.is_conflict === 0 || resolved.has(row.id)) && (include === undefined || include(row));
+}
+
+async function journalEntryWalk(
+	db: EvertoldDb,
+	journalId: string,
+	trashed: boolean | undefined
+): Promise<Collection<MirrorEntry, string>> {
+	return newestFirstWalk(db.entries, '[journal_id+is_deleted+created_at+id]', [
+		journalId,
+		trashed === true ? 1 : 0
+	]).filter(await listedEntries(db));
+}
+
+async function allEntryWalk(
+	db: EvertoldDb,
+	include: EntryFilter | undefined
+): Promise<Collection<MirrorEntry, string>> {
+	return newestFirstWalk(db.entries, '[is_deleted+created_at+id]', [0]).filter(
+		await listedEntries(db, include)
+	);
+}
+
+/**
+ * My Journal's list: live entries, newest-written first, unresolved conflict copies excluded.
+ *
+ * The whole journal, for callers that must see all of it (`/write`'s resume picks among every
+ * draft). A screen that renders the list reads `windowMirrorEntries` instead.
+ */
 export async function listMirrorEntries(
 	db: EvertoldDb,
 	journalId: string,
 	options: { trashed?: boolean } = {}
 ): Promise<MirrorEntry[]> {
-	const wanted = options.trashed === true ? 1 : 0;
-	const resolved = await readResolvedConflicts(db);
-	const rows = await db.entries.where('journal_id').equals(journalId).toArray();
-	return rows
-		.filter((row) => row.is_deleted === wanted && (row.is_conflict === 0 || resolved.has(row.id)))
-		.sort(newestFirst);
+	return (await journalEntryWalk(db, journalId, options.trashed)).toArray();
+}
+
+/** The first `limit` rows of `listMirrorEntries`, in the same order, with the same filters. */
+export async function windowMirrorEntries(
+	db: EvertoldDb,
+	journalId: string,
+	options: { trashed?: boolean; limit: number }
+): Promise<MirrorWindow<MirrorEntry>> {
+	return takeWindow(await journalEntryWalk(db, journalId, options.trashed), options.limit);
 }
 
 /**
@@ -447,13 +554,46 @@ export async function listMirrorEntries(
  * `listMirrorEntries` — live rows, and an unresolved conflict copy stays hidden until its owner
  * has decided. Deciding *whose* entries belong on a feed is `viewer/feed.ts`'s job, not this
  * one's.
+ *
+ * Unbounded, for local search, which must see everything. The feed screen reads
+ * `windowAllMirrorEntries`.
  */
 export async function listAllMirrorEntries(db: EvertoldDb): Promise<MirrorEntry[]> {
-	const resolved = await readResolvedConflicts(db);
-	const rows = await db.entries.toArray();
-	return rows
-		.filter((row) => row.is_deleted === 0 && (row.is_conflict === 0 || resolved.has(row.id)))
-		.sort(newestFirst);
+	return (await allEntryWalk(db, undefined)).toArray();
+}
+
+/**
+ * The first `limit` rows of `listAllMirrorEntries` that `include` accepts, same order.
+ *
+ * `include` is how the feed hands over its own rule (`viewer/feed.ts::feedFilter`) without this
+ * function learning it: applied inside the walk, before `limit()` counts, so a window of the
+ * reader's own entries cannot push the family's off the screen or leave `has_more` lying.
+ */
+export async function windowAllMirrorEntries(
+	db: EvertoldDb,
+	options: { limit: number; include?: EntryFilter }
+): Promise<MirrorWindow<MirrorEntry>> {
+	return takeWindow(await allEntryWalk(db, options.include), options.limit);
+}
+
+/**
+ * Live, listed entries stamped after `sinceRev`, in no promised order — the feed's unread set.
+ *
+ * Read off the `rev` index, so it costs what is new, not what is mirrored. It spans the whole
+ * mirror on purpose: a windowed feed still has to count, and must never mark as seen, a new
+ * memory that sits below the window (`viewer/feed.ts::seenWatermark`).
+ */
+export async function newMirrorEntries(
+	db: EvertoldDb,
+	sinceRev: number,
+	include?: EntryFilter
+): Promise<MirrorEntry[]> {
+	const listed = await listedEntries(db, include);
+	return db.entries
+		.where('rev')
+		.above(sinceRev)
+		.filter((row) => row.is_deleted === 0 && listed(row))
+		.toArray();
 }
 
 export function getMirrorEntry(db: EvertoldDb, entryId: string): Promise<MirrorEntry | undefined> {
@@ -476,15 +616,21 @@ export function getMirrorFact(db: EvertoldDb, factId: string): Promise<MirrorFac
  * wrote it on purpose, so it outranks the reservoir), then by `position` within that group.
  */
 export async function pilePrompts(db: EvertoldDb, journalId: string): Promise<MirrorPrompt[]> {
-	const rows = await db.prompts.where('journal_id').equals(journalId).toArray();
-	return rows
-		.filter((row) => row.is_deleted === 0 && (row.state === 'pile' || row.state === 'snoozed'))
-		.sort((a, b) => {
-			if (a.source === 'custom' && b.source !== 'custom') return -1;
-			if (a.source !== 'custom' && b.source === 'custom') return 1;
-			if (a.position !== b.position) return a.position - b.position;
-			return a.created_at.localeCompare(b.created_at);
-		});
+	// Only the pile's own rows are read; the sort stays in JS because "custom first" is not an
+	// order any index holds.
+	const rows = await db.prompts
+		.where('[journal_id+is_deleted+state]')
+		.anyOf([
+			[journalId, 0, 'pile'],
+			[journalId, 0, 'snoozed']
+		])
+		.toArray();
+	return rows.sort((a, b) => {
+		if (a.source === 'custom' && b.source !== 'custom') return -1;
+		if (a.source !== 'custom' && b.source === 'custom') return 1;
+		if (a.position !== b.position) return a.position - b.position;
+		return a.created_at.localeCompare(b.created_at);
+	});
 }
 
 /** The one prompt currently offered to a Journaler, if any. */
@@ -492,19 +638,27 @@ export async function offeredPrompt(
 	db: EvertoldDb,
 	journalId: string
 ): Promise<MirrorPrompt | undefined> {
-	const rows = await db.prompts.where('journal_id').equals(journalId).toArray();
-	return rows
-		.filter((row) => row.is_deleted === 0 && row.state === 'offered')
-		.sort((a, b) => (b.offered_at ?? '').localeCompare(a.offered_at ?? ''))[0];
+	const rows = await db.prompts
+		.where('[journal_id+is_deleted+state]')
+		.equals([journalId, 0, 'offered'])
+		.toArray();
+	return rows.sort((a, b) => (b.offered_at ?? '').localeCompare(a.offered_at ?? ''))[0];
 }
 
-/** Conflict copies awaiting a decision, newest first. Phase 5 renders these. */
+/**
+ * Conflict copies awaiting a decision, newest first. Phase 5 renders these.
+ *
+ * Starts from the `is_conflict` index rather than the journal: conflict copies are a rare
+ * handful on any device, a journal is every entry ever written.
+ */
 export async function listConflicts(db: EvertoldDb, journalId: string): Promise<MirrorEntry[]> {
 	const resolved = await readResolvedConflicts(db);
-	const rows = await db.entries.where('journal_id').equals(journalId).toArray();
-	return rows
-		.filter((row) => row.is_conflict === 1 && row.is_deleted === 0 && !resolved.has(row.id))
-		.sort((a, b) => b.created_at.localeCompare(a.created_at));
+	const rows = await db.entries
+		.where('is_conflict')
+		.equals(1)
+		.filter((row) => row.journal_id === journalId && row.is_deleted === 0 && !resolved.has(row.id))
+		.toArray();
+	return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 /**
@@ -566,14 +720,10 @@ export function reactionFor(
 /**
  * Every live reaction the mirror holds, newest first — what the Journaler's Home reads.
  * Deciding *whose* reactions belong on a screen is the caller's job, not this one's.
+ *
+ * `created_at desc, id desc`, read off `[is_deleted+created_at+id]` by `newestFirstWalk`, so
+ * tombstoned rows are never loaded and nothing is sorted in JS.
  */
-export async function listAllMirrorReactions(db: EvertoldDb): Promise<MirrorReaction[]> {
-	const rows = await db.reactions.toArray();
-	return rows
-		.filter((row) => row.is_deleted === 0)
-		.sort((a, b) =>
-			a.created_at === b.created_at
-				? b.id.localeCompare(a.id)
-				: b.created_at.localeCompare(a.created_at)
-		);
+export function listAllMirrorReactions(db: EvertoldDb): Promise<MirrorReaction[]> {
+	return newestFirstWalk(db.reactions, '[is_deleted+created_at+id]', [0]).toArray();
 }

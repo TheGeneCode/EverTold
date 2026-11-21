@@ -1,22 +1,46 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { entryHeading, entryPreview, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
 	import { strings } from '#lib/strings.ts';
 	import type { MirrorEntry, MirrorJournal } from '#lib/sync/db.ts';
-	import { listEntries } from '#lib/sync/entries.ts';
+	import { windowEntries } from '#lib/sync/entries.ts';
 	import { cachedJournal } from '#lib/sync/journals.ts';
+	import { MIRROR_WINDOW } from '#lib/sync/mirror.ts';
+	import ShowOlderButton from '#lib/components/ShowOlderButton.svelte';
 
 	/**
 	 * One journal, end to end — the same mirror list My Journal renders, read by the family
 	 * rather than the writer. Nothing here decides visibility: every entry in the mirror is one
 	 * the server already decided this person may read.
+	 *
+	 * Windowed like My Journal: one screenful off the index, widened by "Show older stories".
 	 */
 
 	let entries = $state<MirrorEntry[]>([]);
+	let hasMore = $state(false);
+	let limit = $state(MIRROR_WINDOW);
 	let journal = $state<MirrorJournal | null>(null);
 	let loading = $state(true);
 	let failed = $state(false);
+
+	// Repeated taps can leave more than one read in flight; only the newest may land.
+	let readToken = 0;
+	async function readWindow(id: string): Promise<void> {
+		const token = ++readToken;
+		const found = await windowEntries(id, { limit });
+		if (token !== readToken) return;
+		entries = found.items;
+		hasMore = found.has_more;
+	}
+
+	function showOlder(): void {
+		const id = page.params.id;
+		if (!id) return;
+		limit += MIRROR_WINDOW;
+		readWindow(id).catch(() => (failed = true));
+	}
 
 	$effect(() => {
 		const id = page.params.id;
@@ -25,11 +49,14 @@
 			loading = false;
 			return;
 		}
+		// A different journal opens at its own first screenful.
+		limit = MIRROR_WINDOW;
 		loading = true;
 		failed = false;
-		Promise.all([listEntries(id), cachedJournal(id)])
-			.then(([found, cached]) => {
-				entries = found;
+		// `untrack`: `readWindow` reads `limit` before its first await, and this effect must re-run
+		// on a new journal id only — never on the widening it just reset.
+		Promise.all([untrack(() => readWindow(id)), cachedJournal(id)])
+			.then(([, cached]) => {
 				journal = cached ?? null;
 			})
 			.catch(() => (failed = true))
@@ -71,4 +98,7 @@
 			</li>
 		{/each}
 	</ul>
+	{#if hasMore}
+		<ShowOlderButton onclick={showOlder} testid="viewer-journal-show-older" />
+	{/if}
 {/if}

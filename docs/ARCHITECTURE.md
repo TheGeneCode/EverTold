@@ -477,6 +477,13 @@ The frontend clients speak this envelope through one shared `Page<T>` type
 (`frontend/src/lib/api/page.ts`); see that file's callers for how each screen uses `.items` and
 `.has_more`.
 
+The mirror-backed story lists (My Journal and its trash, a Viewer's journal, the family feed)
+read the Dexie mirror, not these endpoints, and bound themselves the same way: a
+`MirrorWindow<T>` of `{items, has_more}` from a `limit + 1` read (`frontend/src/lib/sync/mirror.ts`),
+walked newest-first off a `[..., created_at, id]` compound index so the order matches the
+server's. A screen widens its window ("Show older stories") and re-reads from the top rather than
+following a cursor, so an entry that syncs in mid-read lands in its place.
+
 Entry storage itself leans on the composite index `ix_entry_journal_created`
 (`journal_id, created_at, id`, migration `a4f21c7b9e03`) so a paginated fetch does not scan the
 whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard on that claim.

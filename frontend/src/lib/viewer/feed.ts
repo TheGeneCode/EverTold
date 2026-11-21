@@ -38,18 +38,7 @@ export function feedItems(
 ): FeedItem[] {
 	const byId = new Map(journals.map((journal) => [journal.id, journal]));
 	return entries
-		.filter((entry) => {
-			const journal = byId.get(entry.journal_id);
-			// An entry whose journal is not cached is dropped rather than rendered nameless:
-			// "somebody wrote about her wedding" tells a Viewer nothing, and the boot path
-			// refreshes the cache anyway.
-			return (
-				journal !== undefined &&
-				journal.journaler_person_id !== viewerPersonId &&
-				entry.is_deleted === 0 &&
-				entry.status === 'published'
-			);
-		})
+		.filter(feedFilter(journals, viewerPersonId))
 		.sort((a, b) =>
 			a.created_at === b.created_at
 				? b.id.localeCompare(a.id)
@@ -68,6 +57,55 @@ export function feedItems(
 				rev: entry.rev
 			};
 		});
+}
+
+/**
+ * Whether one mirrored entry belongs on this person's feed — `feedItems`' rule, on its own so
+ * the screen can hand it to the mirror's windowed read (`sync/mirror.ts::windowAllMirrorEntries`)
+ * and a window counts only rows the feed will show.
+ */
+export function feedFilter(
+	journals: readonly MirrorJournal[],
+	viewerPersonId: string
+): (entry: MirrorEntry) => boolean {
+	const byId = new Map(journals.map((journal) => [journal.id, journal]));
+	return (entry) => {
+		const journal = byId.get(entry.journal_id);
+		// An entry whose journal is not cached is dropped rather than rendered nameless:
+		// "somebody wrote about her wedding" tells a Viewer nothing, and the boot path
+		// refreshes the cache anyway.
+		return (
+			journal !== undefined &&
+			journal.journaler_person_id !== viewerPersonId &&
+			entry.is_deleted === 0 &&
+			entry.status === 'published'
+		);
+	};
+}
+
+/**
+ * The watermark to store once `shown` has been on screen, when the feed is a window.
+ *
+ * `unseen` is every feed item above the current watermark, loaded or not. `highestRev(shown)`
+ * alone would be wrong: a memory below the window — a long-ago draft published today, or a
+ * whole journal that arrives with a new grant — can carry a *lower* rev than something shown,
+ * and the watermark would mark it seen while it was never on screen. So the mark stops just
+ * short of the lowest-rev unseen item the window has not reached.
+ *
+ * Errs one way only: an item shown above that cap stays "new" one more visit, which is a
+ * repeated chip, never a missed memory.
+ */
+export function seenWatermark(
+	shown: readonly Pick<FeedItem, 'entryId' | 'rev'>[],
+	unseen: readonly Pick<FeedItem, 'entryId' | 'rev'>[]
+): number {
+	const shownIds = new Set(shown.map((item) => item.entryId));
+	const cap = unseen.reduce(
+		(lowest, item) =>
+			!shownIds.has(item.entryId) && item.rev - 1 < lowest ? item.rev - 1 : lowest,
+		Number.POSITIVE_INFINITY
+	);
+	return Math.min(highestRev(shown), cap);
 }
 
 /** How many unseen items the badge shows. Counts the same set `feedItems` renders. */
