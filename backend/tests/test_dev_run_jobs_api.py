@@ -37,6 +37,7 @@ def _enable_dev_mailbox_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
     monkeypatch.setenv("EVERTOLD_DEV_MAILBOX", "true")
     monkeypatch.setenv("EVERTOLD_DEV_MAILBOX_API", "true")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
     get_settings.cache_clear()
 
 
@@ -59,6 +60,7 @@ def test_run_jobs_route_sends_a_queued_message(
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
     monkeypatch.setenv("EVERTOLD_DEV_MAILBOX", "true")
     monkeypatch.setenv("EVERTOLD_DEV_MAILBOX_API", "true")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
     get_settings.cache_clear()
 
     with _app_client() as test_client:
@@ -94,6 +96,7 @@ def test_run_jobs_route_reports_the_digest_sweep_count(
     monkeypatch.setenv("EVERTOLD_MAIL_ENABLED", "true")
     monkeypatch.setenv("EVERTOLD_DEV_MAILBOX", "true")
     monkeypatch.setenv("EVERTOLD_DEV_MAILBOX_API", "true")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
     get_settings.cache_clear()
 
     with _app_client() as test_client:

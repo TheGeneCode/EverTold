@@ -1,15 +1,23 @@
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Dev-session token values that shipped as defaults (config, `.env.example`, README curl
+# examples). A developer `.env` copied before BACKLOG #46 still carries one, so it is refused
+# by value rather than only by absence.
+_PUBLIC_DEV_TOKENS = frozenset({"dev-steward-token"})
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="EVERTOLD_")
+    # hide_input_in_errors: a boot-time refusal from a model validator would otherwise print
+    # every setting it received — smtp_password and dev_session_token included — into the
+    # container log next to the error.
+    model_config = SettingsConfigDict(env_prefix="EVERTOLD_", hide_input_in_errors=True)
 
     data_dir: Path = Path("data")
     static_dir: Path | None = None
@@ -38,9 +46,11 @@ class Settings(BaseSettings):
     # silently voiding the 30-day promise on a typo, and an unbounded value overflows
     # timedelta. The ceiling is 100 years — far past any real retention policy.
     purge_retention_days: int = Field(default=30, ge=1, le=36_500)
-    # Dev convenience only: real session and link-token creation is MVP phase 3.
+    # Dev convenience only: real session and link-token creation is MVP phase 3. Both are
+    # policed by `_dev_surfaces_refused_in_production` below (BACKLOG #46): no default token,
+    # because any default is a credential published in this source file.
     dev_seed: bool = False
-    dev_session_token: str = "dev-steward-token"
+    dev_session_token: str | None = None
     # Session lifetime is computed as last_seen_at + this window; there is no expires_at
     # column. 396 days ~= 13 months (ARCHITECTURE.md §Auth flows). Bounded like
     # purge_retention_days: 0 would expire every session the instant it was created.
@@ -262,6 +272,49 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("dev_session_token", mode="before")
+    @classmethod
+    def _blank_dev_session_token_is_unset(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
+        """Treat `EVERTOLD_DEV_SESSION_TOKEN=""` (the `.env.example` default) as unset."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def _dev_surfaces_refused_in_production(self) -> Self:
+        """Refuse to boot with a dev-only surface where it would be reachable (BACKLOG #46).
+
+        `cookie_secure` is the production signal: it is on in every https deployment and
+        only ever turned off for plain-http local work. Each dev flag below either mints a
+        Steward credential or exposes an unauthenticated route, so a prod `.env` that copied
+        one must fail at boot rather than serve. Separately, the seeded Steward session must
+        use a token the operator chose — a fixed value in source is a public credential even
+        on a LAN-bound dev server. Error messages never echo the token itself.
+        """
+        if self.cookie_secure:
+            enabled = [
+                name
+                for name, on in (
+                    ("EVERTOLD_DEV_SEED", self.dev_seed),
+                    ("EVERTOLD_DEV_MAILBOX_API", self.dev_mailbox_api),
+                    ("EVERTOLD_DEV_SEED_API", self.dev_seed_api),
+                )
+                if on
+            ]
+            if enabled:
+                raise ValueError(
+                    f"{', '.join(enabled)} must be off when EVERTOLD_COOKIE_SECURE=1: "
+                    "dev-only surfaces are refused on an https deployment."
+                )
+        if self.dev_seed and (
+            self.dev_session_token is None or self.dev_session_token in _PUBLIC_DEV_TOKENS
+        ):
+            raise ValueError(
+                "EVERTOLD_DEV_SEED=1 needs EVERTOLD_DEV_SESSION_TOKEN set to a private value "
+                "of your own; the old built-in default is public."
+            )
+        return self
 
     @field_validator("smtp_use_ssl")
     @classmethod

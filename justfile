@@ -77,9 +77,11 @@ nas-drift-accept:
 
 # Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
 # autogenerate, so they drift like any other source file — and one had already slipped
-# through while the scope was `src tests` alone.
+# through while the scope was `src tests` alone. Then basedpyright (BACKLOG #27; config and
+# baseline policy in backend/pyproject.toml): only errors absent from
+# backend/.basedpyright/baseline.json fail. Ruff ~1s, basedpyright ~19s (2026-11-28, dev box).
 lint-api:
-    @cd backend && {{_q}} uv run ruff check --output-format concise src tests alembic && {{_q}} uv run ruff format --check src tests alembic
+    @cd backend && {{_q}} uv run ruff check --output-format concise src tests alembic && {{_q}} uv run ruff format --check src tests alembic && {{_q}} uv run basedpyright
 
 # The backend gate as GitHub Actions actually runs it: Linux, a uv-managed CPython, and a
 # 4-CPU quota. Reproduces the CI-only failure classes a Windows `just lint-api test-api`

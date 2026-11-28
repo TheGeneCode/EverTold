@@ -21,6 +21,7 @@ from evertold.models import Entry, Journal, Person
 def _enable_dev_seed_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EVERTOLD_DEV_SEED_API", "true")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
     get_settings.cache_clear()
 
 

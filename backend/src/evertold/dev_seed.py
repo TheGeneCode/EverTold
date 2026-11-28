@@ -61,6 +61,10 @@ def ensure_dev_fixture(session: Session) -> None:
     staying without a journal forever.
     """
     settings = get_settings()
+    # Settings refuses dev_seed without a token (config._dev_surfaces_refused_in_production),
+    # so this only fires if a caller seeds while the flag is off.
+    if settings.dev_session_token is None:
+        raise RuntimeError("ensure_dev_fixture needs EVERTOLD_DEV_SESSION_TOKEN")
     token_hash = hash_token(settings.dev_session_token)
 
     existing = session.execute(

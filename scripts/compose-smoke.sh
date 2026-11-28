@@ -8,8 +8,11 @@ cd "$(dirname "$0")/.."
 
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/evertold-smoke.XXXXXX")"
 # The cookie EVERTOLD_DEV_SEED wires up a live Steward session for (see .env.example);
-# admin calls below authenticate with it directly rather than logging in.
-DEV_STEWARD_COOKIE="evertold_session=dev-steward-token"
+# admin calls below authenticate with it directly rather than logging in. Fresh per run: the
+# app refuses to seed without a private token (BACKLOG #46). `od -N` reads exactly 16 bytes,
+# so nothing upstream of `tr` is killed by SIGPIPE under pipefail.
+DEV_TOKEN="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+DEV_STEWARD_COOKIE="evertold_session=${DEV_TOKEN}"
 
 cleanup() {
     docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$SCRATCH/dev-seed.yml" down --remove-orphans
@@ -20,14 +23,16 @@ trap cleanup EXIT
 cp -n .env.example .env 2>/dev/null || true
 
 # A scoped override rather than editing .env: EVERTOLD_DEV_SEED must never be a developer's
-# ambient .env setting (it mints a live, publicly-known session credential), so it only ever
+# ambient .env setting (it mints a live Steward session credential), so it only ever
 # applies to this one compose invocation. Any explicit -f suppresses Compose's auto-merge of
 # docker-compose.override.yml, so it is re-added here explicitly to keep the published port.
-cat >"$SCRATCH/dev-seed.yml" <<'YAML'
+# Unquoted heredoc: DEV_TOKEN is the only expansion in it.
+cat >"$SCRATCH/dev-seed.yml" <<YAML
 services:
   app:
     environment:
       EVERTOLD_DEV_SEED: "1"
+      EVERTOLD_DEV_SESSION_TOKEN: "${DEV_TOKEN}"
       # Plain http://localhost:8081: a Secure session cookie would be set on claim but then
       # withheld by curl (and any well-behaved client) on the plain /api/auth/me request after.
       EVERTOLD_COOKIE_SECURE: "0"

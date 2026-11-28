@@ -23,6 +23,9 @@ from evertold.models.base import new_id
 
 SPA_SHELL = "<html><body>spa-shell</body></html>"
 SPA_ASSET = "console.log(1)"
+# The dev-seed session cookie for tests that boot with EVERTOLD_DEV_SEED=1. Settings refuses the
+# flag without a private token (BACKLOG #46), so tests must supply one.
+DEV_TOKEN = "test-only-dev-session-token"
 
 
 @pytest.fixture(autouse=True)

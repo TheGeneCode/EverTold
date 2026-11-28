@@ -46,7 +46,7 @@ jobs:
         working-directory: backend
         run: uv sync --locked
 
-      - name: Lint (ruff check + ruff format --check, src tests alembic)
+      - name: Lint (ruff check + ruff format --check + basedpyright, src tests alembic)
         run: just lint-api
 
       # `just test-api` is `pytest -x -q -n auto`: -x is deliberate, mirroring the local

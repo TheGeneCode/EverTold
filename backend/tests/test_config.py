@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -601,3 +602,80 @@ def test_pre_migration_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> Non
 
     assert settings.pre_migration_keep == 10
     assert settings.pre_migration_dirname == "pre-migration"
+
+
+# --- BACKLOG #46: dev-only surfaces refused on https deployments ---------------------------
+
+
+@pytest.mark.parametrize("flag", ["dev_seed", "dev_mailbox_api", "dev_seed_api"])
+def test_each_dev_surface_is_refused_when_cookie_secure_is_on(flag: str) -> None:
+    enabled: dict[str, Any] = {flag: True}
+    with pytest.raises(ValidationError, match=f"EVERTOLD_{flag.upper()}"):
+        Settings(cookie_secure=True, dev_session_token="private-token", **enabled)
+
+
+@pytest.mark.parametrize("flag", ["dev_seed", "dev_mailbox_api", "dev_seed_api"])
+def test_each_dev_surface_is_allowed_on_plain_http(flag: str) -> None:
+    enabled: dict[str, Any] = {flag: True}
+    settings = Settings(cookie_secure=False, dev_session_token="private-token", **enabled)
+
+    assert getattr(settings, flag) is True
+
+
+@pytest.mark.parametrize("token", [None, "", "   ", "dev-steward-token"])
+def test_dev_seed_refuses_a_missing_blank_or_public_token(token: str | None) -> None:
+    with pytest.raises(ValidationError, match="EVERTOLD_DEV_SESSION_TOKEN"):
+        Settings(cookie_secure=False, dev_seed=True, dev_session_token=token)
+
+
+def test_boot_refusal_never_echoes_secret_settings() -> None:
+    """A model-validator error would otherwise print its whole input dict into the log."""
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(
+            cookie_secure=True,
+            dev_seed=True,
+            dev_session_token="private-token-xyz",
+            smtp_password="relay-password-xyz",
+        )
+
+    message = str(excinfo.value)
+    assert "private-token-xyz" not in message
+    assert "relay-password-xyz" not in message
+
+
+def test_blank_env_token_with_dev_seed_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`EVERTOLD_DEV_SESSION_TOKEN=` (as left by .env.example) must read as unset, not ''."""
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
+    monkeypatch.setenv("EVERTOLD_DEV_SEED", "1")
+    monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", "")
+
+    with pytest.raises(ValidationError, match="EVERTOLD_DEV_SESSION_TOKEN"):
+        Settings()
+
+
+def test_env_sourced_secrets_are_not_echoed_in_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "1")
+    monkeypatch.setenv("EVERTOLD_DEV_SEED_API", "1")
+    monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", "env-token-xyz")
+    monkeypatch.setenv("EVERTOLD_SMTP_PASSWORD", "env-password-xyz")
+
+    with pytest.raises(ValidationError) as excinfo:
+        Settings()
+
+    message = str(excinfo.value)
+    assert "EVERTOLD_DEV_SEED_API" in message
+    assert "env-token-xyz" not in message
+    assert "env-password-xyz" not in message
+
+
+def test_dev_session_token_is_ignored_while_dev_seed_is_off() -> None:
+    """A leftover public token in .env is harmless while nothing mints a session from it."""
+    settings = Settings(cookie_secure=True, dev_seed=False, dev_session_token="dev-steward-token")
+
+    assert settings.dev_seed is False
+
+
+def test_dev_session_token_defaults_to_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVERTOLD_DEV_SESSION_TOKEN", raising=False)
+
+    assert Settings().dev_session_token is None

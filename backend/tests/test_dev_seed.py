@@ -5,7 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from conftest import run_migrations
+from conftest import DEV_TOKEN, run_migrations
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -29,6 +29,8 @@ def _boot_app() -> Iterator[TestClient]:
 def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EVERTOLD_DEV_SEED", "1")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
+    monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", DEV_TOKEN)
     get_settings.cache_clear()
     db.reset_engine()
     try:
@@ -55,7 +57,7 @@ def test_dev_seed_creates_steward_and_session(seeded_client: TestClient) -> None
     assert steward.is_steward is True
     assert device.person_id == steward.id
     # The raw token is never stored — only its hash.
-    assert device.token_hash == hash_token("dev-steward-token")
+    assert device.token_hash == hash_token(DEV_TOKEN)
 
 
 def test_dev_seed_creates_a_journal_the_steward_writes(seeded_client: TestClient) -> None:
@@ -110,6 +112,8 @@ def test_dev_seed_backfills_journal_for_a_pre_existing_dev_steward(
     on the journal, not just the session, so a boot against such a database backfills it."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EVERTOLD_DEV_SEED", "1")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
+    monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", DEV_TOKEN)
     get_settings.cache_clear()
     db.reset_engine()
     try:
@@ -122,7 +126,7 @@ def test_dev_seed_backfills_journal_for_a_pre_existing_dev_steward(
             session.add(
                 DeviceSession(
                     person_id=steward_id,
-                    token_hash=hash_token("dev-steward-token"),
+                    token_hash=hash_token(DEV_TOKEN),
                     label="dev fixture",
                 )
             )
@@ -171,7 +175,7 @@ def test_dev_seed_session_is_live_after_reboot_on_a_long_idle_database(
         session.commit()
 
     for test_client in _boot_app():
-        test_client.cookies.set(get_settings().session_cookie_name, "dev-steward-token")
+        test_client.cookies.set(get_settings().session_cookie_name, DEV_TOKEN)
         assert test_client.get("/api/auth/me").status_code == 200
         break
 
@@ -212,6 +216,8 @@ def test_dev_seed_changed_token_between_boots_creates_a_second_steward(
     so a future change to that tradeoff is a deliberate decision, not a silent regression."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EVERTOLD_DEV_SEED", "1")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
+    monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", DEV_TOKEN)
     monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", "token-a")
     get_settings.cache_clear()
     db.reset_engine()
@@ -242,7 +248,7 @@ def test_dev_seed_raw_token_not_persisted_anywhere_in_seeded_rows(
 ) -> None:
     """Only hash_token(raw) may ever land in a column; the plaintext dev token must
     not appear in any string field of the rows the seed wrote."""
-    raw_token = "dev-steward-token"
+    raw_token = DEV_TOKEN
     with db.session_scope() as session:
         steward = session.execute(select(Person)).scalar_one()
         device = session.execute(select(DeviceSession)).scalar_one()

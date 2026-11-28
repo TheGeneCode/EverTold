@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import run_migrations
+from conftest import DEV_TOKEN, run_migrations
 from factories import login_as, make_person
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -229,6 +229,8 @@ def test_dev_seed_token_authenticates(tmp_path: Path, monkeypatch: pytest.Monkey
     """The seeded dev session must work through the real auth path, not a shortcut."""
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EVERTOLD_DEV_SEED", "1")
+    monkeypatch.setenv("EVERTOLD_COOKIE_SECURE", "0")
+    monkeypatch.setenv("EVERTOLD_DEV_SESSION_TOKEN", DEV_TOKEN)
     get_settings.cache_clear()
     db.reset_engine()
     try:
@@ -239,7 +241,7 @@ def test_dev_seed_token_authenticates(tmp_path: Path, monkeypatch: pytest.Monkey
             ensure_dev_fixture(session)
 
         with TestClient(_build_probe_app()) as client:
-            client.cookies.set(get_settings().session_cookie_name, "dev-steward-token")
+            client.cookies.set(get_settings().session_cookie_name, DEV_TOKEN)
             response = client.get(_WHOAMI_PATH)
     finally:
         db.reset_engine()

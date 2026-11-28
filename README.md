@@ -250,8 +250,8 @@ introduces no new variables of its own — it sets `EVERTOLD_PUBLIC_BASE_URL` fo
 |---|---|---|---|
 | `EVERTOLD_DATA_DIR` | optional | `data` | Directory holding `evertold.db` and its WAL files. Relative to the working directory; the container sets `/data`. |
 | `EVERTOLD_STATIC_DIR` | optional | unset | Directory of the built SPA (`frontend/build`) that the API serves in production. Unset, blank, or not a directory → the app serves the API only. |
-| `EVERTOLD_DEV_SEED` | optional | `0` | Dev only. Creates a Steward (doubling as their own Journaler) with a device session, a journal, and a starter set of life facts (self, hometown, spouse, two siblings — mirrors `shared/template-cases.json`'s "full" case) at boot, so the API and personalization/fan-out prompts are usable before claim/invite links or a fact-entry screen exist. **Never enable in production** — it mints a live credential whose value is public. This is a single-person boot-time fixture for exercising the API; `just demo` (see [Demo environment](#demo-environment)) is the multi-person environment for hands-on testing. |
-| `EVERTOLD_DEV_SESSION_TOKEN` | optional | `dev-steward-token` | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`. Changing it between boots seeds an *additional* Steward, journal, and fact set (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
+| `EVERTOLD_DEV_SEED` | optional | `0` | Dev only. Creates a Steward (doubling as their own Journaler) with a device session, a journal, and a starter set of life facts (self, hometown, spouse, two siblings — mirrors `shared/template-cases.json`'s "full" case) at boot, so the API and personalization/fan-out prompts are usable before claim/invite links or a fact-entry screen exist. **Never enable in production** — it mints a live Steward credential. Boot is refused when it is on together with `EVERTOLD_COOKIE_SECURE=1` (as are `EVERTOLD_DEV_MAILBOX_API` and `EVERTOLD_DEV_SEED_API`), so it only runs on plain-http local setups. This is a single-person boot-time fixture for exercising the API; `just demo` (see [Demo environment](#demo-environment)) is the multi-person environment for hands-on testing. |
+| `EVERTOLD_DEV_SESSION_TOKEN` | with `EVERTOLD_DEV_SEED=1` | *(unset)* | Cookie value for the seeded dev session. Read only when `EVERTOLD_DEV_SEED=1`, and then required: boot is refused if it is blank or the old public default `dev-steward-token`. Pick any private value (`openssl rand -hex 16`); the curl examples below read it from your shell as `$EVERTOLD_DEV_SESSION_TOKEN`. Changing it between boots seeds an *additional* Steward, journal, and fact set (idempotency is keyed on the token hash) — delete the dev database if you want a clean slate. |
 | `EVERTOLD_PURGE_ENABLED` | optional | `0` | Allows `purge_expired_trash` to hard-delete entries past the retention window. **Off in v1, and nothing schedules the job** — this is the single irreversible operation in the app. |
 | `EVERTOLD_PURGE_RETENTION_DAYS` | optional | `30` | How long trashed entries survive before that job would consider them expired. |
 | `EVERTOLD_PUBLIC_BASE_URL` | optional | `http://localhost:8000` | Absolute public origin used to build claim links and their QR codes. The default is the API's own origin (correct behind `serve-prod`/the Cloudflare Tunnel, where there's one origin); `just dev-api` overrides it to `http://localhost:5173` since claim links must point at the Vite dev server, not the API port. |
@@ -340,8 +340,9 @@ instead — they never have a password at all.
 
 `EVERTOLD_DEV_SEED` predates all of this. It exists only to make the API exercisable before
 real sessions were available, and real bootstrap/claim flows have superseded it: **leave it
-at `0`**. When enabled it creates a live session credential whose cookie value is public
-knowledge in this repo.
+at `0`**. When enabled it creates a live Steward session for the cookie value in
+`EVERTOLD_DEV_SESSION_TOKEN`, and the app refuses to boot with it on an https
+(`EVERTOLD_COOKIE_SECURE=1`) deployment.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
@@ -536,7 +537,7 @@ fullness, so a caller can tell "exactly one page" from "the first of many" apart
 
 ```sh
 # with EVERTOLD_DEV_SEED=1 and a journal owned by the signed-in person
-curl -b evertold_session=dev-steward-token \
+curl -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"body":"the day we moved house","occurred_start":"1962-04-01"}' \
   http://localhost:8000/api/journals/YOUR_JOURNAL_ID/entries
@@ -574,12 +575,12 @@ broken image.
 
 ```sh
 # with EVERTOLD_DEV_SEED=1 and an entry owned by the signed-in person
-curl -b evertold_session=dev-steward-token \
+curl -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   -F 'file=@grandma.jpg' -F 'caption=At the lake, 1962' \
   http://localhost:8000/api/entries/YOUR_ENTRY_ID/attachments
 # {"id":"…","kind":"photo","mime":"image/jpeg","sha256":"…","size_bytes":482113,"caption":"At the lake, 1962",…}
 
-curl -b evertold_session=dev-steward-token \
+curl -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   http://localhost:8000/api/attachments/YOUR_ATTACHMENT_ID/blob -o grandma.jpg
 ```
 
@@ -684,7 +685,7 @@ the head of the queue retrying forever and block every write behind it.
 
 ```sh
 # with EVERTOLD_DEV_SEED=1; re-run with the returned new_cursor and all lists come back empty
-curl -s -b evertold_session=dev-steward-token \
+curl -s -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"cursor":0}' \
   http://localhost:8000/api/sync/pull
@@ -739,7 +740,7 @@ query then decides which of those become results. Drafts are findable by their o
 `truncated` flag rather than paging.
 
 ```sh
-curl -s -b evertold_session=dev-steward-token \
+curl -s -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   'http://localhost:8000/api/search?q=ruth'
 ```
 
@@ -836,7 +837,7 @@ temp file that is deleted once the body is sent, including when the client disco
 mid-download.
 
 ```sh
-curl -s -b evertold_session=dev-steward-token \
+curl -s -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   'http://localhost:8000/api/journals/YOUR_JOURNAL_ID/export' -O -J
 unzip -l evertold-mary-2026-08-04.zip
 # manifest.json, journal.md, then data/*.json in FK-safe load order

@@ -33,6 +33,7 @@ dev = [
     "httpx2>=2.12.0,<2.16",
     "pip-audit>=2.7",
     "filelock>=3.13",
+    "basedpyright>=1.40.2",
 ]
 
 [build-system]
@@ -62,6 +63,16 @@ inline-quotes = "double"
 
 [tool.ruff.format]
 quote-style = "double"
+
+# basedpyright over pyright: it ships node as a wheel (no npm in the backend toolchain) and has
+# a native baseline. Errors present when it was adopted (BACKLOG #27) live in
+# .basedpyright/baseline.json; only new ones fail `just lint-api`. After fixing some, shrink
+# the file with `uv run basedpyright --writebaseline`. "basic" is the floor, not the goal —
+# tighten to "standard" once the baseline is empty.
+[tool.basedpyright]
+pythonVersion = "3.13"
+typeCheckingMode = "basic"
+include = ["src", "tests", "alembic"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
