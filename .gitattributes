@@ -6,5 +6,10 @@ docker-compose.yml text eol=lf
 .env.example text eol=lf
 justfile text eol=lf
 
+# Prettier (`endOfLine: "lf"` default) runs over the whole frontend tree; a CRLF checkout under
+# core.autocrlf=true made `prettier --check .` flag ~300 files and bury real errors (BACKLOG #48).
+# text=auto leaves binaries (icons, fonts) alone.
+frontend/** text=auto eol=lf
+
 # Drift baselines are compared byte-for-byte across Windows regen and Linux CI.
 *.baseline.diff text eol=lf

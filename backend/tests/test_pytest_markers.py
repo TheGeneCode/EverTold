@@ -33,6 +33,10 @@ _NOT_OPS_BY_DESIGN = {
         "subject is Python (__all__, import cycles, OpenAPI), not an ops artefact"
     ),
     "test_checkpoint_cli.py": "subject is evertold.checkpoint, a Python CLI module",
+    "test_justfile_quiet_wrapper.py": (
+        "subject is the justfile's `_q` gate wrapper, whose exit status check-fast itself relies "
+        "on (BACKLOG #47), so check-fast must keep running it; ~1s per test"
+    ),
 }
 _SUBPROCESS_THRESHOLD = 1
 

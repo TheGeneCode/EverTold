@@ -9,7 +9,11 @@ set positional-arguments := true
 # Wraps the gate recipes' commands: a passing run prints its last 3 lines, a failing run prints
 # everything. Output stays in the conversation and is re-read every turn, so dots are not free.
 # Underscore-prefixed so test_ci_workflow.py's recipe regex does not read it as a recipe.
-_q := 'run() { out=$("$@" 2>&1) || { rc=$?; printf "%s\n" "$out"; return $rc; }; printf "%s\n" "$out" | tail -n 3; }; run'
+# It must expand to ONE simple command (`sh -c '…' _q CMD…`), so `{{_q}} A && {{_q}} B` chains
+# like plain commands. A `run() {…}; run` expansion put a `;` mid-chain and the recipe's exit
+# status became B's alone: lint failures passed silently (BACKLOG #47,
+# tests/test_justfile_quiet_wrapper.py). `'''` is a raw string, so the body reads verbatim.
+_q := '''sh -c 'out=$("$@" 2>&1) || { rc=$?; printf "%s\n" "$out"; exit $rc; }; printf "%s\n" "$out" | tail -n 3' _q'''
 
 # List available recipes
 default:
