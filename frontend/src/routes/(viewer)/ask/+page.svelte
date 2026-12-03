@@ -274,8 +274,10 @@
 				<button
 					class="ml-2 inline-flex min-h-touch items-center underline"
 					onclick={undoRemove}
-					data-testid="ask-removed-undo">{strings.viewer.askRemoveUndo}</button
+					data-testid="ask-removed-undo"
 				>
+					{strings.viewer.askRemoveUndo}
+				</button>
 			</p>
 		{/if}
 

@@ -58,11 +58,6 @@
 	/** Serialises draft creation: two fast keystrokes must not create two entry rows. */
 	let creating: Promise<string> | null = null;
 
-	// `autocorrect` is a real, useful attribute on iOS Safari but is absent from Svelte's HTML
-	// typings, so it is spread in rather than dropped. Turning it off would be a disservice to
-	// someone typing a long memory on a phone keyboard.
-	const AUTOCORRECT = { autocorrect: 'on' };
-
 	function fields(): EntryFields {
 		return {
 			// An untouched title is absent, not empty — the column is nullable and "" would render
@@ -257,7 +252,7 @@
 			placeholder={strings.editor.bodyPlaceholder}
 			autocapitalize="sentences"
 			spellcheck="true"
-			{...AUTOCORRECT}
+			autocorrect="on"
 			bind:value={body}
 			oninput={change}
 			onblur={() => void autosave.flush()}

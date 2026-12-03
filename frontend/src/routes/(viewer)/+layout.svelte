@@ -261,9 +261,9 @@
 						<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
 						<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
 					</svg>
-					<span class="break-words"
-						>{strings.viewer.tabJournal(selected.journaler_display_name)}</span
-					>
+					<span class="break-words">
+						{strings.viewer.tabJournal(selected.journaler_display_name)}
+					</span>
 				</a>
 			{/if}
 
