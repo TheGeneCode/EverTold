@@ -114,5 +114,12 @@ filterwarnings = [
     "error:The default datetime adapter is deprecated:DeprecationWarning",
 ]
 
+[tool.uv]
+# Supply-chain cooldown: `uv lock` ignores distributions uploaded < 7 days ago. Stored in uv.lock
+# as `exclude-newer-span`, so `uv sync --locked` does not go stale over time. Git sources
+# (genekit) are not affected. Urgent security fix:
+# `uv lock --upgrade-package <pkg> --exclude-newer-package <pkg>=false`.
+exclude-newer = "7 days"
+
 [tool.uv.sources]
 genekit = { git = "https://github.com/TheGeneCode/genekit", subdirectory = "python", tag = "py-v0.5.0" }

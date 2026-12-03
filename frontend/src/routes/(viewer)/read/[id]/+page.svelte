@@ -3,16 +3,15 @@
 	import { resolve } from '$app/paths';
 	import type { PromptVisibility } from '#lib/api/prompts.ts';
 	import AskVisibilityChoice from '#lib/components/AskVisibilityChoice.svelte';
-	import HighlightedBody from '#lib/components/HighlightedBody.svelte';
+	import EntryArticle from '#lib/components/EntryArticle.svelte';
+	import EntryKeepsakeActions from '#lib/components/EntryKeepsakeActions.svelte';
 	import PromptComposer from '#lib/components/PromptComposer.svelte';
 	import ReactionBar from '#lib/components/ReactionBar.svelte';
 	import ReactionSentences from '#lib/components/ReactionSentences.svelte';
-	import { downloadArchive, entryExportUrl } from '#lib/api/export.ts';
-	import { entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
+	import { loadEntryForPage } from '#lib/journaler/entryPage.ts';
 	import { strings } from '#lib/strings.ts';
 	import { db, type MirrorEntry } from '#lib/sync/db.ts';
 	import { engine } from '#lib/sync/engine.ts';
-	import { getEntry } from '#lib/sync/entries.ts';
 	import { cachedJournal } from '#lib/sync/journals.ts';
 	import { publicQuestionsAbout } from '#lib/sync/mirror.ts';
 	import { askQuestion } from '#lib/sync/prompts.ts';
@@ -58,16 +57,9 @@
 	}
 
 	$effect(() => {
-		const id = page.params.id;
-		if (!id) {
-			failed = true;
-			return;
-		}
-		// A miss is "not in this device's mirror", which covers gone, never-visible and
-		// not-pulled-yet alike. Kind copy, never a crash: following an old link is not a mistake.
-		getEntry(id)
+		loadEntryForPage(page.params.id)
 			.then(async (found) => {
-				if (found === undefined) {
+				if (found === null) {
 					failed = true;
 					return;
 				}
@@ -95,7 +87,6 @@
 		})
 	);
 
-	const occurred = $derived(entry === null ? null : memoryDateSummary(entry));
 	const canAsk = $derived(writerName !== '' && personId !== null);
 	/** The words that led here, when a search did. Highlighted in the body, never shown as text. */
 	const q = $derived(page.url.searchParams.get('q') ?? '');
@@ -115,68 +106,23 @@
 		// inheriting the first one's privacy.
 		askVisibility = 'public';
 	}
-
-	let exportError = $state('');
-
-	async function saveAsFile(): Promise<void> {
-		if (entry === null) return;
-		exportError = '';
-		try {
-			await downloadArchive(entryExportUrl(entry.id), 'memory.zip');
-		} catch {
-			exportError = strings.errors.generic;
-		}
-	}
 </script>
 
 <svelte:head><title>{strings.titles.entry}</title></svelte:head>
 
 {#if entry}
-	<article class="mt-4" data-print="entry" data-testid="viewer-entry-read">
-		<!-- The question that sparked it, as quiet context above the title: a memory reads
-			 differently when you can see what was asked. Absent entirely when nothing sparked it. -->
-		{#if entry.answered_prompt_text}
-			<p class="text-neutral-600" data-print="question" data-testid="viewer-entry-sparked">
-				{strings.viewer.readSparkedBy}
-				<span class="italic">{entry.answered_prompt_text}</span>
-			</p>
-		{/if}
-
-		<h1 class="mt-1 text-2xl font-semibold">{entryHeading(entry)}</h1>
-
-		{#if occurred}
-			<p class="mt-1 text-neutral-600" data-print="date" data-testid="viewer-entry-occurred">
-				{occurred}
-			</p>
-		{/if}
-
-		<div data-print="body">
-			<HighlightedBody text={entry.body} query={q} testId="viewer-entry-body" />
-		</div>
-
-		<!-- The print keepsake actions: printing the page as-is, or saving this one memory as
-			 its own file. Both no-print — neither belongs on the paper it produces. -->
-		<div class="no-print mt-6 flex flex-col gap-3">
-			<button
-				type="button"
-				class="min-h-touch w-full rounded-xl border border-neutral-400"
-				onclick={() => window.print()}
-				data-testid="entry-print"
-			>
-				{strings.exportArchive.entryPrint}
-			</button>
-			<button
-				type="button"
-				class="min-h-touch w-full rounded-xl border border-neutral-400"
-				onclick={saveAsFile}
-				data-testid="entry-export"
-			>
-				{strings.exportArchive.entrySave}
-			</button>
-			{#if exportError}
-				<p class="text-neutral-700" role="status">{exportError}</p>
-			{/if}
-		</div>
+	<EntryArticle
+		{entry}
+		query={q}
+		sparkedByLabel={strings.viewer.readSparkedBy}
+		testIds={{
+			article: 'viewer-entry-read',
+			body: 'viewer-entry-body',
+			sparked: 'viewer-entry-sparked',
+			occurred: 'viewer-entry-occurred'
+		}}
+	>
+		<EntryKeepsakeActions entryId={entry.id} />
 
 		<!-- Ungated: knowing what the family said does not depend on knowing what to call the
 			 person who wrote it, and this list is the reaction bar's own feedback, so it must be
@@ -256,7 +202,7 @@
 				</button>
 			{/if}
 		{/if}
-	</article>
+	</EntryArticle>
 {:else if failed}
 	<div class="mt-4" data-testid="viewer-entry-error">
 		<p>{strings.viewer.readMissing}</p>

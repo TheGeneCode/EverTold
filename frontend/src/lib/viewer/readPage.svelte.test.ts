@@ -123,6 +123,15 @@ describe('the story page — family questions', () => {
 		expect(screen.queryByTestId('family-questions')).toBeNull();
 	});
 
+	it("never shows the writer's badge, even on a draft", async () => {
+		await putEntry(db, makeEntry({ id: 'entry-1', journal_id: 'j-mary', status: 'draft' }));
+
+		mount(ReadPage);
+
+		await screen.findByTestId('viewer-entry-read');
+		expect(screen.queryByTestId('badge-draft')).toBeNull();
+	});
+
 	it('sits above Ask', async () => {
 		await putPrompt(
 			db,

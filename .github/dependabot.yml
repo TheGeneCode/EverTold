@@ -1,9 +1,13 @@
 version: 2
 updates:
+  # cooldown: version-update PRs wait 7 days after a release (security updates are exempt).
+  # Mirrors frontend/.npmrc min-release-age and backend/pyproject.toml [tool.uv] exclude-newer.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     commit-message:
       prefix: "ci"
@@ -14,6 +18,8 @@ updates:
     directory: "/backend"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps(api)"
@@ -28,6 +34,8 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps(web)"
@@ -43,6 +51,8 @@ updates:
     directories: ["/", "/ops"]
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps(image)"
@@ -55,6 +65,8 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps(compose)"
