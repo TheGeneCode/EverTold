@@ -861,23 +861,56 @@ def test_e2e_playwright_job_keeps_a_contents_only_token() -> None:
     )
 
 
-def test_e2e_browser_install_has_its_own_timeout() -> None:
-    """The browser download must be bounded well below the job's 60 minutes.
+_DEPS_STEP = "Install browser system libraries"
+_DOWNLOAD_STEP = "Download Playwright browsers"
+
+
+@pytest.mark.parametrize(
+    ("step", "command"),
+    [
+        (_DEPS_STEP, "npx playwright install-deps chromium webkit"),
+        (_DOWNLOAD_STEP, "npx playwright install chromium webkit"),
+    ],
+)
+def test_e2e_browser_install_steps_have_their_own_timeout(step: str, command: str) -> None:
+    """Each half of the browser install must be bounded well below the job's 60 minutes.
 
     It normally takes ~1 minute; on 2026-10-27 `npx playwright install` hung for 55 and the job
     timeout cancelled the run, wasting the minutes and the night's signal. A bound anywhere near
     60 recreates that.
     """
     text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
-    body = _step_block(text, "Install Playwright browsers")
-    assert "npx playwright install --with-deps chromium webkit" in body, (
-        "the helper did not land on the browser install step"
-    )
+    body = _step_block(text, step)
+    assert command in body, f"`{command}` did not land on the `{step}` step"
     match = re.search(r"^\s*timeout-minutes:\s*(\d+)\s*$", body, re.MULTILINE)
-    assert match is not None, "the browser install step needs its own `timeout-minutes`"
+    assert match is not None, f"the `{step}` step needs its own `timeout-minutes`"
     assert 1 <= int(match[1]) <= 15, (
-        "the browser install timeout must stay far below the job's 60 minutes (normal ~1 min; "
+        f"the `{step}` timeout must stay far below the job's 60 minutes (normal ~1 min; "
         "the 2026-10-27 hang ran 55)"
+    )
+
+
+def test_e2e_apt_install_runs_inside_the_attempt_timeout() -> None:
+    """A timed-out attempt must take its apt-get down with it, or every retry dies on the lock.
+
+    Playwright escalates with `sudo -- sh -c "apt-get ..."`. On the runner (sudo-rs, `use_pty`)
+    that puts apt-get in its own session, out of reach of a `timeout` started *outside* sudo:
+    on 2026-12-04 attempt 1 crawled on a slow mirror, `timeout 4m npx playwright install
+    --with-deps` fired, the orphaned apt-get kept the dpkg lock, and attempts 2 and 3 failed in
+    2 s each with "Could not get lock ... held by process 2404 (apt-get)". Running `timeout` as
+    root inside sudo makes apt-get part of its process group, so the TERM reaches it (replayed
+    in an ubuntu:26.04 container with a throttled real apt-get). `--with-deps` must not come
+    back: it re-nests sudo inside the non-root timeout.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    code = "\n".join(_uncommented_lines(text))
+    assert "--with-deps" not in code, (
+        "`playwright install --with-deps` runs apt-get under its own sudo, outside any timeout "
+        "wrapped around it; install the libraries with `sudo ... timeout ... install-deps`"
+    )
+    body = _step_block(text, _DEPS_STEP)
+    assert re.search(r"^\s*sudo\b[^\n]*\btimeout \d+m npx playwright install-deps ", body, re.M), (
+        "`timeout` must run inside `sudo` so apt-get is in the process group it signals"
     )
 
 
@@ -888,13 +921,13 @@ def test_e2e_browser_install_retries_each_attempt_under_its_own_timeout() -> Non
     1 minute on one runner and crawled at ~40 KB/s on another until the 10-minute step cap killed
     it: the mirror's throughput is a property of the runner, not of the repo. Each attempt is
     bounded by `timeout`, up to three are made (apt keeps the .debs it already fetched), and
-    `dpkg --configure -a` clears the lock a killed install can leave behind. The step timeout
+    `dpkg --configure -a` repairs what the killed attempt left half-unpacked. The step timeout
     must still cover the worst case of all attempts, or it cuts the last retry short.
     """
     text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
-    body = _step_block(text, "Install Playwright browsers")
+    body = _step_block(text, _DEPS_STEP)
 
-    attempt = re.search(r"timeout (\d+)m npx playwright install ", body)
+    attempt = re.search(r"timeout (\d+)m npx playwright install-deps ", body)
     assert attempt is not None, "each install attempt must run under its own `timeout <n>m`"
     tries = re.search(r"for attempt in ((?:\d ?)+);", body)
     assert tries is not None, "the install must be wrapped in a bounded `for attempt in ...` loop"

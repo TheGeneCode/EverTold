@@ -110,25 +110,34 @@ jobs:
         run: npm ci
 
       # chromium covers desktop-chromium / android-pixel / laptop-small; webkit covers
-      # mobile-iphone / ipad / the 200pct iPhone pass. --with-deps installs the system
-      # libraries the runner image does not ship. Normally ~1 min (119 MB of apt packages at
-      # ~6 MB/s), but the apt mirror is intermittently slow on an unlucky runner: on 2026-10-27
-      # one leg crawled at ~40 KB/s and hung 55 min, and the next one hit a 10-min cap. Both legs
-      # of the same run installed in 1 min on other runners, so it is the runner, not the code.
-      # Each attempt is bounded and retried (apt keeps the .debs it already fetched, and a new
-      # attempt opens fresh connections); the step timeout is the backstop over all attempts.
-      # `dpkg --configure -a` repairs an install the `timeout` killed half-way, which would
-      # otherwise hold the dpkg lock against the retry.
-      - name: Install Playwright browsers
+      # mobile-iphone / ipad / the 200pct iPhone pass. install-deps installs the system
+      # libraries the runner image does not ship. Normally ~1-2 min (150 MB of apt packages),
+      # but the apt mirror is intermittently slow on an unlucky runner: on 2026-10-27 one leg
+      # crawled at ~40 KB/s and hung 55 min, and on 2026-12-04 one crawled at ~50 KB/s while the
+      # other leg fetched in 2 min, so it is the runner, not the code. Each attempt is bounded
+      # and retried (apt keeps the .debs it already fetched, and a new attempt opens fresh
+      # connections); the step timeout is the backstop over all attempts.
+      # `timeout` runs *inside* sudo so apt-get is in the process group it signals. Outside sudo
+      # (the old `timeout 4m npx playwright install --with-deps`) Playwright's own
+      # `sudo -- sh -c apt-get` lands in a separate session, survives the timeout, and holds the
+      # dpkg lock so every retry fails in 2 s (2026-12-04). `dpkg --configure -a` then repairs
+      # what the killed attempt left half-unpacked. backend/tests/test_ci_workflow.py pins this.
+      - name: Install browser system libraries
         working-directory: frontend
-        timeout-minutes: 15
+        timeout-minutes: 13
         run: |
           for attempt in 1 2 3; do
-            timeout 4m npx playwright install --with-deps chromium webkit && exit 0
+            sudo env "PATH=$PATH" timeout 4m npx playwright install-deps chromium webkit && exit 0
             echo "Attempt $attempt failed or timed out."
             sudo dpkg --configure -a || true
           done
           exit 1
+
+      # Not under sudo: the browsers belong in the runner user's ~/.cache/ms-playwright.
+      - name: Download Playwright browsers
+        working-directory: frontend
+        timeout-minutes: 5
+        run: npx playwright install chromium webkit
 
       # The runner pipes crashes to systemd-coredump with the core rlimit hard-coded to unlimited
       # (so `ulimit -c 0` is ignored), and it writes each raw core to / before compressing it.
