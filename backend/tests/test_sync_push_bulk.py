@@ -193,17 +193,44 @@ def test_push_accepts_a_tuple_not_just_a_list(db_session: Session) -> None:
     )
 
 
-def test_bulk_outbox_flush_is_not_slower_under_synchronous_normal(db_session: Session) -> None:
+def _reset_wal(session: Session) -> None:
+    """Checkpoint and truncate the WAL so the next arm starts from zero frames.
+
+    Without this the arms are not comparable: one FULL arm leaves ~700 frames in the WAL, so
+    the NORMAL arm deterministically crosses `wal_autocheckpoint` (1000 pages) mid-flush and
+    alone pays a ~4 MiB checkpoint copy plus its fsyncs. A 60-op arm writes well under 1000
+    frames, so from an empty WAL neither arm checkpoints.
+    """
+    busy, _log_frames, _checkpointed = session.execute(
+        sa.text("PRAGMA wal_checkpoint(TRUNCATE)")
+    ).one()
+    assert busy == 0, "a reader blocked the WAL reset; the timing arms would not be comparable"
+
+
+def test_bulk_outbox_flush_applies_under_full_and_normal_from_an_empty_wal(
+    db_session: Session,
+) -> None:
+    """Measures, does not gate, the FULL -> NORMAL win on a per-op-commit flush.
+
+    There is deliberately no wall-clock assertion. Both arms set the pragma on this one
+    connection, so app code cannot move the ratio: a per-commit sync added to `push` would
+    slow both arms equally. The app's own `synchronous=NORMAL` is pinned exactly in
+    test_db.py. What is left is the hardware: on a CI disk with cheap fsync the two arms
+    differ by less than `-n auto` CPU noise, and a ratio bound there only flakes. Read the
+    logged ratio (`pytest -o log_cli=true -k empty_wal`) on the NAS to see the real win.
+    """
     journal_id, person_id, device_session_id = _setup(db_session)
 
     try:
         # FULL runs first on purpose: the second arm must not be the one that benefits from a
         # page cache the first arm warmed up.
+        _reset_wal(db_session)
         db_session.execute(sa.text("PRAGMA synchronous=FULL"))
         full_seconds, full_outcomes = _flush_ops(
             db_session, journal_id, person_id, device_session_id, _OPS
         )
 
+        _reset_wal(db_session)
         db_session.execute(sa.text("PRAGMA synchronous=NORMAL"))
         normal_seconds, normal_outcomes = _flush_ops(
             db_session, journal_id, person_id, device_session_id, _OPS
@@ -219,12 +246,6 @@ def test_bulk_outbox_flush_is_not_slower_under_synchronous_normal(db_session: Se
             normal_seconds,
             normal_seconds / full_seconds if full_seconds else float("inf"),
         )
-
-        # The 1.5 slack is deliberate. This bound exists only to catch a regression that makes
-        # NORMAL *slower* than FULL (e.g. a future change reintroducing a per-commit sync), not
-        # to assert any particular speedup figure -- a loaded CI box or `-n auto` contention
-        # would flake a tighter bound while telling us nothing about the pragma.
-        assert normal_seconds <= full_seconds * 1.5
     finally:
         # Back to the engine default, so a later test reusing this fixture's connection is not
         # silently running under whichever pragma this test happened to leave behind.

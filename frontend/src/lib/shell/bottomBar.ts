@@ -17,9 +17,8 @@
  * `--bottom-bar` for `<main>`'s padding to read. Falls back to 10rem in the CSS itself, so a
  * first paint before the observer has run is never *less* room than the old constant gave.
  *
- * A Svelte action rather than a copy in each layout: the Journaler's bar and the Viewer's bar
- * are different markup with the same job, and a second copy of the measurement is a second
- * thing to forget when one of them changes.
+ * Its single caller is `ShellBody.svelte`, which both shells render; it stays an action so the
+ * measurement is unit-testable without mounting a component (see `bottomBar.svelte.test.ts`).
  */
 export function reserveBottomBarSpace(node: HTMLElement): { destroy(): void } {
 	const root = document.documentElement;

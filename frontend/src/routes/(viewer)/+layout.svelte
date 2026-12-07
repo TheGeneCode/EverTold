@@ -3,14 +3,14 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { fetchHelpContact, type HelpContact } from '#lib/api/auth.ts';
 	import { authState } from '#lib/boot/authState.svelte.ts';
 	import NotificationBell from '#lib/components/NotificationBell.svelte';
 	import SettingsSheet from '#lib/components/SettingsSheet.svelte';
 	import ShellSwitch from '#lib/components/ShellSwitch.svelte';
 	import { applyTextSize, readTextSize } from '#lib/journaler/prefs.ts';
 	import { guardShell } from '#lib/shell/guard.ts';
-	import { reserveBottomBarSpace } from '#lib/shell/bottomBar.ts';
+	import BottomTab from '#lib/shell/BottomTab.svelte';
+	import ShellBody from '#lib/shell/ShellBody.svelte';
 	import { stickyHeader } from '#lib/shell/stickyHeader.ts';
 	import { strings } from '#lib/strings.ts';
 	import { db, type MirrorJournal } from '#lib/sync/db.ts';
@@ -23,7 +23,8 @@
 	/**
 	 * The Viewer's shell — the sibling of `(journaler)/+layout.svelte`, and bound by the same
 	 * rules (UX-PRINCIPLES §22): worded tabs, ≥48px targets, one fixed bottom region, no
-	 * hamburger, no hover-only affordance.
+	 * hamburger, no hover-only affordance. The bottom region (tabs, help footer, `<main>`
+	 * padding) is the shared `ShellBody`, so a fix to it lands in both shells at once.
 	 */
 
 	let { children } = $props();
@@ -46,7 +47,6 @@
 		void guardShell((facts) => facts.has_grants).then((ok) => (allowed = ok));
 	});
 
-	let help = $state<HelpContact | null>(null);
 	let journals = $state<MirrorJournal[]>([]);
 	let settingsOpen = $state(false);
 
@@ -68,13 +68,6 @@
 		// Apply the stored text size before first paint, so a reader who chose Larger never sees
 		// a flash of small type. Same reasoning as the Journaler shell.
 		applyTextSize(readTextSize(), document.documentElement);
-
-		fetchHelpContact()
-			.then((contact) => (help = contact))
-			.catch(() => {
-				// A missing help footer must never block reading (§14): stay null and render
-				// nothing rather than surfacing an error nobody can act on.
-			});
 
 		void (async () => {
 			// Seed from Dexie only when the boot path has not published yet: an offline hard refresh
@@ -179,142 +172,61 @@
 		</div>
 	</header>
 
-	<main class="mx-auto w-full max-w-2xl px-4 pb-[calc(var(--bottom-bar,10rem)+1rem)]">
+	<ShellBody>
 		{@render children()}
-	</main>
-
-	<!-- The help footer and the tab bar share one fixed region pinned to the bottom of the
-	 viewport; `--bottom-bar` (published by `reserveBottomBarSpace`, which measures this element)
-	 is what <main> reserves so content never hides behind it — a constant could not, now that
-	 the bar wraps onto a second row at large font scales. The bottom inset keeps both clear of
-	 the iPhone home indicator (app.html sets viewport-fit=cover). -->
-	<div
-		class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
-		use:reserveBottomBarSpace
-	>
-		{#if help}
-			<div
-				class="mx-auto flex max-w-2xl justify-center px-4 py-1 text-center"
-				data-testid="help-footer"
-			>
-				{#if help.phone}
-					<a class="flex min-h-touch items-center underline" href={`tel:${help.phone}`}>
-						{strings.journaler.needHelpCall(help.steward_name)}
-					</a>
-				{:else}
-					<span class="flex min-h-touch items-center">
-						{strings.journaler.needHelpNoPhone(help.steward_name)}
-					</span>
-				{/if}
-			</div>
-		{/if}
-
-		<!-- A grid, not a wrapping flex row — same reasoning as the Journaler shell's tab bar: at a
-		 large OS font scale the tabs no longer fit across a phone, and `auto-fit`/`minmax` packs
-		 as many per row as actually fit rather than a plain `flex-wrap`'s one-per-row collapse,
-		 which grew the bar to well over half the screen. -->
-		<nav
-			aria-label={strings.nav.mainLabel}
-			class="mx-auto grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"
-		>
-			<a
+		{#snippet tabs()}
+			<BottomTab
 				href={resolve('/(viewer)/feed')}
-				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={isActive('/feed') ? 'page' : undefined}
-				data-testid="tab-feed"
+				current={isActive('/feed')}
+				testid="tab-feed"
+				label={strings.viewer.tabHome}
 			>
-				<svg
-					width="24"
-					height="24"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
+				{#snippet icon()}
 					<path d="M3 10.5 12 3l9 7.5" />
 					<path d="M5 9.5V21h14V9.5" />
-				</svg>
-				<span class="break-words">{strings.viewer.tabHome}</span>
-			</a>
+				{/snippet}
+			</BottomTab>
 
 			{#if selected}
-				<a
+				<BottomTab
 					href={resolve('/(viewer)/journals/[id]', { id: selected.id })}
-					class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-					aria-current={page.url.pathname.startsWith('/journals/') ? 'page' : undefined}
-					data-testid="tab-journal"
+					current={page.url.pathname.startsWith('/journals/')}
+					testid="tab-journal"
+					label={strings.viewer.tabJournal(selected.journaler_display_name)}
 				>
-					<svg
-						width="24"
-						height="24"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
+					{#snippet icon()}
 						<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
 						<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
-					</svg>
-					<span class="break-words">
-						{strings.viewer.tabJournal(selected.journaler_display_name)}
-					</span>
-				</a>
+					{/snippet}
+				</BottomTab>
 			{/if}
 
-			<a
+			<BottomTab
 				href={resolve('/(viewer)/search')}
-				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={isActive('/search') ? 'page' : undefined}
-				data-testid="tab-search"
+				current={isActive('/search')}
+				testid="tab-search"
+				label={strings.search.journalerAction}
 			>
-				<svg
-					width="24"
-					height="24"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
+				{#snippet icon()}
 					<circle cx="11" cy="11" r="7" />
 					<path d="m16.5 16.5 4 4" />
-				</svg>
-				<span class="break-words">{strings.search.journalerAction}</span>
-			</a>
+				{/snippet}
+			</BottomTab>
 
-			<a
+			<BottomTab
 				href={resolve('/(viewer)/ask')}
-				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={isActive('/ask') ? 'page' : undefined}
-				data-testid="tab-ask"
+				current={isActive('/ask')}
+				testid="tab-ask"
+				label={strings.viewer.tabAsk}
 			>
-				<svg
-					width="24"
-					height="24"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
+				{#snippet icon()}
 					<path d="M9.2 9a3 3 0 1 1 4.2 2.7c-.9.4-1.4 1.2-1.4 2.1v.4" />
 					<path d="M12 17.5h.01" />
 					<circle cx="12" cy="12" r="9.5" />
-				</svg>
-				<span class="break-words">{strings.viewer.tabAsk}</span>
-			</a>
-		</nav>
-	</div>
+				{/snippet}
+			</BottomTab>
+		{/snippet}
+	</ShellBody>
 
 	<SettingsSheet open={settingsOpen} onclose={() => (settingsOpen = false)} />
 {/if}

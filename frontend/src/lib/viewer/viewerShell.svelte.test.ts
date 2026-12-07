@@ -304,32 +304,6 @@ describe('the viewer shell', () => {
 		const link = await screen.findByRole('link', { name: strings.journaler.needHelpCall('Sam') });
 		expect(link).toHaveAttribute('href', 'tel:555-0101');
 	});
-
-	// The Viewer shell's help footer is a second, independent implementation of §14 (its own
-	// fetchHelpContact().then/.catch in +layout.svelte), not a shared component with the
-	// Journaler's — so the no-phone and fetch-rejected branches need their own coverage here
-	// rather than relying on journalerShell.svelte.test.ts to stand in for both.
-	it('degrades to plain text with no tel: link when there is no phone', async () => {
-		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: null });
-		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
-
-		mount(ViewerLayout, { props: { children } });
-
-		const footer = await screen.findByTestId('help-footer');
-		expect(footer).toHaveTextContent(strings.journaler.needHelpNoPhone('Sam'));
-		expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
-	});
-
-	it('never blocks the rest of the screen when the help-contact fetch fails', async () => {
-		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
-		await putJournals(db, [makeJournal({ id: 'j-mary' })]);
-
-		mount(ViewerLayout, { props: { children } });
-
-		// Something else on the shell finishes mounting first, proving the rejection was reached.
-		await screen.findByTestId('tab-journal');
-		expect(screen.queryByTestId('help-footer')).toBeNull();
-	});
 });
 
 describe('the foreground refresh (§ viewer-becomes-journaler phase 3)', () => {

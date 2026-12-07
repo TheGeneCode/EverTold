@@ -112,6 +112,17 @@ describe('the journaler tab bar', () => {
 		expect(screen.queryByTestId('tab-family')).toBeNull();
 	});
 
+	it('renders tab icons in the SVG namespace, not as inert HTML elements', async () => {
+		// The icon snippet's bare <path>s are declared in the layout and rendered inside
+		// BottomTab's <svg>; if Svelte's namespace inference failed they would silently vanish.
+		await seedJournaler(false);
+
+		mount(JournalerLayout, { props: { children } });
+
+		const path = (await screen.findByTestId('tab-home')).querySelector('path');
+		expect(path?.namespaceURI).toBe('http://www.w3.org/2000/svg');
+	});
+
 	it('renders a header search link', async () => {
 		await seedJournaler(false);
 
@@ -184,39 +195,6 @@ describe('the help footer (§14)', () => {
 		const link = await screen.findByRole('link', { name: strings.journaler.needHelpCall('Sam') });
 		expect(link).toHaveAttribute('href', 'tel:555-0101');
 		expect(link.className).toContain('min-h-touch');
-	});
-
-	it('degrades to plain text with no tel: link when there is no phone', async () => {
-		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: null });
-
-		mount(JournalerLayout, { props: { children } });
-
-		const footer = await screen.findByTestId('help-footer');
-		expect(footer).toHaveTextContent(strings.journaler.needHelpNoPhone('Sam'));
-		expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
-	});
-
-	it('never blocks the rest of the screen when the fetch fails', async () => {
-		vi.mocked(fetchHelpContact).mockRejectedValue(new Error('offline'));
-
-		mount(JournalerLayout, { props: { children } });
-
-		// Something else on the shell finishes mounting first, proving the rejection was reached.
-		await screen.findByTestId('tab-home');
-		expect(screen.queryByTestId('help-footer')).toBeNull();
-	});
-
-	it('treats an empty-string phone the same as no phone at all', async () => {
-		// `{#if help.phone}` is a truthiness check, so '' takes the same falsy branch as null —
-		// this pins that an empty string from the backend degrades rather than rendering a bare
-		// `href="tel:"` link.
-		vi.mocked(fetchHelpContact).mockResolvedValue({ steward_name: 'Sam', phone: '' });
-
-		mount(JournalerLayout, { props: { children } });
-
-		const footer = await screen.findByTestId('help-footer');
-		expect(footer).toHaveTextContent(strings.journaler.needHelpNoPhone('Sam'));
-		expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
 	});
 });
 

@@ -3,7 +3,6 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { fetchHelpContact, type HelpContact } from '#lib/api/auth.ts';
 	import { authState } from '#lib/boot/authState.svelte.ts';
 	import ConflictNotice from '#lib/components/ConflictNotice.svelte';
 	import SettingsSheet from '#lib/components/SettingsSheet.svelte';
@@ -11,7 +10,8 @@
 	import { applyTextSize, readTextSize } from '#lib/journaler/prefs.ts';
 	import { waitingQuestionCount } from '#lib/journaler/questionsBadge.ts';
 	import { guardShell } from '#lib/shell/guard.ts';
-	import { reserveBottomBarSpace } from '#lib/shell/bottomBar.ts';
+	import BottomTab from '#lib/shell/BottomTab.svelte';
+	import ShellBody from '#lib/shell/ShellBody.svelte';
 	import { stickyHeader } from '#lib/shell/stickyHeader.ts';
 	import { strings } from '#lib/strings.ts';
 	import { db } from '#lib/sync/db.ts';
@@ -40,7 +40,6 @@
 		void guardShell((facts) => facts.has_own_journal).then((ok) => (allowed = ok));
 	});
 
-	let help = $state<HelpContact | null>(null);
 	let settingsOpen = $state(false);
 	/**
 	 * Whether this writer can also read somebody else's journal. Drives a fifth tab, and it is a
@@ -101,12 +100,6 @@
 			// already see would disappear again with no action of theirs.
 			if (authState.current === null) authState.set(cached);
 		})();
-		fetchHelpContact()
-			.then((contact) => (help = contact))
-			.catch(() => {
-				// A missing help footer must never block writing (UX-PRINCIPLES §14): stay null and
-				// render nothing rather than surfacing an error the elder cannot act on.
-			});
 	});
 
 	// The sheet's own trash link navigates, and `showModal()` makes everything behind a dialog
@@ -161,116 +154,43 @@
 		</button>
 	</header>
 
-	<main class="mx-auto w-full max-w-2xl px-4 pb-[calc(var(--bottom-bar,10rem)+1rem)]">
+	<ShellBody>
 		<ConflictNotice />
 		{@render children()}
-	</main>
-
-	<!-- The help footer and the tab bar share one fixed region pinned to the bottom of the
-	 viewport; `--bottom-bar` (published by `reserveBottomBarSpace`, which measures this element)
-	 is what <main> reserves so content never hides behind it — a constant could not, now that
-	 the bar wraps onto a second row at large font scales. The bottom inset keeps both clear of
-	 the iPhone home indicator (app.html sets viewport-fit=cover). -->
-	<div
-		class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
-		use:reserveBottomBarSpace
-	>
-		{#if help}
-			<div
-				class="mx-auto flex max-w-2xl justify-center px-4 py-1 text-center"
-				data-testid="help-footer"
-			>
-				{#if help.phone}
-					<a class="flex min-h-touch items-center underline" href={`tel:${help.phone}`}>
-						{strings.journaler.needHelpCall(help.steward_name)}
-					</a>
-				{:else}
-					<span class="flex min-h-touch items-center">
-						{strings.journaler.needHelpNoPhone(help.steward_name)}
-					</span>
-				{/if}
-			</div>
-		{/if}
-
-		<!-- A grid, not a wrapping flex row, is the other half of the finding-2 fix: at a large OS
-		 font scale four tabs no longer fit across a phone, and a fixed-position row that
-		 overflows sideways puts a tab somewhere nothing can scroll to. `auto-fit`/`minmax` packs
-		 as many tabs per row as actually fit — 4 across at 100% scale, 2 across at 200% — rather
-		 than a plain `flex-wrap`'s one-per-row collapse, which was ITSELF a regression: it grew
-		 the bar to well over half the screen, leaving so little room above it that a normal-sized
-		 card could no longer be scrolled clear of it either. `minmax`'s `5.5rem` floor scales
-		 with the root font, so the column count adapts at any scale rather than being pinned to
-		 one breakpoint. -->
-		<nav
-			aria-label={strings.nav.mainLabel}
-			class="mx-auto grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"
-		>
-			<a
+		{#snippet tabs()}
+			<BottomTab
 				href={resolve('/(journaler)/home')}
-				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={isActive('/home') ? 'page' : undefined}
-				data-testid="tab-home"
+				current={isActive('/home')}
+				testid="tab-home"
+				label={strings.journaler.tabHome}
 			>
-				<svg
-					width="24"
-					height="24"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
+				{#snippet icon()}
 					<path d="M3 10.5 12 3l9 7.5" />
 					<path d="M5 9.5V21h14V9.5" />
-				</svg>
-				<span class="break-words">{strings.journaler.tabHome}</span>
-			</a>
-			<a
+				{/snippet}
+			</BottomTab>
+			<BottomTab
 				href={resolve('/(journaler)/write')}
-				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={isActive('/write') ? 'page' : undefined}
-				data-testid="tab-write"
+				current={isActive('/write')}
+				testid="tab-write"
+				label={strings.journaler.tabWrite}
 			>
-				<svg
-					width="24"
-					height="24"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
+				{#snippet icon()}
 					<path d="M12 20h9" />
 					<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-				</svg>
-				<span class="break-words">{strings.journaler.tabWrite}</span>
-			</a>
-			<a
+				{/snippet}
+			</BottomTab>
+			<BottomTab
 				href={resolve('/(journaler)/questions')}
-				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={isActive('/questions') ? 'page' : undefined}
-				data-testid="tab-questions"
+				current={isActive('/questions')}
+				testid="tab-questions"
+				label={strings.journaler.tabQuestions}
 			>
-				<svg
-					width="24"
-					height="24"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
+				{#snippet icon()}
 					<path d="M9.2 9a3 3 0 1 1 4.2 2.7c-.9.4-1.4 1.2-1.4 2.1v.4" />
 					<path d="M12 17.5h.01" />
 					<circle cx="12" cy="12" r="9.5" />
-				</svg>
-				<span class="break-words">{strings.journaler.tabQuestions}</span>
+				{/snippet}
 				{#if waiting > 0}
 					<!-- Worded for a screen reader, numeric for the eye. A bare numeral beside a
 						 word is meaningless when read aloud, and §8's "worded, not icon-only"
@@ -285,58 +205,36 @@
 					</span>
 					<span class="sr-only">{strings.journaler.questionsWaiting(waiting)}</span>
 				{/if}
-			</a>
-			<a
+			</BottomTab>
+			<BottomTab
 				href={resolve('/(journaler)/journal')}
-				class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-				aria-current={isActive('/journal') ? 'page' : undefined}
-				data-testid="tab-journal"
+				current={isActive('/journal')}
+				testid="tab-journal"
+				label={strings.journaler.tabJournal}
 			>
-				<svg
-					width="24"
-					height="24"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
+				{#snippet icon()}
 					<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5Z" />
 					<path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
-				</svg>
-				<span class="break-words">{strings.journaler.tabJournal}</span>
-			</a>
+				{/snippet}
+			</BottomTab>
 
 			{#if hasGrants}
-				<a
+				<BottomTab
 					href={resolve('/(viewer)/feed')}
-					class="flex min-h-touch-lg min-w-0 flex-col items-center justify-center gap-1 px-1 text-center text-neutral-600 aria-[current=page]:font-semibold aria-[current=page]:text-neutral-900"
-					aria-current={isActive('/feed') ? 'page' : undefined}
-					data-testid="tab-family"
+					current={isActive('/feed')}
+					testid="tab-family"
+					label={strings.journaler.tabFamily}
 				>
-					<svg
-						width="24"
-						height="24"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
+					{#snippet icon()}
 						<circle cx="9" cy="8" r="3.5" />
 						<path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" />
 						<path d="M16 5.2a3.5 3.5 0 0 1 0 5.6" />
 						<path d="M18 14.8c1.9.9 3 2.7 3 5.2" />
-					</svg>
-					<span class="break-words">{strings.journaler.tabFamily}</span>
-				</a>
+					{/snippet}
+				</BottomTab>
 			{/if}
-		</nav>
-	</div>
+		{/snippet}
+	</ShellBody>
 
 	<SettingsSheet open={settingsOpen} onclose={() => (settingsOpen = false)} />
 {/if}
