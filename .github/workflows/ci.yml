@@ -54,6 +54,14 @@ jobs:
       - name: Tests
         run: just test-api
 
+      # The transcriber worker is its own uv project (worker/transcriber/), tested with a
+      # fake engine -- no heavy `engine` extra needed.
+      - name: Lint (transcriber worker)
+        run: just lint-worker
+
+      - name: Tests (transcriber worker)
+        run: just test-worker
+
   frontend:
     name: Frontend (lint + typecheck + unit + build)
     runs-on: ubuntu-latest

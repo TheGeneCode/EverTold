@@ -182,6 +182,15 @@ Attachment media ship inside the export zip. For backups, restic covers the atta
 and Litestream does not — it replicates only the database — see `docs/ops/BACKUPS.md`'s own
 Attachments section for the fuller treatment.
 
+### Transcription
+
+Voice recordings are turned into words by a separate **pull worker**, never by the app process
+(which never loads a Whisper model). The worker claims one recording under a time-limited
+lease, downloads it, transcribes locally, and posts the words back; an expired lease returns the
+job to the queue. The Journaler wins: the server only stores the transcript beside the
+attachment and never writes `Entry.body`. Optional at three levels (Steward switches, token,
+compose profile) — see [`docs/ops/TRANSCRIPTION.md`](ops/TRANSCRIPTION.md).
+
 ## Auth flows
 
 ```mermaid
@@ -559,6 +568,8 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
   the uptime dead-man's-switch ping). The app process runs as uid 10001, not root
   (`docs/ops/SECURITY.md` § The app runs unprivileged). `data/` volume holds SQLite + attachment blobs
   (`data/attachments/`, covered by restic, not Litestream — see `docs/ops/BACKUPS.md`).
+- Optional `transcriber` service (compose profile `transcribe`, no ports, no data volume): the
+  voice-transcription worker, `docs/ops/TRANSCRIPTION.md`.
 - Domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
   family-facing paths (double-login would break elder UX); consider Access for `/admin`
   only.

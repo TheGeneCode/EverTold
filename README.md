@@ -1187,7 +1187,9 @@ snapshots off the NAS). Full first-time setup lives in
 [`docs/ops/DEPLOY.md`](docs/ops/DEPLOY.md); the two backup sidecars — what they protect
 against, the one-time desktop `rest-server` setup, retention policy, and the status-JSON
 contract phase 5's Steward screen reads — are in
-[`docs/ops/BACKUPS.md`](docs/ops/BACKUPS.md).
+[`docs/ops/BACKUPS.md`](docs/ops/BACKUPS.md). The optional voice-transcription worker
+(`COMPOSE_PROFILES=transcribe`, or a desktop GPU run) is covered in
+[`docs/ops/TRANSCRIPTION.md`](docs/ops/TRANSCRIPTION.md).
 
 | Variable | Required | Default | Description |
 |---|---|---|---|

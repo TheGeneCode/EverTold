@@ -44,6 +44,23 @@ services:
         reservations:
           memory: 256m
 
+  # Only present when COMPOSE_PROFILES=transcribe (docs/ops/TRANSCRIPTION.md).
+  transcriber:
+    restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Below the app's 1024: the family's reading always wins over transcription. No `cpus:` --
+    # DSM rejects NanoCPUs (see the comment on cpu_shares above).
+    cpu_shares: 256
+    deploy:
+      resources:
+        limits:
+          # small/int8 peaks around 1 GB. 4 GB NAS = app 1g + backup 512m + this.
+          memory: 1536m
+
   cloudflared:
     image: cloudflare/cloudflared:2026.11.2
     # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never

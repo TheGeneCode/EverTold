@@ -175,6 +175,23 @@ def test_prod_compose_with_token_set_publishes_no_port(token_env_file: Path) -> 
     assert doc["services"]["cloudflared"]["environment"]["TUNNEL_TOKEN"] == ("qa-test-token-value")
 
 
+def test_transcriber_is_profile_gated_and_publishes_no_port(token_env_file: Path) -> None:
+    """The opt-in NAS worker exists only under `--profile transcribe`, is never published,
+    and carries the profile it is gated on."""
+    yaml = pytest.importorskip("yaml")
+    base = ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml"]
+
+    gated = _run_compose([*base, "--profile", "transcribe", "config"], token_env_file)
+    assert gated.returncode == 0, gated.stderr
+    service = yaml.safe_load(gated.stdout)["services"]["transcriber"]
+    assert "ports" not in service
+    assert service["profiles"] == ["transcribe"]
+
+    plain = _run_compose([*base, "config"], token_env_file)
+    assert plain.returncode == 0, plain.stderr
+    assert "transcriber" not in yaml.safe_load(plain.stdout)["services"]
+
+
 # The other three required-var guards phase 4 added (LITESTREAM_REPLICA_PATH,
 # RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE) so a token-only test can isolate the
 # CLOUDFLARE_TUNNEL_TOKEN guard specifically. `docker compose config` reports missing-var

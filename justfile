@@ -87,6 +87,14 @@ nas-drift-accept:
 lint-api:
     @cd backend && {{_q}} uv run ruff check --output-format concise src tests alembic && {{_q}} uv run ruff format --check src tests alembic && {{_q}} uv run basedpyright
 
+# The transcriber worker (worker/transcriber/): its own uv project, tested without the heavy
+# `engine` extra -- the tests drive a fake engine. Part of check-fast because it is fast (<5s).
+test-worker:
+    @cd worker/transcriber && {{_q}} uv run pytest -x -q --no-header --tb=short
+
+lint-worker:
+    @cd worker/transcriber && {{_q}} uv run ruff check . && {{_q}} uv run ruff format --check .
+
 # The backend gate as GitHub Actions actually runs it: Linux, a uv-managed CPython, and a
 # 4-CPU quota. Reproduces the CI-only failure classes a Windows `just lint-api test-api`
 # cannot -- thread-scheduling races that only lose the coin-flip on a small contended
@@ -454,7 +462,7 @@ audit:
 # the 600s ceiling, so this is what /implement-plan Step 4 and the qa-boundary-tester handoff
 # run (CLAUDE.md §Workflow). Same four recipes ci.yml runs on every push, in the same order:
 # lint before tests, so formatting drift fails in seconds instead of after four minutes.
-check-fast: lint-api test-api-fast lint-web test-web
+check-fast: lint-api test-api-fast lint-web test-web lint-worker test-worker
 
 # Same recipe names as every other repo (check-fast, lint, test, fmt). `check` is NOT the fast tier
 # here: it is the 25-minute check-full alias that docs and test_ci_workflow.py pin.
@@ -500,7 +508,7 @@ check-e2e-smoke +specs: build-web
 # Everything else here is exactly what ci.yml (per push) and e2e.yml (nightly) enforce.
 #
 # The human's pre-push gate: check-fast + both Playwright halves + audit (~25 min)
-check-full: lint-api test-api lint-web test-web test-e2e test-matrix-fast audit
+check-full: lint-api test-api lint-web test-web lint-worker test-worker test-e2e test-matrix-fast audit
 
 # The historical name, kept as an alias: README.md, docs/UX-AUDIT.md and several completed plans
 # say `just check`, and backend/tests/test_ci_workflow.py pins the name. An alias keeps all of

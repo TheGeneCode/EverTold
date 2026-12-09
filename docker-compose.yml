@@ -32,3 +32,25 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  # Voice-transcription worker (docs/ops/TRANSCRIPTION.md). Opt-in: it only starts when
+  # COMPOSE_PROFILES=transcribe is set in .env. It talks to `app` over the compose network and
+  # publishes NO ports. No volume onto ./data either: it never sees the database or the blob
+  # store, only what the transcriber API hands it. Needs EVERTOLD_TRANSCRIBER_TOKEN set (the
+  # same value the app holds); without it the app answers 404 and the worker idles.
+  transcriber:
+    profiles: ["transcribe"]
+    build:
+      context: ./worker/transcriber
+      args:
+        WHISPER_MODEL: ${WHISPER_MODEL:-small}
+    labels:
+      com.centurylinklabs.watchtower.enable: 'false'
+    environment:
+      - EVERTOLD_TRANSCRIBER_URL=http://app:8000
+      - EVERTOLD_TRANSCRIBER_TOKEN=${EVERTOLD_TRANSCRIBER_TOKEN:-}
+      - WHISPER_CPU_THREADS=${WHISPER_CPU_THREADS:-2}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped

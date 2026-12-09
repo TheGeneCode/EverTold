@@ -1,0 +1,50 @@
+[project]
+name = "evertold-transcriber"
+version = "0.1.0"
+description = "Evertold voice-transcription pull worker (speaks the documented /api/transcriber HTTP contract)"
+requires-python = ">=3.13"
+dependencies = [
+    "httpx>=0.28",
+    "genekit",
+]
+
+[project.optional-dependencies]
+# Heavy wheels (CTranslate2 etc.): only the image and the desktop run need them; the unit
+# tests drive a fake engine.
+engine = ["faster-whisper>=1.2"]
+
+[project.scripts]
+evertold-transcriber = "evertold_transcriber.__main__:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evertold_transcriber"]
+
+# Ruff floor: same profile as backend/pyproject.toml.
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ANN", "Q", "PTH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.uv]
+# Supply-chain cooldown: `uv lock` ignores distributions uploaded < 7 days ago (same rule as
+# backend/pyproject.toml). Git sources (genekit) are not affected.
+exclude-newer = "7 days"
+
+[tool.uv.sources]
+genekit = { git = "https://github.com/TheGeneCode/genekit", subdirectory = "python", tag = "py-v0.6.0" }

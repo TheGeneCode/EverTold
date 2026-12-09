@@ -201,9 +201,15 @@ def test_ci_workflow_runs_the_local_gate() -> None:
 
     unknown = invoked - recipes
     assert not unknown, f"ci.yml invokes recipes the justfile does not define: {sorted(unknown)}"
-    assert invoked == {"lint-api", "test-api", "lint-web", "test-web", "build-web"}, (
-        f"ci.yml's recipe set changed: {sorted(invoked)}"
-    )
+    assert invoked == {
+        "lint-api",
+        "test-api",
+        "lint-worker",
+        "test-worker",
+        "lint-web",
+        "test-web",
+        "build-web",
+    }, f"ci.yml's recipe set changed: {sorted(invoked)}"
 
 
 def test_e2e_workflow_runs_both_playwright_suites() -> None:
@@ -462,6 +468,8 @@ def test_check_full_still_runs_the_whole_gate() -> None:
         "test-api",
         "lint-web",
         "test-web",
+        "lint-worker",
+        "test-worker",
         "test-e2e",
         "test-matrix-fast",
         "audit",
@@ -528,7 +536,14 @@ def test_check_fast_stays_inside_the_600s_ceiling() -> None:
     the MSYS/xdist `bash -n` timeout flake the unfiltered suite reproduced on this box."""
     deps = _recipe_deps()
 
-    assert deps["check-fast"] == ["lint-api", "test-api-fast", "lint-web", "test-web"]
+    assert deps["check-fast"] == [
+        "lint-api",
+        "test-api-fast",
+        "lint-web",
+        "test-web",
+        "lint-worker",
+        "test-worker",
+    ]
 
     reachable = _transitive_deps("check-fast", deps)
     over_ceiling = reachable & _OVER_CEILING

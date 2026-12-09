@@ -116,6 +116,16 @@ the stored-hashed invariant used to have. The raw token rides in the URL **fragm
 token itself can only ever set one of `Person`'s four notification booleans to `False` — a
 capability strictly weaker than what its owner already has.
 
+## Transcriber token
+
+The voice-transcription worker authenticates with `EVERTOLD_TRANSCRIBER_TOKEN`, an
+**environment-held machine credential** — a deliberate deviation from the DB-hashed tokens used
+for sessions and invites. It is a single shared secret between two processes the Steward
+deploys together, not a per-person grant, so there is nothing to issue, list or revoke in the UI;
+the Steward's off switch and an unset token both make the API answer 404. Bad tokens are
+rate-limited per IP. Rotation: change the value in `.env` on the app and on the worker, then
+restart both. See `docs/ops/TRANSCRIPTION.md`.
+
 ## Emailed links
 
 Claim, invite and password-reset links sent by email are **derived, never stored**. A link
