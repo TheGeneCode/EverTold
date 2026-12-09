@@ -128,6 +128,23 @@ class EmailJob(Base):
     updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
+class AppSetting(Base):
+    """One Steward-chosen instance setting (key/value).
+
+    Not `SyncMixin`: these are instance settings, not memories, and never travel in sync pull.
+    An absent key means the code default in `evertold/features.py`, so a fresh install and an
+    upgraded one behave the same.
+    """
+
+    __tablename__ = "app_setting"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
 class SyncOp(Base):
     """Ledger of applied client sync ops, keyed by the client's op uuid."""
 

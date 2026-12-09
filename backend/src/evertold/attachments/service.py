@@ -8,6 +8,7 @@ months later must get the photo back, not a broken image.
 """
 
 import logging
+import uuid
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -40,8 +41,16 @@ logger = logging.getLogger(__name__)
 MAX_ATTACHMENTS_PER_ENTRY = 24
 
 
+#: A recording longer than six hours is a client bug, not a memory; the duration is dropped.
+MAX_DURATION_MS = 6 * 3600 * 1000
+
+
 class TooManyAttachmentsError(Exception):
     """This entry already holds as many files as one memory may."""
+
+
+class InvalidAttachmentIdError(Exception):
+    """The client-minted attachment id is not a UUID."""
 
 
 def attachment_root() -> Path:
@@ -155,6 +164,8 @@ def add_attachment(
     *,
     declared_filename: str | None = None,
     caption: str | None = None,
+    attachment_id: str | None = None,
+    duration_ms: int | None = None,
 ) -> Attachment:
     """Store a file against an entry and return its row.
 
@@ -163,12 +174,15 @@ def add_attachment(
     1. `_require_writable_entry` — the caller must be the Journaler, and the entry must not be
        in the trash. Checked *before* a byte is written, so a stranger cannot use this endpoint
        to fill the NAS.
-    2. The per-entry cap, counting live rows only.
-    3. Sniff the first `MAX_SNIFF_BYTES` and refuse anything not on the allowlist. Done by
+    2. Idempotency: a client-minted `attachment_id` already stored on this entry returns that
+       row without reading the stream; stored on another entry is a conflict. Before the cap so
+       a retry of the 25th file is not refused as "too many".
+    3. The per-entry cap, counting live rows only.
+    4. Sniff the first `MAX_SNIFF_BYTES` and refuse anything not on the allowlist. Done by
        peeking the head of the stream and re-prepending it, so an unsupported file is refused
        before the rest of it is ever read.
-    4. `blobs.put_stream` under `max_attachment_bytes`.
-    5. Insert the row, then `touch(entry)`.
+    5. `blobs.put_stream` under `max_attachment_bytes`.
+    6. Insert the row, then `touch(entry)`.
 
     `touch(entry)` is what makes this reach clients. Attachments have no pull arm of their own
     (see `models/entry.py::Entry.attachments`), so the parent entry's `rev` moving is the
@@ -176,7 +190,23 @@ def add_attachment(
     `journals/service.py::set_visibility`. Forgetting it means the photo is on the server and
     on nobody's phone, with nothing failing.
     """
+    # Local import: `transcripts` imports this module (`_writable_attachment`), so a top-level
+    # import here would be circular.
+    from evertold.attachments import transcripts
+
     entry = _require_writable_entry(session, person_id, entry_id)
+
+    if attachment_id is not None:
+        try:
+            uuid.UUID(attachment_id)
+        except ValueError as exc:
+            raise InvalidAttachmentIdError("That recording id isn't valid.") from exc
+        existing = session.get(Attachment, attachment_id)
+        if existing is not None:
+            if existing.entry_id != entry.id:
+                raise ConflictStateError("That recording belongs to another memory.")
+            logger.info("duplicate upload of attachment %s on entry %s", attachment_id, entry.id)
+            return existing
 
     if _live_count(session, entry.id) >= MAX_ATTACHMENTS_PER_ENTRY:
         raise TooManyAttachmentsError("That's as many files as one memory can hold.")
@@ -195,13 +225,17 @@ def add_attachment(
         filename = Path(declared_filename).name[:255] or None
 
     attachment = Attachment(
-        id=new_id(),
+        id=attachment_id or new_id(),
         entry_id=entry.id,
         # Both from the sniffed type, never from anything the caller declared.
         kind=media.kind,
         mime=media.mime,
         sha256=ref.sha256,
         size_bytes=ref.size_bytes,
+        duration_ms=(
+            duration_ms if duration_ms is not None and 0 < duration_ms <= MAX_DURATION_MS else None
+        ),
+        transcript_status=transcripts.initial_status(session, media.kind),
         original_filename=filename,
         caption=caption,
         position=_next_position(session, entry.id),

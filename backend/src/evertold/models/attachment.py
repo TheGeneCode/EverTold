@@ -7,18 +7,31 @@ it. That is why `sha256` is indexed but not unique, and why deleting a row never
 deleting a file.
 """
 
+from datetime import datetime
 from enum import StrEnum
 
 import sqlalchemy as sa
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from evertold.models.base import Base, SyncMixin, enum_type
+from evertold.models.base import Base, SyncMixin, UTCDateTime, enum_type
 
 
 class AttachmentKind(StrEnum):
     photo = "photo"
     audio = "audio"
+
+
+class TranscriptStatus(StrEnum):
+    none = "none"  # not a recording, or transcription was off at upload
+    pending = "pending"
+    done = "done"
+    failed = "failed"
+
+
+class TranscriptSource(StrEnum):
+    machine = "machine"
+    journaler = "journaler"
 
 
 class Attachment(SyncMixin, Base):
@@ -39,6 +52,7 @@ class Attachment(SyncMixin, Base):
         sa.Index("ix_attachment_entry_position", "entry_id", "position", "created_at"),
         CheckConstraint("size_bytes > 0", name="attachment_size_positive"),
         CheckConstraint("length(sha256) = 64", name="attachment_sha256_len"),
+        sa.Index("ix_attachment_transcript_status", "transcript_status", "created_at"),
     )
 
     entry_id: Mapped[str] = mapped_column(ForeignKey("entry.id"), nullable=False, index=True)
@@ -59,8 +73,19 @@ class Attachment(SyncMixin, Base):
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
-    # Reserved for `docs/FUTURE-IDEAS.md` item 1 (voice capture). The column lives in the
-    # substrate so the transcription feature is a writer rather than a migration; nothing
-    # populates it today, and nothing indexes it — adding it to the FTS triggers is a
-    # deliberate later decision, not something to slip in.
+    # Written by the worker (`attachments/transcripts.py::complete`) or the Journaler
+    # (`set_transcript`); never written into `Entry.body` by the server — see the voice-capture
+    # strategy, "Where the transcript lands". Not in the FTS triggers: a deliberate later decision.
     transcript: Mapped[str | None] = mapped_column(Text)
+    transcript_status: Mapped[TranscriptStatus] = mapped_column(
+        enum_type(TranscriptStatus),
+        nullable=False,
+        default=TranscriptStatus.none,
+        server_default="none",
+    )
+    transcript_source: Mapped[TranscriptSource | None] = mapped_column(enum_type(TranscriptSource))
+    transcript_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    transcript_lease_id: Mapped[str | None] = mapped_column(String(36))
+    transcript_lease_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

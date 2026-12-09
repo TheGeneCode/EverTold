@@ -53,6 +53,8 @@ from evertold.models import (
     PromptVisibility,
     Reaction,
     ReservoirPrompt,
+    TranscriptSource,
+    TranscriptStatus,
 )
 
 logger = logging.getLogger(__name__)
@@ -478,6 +480,11 @@ def _attachment_row(record: dict[str, Any], media: MediaType) -> dict[str, Any]:
         "height": record["height"],
         "duration_ms": record["duration_ms"],
         "transcript": record["transcript"],
+        # Imported recordings without words are not auto-queued: that is a Steward choice.
+        "transcript_status": (
+            TranscriptStatus.done if record["transcript"] is not None else TranscriptStatus.none
+        ),
+        "transcript_source": TranscriptSource.machine if record["transcript"] is not None else None,
         "rev": record["rev"],
         "created_at": _parse_dt(record["created_at"]),
         "updated_at": _parse_dt(record["updated_at"]),

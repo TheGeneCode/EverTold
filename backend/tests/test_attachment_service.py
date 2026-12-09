@@ -1,6 +1,8 @@
 """Attachment service: writes and visibility."""
 
 import hashlib
+import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,7 @@ from evertold.attachments import blobs
 from evertold.attachments.mime import UnsupportedMediaError
 from evertold.attachments.service import (
     MAX_ATTACHMENTS_PER_ENTRY,
+    InvalidAttachmentIdError,
     TooManyAttachmentsError,
     add_attachment,
     list_for_entry,
@@ -35,7 +38,7 @@ from evertold.journals.service import (
 from evertold.journals.service import (
     trash_entry as trash_entry_service,
 )
-from evertold.models import Attachment, Entry, EntryStatus, GrantRole, Visibility
+from evertold.models import Attachment, Entry, EntryStatus, GrantRole, Journal, Visibility
 
 
 def test_add_attachment_stores_blob_and_row(db_session: Session, blob_root: Path) -> None:
@@ -705,3 +708,59 @@ def test_readable_attachment_refuses_nonexistent_id(db_session: Session) -> None
 
     with pytest.raises(NotFoundError):
         readable_attachment(db_session, journaler.id, "does-not-exist")
+
+
+# --- add_attachment: client-minted id (idempotency) and duration ---------------------------
+
+_JPEG = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + bytes(28)
+
+
+def _published_entry(db_session: Session) -> tuple[str, Entry]:
+    journaler = make_person(db_session)
+    journal = make_journal(db_session, journaler)
+    return journaler.id, make_entry(db_session, journal, status=EntryStatus.published)
+
+
+def test_add_attachment_same_id_twice_returns_existing_without_reading(
+    db_session: Session,
+) -> None:
+    person_id, entry = _published_entry(db_session)
+    att_id = str(uuid.uuid4())
+    first = add_attachment(db_session, person_id, entry.id, [_JPEG], attachment_id=att_id)
+
+    def untouched_stream() -> Iterator[bytes]:
+        raise RuntimeError("a duplicate upload must not read the stream")
+        yield b""  # pragma: no cover
+
+    second = add_attachment(
+        db_session, person_id, entry.id, untouched_stream(), attachment_id=att_id
+    )
+
+    assert second.id == first.id == att_id
+    assert db_session.query(Attachment).count() == 1
+
+
+def test_add_attachment_same_id_other_entry_conflicts(db_session: Session) -> None:
+    person_id, entry_a = _published_entry(db_session)
+    journal = db_session.get(Journal, entry_a.journal_id)
+    assert journal is not None
+    entry_b = make_entry(db_session, journal, status=EntryStatus.published)
+    att_id = str(uuid.uuid4())
+    add_attachment(db_session, person_id, entry_a.id, [_JPEG], attachment_id=att_id)
+
+    with pytest.raises(ConflictStateError):
+        add_attachment(db_session, person_id, entry_b.id, [_JPEG], attachment_id=att_id)
+
+
+def test_add_attachment_rejects_malformed_id(db_session: Session) -> None:
+    person_id, entry = _published_entry(db_session)
+    with pytest.raises(InvalidAttachmentIdError):
+        add_attachment(db_session, person_id, entry.id, [_JPEG], attachment_id="not-a-uuid")
+
+
+def test_add_attachment_duration_out_of_range_dropped(db_session: Session) -> None:
+    person_id, entry = _published_entry(db_session)
+    bad = add_attachment(db_session, person_id, entry.id, [_JPEG], duration_ms=-5)
+    good = add_attachment(db_session, person_id, entry.id, [_JPEG], duration_ms=1500)
+    assert bad.duration_ms is None
+    assert good.duration_ms == 1500

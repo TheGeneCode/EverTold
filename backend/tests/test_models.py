@@ -31,6 +31,7 @@ from evertold.models import (
 )
 
 EXPECTED_TABLES = {
+    "app_setting",
     "person",
     "device_session",
     "link_token",

@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     # column. 396 days ~= 13 months (ARCHITECTURE.md §Auth flows). Bounded like
     # purge_retention_days: 0 would expire every session the instant it was created.
     session_ttl_days: int = Field(default=396, ge=1, le=3650)
+    # One machine credential for the pull worker; unset means this host runs no transcription
+    # (recording still works).
+    transcriber_token: str | None = Field(default=None, min_length=32)
+    # A 20-minute recording on NAS CPU with `small` int8 can take ~20-40 min; the lease must
+    # outlive one honest job.
+    transcription_lease_minutes: int = Field(default=60, ge=5, le=1440)
+    transcription_max_attempts: int = Field(default=3, ge=1, le=10)
     # A Steward can always re-enter a password, so their session window is far shorter
     # than an elder's. Elder devices must never see a login screen (UX-PRINCIPLES §15).
     steward_session_ttl_days: int = Field(default=30, ge=1, le=3650)
@@ -280,6 +287,20 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("transcriber_token", mode="before")
+    @classmethod
+    def _blank_transcriber_token_is_unset(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
+        """Treat `EVERTOLD_TRANSCRIBER_TOKEN=""` (the `.env.example` default) as unset."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def transcription_available(self) -> bool:
+        """The *host* can accept a worker. The family's own choice is the Steward switch;
+        the effective answer is `features.transcription_enabled(session)`, never this alone."""
+        return self.transcriber_token is not None
 
     @model_validator(mode="after")
     def _dev_surfaces_refused_in_production(self) -> Self:
