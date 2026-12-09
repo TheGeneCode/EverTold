@@ -11,8 +11,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
+# ORT_DISABLE_TELEMETRY: the build-time model load below imports the engine too; the running
+# worker forces the same switch in code (engine.disable_vendor_telemetry).
 ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy
+    UV_LINK_MODE=copy \
+    ORT_DISABLE_TELEMETRY=1
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --extra engine --no-install-project

@@ -5,6 +5,8 @@ Never logs transcript text.
 
 from __future__ import annotations
 
+import os
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -28,12 +30,30 @@ class Engine(Protocol):
     def transcribe(self, path: Path) -> Transcription: ...
 
 
+def disable_vendor_telemetry(env: MutableMapping[str, str] = os.environ) -> None:
+    """Switch off third-party telemetry before the engine libraries load.
+
+    onnxruntime (faster-whisper's VAD) ships a Microsoft 1DS telemetry client that, by default,
+    connects to mobile.events.data.microsoft.com during a transcription (packet capture,
+    2026-12-09, onnxruntime 1.32). Audio and words never leave the family's machines, so this is
+    forced on — not a default a stray `ORT_DISABLE_TELEMETRY=0` could undo.
+
+    >>> env = {"ORT_DISABLE_TELEMETRY": "0"}
+    >>> disable_vendor_telemetry(env)
+    >>> env["ORT_DISABLE_TELEMETRY"]
+    '1'
+    """
+    env["ORT_DISABLE_TELEMETRY"] = "1"
+
+
 class WhisperEngine:
     """faster-whisper, loaded once at start-up (the model load is the slow part)."""
 
     name: str
 
     def __init__(self, cfg: WorkerConfig) -> None:
+        # Before the import: onnxruntime reads the switch when it initialises.
+        disable_vendor_telemetry()
         # Lazy: faster-whisper is the optional `engine` extra, so the unit tests and
         # `--help` work without the heavy wheels installed.
         try:

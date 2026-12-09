@@ -18,7 +18,10 @@ removes existing recordings or words; pending recordings simply wait.
 
 Audio never leaves the family's machines by default: the worker runs Whisper locally, the model
 is baked into its image at build time, and the running container makes no outbound call except to
-the app. Using any other engine (a cloud API, another machine) is a deliberate family decision —
+the app. One library breaks that by default: onnxruntime (faster-whisper's voice-activity
+filter) sends Microsoft telemetry. The worker forces `ORT_DISABLE_TELEMETRY=1` before the
+engine loads (`engine.disable_vendor_telemetry`), and a packet capture of the container then
+shows no outbound traffic. Re-check with a capture when bumping onnxruntime. Using any other engine (a cloud API, another machine) is a deliberate family decision —
 name it here when it is made.
 
 ## Turning it on (NAS)
