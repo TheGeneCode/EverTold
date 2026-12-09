@@ -19,7 +19,15 @@ import {
 } from '#lib/sync/mirror.ts';
 import { enqueue, pendingCount } from '#lib/sync/outbox.ts';
 import { adoptIdentity, rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
-import { freshDb, makeEntry, makeFact, makePrompt, makeReaction } from '#lib/sync/test-helpers.ts';
+import {
+	freshDb,
+	makeAttachment,
+	makeEntry,
+	makeFact,
+	makePrompt,
+	makeReaction
+} from '#lib/sync/test-helpers.ts';
+import { queueRecording } from '#lib/sync/uploads.ts';
 
 // Stubbed at the wire boundary: everything below `syncPull`/`syncPush` is `fetch`, and the
 // engine's whole job is what it does with their answers.
@@ -806,6 +814,59 @@ describe('sync engine', () => {
 			// unconditionally on any applied result, even one that settled after the device
 			// already belongs to somebody else.
 			expect((await db.entries.get('entry-1'))?.rev).toBe(9);
+		});
+	});
+
+	describe('recording uploads', () => {
+		const blob = () => new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' });
+
+		it('runs outbox -> uploads -> pull in that order', async () => {
+			const upload = vi.fn(async () => makeAttachment());
+			engine = createSyncEngine({ db, now: () => clock, upload });
+			await queueUpdate('entry-1');
+			await queueRecording(db, {
+				entryId: 'entry-1',
+				blob: blob(),
+				mime: 'audio/webm',
+				durationMs: 1
+			});
+			push.mockImplementation(async (ops) => ({ results: resultsFor(ops) }) as never);
+
+			await engine.syncNow();
+
+			const order = [push, upload, pull].map((fn) => fn.mock.invocationCallOrder[0]);
+			expect(order[0]).toBeLessThan(order[1]);
+			expect(order[1]).toBeLessThan(order[2]);
+			expect(await db.pendingUploads.count()).toBe(0);
+		});
+
+		it('a stuck upload does not spin a follow-up cycle', async () => {
+			const upload = vi.fn(async () => {
+				throw new ApiError(413, 'too big');
+			});
+			engine = createSyncEngine({ db, now: () => clock, upload });
+			await queueRecording(db, {
+				entryId: 'entry-1',
+				blob: blob(),
+				mime: 'audio/webm',
+				durationMs: 1
+			});
+
+			await engine.syncNow();
+			await new Promise((resolve) => setTimeout(resolve, 20));
+
+			expect(upload).toHaveBeenCalledTimes(1);
+			expect(await engine.pending()).toBe(0);
+		});
+
+		it('pending() counts a queued recording', async () => {
+			await queueRecording(db, {
+				entryId: 'entry-1',
+				blob: blob(),
+				mime: 'audio/webm',
+				durationMs: 1
+			});
+			expect(await engine.pending()).toBe(1);
 		});
 	});
 });

@@ -137,12 +137,39 @@ export interface MetaRow {
 
 export const CURSOR_KEY = 'cursor';
 
+export type PendingUploadState = 'queued' | 'stuck';
+
+/**
+ * A recording the server has not confirmed yet. NOT the mirror: the substrate's "blobs never
+ * in Dexie" rule is about caching server bytes; this is the outbox's sibling — the only copy
+ * of something the person made — and the row is deleted the moment the server answers 201.
+ */
+export interface PendingUpload {
+	/** The attachment id, client-minted (uuidv7); the server's idempotency key. */
+	id: string;
+	entry_id: string;
+	person_id: string | null;
+	blob: Blob;
+	/** Recorder's mime, for the filename extension and local playback. */
+	mime: string;
+	/** e.g. `recording-2026-12-09.webm`. */
+	filename: string;
+	duration_ms: number;
+	/** ISO timestamp. */
+	created_at: string;
+	state: PendingUploadState;
+	attempts: number;
+	/** Last HTTP status seen (0 = offline). */
+	last_status: number | null;
+}
+
 /**
  * The mirror is disposable (docs/RESEARCH.md §2): iOS evicts script-writable storage, and a
  * Home-Screen PWA persists far better but is still not guaranteed. Everything here is
  * rebuildable from `/api/sync/pull {cursor: 0}`, so an eviction costs a re-pull and never a
- * memory. The outbox is the one exception — it holds writes the server has not seen yet —
- * which is why phase 4 asks for `navigator.storage.persist()`.
+ * memory. The outbox and `pendingUploads` are the exceptions — they hold writes and
+ * recordings the server has not seen yet — which is why phase 4 asks for
+ * `navigator.storage.persist()`.
  */
 export class EvertoldDb extends Dexie {
 	entries!: Table<MirrorEntry, string>;
@@ -153,6 +180,7 @@ export class EvertoldDb extends Dexie {
 	journals!: Table<MirrorJournal, string>;
 	reactions!: Table<MirrorReaction, string>;
 	deferredPulls!: Table<DeferredPull, string>;
+	pendingUploads!: Table<PendingUpload, string>;
 
 	constructor(name = 'evertold') {
 		super(name);
@@ -242,6 +270,11 @@ export class EvertoldDb extends Dexie {
 				'id, journal_id, state, is_deleted, offered_at, position, author_person_id, visibility, about_entry_id, [journal_id+visibility], [about_entry_id+visibility], [journal_id+is_deleted+state], [author_person_id+is_deleted+created_at+id]',
 			reactions:
 				'id, entry_id, person_id, is_deleted, [entry_id+person_id+emoji], [is_deleted+created_at+id]'
+		});
+		// Additive store, same reasoning as versions 2-4: no upgrade function needed, earlier
+		// versions untouched. Holds recordings the server has not confirmed yet.
+		this.version(10).stores({
+			pendingUploads: 'id, entry_id, person_id, state, created_at'
 		});
 	}
 }

@@ -54,7 +54,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(9);
+			expect(upgraded.verno).toBe(10);
 			const row = await upgraded.outbox.get(1);
 			expect(row?.person_id).toBe('person-1');
 		} finally {
@@ -199,7 +199,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(9);
+			expect(upgraded.verno).toBe(10);
 			expect(await upgraded.outbox.count()).toBe(0);
 		} finally {
 			upgraded.close();
@@ -218,7 +218,7 @@ describe('EvertoldDb version(8) deferredPulls', () => {
 		const opened = new EvertoldDb(name);
 		try {
 			await opened.open();
-			expect(opened.verno).toBe(9);
+			expect(opened.verno).toBe(10);
 			await opened.deferredPulls.put({
 				key: 'entry:x',
 				entity: 'entry',
@@ -228,6 +228,36 @@ describe('EvertoldDb version(8) deferredPulls', () => {
 
 			const row = await opened.deferredPulls.where('entity_id').equals('x').first();
 			expect(row?.key).toBe('entry:x');
+		} finally {
+			opened.close();
+			await Dexie.delete(name);
+		}
+	});
+});
+
+/** The additive store `uploads.ts` queues recordings into. No upgrade function to test. */
+describe('EvertoldDb version(10) pendingUploads', () => {
+	it('opens with a queryable pendingUploads store', async () => {
+		const name = `version-10-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+		const opened = new EvertoldDb(name);
+		try {
+			await opened.open();
+			await opened.pendingUploads.put({
+				id: 'a-1',
+				entry_id: 'e-1',
+				person_id: 'p-1',
+				blob: new Blob([new Uint8Array([1])]),
+				mime: 'audio/webm',
+				filename: 'recording-2026-12-09.webm',
+				duration_ms: 1,
+				created_at: '2026-12-09T00:00:00.000Z',
+				state: 'queued',
+				attempts: 0,
+				last_status: null
+			});
+
+			const row = await opened.pendingUploads.where('entry_id').equals('e-1').first();
+			expect(row?.id).toBe('a-1');
 		} finally {
 			opened.close();
 			await Dexie.delete(name);

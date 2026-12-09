@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '#lib/sync/db.ts';
 import { enqueue } from '#lib/sync/outbox.ts';
 import { chipFor } from '#lib/sync/status.ts';
+import { queueRecording } from '#lib/sync/uploads.ts';
 
 describe('chipFor', () => {
 	beforeEach(async () => {
@@ -31,6 +32,19 @@ describe('chipFor', () => {
 
 	it('an entry with no queued op is shared', async () => {
 		expect(await chipFor('entry-1', false)).toBe('shared');
+	});
+
+	it('an entry with an unconfirmed recording is local, not shared', async () => {
+		await db.pendingUploads.clear();
+		await queueRecording(db, {
+			entryId: 'entry-1',
+			blob: new Blob([new Uint8Array([1])], { type: 'audio/webm' }),
+			mime: 'audio/webm',
+			durationMs: 1
+		});
+
+		expect(await chipFor('entry-1', false)).toBe('local');
+		await db.pendingUploads.clear();
 	});
 
 	it('a queued op on a different entry does not leak into this one', async () => {

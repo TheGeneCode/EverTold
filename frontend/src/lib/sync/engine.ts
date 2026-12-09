@@ -1,3 +1,4 @@
+import { uploadAttachment } from '#lib/api/attachments.ts';
 import { ApiError } from '#lib/api/client.ts';
 import { syncPull, syncPush } from '#lib/sync/api.ts';
 import { db as defaultDb, type EvertoldDb, type OutboxOp } from '#lib/sync/db.ts';
@@ -12,6 +13,7 @@ import {
 	readCursor
 } from '#lib/sync/mirror.ts';
 import { ack, claim, pendingCount, pendingEntityIds, recordFailure } from '#lib/sync/outbox.ts';
+import { drainUploads, pendingUploadCount } from '#lib/sync/uploads.ts';
 
 export type SyncState = 'idle' | 'syncing' | 'offline';
 
@@ -37,6 +39,8 @@ export interface EngineOptions {
 	db?: EvertoldDb;
 	/** Injected so tests drive timing without waiting out real backoff. */
 	now?: () => number;
+	/** Injected so tests can fake the recording upload. */
+	upload?: typeof uploadAttachment;
 }
 
 export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
@@ -209,6 +213,9 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 			// Push first: a just-written entry then comes back authoritative in the same
 			// cycle, instead of being briefly outshone by a stale pulled copy.
 			await drainOutbox();
+			// Uploads after the outbox so the entry exists server-side; before the pull so the
+			// new attachment's metadata lands in the mirror in this same cycle.
+			await drainUploads(db, options.upload ?? uploadAttachment);
 			await drainPull();
 			failures = 0;
 			nextAttemptAt = 0;
@@ -254,7 +261,13 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 		// honest instead of stalling on "Saved on this device" until the next tab focus.
 		void started.then(async () => {
 			if (!acked || state !== 'idle') return;
-			if ((await pendingCount(db)) > 0) void syncNow();
+			try {
+				// Queued uploads only: stuck rows cannot move, so counting them would spin the engine.
+				if ((await pendingCount(db)) + (await pendingUploadCount(db)) > 0) void syncNow();
+			} catch {
+				// A database closed or deleted mid-chase has nothing left to chase; the next
+				// trigger (online, focus) starts a fresh cycle.
+			}
 		});
 		return started;
 	}
@@ -263,7 +276,8 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 		syncNow,
 		stop: clearRetry,
 		state: () => state,
-		pending: () => pendingCount(db),
+		// Queued recordings count as unsynced: an app update must not reload over one.
+		pending: async () => (await pendingCount(db)) + (await pendingUploadCount(db)),
 		subscribe(listener) {
 			listeners.add(listener);
 			return () => {
