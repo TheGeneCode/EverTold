@@ -31,7 +31,9 @@ name it here when it is made.
    `-f docker-compose.yml -f docker-compose.prod.yml`). Recreate `app` too so it sees the token.
 
 The service has no ports and no volume onto `./data`. In prod it gets `cpu_shares: 256` (the
-family's reading wins) and a 1536 MB memory limit (`small`/int8 peaks near 1 GB).
+family's reading wins) and a 1536 MB memory limit (`small`/int8 measured 883 MB peak on a
+4 min 20 s clip, 2026-12-09). The image is ~1.75 GB (about 0.46 GB of it the baked `small`
+model); a source-only rebuild reuses the dependency and model layers, so it downloads nothing.
 
 Expected speed on NAS CPU: roughly real time or slower with `small`. Measure and record it here.
 
@@ -42,11 +44,12 @@ NVIDIA only (CTranslate2 has no AMD, Intel or Apple GPU backend — those run on
 ```powershell
 cd worker/transcriber
 uv sync --extra engine
-uv pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
-# Windows does not search site-packages for DLLs: put the pip-installed CUDA libs on PATH
+# cuBLAS only (~0.9 GB): the Windows CTranslate2 wheel already bundles cudnn64_9.dll, so the
+# 1 GB nvidia-cudnn-cu12 package is not needed (tested 2026-12-09). Linux GPU hosts do need it.
+uv pip install nvidia-cublas-cu12
+# Windows does not search site-packages for DLLs: put cuBLAS on PATH
 # (needed in every new shell, unless the CUDA 12 toolkit is already on PATH).
-$nv = Resolve-Path .venv/Lib/site-packages/nvidia
-$env:PATH = "$nv\cublas\bin;$nv\cudnn\bin;$env:PATH"
+$env:PATH = "$(Resolve-Path .venv/Lib/site-packages/nvidia/cublas/bin);$env:PATH"
 $env:EVERTOLD_TRANSCRIBER_TOKEN = "<token>"
 uv run --no-sync evertold-transcriber --url https://<family-host> --device cuda --compute-type float16 --model large-v3 --once
 ```
@@ -55,7 +58,10 @@ uv run --no-sync evertold-transcriber --url https://<family-host> --device cuda 
 - `--no-sync` matters: a plain `uv sync` removes the pip-installed NVIDIA packages (they are not
   in the lockfile). Re-run the `uv pip install` line after any sync.
 - GPUs without fast float16 (GTX 10xx and older) need `--compute-type int8`.
-- First `large-v3` run downloads ~3 GB of model into the Hugging Face cache.
+- First `large-v3` run downloads ~3 GB of model into the Hugging Face cache
+  (`%USERPROFILE%\.cache\huggingface\hub`).
+- Done with GPU runs? `uv sync --extra engine` removes the NVIDIA packages from the venv, and
+  deleting `models--Systran--faster-whisper-<model>` in the cache frees the model.
 
 Measured 2026-12-09 (Ryzen 7 3700X, RTX 3070 8 GB; synthetic speech samples):
 

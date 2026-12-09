@@ -1,0 +1,7 @@
+# The image only COPYs pyproject.toml, uv.lock and src/. Keep the local venv (GBs once the
+# engine and NVIDIA libs are installed) and tool caches out of the build context.
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+tests
