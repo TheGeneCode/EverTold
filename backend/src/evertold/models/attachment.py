@@ -75,7 +75,8 @@ class Attachment(SyncMixin, Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     # Written by the worker (`attachments/transcripts.py::complete`) or the Journaler
     # (`set_transcript`); never written into `Entry.body` by the server — see the voice-capture
-    # strategy, "Where the transcript lands". Not in the FTS triggers: a deliberate later decision.
+    # strategy, "Where the transcript lands". Indexed by `attachment_fts` (add_attachment_fts
+    # migration).
     transcript: Mapped[str | None] = mapped_column(Text)
     transcript_status: Mapped[TranscriptStatus] = mapped_column(
         enum_type(TranscriptStatus),

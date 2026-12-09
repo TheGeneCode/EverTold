@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from evertold.journals.visibility import visible_entry_filter
-from evertold.models import Entry, Journal, LifeFact
+from evertold.models import AttachmentKind, Entry, Journal, LifeFact
 from evertold.search import query as query_module
 from evertold.search.highlight import Snippet, make_snippet, mark_all, to_utf16
 from evertold.search.ranking import Candidate, merge, rank
@@ -90,17 +90,19 @@ class SearchResults:
 def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
     """Every entry `person_id` may read that matches `raw_query`, grouped by journal.
 
-    The shape of this function is the security argument. The two passes below produce
-    **candidate ids and nothing else** — no titles, no bodies, no journal names. A single
-    `select(Entry).where(visible_entry_filter(person_id))` then decides which of those ids
-    become results, so an entry the caller cannot read cannot reach the response by any
-    route, including a pass that was written later and forgot to check.
+    The shape of this function is the security argument. The passes below produce
+    **candidate ids and nothing else** — no titles, no bodies, no transcripts, no journal
+    names. A single `select(Entry).where(visible_entry_filter(person_id))` then decides which
+    of those ids become results, so an entry the caller cannot read cannot reach the response
+    by any route, including a pass that was written later and forgot to check. The transcript
+    pass (`_transcript_pass`, spoken words in `attachment_fts`) is one of those candidate-only
+    passes: it maps a recording to its entry's id and stops there.
 
     `Journal` is resolved in a *second* query rather than joined here, for the reason
     `notifications.service.list_for` documents: the predicate's own subqueries reference
     `Journal` internally, and adding it to this query's FROM makes SQLAlchemy auto-correlate
-    them to the outer copy and silently break the audience-membership check. `entry_fts` is
-    safe to join because the predicate never mentions it.
+    them to the outer copy and silently break the audience-membership check. `entry_fts` and
+    `attachment_fts` are safe to join because the predicate never mentions either.
 
     Trash is excluded for everybody. The predicate hands a Journaler their own trashed
     entries (that is what makes the 30-day restore window usable), but a search result is a
@@ -121,7 +123,9 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
         return SearchResults(query=searched, groups=(), truncated=False)
 
     seed_names = _seed_names(session, person_id, searched)
-    fts_candidates = _fts_pass(session, searched)
+    # Transcript candidates join the FTS ones *before* `body_scope` is taken, so past the
+    # body-scan gate the literal name scan still reads entries found only by their recordings.
+    fts_candidates = _fts_pass(session, searched) + _transcript_pass(session, searched)
     body_scope = (
         [candidate.entry_id for candidate in fts_candidates]
         if _entry_count(session) > LITERAL_BODY_SCAN_MAX_ENTRIES
@@ -204,13 +208,35 @@ def _build_hit(entry: Entry, highlight_terms: list[str], seed_names: list[str]) 
     """
     haystack = f"{entry.title or ''}\n{entry.body}".lower()
     title = entry.title or ""
-    snippet = make_snippet(entry.body, highlight_terms)
+    snippet = _snippet(entry, highlight_terms)
     return SearchHit(
         entry=entry,
         title_marks=to_utf16(title, mark_all(title, highlight_terms)),
         snippet=Snippet(text=snippet.text, marks=to_utf16(snippet.text, snippet.marks)),
         matched_names=tuple(name for name in seed_names if name.lower() in haystack),
     )
+
+
+def _snippet(entry: Entry, highlight_terms: list[str]) -> Snippet:
+    """The body's snippet, unless the body has no match and a recording's words do.
+
+    A memory found only by what was said aloud has to show *why* it is here, or the card reads
+    as a wrong answer. So when the body snippet carries no mark, the first live recording whose
+    transcript does contain a term supplies the snippet instead. `entry.attachments` is already
+    live rows only (the relationship's `deleted_at IS NULL` leg), so a trashed recording's words
+    cannot surface here. With no marked transcript either — a title-only hit, or a stemmed FTS
+    match no literal term lands on — the unmarked body opening stays, as before.
+    """
+    body_snippet = make_snippet(entry.body, highlight_terms)
+    if body_snippet.marks:
+        return body_snippet
+    for attachment in entry.attachments:
+        if attachment.kind != AttachmentKind.audio or not attachment.transcript:
+            continue
+        spoken = make_snippet(attachment.transcript, highlight_terms)
+        if spoken.marks:
+            return spoken
+    return body_snippet
 
 
 def _fts_pass(session: Session, searched: str) -> list[Candidate]:
@@ -233,16 +259,56 @@ def _fts_pass(session: Session, searched: str) -> list[Candidate]:
     token so this should be unreachable, but the alternative to catching it is a 500 in
     front of somebody who typed a perfectly reasonable sentence.
     """
-    expression = query_module.match_expression(searched)
-    if expression is None:
-        return []
-    statement = sa.text(
+    return _run_fts(
+        session,
+        searched,
         "SELECT e.id AS entry_id, e.journal_id AS journal_id, e.created_at AS created_at, "
         "       bm25(entry_fts, 10.0, 1.0) AS score "
         "FROM entry_fts JOIN entry AS e ON e.rowid = entry_fts.rowid "
         "WHERE entry_fts MATCH :expression "
-        "ORDER BY score LIMIT :limit"
-    ).bindparams(expression=expression, limit=MAX_CANDIDATES)
+        "ORDER BY score LIMIT :limit",
+    )
+
+
+def _transcript_pass(session: Session, searched: str) -> list[Candidate]:
+    """Candidate entry ids whose live recordings' transcripts match, with bm25 scores.
+
+    Ids only, like every pass: `search()`'s single visibility query decides what is readable.
+    `a.deleted_at IS NULL` is the one filter this pass must apply itself — `attachment_fts`
+    indexes trashed recordings too (the index mirrors row content), and the visibility query
+    checks the *entry*, not the attachment, so a trashed recording's words on a live entry
+    would otherwise still find it. `kind = 'audio'` keeps this agreeing with `_snippet`, which
+    only reads recordings.
+
+    A transcript hit is a body hit: the words were the Journaler's, said instead of typed.
+    Several matching recordings on one entry give several candidates; `merge` folds them.
+
+    Deliberately blind to the Steward's voice switches: turning recording or transcription
+    off stops new work, it does not make words that already exist unfindable.
+    """
+    return _run_fts(
+        session,
+        searched,
+        "SELECT e.id AS entry_id, e.journal_id AS journal_id, e.created_at AS created_at, "
+        "       bm25(attachment_fts) AS score "
+        "FROM attachment_fts JOIN attachment AS a ON a.rowid = attachment_fts.rowid "
+        "                    JOIN entry AS e ON e.id = a.entry_id "
+        "WHERE attachment_fts MATCH :expression "
+        "  AND a.deleted_at IS NULL AND a.kind = 'audio' "
+        "ORDER BY score LIMIT :limit",
+    )
+
+
+def _run_fts(session: Session, searched: str, sql: str) -> list[Candidate]:
+    """Run one FTS5 candidate query; every row is a scored body hit.
+
+    `sql` must select `entry_id`, `journal_id`, `created_at`, `score` and take the bound
+    `:expression` and `:limit`. The `OperationalError` fallback is `_fts_pass`'s.
+    """
+    expression = query_module.match_expression(searched)
+    if expression is None:
+        return []
+    statement = sa.text(sql).bindparams(expression=expression, limit=MAX_CANDIDATES)
     try:
         rows = session.execute(statement).all()
     except sa.exc.OperationalError:

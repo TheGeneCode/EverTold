@@ -33,6 +33,12 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
   bytes are a content-addressed **Blob**. Trashing an attachment tombstones its row
   (`attachment.deleted_at`) and leaves the blob untouched — its own 30-day trash, restorable
   by the Journaler, independent of the entry's.
+- **Recording** — an audio Attachment a Journaler made in the app or uploaded.
+- **Transcript** — the words written down from a Recording, by the Transcriber or fixed by the
+  Journaler; never written into the Entry body by the server.
+- **Transcriber** — the pull worker that turns Recordings into Transcripts
+  (`docs/ops/TRANSCRIPTION.md`).
+- **Feature switch** — a Steward-controlled on/off for an optional capability.
 - **Blob** — the file itself: named by the sha256 of its own contents, sharded two levels deep
   under `data/attachments/`, deduplicated across rows that share the same bytes, and never
   deleted (`attachments/blobs.py`). See `docs/ARCHITECTURE.md`'s `## Attachments` section.

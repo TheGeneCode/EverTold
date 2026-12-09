@@ -55,7 +55,12 @@ export function searchMirror(
 
 		const title = entry.title ?? '';
 		const titleHit = contains(title, phrase, searchTerms);
-		const bodyHit = contains(entry.body, phrase, searchTerms);
+		// Spoken words rank as body words (the server's transcript pass does the same), and are
+		// matched whatever the Steward switches say: words that exist stay findable.
+		const transcript = transcriptText(entry);
+		const bodyHit =
+			contains(entry.body, phrase, searchTerms) ||
+			(transcript !== '' && contains(transcript, phrase, searchTerms));
 		// Candidacy is judged on the two fields together, because a query whose words are split
 		// across the title and the body ("wedding" / "cake") is one the server's FTS pass finds.
 		if (!titleHit && !bodyHit && !contains(`${title} ${entry.body}`, phrase, searchTerms)) {
@@ -116,7 +121,7 @@ function buildHit(entry: MirrorEntry, highlightTerms: readonly string[]): Search
 		journal_id: entry.journal_id,
 		title: entry.title,
 		title_marks: markAll(entry.title ?? '', highlightTerms),
-		snippet: makeSnippet(entry.body, highlightTerms),
+		snippet: snippetFor(entry, highlightTerms),
 		// Life facts *are* mirrored, but a device-side name pass is scope this phase does not
 		// need: a device result is already flagged as the lesser of the two sources, and an
 		// empty list renders as an ordinary text match rather than as missing information.
@@ -128,6 +133,24 @@ function buildHit(entry: MirrorEntry, highlightTerms: readonly string[]): Search
 		era_label: entry.era_label,
 		created_at: entry.created_at
 	};
+}
+
+/** Every audio transcript on the entry, joined. Legacy mirror rows may lack `attachments`. */
+function transcriptText(entry: MirrorEntry): string {
+	return (entry.attachments ?? [])
+		.filter((a) => a.kind === 'audio' && a.transcript)
+		.map((a) => a.transcript)
+		.join('\n');
+}
+
+/** The body's snippet, unless the body has no mark and the spoken words do. */
+function snippetFor(entry: MirrorEntry, highlightTerms: readonly string[]) {
+	const fromBody = makeSnippet(entry.body, highlightTerms);
+	if (fromBody.marks.length > 0) return fromBody;
+	const transcript = transcriptText(entry);
+	if (transcript === '') return fromBody;
+	const fromTranscript = makeSnippet(transcript, highlightTerms);
+	return fromTranscript.marks.length > 0 ? fromTranscript : fromBody;
 }
 
 /** The phrase somebody typed, or every word of it, present in `text`. Case-insensitive. */

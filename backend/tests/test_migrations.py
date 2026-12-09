@@ -99,9 +99,10 @@ def test_migration_matches_metadata(migrated_engine: sa.Engine) -> None:
         context = MigrationContext.configure(conn)
         diff = compare_metadata(context, Base.metadata)
 
-    # entry_fts and its shadow tables are raw-SQL FTS5 objects with no model counterpart,
-    # so autogenerate always reports them as "extra" — that is expected, not drift.
-    real_diff = [entry for entry in diff if "entry_fts" not in str(entry)]
+    # entry_fts, attachment_fts and their shadow tables are raw-SQL FTS5 objects with no model
+    # counterpart, so autogenerate always reports them as "extra" — that is expected, not drift.
+    fts_tables = ("entry_fts", "attachment_fts")
+    real_diff = [entry for entry in diff if not any(name in str(entry) for name in fts_tables)]
     assert real_diff == []
 
 

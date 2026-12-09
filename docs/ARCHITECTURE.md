@@ -191,6 +191,13 @@ job to the queue. The Journaler wins: the server only stores the transcript besi
 attachment and never writes `Entry.body`. Optional at three levels (Steward switches, token,
 compose profile) — see [`docs/ops/TRANSCRIPTION.md`](ops/TRANSCRIPTION.md).
 
+### Feature switches
+
+Optional capabilities are gated by Steward-controlled switches in the `app_setting` key/value
+table, read through `evertold.features`. All default **on**. Off hides the recorder (or stops new
+work) and nothing more: a switch never hides, blocks or deletes what already exists. A future
+optional feature reuses the pattern by adding a key, not a mechanism.
+
 ## Auth flows
 
 ```mermaid
@@ -455,8 +462,16 @@ reading view with `?q=` appended rather than an offset, and `#lib/components/Hig
 re-finds those words in the body that is actually on screen — right even when the story was
 edited between the search and the tap — then scrolls the first match into view.
 
+**Spoken words.** A second external-content FTS5 table, `attachment_fts(transcript)`, indexes
+Recording transcripts with the same tokenizer and trigger shape. `_transcript_pass` returns
+candidate entry ids only (trashed recordings excluded) and feeds the same single
+`visible_entry_filter` query, so it cannot leak an unreadable entry. Transcript hits rank as body
+hits; the snippet falls back to the transcript when the body has no match. Search ignores the
+Steward switches: words that exist stay findable. The device search matches mirrored
+`attachments[].transcript` the same way.
+
 **Maintenance:** `evertold.search.maintenance` (`check_integrity`, `rebuild_index`) re-derives
-`entry_fts` from `entry` via FTS5's own `rebuild` command, for the moments the triggers cannot
+`entry_fts` and `attachment_fts` from their content tables via FTS5's own `rebuild` command, for the moments the triggers cannot
 have run — a restore from backup, or a future migration that rewrites `entry` directly. Run it
 with `just rebuild-index`; the phase-12 restore drill runs it as a matter of course.
 

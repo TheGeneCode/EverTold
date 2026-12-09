@@ -51,6 +51,63 @@ function journal(overrides: Partial<MirrorJournal> = {}): MirrorJournal {
 
 const MARY = journal();
 
+function recording(transcript: string | null): MirrorEntry['attachments'][number] {
+	return {
+		id: 'rec-1',
+		entry_id: 'entry-1',
+		kind: 'audio',
+		mime: 'audio/webm',
+		sha256: 'a'.repeat(64),
+		size_bytes: 10,
+		original_filename: null,
+		caption: null,
+		position: 0,
+		width: null,
+		height: null,
+		duration_ms: 1000,
+		transcript,
+		transcript_status: transcript === null ? 'none' : 'done',
+		transcript_source: transcript === null ? null : 'machine',
+		created_at: '2026-07-21T10:00:00Z',
+		updated_at: '2026-07-21T10:00:00Z'
+	};
+}
+
+describe('searchMirror transcripts', () => {
+	it('matches a spoken word and snippets from the transcript', () => {
+		const result = searchMirror(
+			[entry({ body: 'A memory.', attachments: [recording('Grandpa played the accordion.')] })],
+			[MARY],
+			'accordion'
+		);
+		const hit = result.groups[0].hits[0];
+		expect(hit.entry_id).toBe('entry-1');
+		expect(hit.snippet.text).toContain('accordion');
+		expect(hit.snippet.marks.length).toBeGreaterThan(0);
+	});
+
+	it('prefers the body snippet when both match', () => {
+		const result = searchMirror(
+			[
+				entry({
+					body: 'The accordion was red.',
+					attachments: [recording('He played the accordion.')]
+				})
+			],
+			[MARY],
+			'accordion'
+		);
+		expect(result.groups[0].hits[0].snippet.text).toContain('was red');
+	});
+
+	it('tolerates attachments without a transcript field', () => {
+		const legacy = entry({ attachments: undefined as unknown as MirrorEntry['attachments'] });
+		expect(() => searchMirror([legacy], [MARY], 'accordion')).not.toThrow();
+		const noText = entry({ attachments: [recording(null)] });
+		expect(searchMirror([noText], [MARY], 'accordion').groups).toEqual([]);
+	});
+});
+
 describe('searchMirror', () => {
 	it('excludes trashed entries', () => {
 		const result = searchMirror(
