@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchFeatures } from '#lib/api/features.ts';
 import EntryEditor from '#lib/components/EntryEditor.svelte';
 import { refreshFeatures } from '#lib/features/store.svelte.ts';
-import { db } from '#lib/sync/db.ts';
-import { makeEntry } from '#lib/sync/test-helpers.ts';
+import { db, toMirrorEntry } from '#lib/sync/db.ts';
+import { makeAttachment, makeEntry } from '#lib/sync/test-helpers.ts';
 
 /**
  * The editor honours the Steward's voice switch without ever hiding a recording that already
@@ -110,6 +110,33 @@ describe('the Steward voice switch in the editor', () => {
 		await vi.waitFor(async () => expect(await db.pendingUploads.count()).toBe(1));
 		// Once idle again, the recorder follows the switch and goes away.
 		await vi.waitFor(() => expect(screen.queryByTestId('voice-record')).toBeNull());
+	});
+
+	it('Add these words goes through autosave as an ordinary edit', async () => {
+		const entry = makeEntry({
+			id: 'entry-1',
+			body: 'Hello.',
+			attachments: [
+				makeAttachment({
+					id: 'a1',
+					kind: 'audio',
+					transcript: 'We had a little house.',
+					transcript_status: 'done',
+					transcript_source: 'machine'
+				})
+			]
+		});
+		await db.entries.put(toMirrorEntry(entry));
+		mount(EntryEditor, { props: { entry, journalId: 'journal-1' } });
+
+		await fireEvent.click(await screen.findByTestId('audio-add-words'));
+		expect(screen.getByTestId('entry-body')).toHaveValue('Hello.\n\nWe had a little house.');
+		expect(await screen.findByTestId('audio-words-added')).toBeInTheDocument();
+		await vi.waitFor(
+			async () =>
+				expect((await db.outbox.toArray()).some((op) => op.action === 'update')).toBe(true),
+			{ timeout: 5000 }
+		);
 	});
 
 	it('creates exactly one entry when recording before any typing', async () => {

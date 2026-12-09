@@ -1,3 +1,9 @@
+## Notes for future plans (from phase 6)
+- Transcript words stay on the attachment; they reach the entry body only when the Journaler taps "Add these words to my memory" (an ordinary `change()` autosave). Search should index attachment transcripts separately from the body.
+- `pickResumableDraft` is unchanged: a voice-only entry is still not reopened by `/write`.
+- e2e backends now run with `E2E_TRANSCRIBER_TOKEN` (`e2e/instances.ts`), so the worker API (`/api/transcriber/*`) is reachable from specs.
+- `viewer-family-loop.spec.ts` (2 tests) and the new voice viewer spec fail on this machine at "Saved on this device" never reaching "Safe ✓"; the family-loop failures reproduce with phase 6 edits reverted, so look at that before trusting e2e green.
+
 ## Phase Context
 Phase 7 of 7. Recordings are captured, uploaded, transcribed, played, and their words shown
 (phases 1-6). Transcripts live in `attachment.transcript` (server) and in each mirrored entry's

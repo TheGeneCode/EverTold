@@ -90,6 +90,9 @@ export function backendCommand(port: number): string {
 /** First-run setup code every e2e backend is started with (`EVERTOLD_SETUP_CODE`). */
 export const E2E_SETUP_CODE = 'E2E-SETUP-CODE';
 
+/** Worker-API Bearer token every e2e backend is started with (`EVERTOLD_TRANSCRIBER_TOKEN`, ≥ 32 chars). */
+export const E2E_TRANSCRIBER_TOKEN = 'e2e-transcriber-token-0123456789abcdef';
+
 export function backendEnv(instance: Instance): Record<string, string> {
 	return {
 		EVERTOLD_STATIC_DIR: STATIC_DIR,
@@ -105,6 +108,9 @@ export function backendEnv(instance: Instance): Record<string, string> {
 		// failed there for a reason that had nothing to do with the product. The `Secure`
 		// attribute itself is pinned in backend/tests.
 		EVERTOLD_COOKIE_SECURE: '0',
+		// Turns the worker API on so a spec can play the transcriber with `request.post`
+		// (`voice-recording.spec.ts`). No real worker runs in e2e; nothing transcribes on its own.
+		EVERTOLD_TRANSCRIBER_TOKEN: E2E_TRANSCRIBER_TOKEN,
 		// The rate limiter buckets by `request.client.host` (backend/src/evertold/auth/
 		// ratelimit.py) — correct in production, where that is one family's real address, but
 		// here every worker runs from 127.0.0.1. One bucket per instance now rather than one for

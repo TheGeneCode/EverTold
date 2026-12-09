@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
+	import { liveQuery } from 'dexie';
+	import type { Attachment } from '#lib/api/attachments.ts';
 	import type { Entry } from '#lib/api/entries.ts';
+	import AudioAttachment from '#lib/components/AudioAttachment.svelte';
 	import MemoryDatePicker from '#lib/components/MemoryDatePicker.svelte';
 	import PendingRecordings from '#lib/components/PendingRecordings.svelte';
 	import SaveBar from '#lib/components/SaveBar.svelte';
@@ -13,7 +16,8 @@
 	import { nextAnnouncement, STALL_AFTER_MS } from '#lib/journaler/saveAnnouncement.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { createEntry, patchEntry } from '#lib/sync/entries.ts';
-	import type { MirrorPrompt } from '#lib/sync/db.ts';
+	import { db, type MirrorPrompt } from '#lib/sync/db.ts';
+	import { appendToBody, audioAttachments } from '#lib/voice/transcript.ts';
 	import { markAnswered } from '#lib/sync/prompts.ts';
 	import { chipFor, type ChipState } from '#lib/sync/status.ts';
 	import { strings } from '#lib/strings.ts';
@@ -132,6 +136,43 @@
 		pendingKey++;
 		// Same as a keystroke for the save announcer; nothing is autosaved for a recording.
 		edited = true;
+	}
+
+	// Uploaded recordings come from the live mirror row, so words that arrive while the editor is
+	// open show up without a reload.
+	let recordings = $state<Attachment[]>([]);
+	$effect(() => {
+		const id = entryId;
+		if (id === null) {
+			recordings = [];
+			return;
+		}
+		const subscription = liveQuery(() => db.entries.get(id)).subscribe({
+			next: (row) => (recordings = row ? audioAttachments(row) : []),
+			error: (caught) => console.error('recordings query failed', caught)
+		});
+		return () => subscription.unsubscribe();
+	});
+
+	// Fix/Try again/Remove are direct REST calls, so they say so before the tap when offline.
+	let online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
+	$effect(() => {
+		const update = (): void => {
+			online = navigator.onLine;
+		};
+		update();
+		window.addEventListener('online', update);
+		window.addEventListener('offline', update);
+		return () => {
+			window.removeEventListener('online', update);
+			window.removeEventListener('offline', update);
+		};
+	});
+
+	/** An ordinary edit: `change()` is the autosave path, so this is conflict-safe by construction. */
+	function insertWords(words: string): void {
+		body = appendToBody(body, words);
+		change();
 	}
 
 	function onMemoryDateChange(value: MemoryDate): void {
@@ -287,6 +328,21 @@
 				onqueued={onRecordingQueued}
 			/>
 		</div>
+	{/if}
+	{#if recordings.length > 0}
+		<section aria-label={strings.voice.recordingsLabel} class="mt-4 flex flex-col gap-4">
+			{#each recordings as recording (recording.id)}
+				<AudioAttachment
+					attachment={recording}
+					actions={{
+						online,
+						bodyText: body,
+						oninsert: insertWords,
+						onchanged: () => void engine.syncNow()
+					}}
+				/>
+			{/each}
+		</section>
 	{/if}
 	<!-- Always rendered when rows exist, whatever the Steward's switch says: a recording already on
 		 this phone stays visible and keeps uploading. -->

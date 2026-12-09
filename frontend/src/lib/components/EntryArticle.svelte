@@ -1,8 +1,11 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import AudioAttachment from '#lib/components/AudioAttachment.svelte';
 	import HighlightedBody from '#lib/components/HighlightedBody.svelte';
 	import { entryBadge, entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
+	import { strings } from '#lib/strings.ts';
 	import type { MirrorEntry } from '#lib/sync/db.ts';
+	import { audioAttachments } from '#lib/voice/transcript.ts';
 
 	interface Props {
 		entry: MirrorEntry;
@@ -21,6 +24,7 @@
 
 	const badge = $derived(showBadge ? entryBadge(entry) : null);
 	const occurred = $derived(memoryDateSummary(entry));
+	const recordings = $derived(audioAttachments(entry));
 </script>
 
 <article class="mt-4" data-print="entry" data-testid={testIds.article}>
@@ -54,6 +58,14 @@
 	<div data-print="body">
 		<HighlightedBody text={entry.body} {query} testId={testIds.body} />
 	</div>
+
+	{#if recordings.length > 0}
+		<section aria-label={strings.voice.recordingsLabel} class="mt-6 flex flex-col gap-4">
+			{#each recordings as recording (recording.id)}
+				<AudioAttachment attachment={recording} />
+			{/each}
+		</section>
+	{/if}
 
 	{@render children()}
 </article>

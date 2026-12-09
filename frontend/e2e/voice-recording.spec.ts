@@ -1,6 +1,11 @@
 import { expect, test } from './fixtures';
-import { signInAsNewJournaler, warmShell } from './journaler';
+import { E2E_TRANSCRIBER_TOKEN } from './instances';
+import { signInAsNewJournaler, warmShell, writeBody } from './journaler';
+import { uniqueName } from './steward';
+import { aFamily, reloadUntil } from './viewer';
 import { strings } from '../src/lib/strings';
+
+const SPOKEN_WORDS = 'We had a little house by the river.';
 
 /**
  * The recorder in a real browser, with Chromium's fake microphone. Chromium only: the fake
@@ -56,6 +61,71 @@ test('records an answer offline and it uploads on reconnect', async ({ browser, 
 		expect(entry.attachments).toHaveLength(1);
 	} finally {
 		await journaler.dispose();
+	}
+});
+
+test('a viewer hears the recording and reads its words', async ({ browser, page }) => {
+	test.slow();
+	const family = await aFamily(browser, page, 'Hear');
+	const { journaler: mary, viewer: ruth } = family;
+	try {
+		const app = mary.page;
+		await app.context().grantPermissions(['microphone']);
+		await app.goto('/write?new=1');
+
+		const uploaded = app.waitForResponse(
+			(response) =>
+				/\/api\/entries\/[^/]+\/attachments$/.test(response.url()) &&
+				response.request().method() === 'POST'
+		);
+		await app.getByTestId('voice-record').click();
+		await expect(app.getByTestId('voice-stop')).toBeVisible();
+		await app.waitForTimeout(2000);
+		await app.getByTestId('voice-stop').click();
+		const response = await uploaded;
+		expect(response.status()).toBe(201);
+		const attachmentId = ((await response.json()) as { id: string }).id;
+
+		// Play the transcriber: claim jobs (this instance may hold a sibling test's too) and answer
+		// each one, until the recording under test has its words.
+		const auth = { Authorization: `Bearer ${E2E_TRANSCRIBER_TOKEN}` };
+		let answered = false;
+		for (let i = 0; i < 10 && !answered; i++) {
+			const claim = await page.request.post('/api/transcriber/claim', { headers: auth });
+			if (claim.status() === 204) break;
+			expect(claim.status()).toBe(200);
+			const job = (await claim.json()) as { attachment_id: string; lease_id: string };
+			const result = await page.request.post(`/api/transcriber/jobs/${job.attachment_id}/result`, {
+				headers: auth,
+				data: { lease_id: job.lease_id, transcript: SPOKEN_WORDS }
+			});
+			expect(result.status()).toBe(204);
+			answered = job.attachment_id === attachmentId;
+		}
+		expect(answered).toBe(true);
+
+		const title = `Heard aloud — ${uniqueName('voice')}`;
+		// Body first, then title, each waited on — see `writeStory` in viewer.ts for why.
+		await writeBody(app, 'Telling this one aloud.');
+		await app.getByTestId('entry-title').fill(title);
+		await expect(app.getByTestId('save-status')).toHaveText(strings.editor.savingPending);
+		await expect(app.getByTestId('save-status')).toHaveText(strings.editor.savedShared);
+		await app.getByTestId('entry-save').click();
+		await expect(app.getByTestId('save-confirmation')).toHaveText(strings.publish.confirmShared);
+
+		const reader = ruth.page;
+		const row = await reloadUntil(reader, '/feed', (target) =>
+			target.getByTestId('feed-item').filter({ hasText: title })
+		);
+		await row.click();
+		await expect(reader.getByTestId('viewer-entry-read')).toBeVisible();
+		await expect(reader.getByTestId('audio-player')).toHaveAttribute(
+			'src',
+			`/api/attachments/${attachmentId}/blob`
+		);
+		await expect(reader.getByTestId('audio-words')).toHaveText(SPOKEN_WORDS);
+	} finally {
+		await family.dispose();
 	}
 });
 
