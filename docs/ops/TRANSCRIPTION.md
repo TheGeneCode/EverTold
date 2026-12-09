@@ -75,6 +75,21 @@ Measured 2026-12-09 (Ryzen 7 3700X, RTX 3070 8 GB; synthetic speech samples):
 
 The GPU's win is the larger model at the same speed, not raw speed.
 
+## Checking the image
+
+Run `just smoke-worker` (needs Docker) after changing the worker, its Dockerfile or its
+lockfile. It builds the image with the `tiny` model and proves that:
+
+- the image builds, and its default command starts and stops only for missing config;
+- the real engine transcribes webm/opus (Chrome, Android) and mp4/aac (iPhone) audio with no
+  network;
+- the worker makes no outbound network attempt, which backs the [Privacy stance](#privacy-stance).
+  A second run with the telemetry switch bypassed must show attempts, so the check cannot pass
+  just because it stopped being able to see them.
+
+CI runs the same recipe when `worker/transcriber/**` changes
+(`.github/workflows/worker-image.yml`).
+
 ## The worker protocol
 
 The worker is a client of this contract and imports nothing from `evertold`, so another engine

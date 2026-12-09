@@ -95,6 +95,13 @@ test-worker:
 lint-worker:
     @cd worker/transcriber && {{_q}} uv run ruff check . && {{_q}} uv run ruff format --check .
 
+# The real image and engine: builds with the `tiny` model, transcribes the committed clips with
+# no network, fails on any outbound attempt (telemetry), checks the default CMD. Needs Docker, so
+# it is in no `check*` tier; CI runs it when worker/transcriber changes
+# (.github/workflows/worker-image.yml).
+smoke-worker:
+    bash worker/transcriber/smoke/run.sh
+
 # The backend gate as GitHub Actions actually runs it: Linux, a uv-managed CPython, and a
 # 4-CPU quota. Reproduces the CI-only failure classes a Windows `just lint-api test-api`
 # cannot -- thread-scheduling races that only lose the coin-flip on a small contended

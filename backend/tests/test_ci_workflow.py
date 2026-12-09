@@ -212,6 +212,47 @@ def test_ci_workflow_runs_the_local_gate() -> None:
     }, f"ci.yml's recipe set changed: {sorted(invoked)}"
 
 
+def test_worker_image_workflow_runs_the_smoke_recipe_on_worker_changes() -> None:
+    """`ci.yml` tests the transcriber against a fake engine, so this workflow is the only thing
+    that builds the image. Losing a path filter would skip the pushes or the PRs it exists for."""
+    text = (WORKFLOW_DIR / "worker-image.yml").read_text(encoding="utf-8")
+
+    assert _invoked_recipes(text) == {"smoke-worker"}
+    for path in ("worker/transcriber/**", ".github/workflows/worker-image.yml"):
+        assert text.count(f"- '{path}'") == 2, f"`{path}` must filter both push and pull_request"
+
+
+def test_dependabot_auto_merge_waits_on_every_pull_request_workflow() -> None:
+    """The auto-merge gives up while any check is pending, so every workflow that can still be
+    running on a PR has to trigger it again, or the PR stays open forever."""
+    pull_request_names = {
+        match["name"].strip()
+        for path in _workflow_files()
+        if re.search(r"^  pull_request:", text := path.read_text(encoding="utf-8"), re.MULTILINE)
+        and (match := re.search(r"^name:(?P<name>.*)$", text, re.MULTILINE))
+    }
+    auto_merge = (WORKFLOW_DIR / "dependabot-auto-merge.yml").read_text(encoding="utf-8")
+    listed = re.search(r"^\s*workflows:\s*\[(?P<names>[^\]]*)\]", auto_merge, re.MULTILINE)
+    assert listed is not None, "auto-merge no longer has an inline `workflows: [...]` list"
+    triggers = {name.strip() for name in listed["names"].split(",")}
+
+    assert {"CI", "Worker image"} <= pull_request_names, (
+        f"the pull_request scan found only {sorted(pull_request_names)}"
+    )
+    assert pull_request_names <= triggers, (
+        f"auto-merge never re-triggers on: {sorted(pull_request_names - triggers)}"
+    )
+
+
+def test_no_check_tier_requires_docker_for_the_worker() -> None:
+    """`smoke-worker` needs a running Docker, so the local gates must not reach it."""
+    deps = _recipe_deps()
+
+    assert "smoke-worker" in deps
+    for tier in ("check-fast", "check-full"):
+        assert "smoke-worker" not in _transitive_deps(tier, deps), f"{tier} reaches smoke-worker"
+
+
 def test_e2e_workflow_runs_both_playwright_suites() -> None:
     """Both Playwright halves must stay in the nightly workflow, on separate matrix legs.
     `playwright.config.ts` documents why they cannot share one uvicorn + SQLite server, so a

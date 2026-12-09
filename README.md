@@ -94,6 +94,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just revision "message"` | Create a new migration revision |
 | `just rebuild-index` | Rebuild the full-text search index from `entry` (run after restoring from backup) |
 | `just smoke` | Build the image, start compose, assert `/api/health` reports WAL, tear down (needs Docker) |
+| `just smoke-worker` | Build the transcriber image and transcribe real audio offline (needs Docker). See [`docs/ops/TRANSCRIPTION.md`](docs/ops/TRANSCRIPTION.md#checking-the-image). |
 | `just prod-up` / `just prod-rebuild` / `just prod-down` / `just prod-logs` | Bring up / rebuild / stop / tail the production (tunnel-only) stack |
 | `just nas-env` | Copy the local `.env` to the NAS checkout and chmod it 600. See [`docs/ops/UPDATE.md`](docs/ops/UPDATE.md#push-button-from-the-dev-box). |
 | `just nas-deploy` | Push-button deploy: sync `.env`, run the NAS updater over ssh, wait for health, report the real outcome |
@@ -133,12 +134,13 @@ Bash command longer than 600 seconds, which is the whole reason the tiers exist 
 
 ### Continuous integration
 
-Two workflows, both in [`.github/workflows/`](.github/workflows/):
+The main workflows, in [`.github/workflows/`](.github/workflows/):
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
 | `ci.yml` | Push to `main`, every pull request, manual dispatch | Backend job: `just lint-api`, `just test-api`. Frontend job: `just lint-web`, `just test-web`, `just build-web`. The two jobs run in parallel. Together those four checks are `just check-fast` plus the `ops` tests it deselects — CI runs the backend suite unfiltered. |
 | `e2e.yml` | Nightly at 07:17 UTC when `main` has moved since the last green run; manual dispatch always runs | `just test-e2e` and `just test-matrix`, one runner each. Uploads the Playwright HTML report and failure traces as artifacts (7-day retention). A one-minute gate job skips the suites when HEAD already passed. The browser install is retried up to 3 times at 4 min each, capped at 15 min. |
+| `worker-image.yml` | Push to `main` or pull request touching `worker/transcriber/**` or the workflow itself; manual dispatch | `just smoke-worker`: builds the transcriber image, transcribes real audio with no network, fails on any outbound attempt. |
 
 Every step invokes a **`just` recipe**, never the underlying command — so CI and
 `just check` cannot drift apart. `backend/tests/test_ci_workflow.py` enforces exactly that:

@@ -1,0 +1,39 @@
+name: Worker image
+
+# The only job that builds worker/transcriber and runs the real engine; ci.yml tests it with a
+# fake one, which stayed green through three bugs that stopped transcription working anywhere
+# and one that sent telemetry to Microsoft.
+# Path-filtered, so Dependabot PRs touching the worker are covered and nothing else pays for it.
+#
+# This name is listed in dependabot-auto-merge.yml `workflows:`; rename both together.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/transcriber/**'
+      - '.github/workflows/worker-image.yml'
+  pull_request:
+    paths:
+      - 'worker/transcriber/**'
+      - '.github/workflows/worker-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Worker image (build + transcribe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+
+      - name: Build the image and transcribe offline
+        run: just smoke-worker

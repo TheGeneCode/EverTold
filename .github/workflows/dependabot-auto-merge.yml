@@ -11,10 +11,11 @@ name: Dependabot auto-merge
 # on the default branch; a GITHUB_TOKEN one would not.
 #
 # Template source: ~/.claude/skills/greenfield/references/dependabot-auto-merge.yml.
-# `workflows:` must match the CI workflow's `name:`.
+# `workflows:` must name every workflow that runs on pull_request: the merge gives up while any
+# check is pending, so the last one to finish has to trigger it again.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Worker image]
     types: [completed]
 
 permissions: {}
