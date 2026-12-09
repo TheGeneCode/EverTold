@@ -24,6 +24,8 @@ _KNOWN_DOMAIN_MODULES = {
     "common",
     "entries",
     "facts",
+    "features",
+    "transcriber",
     "imports",
     "journals",
     "notifications",
@@ -290,8 +292,12 @@ def test_openapi_component_schema_count_and_names_are_stable(client):
     schema; 108 after phase 6's `GET /admin/attachments/integrity` added
     `AttachmentIntegrityOut`; 109 after backlog #11's `PATCH /admin/devices/{id}` added
     `DevicePatch`; 112 after the Steward password-reset backend added `ForgotPasswordIn`,
-    `ForgotPasswordOut`, and `ResetPasswordIn` for `POST /auth/forgot` and `POST /auth/reset`.
+    `ForgotPasswordOut`, and `ResetPasswordIn` for `POST /auth/forgot` and `POST /auth/reset`;
+    121 after voice-capture phase 2 added the worker API (`TranscriberJobOut`,
+    `TranscriberResultIn`, `TranscriberFailIn`), the feature switches (`FeaturesOut`,
+    `AdminFeaturesOut`, `AdminFeaturesPatch`), `AttachmentTranscriptIn`, and the
+    `TranscriptStatus` / `TranscriptSource` enum schemas.
     """
     schemas = client.app.openapi()["components"]["schemas"]
-    assert len(schemas) == 112
+    assert len(schemas) == 121
     assert len(schemas) == len(set(schemas))

@@ -14,6 +14,7 @@ from evertold.api.admin import (
     data_safety,
     devices,
     facts,
+    features,
     journals,
     links,
     mail,
@@ -28,5 +29,5 @@ router = APIRouter(
     dependencies=[Depends(get_current_steward)],
 )
 
-for _module in (people, links, mail, data_safety, devices, journals, prompts, facts):
+for _module in (people, links, mail, data_safety, devices, journals, prompts, facts, features):
     router.include_router(_module.router)

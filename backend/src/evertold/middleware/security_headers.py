@@ -50,9 +50,9 @@ _STATIC_HEADERS = {
     # The tunnel hostname must never leak into a third party's logs via a referrer, and
     # nothing in this app links off-site anyway.
     "Referrer-Policy": "no-referrer",
-    # Nothing here uses a camera, microphone, or geolocation. Denying them outright means a
-    # future dependency cannot quietly start asking.
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+    # Recording a voice answer needs the microphone, on this origin only. Camera and
+    # geolocation stay denied so a future dependency cannot quietly start asking.
+    "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), interest-cohort=()",
 }
 
 # `X-Frame-Options` is deliberately NOT set. `frame-ancestors 'none'` above supersedes it

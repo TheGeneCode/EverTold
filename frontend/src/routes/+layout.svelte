@@ -8,6 +8,7 @@
 	import { ApiError } from '#lib/api/client.ts';
 	import { identity, refreshIdentity } from '#lib/boot/identity.ts';
 	import { takeClaimIntent } from '#lib/boot/claimIntent.ts';
+	import { refreshFeatures } from '#lib/features/store.svelte.ts';
 	import { requestPersistence } from '#lib/pwa/storage.ts';
 	import { watchForUpdates } from '#lib/pwa/update.ts';
 	import { decideBootRoute, LANDING_ROUTE_ID, landingRouteFor } from '#lib/session.ts';
@@ -165,9 +166,18 @@
 		void requestPersistence();
 		const stopEngine = engine.start();
 		const stopUpdates = watchForUpdates();
+		// Feature switches: once now, then after each sync cycle settles. A failed fetch keeps
+		// the cached value (features/cache.ts), so offline never flips the recorder.
+		void refreshFeatures();
+		let previous = engine.state();
+		const stopFeatures = engine.subscribe((next) => {
+			if (previous === 'syncing' && next === 'idle') void refreshFeatures();
+			previous = next;
+		});
 		return () => {
 			stopEngine();
 			stopUpdates();
+			stopFeatures();
 		};
 	});
 </script>

@@ -11,7 +11,7 @@ header the app is allowed to believe.
 |---|---|---|
 | `X-Content-Type-Options` | `nosniff` | Backend (`SecurityHeadersMiddleware`) |
 | `Referrer-Policy` | `no-referrer` | Backend |
-| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), interest-cohort=()` | Backend |
+| `Permissions-Policy` | `camera=(), microphone=(self), geolocation=(), interest-cohort=()` | Backend |
 | `Strict-Transport-Security` | `max-age=<EVERTOLD_HSTS_MAX_AGE_SECONDS>; includeSubDomains` | Backend, only when `EVERTOLD_COOKIE_SECURE=1` and the max-age is non-zero |
 | `Cache-Control: no-store` (on `/api/*` only) | every API response | Backend |
 | `Content-Security-Policy` (`frame-ancestors`, `object-src`, `base-uri`, `form-action`) | see below | Backend |

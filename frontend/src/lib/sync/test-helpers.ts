@@ -62,6 +62,9 @@ export function makeAttachment(overrides: Partial<Attachment> = {}): Attachment 
 		width: null,
 		height: null,
 		duration_ms: null,
+		transcript: null,
+		transcript_status: 'none',
+		transcript_source: null,
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
 		...overrides

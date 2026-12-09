@@ -50,7 +50,10 @@ def test_security_headers_present_on_api_response(client: TestClient) -> None:
 
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Referrer-Policy"] == "no-referrer"
-    assert "Permissions-Policy" in response.headers
+    policy = response.headers["Permissions-Policy"]
+    assert "microphone=(self)" in policy
+    assert "camera=()" in policy
+    assert "geolocation=()" in policy
 
 
 def test_csp_header_omits_default_and_script_src(client: TestClient) -> None:

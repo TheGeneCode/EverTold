@@ -1,3 +1,7 @@
+import { request, requestForm } from '#lib/api/client.ts';
+
+export type TranscriptStatus = 'none' | 'pending' | 'done' | 'failed';
+
 /** Mirrors `AttachmentOut` in backend/src/evertold/api/schemas/attachments.py. */
 export interface Attachment {
 	id: string;
@@ -12,6 +16,9 @@ export interface Attachment {
 	width: number | null;
 	height: number | null;
 	duration_ms: number | null;
+	transcript: string | null;
+	transcript_status: TranscriptStatus;
+	transcript_source: 'machine' | 'journaler' | null;
 	created_at: string;
 	updated_at: string;
 }
@@ -32,4 +39,49 @@ export interface Attachment {
  */
 export function attachmentBlobUrl(attachmentId: string): string {
 	return `/api/attachments/${encodeURIComponent(attachmentId)}/blob`;
+}
+
+/**
+ * Uploads a file to an entry. `attachmentId` is minted by the client so a retried upload
+ * (an outbox replay after a dropped response) is idempotent server-side.
+ */
+export function uploadAttachment(
+	entryId: string,
+	input: { attachmentId: string; blob: Blob; filename: string; durationMs: number },
+	fetchFn?: typeof fetch
+): Promise<Attachment> {
+	const form = new FormData();
+	form.append('file', input.blob, input.filename);
+	form.append('attachment_id', input.attachmentId);
+	form.append('duration_ms', String(Math.max(1, Math.round(input.durationMs))));
+	return requestForm<Attachment>(
+		`/entries/${encodeURIComponent(entryId)}/attachments`,
+		form,
+		fetchFn
+	);
+}
+
+/** The Journaler writes (or, with `null`, clears) the words themselves. */
+export function setTranscript(
+	attachmentId: string,
+	transcript: string | null
+): Promise<Attachment> {
+	return request<Attachment>(`/attachments/${encodeURIComponent(attachmentId)}/transcript`, {
+		method: 'PUT',
+		body: { transcript }
+	});
+}
+
+/** Queue a recording for another go at writing it down. */
+export function retryTranscription(attachmentId: string): Promise<Attachment> {
+	return request<Attachment>(`/attachments/${encodeURIComponent(attachmentId)}/transcribe`, {
+		method: 'POST'
+	});
+}
+
+/** Soft-delete (30-day trash). */
+export function trashAttachment(attachmentId: string): Promise<Attachment> {
+	return request<Attachment>(`/attachments/${encodeURIComponent(attachmentId)}/trash`, {
+		method: 'POST'
+	});
 }

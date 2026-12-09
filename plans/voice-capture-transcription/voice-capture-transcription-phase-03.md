@@ -1,3 +1,10 @@
+## Notes for future plans (from phase 2)
+- `require_transcriber` is a router-level dependency: 404 (off) → 429 (bad-token budget, 20/h/IP) → 401 → 429 (2000 calls/h). A worker must treat 404 as "feature off", back off, and keep polling.
+- Worker blob responses are `attachment; filename="<id>.<ext>"`, `no-store`, with the mime-derived type (unknown mime → `application/octet-stream`).
+- `TranscriptionOffError` and other domain messages are returned verbatim as `detail` (main.py handler prefers `str(exc)`), so keep domain messages plain-language.
+- Frontend: `features` store is `lib/features/store.svelte.ts` (pure logic in `cache.ts`); `requestForm` now lives in `api/client.ts`.
+- OpenAPI schema count test (`test_schemas_package.py`) is pinned; update it when adding schemas.
+
 ## Phase Context
 Phase 3 of 7. Phases 1-2 built the transcript lifecycle and its HTTP surface: with
 `EVERTOLD_TRANSCRIBER_TOKEN` set, `POST /api/transcriber/claim` (Bearer) returns

@@ -25,7 +25,8 @@ from sqlalchemy.orm import Session
 
 from evertold.attachments import blobs
 from evertold.config import get_settings
-from evertold.models import Attachment, EntryStatus, Grant, GrantRole, Visibility
+from evertold.models import Attachment, EntryStatus, Grant, GrantRole, Person, Visibility
+from evertold.models.base import new_id
 
 # Magic bytes for media sniffing
 JPEG_MAGIC = b"\xff\xd8\xff\xe0"
@@ -42,9 +43,9 @@ HTML_BYTES = HTML_MAGIC + b"\x00" * 50
 class Family:
     """Mary is the journaler; Ruth is a granted viewer; Eve is a stranger."""
 
-    mary: object
-    ruth: object
-    eve: object
+    mary: Person
+    ruth: Person
+    eve: Person
     journal_id: str
     entry_id: str
 
@@ -1137,3 +1138,80 @@ def test_blob_range_206_carries_csp(client: TestClient, app_db: Session) -> None
 
     assert response.status_code == 206
     assert "sandbox" in response.headers["Content-Security-Policy"]
+
+
+# --- Transcript routes and client-minted ids ----
+
+_WEBM = b"\x1a\x45\xdf\xa3" + b"voice" * 10
+
+
+def _upload_audio(client: TestClient, entry_id: str, **data: str) -> dict:
+    response = client.post(
+        f"/api/entries/{entry_id}/attachments",
+        files={"file": ("voice.webm", _WEBM, "audio/webm")},
+        data=data,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_upload_with_attachment_id_is_idempotent(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+    attachment_id = new_id()
+
+    first = _upload_audio(client, fam.entry_id, attachment_id=attachment_id, duration_ms="1500")
+    second = _upload_audio(client, fam.entry_id, attachment_id=attachment_id, duration_ms="1500")
+
+    assert first["id"] == second["id"] == attachment_id
+    assert first["duration_ms"] == 1500
+    rows = app_db.execute(select(Attachment).where(Attachment.entry_id == fam.entry_id)).all()
+    assert len(rows) == 1
+
+
+def test_put_transcript_journaler_only(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+    attachment_id = _upload_audio(client, fam.entry_id)["id"]
+    url = f"/api/attachments/{attachment_id}/transcript"
+
+    login_as(client, app_db, fam.ruth)
+    assert client.put(url, json={"transcript": "nope"}).status_code in (403, 404)
+
+    login_as(client, app_db, fam.mary)
+    response = client.put(url, json={"transcript": "In my own words."})
+    assert response.status_code == 200
+    assert response.json()["transcript"] == "In my own words."
+    assert response.json()["transcript_source"] == "journaler"
+
+
+def test_retry_when_off_409(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+    attachment_id = _upload_audio(client, fam.entry_id)["id"]
+
+    response = client.post(f"/api/attachments/{attachment_id}/transcribe")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Writing down recordings isn't turned on here."
+
+
+def test_attachment_out_never_leaks_lease(
+    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = "l" * 40
+    monkeypatch.setenv("EVERTOLD_TRANSCRIBER_TOKEN", token)
+    get_settings.cache_clear()
+    try:
+        fam = _family(app_db)
+        login_as(client, app_db, fam.mary)
+        _upload_audio(client, fam.entry_id)
+        auth = {"Authorization": f"Bearer {token}"}
+        claimed = client.post("/api/transcriber/claim", headers=auth)
+        assert claimed.status_code == 200
+        entry = client.get(f"/api/entries/{fam.entry_id}").json()
+        [attachment] = entry["attachments"]
+        assert not [key for key in attachment if "lease" in key]
+        assert attachment["transcript_status"] == "pending"
+    finally:
+        get_settings.cache_clear()

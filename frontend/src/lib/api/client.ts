@@ -65,3 +65,35 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 	if (response.status === 204) return undefined as T;
 	return (await readBody(response)) as T;
 }
+
+/**
+ * Calls `/api{path}` with a `FormData` body — the multipart sibling of `request`.
+ *
+ * Deliberately sets **no** `content-type` header: the browser must generate one itself so the
+ * multipart boundary is included, and a hand-set header here breaks the upload with a
+ * confusing 422 rather than the plain error every other failure in this app produces.
+ */
+export async function requestForm<T>(
+	path: string,
+	form: FormData,
+	fetchFn: typeof fetch = fetch
+): Promise<T> {
+	let response: Response;
+	try {
+		response = await fetchFn(`/api${path}`, {
+			method: 'POST',
+			credentials: 'same-origin',
+			body: form
+		});
+	} catch {
+		throw new ApiError(0, strings.errors.offline);
+	}
+
+	if (!response.ok) {
+		const failed = await readBody(response);
+		throw new ApiError(response.status, detailOf(failed) ?? strings.errors.generic, failed);
+	}
+
+	if (response.status === 204) return undefined as T;
+	return (await readBody(response)) as T;
+}

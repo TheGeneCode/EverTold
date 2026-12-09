@@ -42,6 +42,7 @@ from evertold.api.schemas.admin import (
 from evertold.api.schemas.attachments import (
     AttachmentCaptionIn,
     AttachmentOut,
+    AttachmentTranscriptIn,
 )
 from evertold.api.schemas.auth import (
     AuthStatusOut,
@@ -72,6 +73,11 @@ from evertold.api.schemas.facts import (
     LifeFactOut,
     LifeFactPatch,
     LifeFactSuggestIn,
+)
+from evertold.api.schemas.features import (
+    AdminFeaturesOut,
+    AdminFeaturesPatch,
+    FeaturesOut,
 )
 from evertold.api.schemas.imports import (
     ImportConflictOut,
@@ -133,11 +139,23 @@ from evertold.api.schemas.sync import (
     SyncPushOut,
     TombstoneOut,
 )
+from evertold.api.schemas.transcriber import (
+    TranscriberFailIn,
+    TranscriberJobOut,
+    TranscriberResultIn,
+)
 
 __all__ = [
     # attachments
     "AttachmentOut",
     "AttachmentCaptionIn",
+    "AttachmentTranscriptIn",
+    "AdminFeaturesOut",
+    "AdminFeaturesPatch",
+    "FeaturesOut",
+    "TranscriberFailIn",
+    "TranscriberJobOut",
+    "TranscriberResultIn",
     # admin
     "PersonJournalOut",
     "AdminPersonOut",

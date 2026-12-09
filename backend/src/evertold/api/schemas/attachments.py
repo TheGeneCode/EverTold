@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from evertold.models import AttachmentKind
+from evertold.models import AttachmentKind, TranscriptSource, TranscriptStatus
 
 
 class AttachmentOut(BaseModel):
@@ -34,6 +34,11 @@ class AttachmentOut(BaseModel):
     width: int | None
     height: int | None
     duration_ms: int | None
+    # The transcript travels in the mirror (it is small text) so the reading screen and local
+    # search work offline; the lease columns never leave the server.
+    transcript: str | None
+    transcript_status: TranscriptStatus
+    transcript_source: TranscriptSource | None
     created_at: datetime
     updated_at: datetime
 
@@ -41,3 +46,8 @@ class AttachmentOut(BaseModel):
 class AttachmentCaptionIn(BaseModel):
     # Matches the column width. `None` clears the caption.
     caption: str | None = Field(default=None, max_length=2000)
+
+
+class AttachmentTranscriptIn(BaseModel):
+    # `None` clears the Journaler's text. Bound matches the service's own ceiling.
+    transcript: str | None = Field(default=None, max_length=200_000)

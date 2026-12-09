@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { attachmentBlobUrl } from '#lib/api/attachments.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { attachmentBlobUrl, uploadAttachment } from '#lib/api/attachments.ts';
 
 describe('attachmentBlobUrl', () => {
 	it('encodes the id', () => {
@@ -30,5 +30,30 @@ describe('attachmentBlobUrl', () => {
 		const url = attachmentBlobUrl('../../etc/passwd');
 
 		expect(url).toBe('/api/attachments/..%2F..%2Fetc%2Fpasswd/blob');
+	});
+});
+
+describe('uploadAttachment', () => {
+	it('sends multipart with attachment_id and duration_ms and no hand-set content-type', async () => {
+		const fetchFn = vi.fn(async () => new Response(JSON.stringify({ id: 'a' }), { status: 201 }));
+		await uploadAttachment(
+			'entry-1',
+			{
+				attachmentId: '11111111-1111-4111-8111-111111111111',
+				blob: new Blob(['x'], { type: 'audio/webm' }),
+				filename: 'voice.webm',
+				durationMs: 1234.6
+			},
+			fetchFn as unknown as typeof fetch
+		);
+
+		const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toBe('/api/entries/entry-1/attachments');
+		expect(init.method).toBe('POST');
+		expect(init.headers).toBeUndefined();
+		const form = init.body as FormData;
+		expect(form.get('attachment_id')).toBe('11111111-1111-4111-8111-111111111111');
+		expect(form.get('duration_ms')).toBe('1235');
+		expect((form.get('file') as File).name).toBe('voice.webm');
 	});
 });

@@ -146,7 +146,7 @@ def claim_next(session: Session) -> Job | None:
     No `touch` on a plain claim: nothing a client shows changes.
     """
     if not transcription_enabled(session):
-        raise TranscriptionOffError("Transcription is turned off on this server.")
+        raise TranscriptionOffError("Writing down recordings isn't turned on here.")
 
     settings = get_settings()
     now = utcnow()
@@ -315,7 +315,7 @@ def retry(session: Session, person_id: str, attachment_id: str) -> Attachment:
     if attachment.kind != AttachmentKind.audio:
         raise NotARecordingError("Only a voice recording has words to write down.")
     if not transcription_enabled(session):
-        raise TranscriptionOffError("Transcription is turned off on this server.")
+        raise TranscriptionOffError("Writing down recordings isn't turned on here.")
     if (
         attachment.transcript_source == TranscriptSource.journaler
         and attachment.transcript is not None

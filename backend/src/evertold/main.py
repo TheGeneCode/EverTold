@@ -13,7 +13,12 @@ from evertold import __version__, db
 from evertold.api import api_router
 from evertold.attachments.blobs import BlobError, BlobTooLargeError
 from evertold.attachments.mime import UnsupportedMediaError
-from evertold.attachments.service import TooManyAttachmentsError
+from evertold.attachments.service import InvalidAttachmentIdError, TooManyAttachmentsError
+from evertold.attachments.transcripts import (
+    LeaseLostError,
+    NotARecordingError,
+    TranscriptionOffError,
+)
 from evertold.auth.setup_code import announce_setup_code
 from evertold.config import get_settings
 from evertold.dev_seed import ensure_dev_fixture
@@ -69,6 +74,11 @@ _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     # specific 413 and answer every oversize blob with the generic 400 instead.
     (BlobTooLargeError, 413, "That file is too big for us to take."),
     (BlobError, 400, "We couldn't read that file."),
+    # 409, not 404, for the Journaler route; the worker router 404s before the domain runs.
+    (TranscriptionOffError, 409, "Writing down recordings isn't turned on here."),
+    (LeaseLostError, 409, "Someone else already finished that one."),
+    (NotARecordingError, 422, "Only voice recordings have words to write down."),
+    (InvalidAttachmentIdError, 422, "We couldn't read that file."),
     (NotFoundError, 404, "We couldn't find that."),
     (ForbiddenError, 403, "Only the journal's writer can change entries."),
     (InvalidEmojiError, 422, "Please pick an emoji."),

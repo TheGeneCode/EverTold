@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
-from evertold.api.schemas import AttachmentCaptionIn, AttachmentOut
-from evertold.attachments import blobs
+from evertold.api.schemas import AttachmentCaptionIn, AttachmentOut, AttachmentTranscriptIn
+from evertold.attachments import blobs, transcripts
 from evertold.attachments import service as attachments_service
 from evertold.attachments.mime import media_for_mime
 from evertold.auth.deps import CurrentPersonDep
@@ -73,6 +73,11 @@ def upload_attachment(
     # Matches AttachmentCaptionIn's max_length -- the column width -- so a caption set at
     # upload time is bound by the same rule as one set afterwards via the caption route.
     caption: Annotated[str | None, Form(max_length=2000)] = None,
+    # Client-minted id: re-posting the same id (an outbox retry) is a success, not a duplicate.
+    # Status stays 201 for both new and duplicate. Never gated on the feature switches: a
+    # recording queued on a phone before the Steward flipped a switch must still arrive.
+    attachment_id: Annotated[str | None, Form(max_length=36)] = None,
+    duration_ms: Annotated[int | None, Form(ge=1, le=21_600_000)] = None,
 ) -> AttachmentOut:
     _enforce_upload_rate_limit(request, current)
     attachment = attachments_service.add_attachment(
@@ -82,6 +87,8 @@ def upload_attachment(
         _chunks(file),
         declared_filename=file.filename,
         caption=caption,
+        attachment_id=attachment_id,
+        duration_ms=duration_ms,
     )
     logger.info(
         "Attachment %s (%s, %d bytes) added to entry %s",
@@ -103,6 +110,27 @@ def set_caption(
     attachment = attachments_service.set_caption(
         db, current.person.id, attachment_id, payload.caption
     )
+    return AttachmentOut.model_validate(attachment)
+
+
+@router.put("/attachments/{attachment_id}/transcript")
+def set_transcript(
+    attachment_id: str,
+    payload: AttachmentTranscriptIn,
+    current: CurrentPersonDep,
+    db: SessionDep,
+) -> AttachmentOut:
+    attachment = transcripts.set_transcript(
+        db, current.person.id, attachment_id, payload.transcript
+    )
+    return AttachmentOut.model_validate(attachment)
+
+
+@router.post("/attachments/{attachment_id}/transcribe")
+def retry_transcription(
+    attachment_id: str, current: CurrentPersonDep, db: SessionDep
+) -> AttachmentOut:
+    attachment = transcripts.retry(db, current.person.id, attachment_id)
     return AttachmentOut.model_validate(attachment)
 
 
