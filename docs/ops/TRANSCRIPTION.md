@@ -37,15 +37,34 @@ Expected speed on NAS CPU: roughly real time or slower with `small`. Measure and
 
 ## Desktop GPU run (batch a backlog)
 
+NVIDIA only (CTranslate2 has no AMD, Intel or Apple GPU backend — those run on CPU). Windows:
+
 ```powershell
 cd worker/transcriber
 uv sync --extra engine
-uv pip install nvidia-cublas-cu12 nvidia-cudnn-cu12   # CUDA 12 runtime libs for CTranslate2 -- verify on first run
+uv pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+# Windows does not search site-packages for DLLs: put the pip-installed CUDA libs on PATH
+# (needed in every new shell, unless the CUDA 12 toolkit is already on PATH).
+$nv = Resolve-Path .venv/Lib/site-packages/nvidia
+$env:PATH = "$nv\cublas\bin;$nv\cudnn\bin;$env:PATH"
 $env:EVERTOLD_TRANSCRIBER_TOKEN = "<token>"
-uv run evertold-transcriber --url https://<family-host> --device cuda --compute-type float16 --model large-v3 --once
+uv run --no-sync evertold-transcriber --url https://<family-host> --device cuda --compute-type float16 --model large-v3 --once
 ```
 
-`--once` drains the queue and exits. The token is env-only, never a flag.
+- `--once` drains the queue and exits. The token is env-only, never a flag.
+- `--no-sync` matters: a plain `uv sync` removes the pip-installed NVIDIA packages (they are not
+  in the lockfile). Re-run the `uv pip install` line after any sync.
+- GPUs without fast float16 (GTX 10xx and older) need `--compute-type int8`.
+- First `large-v3` run downloads ~3 GB of model into the Hugging Face cache.
+
+Measured 2026-12-09 (Ryzen 7 3700X, RTX 3070 8 GB; synthetic speech samples):
+
+| Setup | 19 s clip | 4 min 20 s clip | Names |
+|---|---|---|---|
+| CPU, `small`, int8 | 4 s | 65 s | one name misspelt throughout |
+| GPU, `large-v3`, float16 | 2 s | 58 s | all correct |
+
+The GPU's win is the larger model at the same speed, not raw speed.
 
 ## The worker protocol
 
@@ -71,3 +90,8 @@ suggestion the Journaler accepts.
 - **404** — token unset on the app, or the Steward turned transcription off in the admin screen.
 - **Recordings stuck `pending`** — no worker is running (`COMPOSE_PROFILES` unset, or the
   worker is on the 404 idle loop).
+- **`Library cublas64_12.dll is not found or cannot be loaded`** (Windows GPU) — the NVIDIA libs
+  are installed but not on PATH; run the `$env:PATH` step in *Desktop GPU run*, or they were
+  removed by a `uv sync` (reinstall them).
+- **`TypeError: open() got an unexpected keyword argument 'metadata_errors'`** — PyAV 19+ is
+  installed; the worker pins `av<19` (see `worker/transcriber/pyproject.toml`), so re-sync.
