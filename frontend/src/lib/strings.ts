@@ -115,6 +115,7 @@ export const strings = {
 		navGroups: 'Groups',
 		navInstall: 'Put it on their phone',
 		navEmail: 'Email',
+		navVoice: 'Voice answers',
 		navBackups: 'Backups',
 		signOut: 'Sign out',
 		loading: 'Loading…',
@@ -901,6 +902,45 @@ export const strings = {
 		notifyAsked: 'When someone asks me a question',
 		notifyNeedsEmail: "Add an email above and we'll be able to send these.",
 		notifySaved: 'Saved'
+	},
+	voice: {
+		record: 'Record your answer',
+		stop: 'Stop recording',
+		recording: 'Recording',
+		nearLimit: 'Two minutes left in this recording. You can start another one after.',
+		savedOnDevice: "Your recording is saved on this phone. We'll send it along as soon as we can.",
+		waitingToSend: 'Saved on this phone — waiting to send.',
+		saveFailed: "We couldn't put that recording away. It's still here — please try again.",
+		tryAgain: 'Try again',
+		saveCopy: 'Save a copy to this device',
+		releaseCopy: "I've saved it — remove it from this phone",
+		denied:
+			"We need your permission to use the microphone. You can turn it on in your phone's settings for this app.",
+		noMic: "We couldn't find a microphone on this device.",
+		failed: "The recording didn't start. Please try again.",
+		unsupported: "This device can't record here, but you can still write your answer.",
+		pendingHeading: 'Recordings on this phone',
+		stuck: {
+			tooBig: "This recording is too long for us to take. Please save a copy so it isn't lost.",
+			format: "We couldn't read this recording. Please save a copy so it isn't lost.",
+			gone: "This memory was removed, so the recording couldn't be added. Please save a copy.",
+			other: "This recording couldn't be sent. Please save a copy so it isn't lost."
+		}
+	},
+	adminVoice: {
+		heading: 'Voice answers',
+		loading: 'Loading…',
+		recordingLabel: 'Let people record their answers',
+		recordingHelp:
+			'Adds a Record button to the writing screen. Recordings people already made stay put either way.',
+		transcriptionLabel: "Write down what's said in recordings",
+		transcriptionHelp:
+			'Turns spoken answers into words you can read and search. Needs a helper program running at home.',
+		hostNotReady:
+			"This computer isn't set up to write down recordings yet — the switch will take effect once it is. See docs/ops/TRANSCRIPTION.md.",
+		saved: 'Saved',
+		saveFailed: "We couldn't save that change. The switch is back where it was — please try again.",
+		loadFailed: "We couldn't load these settings. Please try again in a moment."
 	},
 	editor: {
 		titleLabel: 'Give it a title (optional)',

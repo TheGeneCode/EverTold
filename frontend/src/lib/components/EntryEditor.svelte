@@ -3,7 +3,10 @@
 	import { beforeNavigate } from '$app/navigation';
 	import type { Entry } from '#lib/api/entries.ts';
 	import MemoryDatePicker from '#lib/components/MemoryDatePicker.svelte';
+	import PendingRecordings from '#lib/components/PendingRecordings.svelte';
 	import SaveBar from '#lib/components/SaveBar.svelte';
+	import VoiceRecorder from '#lib/components/VoiceRecorder.svelte';
+	import { features } from '#lib/features/store.svelte.ts';
 	import { answerAudienceFor } from '#lib/journaler/answerAudience.ts';
 	import { createAutosave, type AutosaveStatus } from '#lib/journaler/autosave.ts';
 	import type { EntryFields, MemoryDate } from '#lib/journaler/fields.ts';
@@ -112,6 +115,23 @@
 		// The live region stays silent until this is true — see the `edited` declaration below.
 		edited = true;
 		autosave.change(fields());
+	}
+
+	// The Steward's voice switch, read once at mount; afterwards the live value is followed only
+	// while the recorder is idle, so flipping it off never unmounts a recording in progress.
+	let voiceOffered = $state(untrack(() => features.voiceRecording));
+	let recorderBusy = $state(false);
+	let pendingKey = $state(0);
+	// Tracks both values, so when a busy recording ends it catches up with any flip that happened.
+	$effect(() => {
+		const live = features.voiceRecording;
+		if (!recorderBusy) voiceOffered = live;
+	});
+
+	function onRecordingQueued(): void {
+		pendingKey++;
+		// Same as a keystroke for the save announcer; nothing is autosaved for a recording.
+		edited = true;
 	}
 
 	function onMemoryDateChange(value: MemoryDate): void {
@@ -258,6 +278,19 @@
 			onblur={() => void autosave.flush()}
 			data-testid="entry-body"></textarea>
 	</label>
+
+	{#if voiceOffered}
+		<div class="mt-4">
+			<VoiceRecorder
+				bind:busy={recorderBusy}
+				ensureEntry={() => ensureEntryId(fields())}
+				onqueued={onRecordingQueued}
+			/>
+		</div>
+	{/if}
+	<!-- Always rendered when rows exist, whatever the Steward's switch says: a recording already on
+		 this phone stays visible and keeps uploading. -->
+	<PendingRecordings {entryId} refreshKey={pendingKey} />
 
 	<MemoryDatePicker
 		precision={memoryDate.occurred_precision}

@@ -1,3 +1,8 @@
+## Notes for future plans (from phase 5)
+- `pickResumableDraft` (`journaler/resumeDraft.ts`) only resumes drafts with title/body words, so an entry created by a voice-only recording is not reopened by `/write`; its pending row is visible only inside that entry's editor until uploaded. Decide here whether an entry with attachments counts as resumable.
+- `EntryEditor` gates `<VoiceRecorder>` on the `features.voiceRecording` value read at mount, following live changes only while the recorder is idle (`busy` bindable). `PendingRecordings` always renders when rows exist.
+- `formatClock(ms)` in `#lib/voice/clock.ts` is the shared `m:ss` formatter; reuse it for playback durations.
+
 ## Phase Context
 Phase 6 of 7. Uploaded recordings now reach the server (phases 4-5) and, when a worker runs
 (phase 3), get words: every mirrored `Entry.attachments[]` item carries `kind`, `duration_ms`,

@@ -114,6 +114,8 @@ const SUCCESS_MENTIONS = /family|they|saved|kept|safe|read/i;
  * outcome). Each entry states why it is exempt from the family/reader-mention bar.
  */
 const SUCCESS_COPY_ALLOWLIST: Record<string, string> = {
+	'adminVoice.saved':
+		'the house inline "Saved" tick beside a Steward switch, which names itself by sitting next to the switch that changed',
 	'publish.save': 'a button label ("Save"), not a confirmation of what happened',
 	'publish.saving': 'a transient in-progress label, not a confirmation',
 	'publish.keepPrivate': 'a choice option, not a confirmation',

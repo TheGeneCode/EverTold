@@ -78,6 +78,13 @@
 			</a>
 			<a
 				class="flex min-h-touch items-center underline"
+				href={resolve('/admin/voice')}
+				data-testid="nav-voice"
+			>
+				{strings.admin.navVoice}
+			</a>
+			<a
+				class="flex min-h-touch items-center underline"
 				href={resolve('/admin/backups')}
 				data-testid="nav-backups"
 			>
