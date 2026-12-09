@@ -11,7 +11,9 @@ dependencies = [
 [project.optional-dependencies]
 # Heavy wheels (CTranslate2 etc.): only the image and the desktop run need them; the unit
 # tests drive a fake engine.
-engine = ["faster-whisper>=1.2"]
+# av<19: PyAV 19.0.0 removed av.open(metadata_errors=...), which faster-whisper 1.2.1 still
+# passes, so every decode fails with TypeError. Lift once a faster-whisper release drops it.
+engine = ["faster-whisper>=1.2", "av>=11,<19"]
 
 [project.scripts]
 evertold-transcriber = "evertold_transcriber.__main__:main"
