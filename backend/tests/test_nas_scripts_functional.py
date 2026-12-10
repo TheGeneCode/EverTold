@@ -92,6 +92,12 @@ _BASH_ENV_FUNCTIONS = """
 docker() {
     echo "docker $*" >> "$DOCKER_LOG"
     /usr/bin/sleep "${DOCKER_DELAY:-0}"
+    # Multi-line like the real prune commands: the script keeps only the last line.
+    if [ "${2:-}" = "prune" ]; then
+        echo "deleted: stub-object"
+        echo "$1 prune last line" >&2
+        return "${DOCKER_PRUNE_EXIT:-0}"
+    fi
     if [ "$1" = "compose" ]; then
         shift
         local args=("$@")
@@ -256,6 +262,7 @@ def _nas_update_env(
         "DOCKER_EXEC_EXIT",
         "DOCKER_DELAY",
         "APP_IMAGE_TOOLS",
+        "DOCKER_PRUNE_EXIT",
     ):
         env.pop(key, None)
     env.update(overrides)
@@ -325,6 +332,7 @@ def test_noop_when_stamp_already_matches_target(
     assert "--build" not in docker_log, "no-op path must not rebuild"
     assert "exec" not in docker_log, "no-op path must not run the health gate"
     assert docker_log.count("docker compose") == 1
+    assert "prune" not in docker_log, "no-op path built nothing, so must not prune"
 
 
 def test_fast_forward_deploy_when_local_head_is_ancestor(
@@ -448,6 +456,7 @@ def test_build_failure_leaves_stamp_untouched_and_reports_failed(
     assert status["deployed_commit"] == old_sha
     assert "auto-update FAILED at line" in status["detail"]
     assert (tmp_path / "curl.log").read_text(encoding="utf-8").strip() != ""
+    assert "prune" not in (tmp_path / "docker.log").read_text(encoding="utf-8")
 
 
 def test_health_check_never_passing_leaves_stamp_untouched(
@@ -481,6 +490,7 @@ def test_health_check_never_passing_leaves_stamp_untouched(
     assert status["detail"] == "health check never passed"
     docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
     assert docker_log.count("exec -T app python") == 24, "must exhaust exactly 24 poll attempts"
+    assert "prune" not in docker_log, "an unhealthy deploy must not prune"
     # The stubbed `sleep` is a no-op, so 24 iterations of real script overhead should complete
     # in well under the real 24*5=120s the unstubbed script would take.
     assert elapsed < 20, f"health-gate loop took {elapsed:.1f}s — sleep stub may not be in effect"
@@ -532,6 +542,70 @@ def test_failed_health_gate_logs_the_probe_output(
     log = (tmp_path / "update.log").read_text(encoding="utf-8")
     assert "last probe output:" in log
     assert "executable file not found" in log
+
+
+# --- nas-update.sh: post-deploy disk cleanup ------------------------------------------------
+
+_PRUNE_CALLS = [
+    "docker image prune -f",
+    "docker builder prune -f --filter until=168h",
+]
+
+
+def test_healthy_deploy_prunes_with_exact_flags_and_logs_reclaimed_line(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """The prunes are host-wide, on the disk holding family data, so the exact command lines
+    are pinned: no `-a`/`--all`, no `system` or `volume` prune. They run after the health
+    gate, and only the last line of each output (the reclaimed total) reaches the log."""
+    _, repo = origin_and_clone
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
+    assert [c for c in calls if "prune" in c] == _PRUNE_CALLS
+    assert calls[-2:] == _PRUNE_CALLS, "cleanup must come after the build and health gate"
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "pruned dangling images: image prune last line" in log
+    assert "pruned build cache unused for 7 days: builder prune last line" in log
+    assert "deleted: stub-object" not in log
+
+
+def test_failing_prune_does_not_fail_the_deploy(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Under `set -euo pipefail` plus the ERR trap, an unguarded prune failure would turn a
+    healthy, stamped deploy into a "failed" status and an alert."""
+    _, repo = origin_and_clone
+    env = _nas_update_env(
+        tmp_path,
+        bash_env_stubs,
+        git_env,
+        repo,
+        DOCKER_PRUNE_EXIT="1",
+        DEPLOY_ALERT_URL="http://alert.example/hook",
+    )
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    target = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    assert (tmp_path / "stamp").read_text(encoding="utf-8").strip() == target
+    assert _read_status(tmp_path)["result"] == "ok"
+    assert not (tmp_path / "curl.log").exists(), "a prune failure must not alert"
+    calls = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
+    assert calls[-2:] == _PRUNE_CALLS, "the first failure must not skip the second prune"
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "pruning dangling images failed (non-fatal): image prune last line" in log
+    assert "auto-update finished (deployed" in log
 
 
 # --- nas-update.sh: write_status() JSON boundary --------------------------------------------

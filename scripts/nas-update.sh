@@ -219,4 +219,25 @@ fi
 echo "$TARGET" > "$STAMP_FILE"
 DEPLOYED="$TARGET"
 write_status ok "deployed $TARGET"
+
+# Every build leaves the previous images dangling and old build cache behind, on the same
+# disk as the journal database and its backups. Cleanup runs only here, after a healthy
+# deploy, and a failure is logged without failing that deploy. Both commands are host-wide:
+# they also cover other projects on this Docker host.
+prune() { # $1=what is being pruned, rest=docker arguments
+    local what="$1" out
+    shift
+    # The last line of either prune command's output is its reclaimed-space total.
+    if out=$($DOCKER "$@" 2>&1); then
+        log "pruned $what: $(printf '%s\n' "$out" | tail -n 1)"
+    else
+        log "pruning $what failed (non-fatal): $(printf '%s\n' "$out" | tail -n 1)"
+    fi
+}
+prune "dangling images" image prune -f
+# By last use, not by size: the build above just used the dependency and model layers, so
+# they stay and a source-only rebuild remains cheap. `--keep-storage` is deprecated, and its
+# replacements are missing from older Docker releases.
+prune "build cache unused for 7 days" builder prune -f --filter until=168h
+
 log "=== auto-update finished (deployed $TARGET) ==="

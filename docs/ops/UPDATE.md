@@ -70,6 +70,12 @@ session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS
     can be left behind and block every future run. Confirm no `nas-update.sh` process is
     actually running (`ps | grep nas-update`), then `rmdir /volume1/docker/evertold/.nas-update.lock`
     and re-run.
+13. **Disk cleanup** — after each successful deploy, `nas-update.sh` removes dangling images
+    and build cache unused for 7 days, and logs the space reclaimed (`pruned …` lines in
+    `update.log`). Both cover the whole Docker host, not only Evertold. No-op and failed runs
+    prune nothing, and neither does a manual `just prod-rebuild`. The dev PC never runs the
+    updater, so clean it by hand:
+    `docker image prune -f` then `docker builder prune -f --filter until=168h`.
 
 ## Push-button from the dev box
 
