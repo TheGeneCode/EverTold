@@ -67,6 +67,8 @@ class Attachment(SyncMixin, Base):
     # kept in the export; never used to build a path.
     original_filename: Mapped[str | None] = mapped_column(String(255))
     # A photo caption, or a title for a voice note. The elder's own words about the file.
+    # Indexed by `attachment_fts` together with `transcript` (add_caption_to_attachment_fts
+    # migration).
     caption: Mapped[str | None] = mapped_column(String(2000))
     # Ordering within one entry. Ties break on created_at, per the index above.
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -75,8 +77,8 @@ class Attachment(SyncMixin, Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     # Written by the worker (`attachments/transcripts.py::complete`) or the Journaler
     # (`set_transcript`); never written into `Entry.body` by the server — see the voice-capture
-    # strategy, "Where the transcript lands". Indexed by `attachment_fts` (add_attachment_fts
-    # migration).
+    # strategy, "Where the transcript lands". Indexed by `attachment_fts` together with `caption`
+    # (add_attachment_fts, then add_caption_to_attachment_fts migrations).
     transcript: Mapped[str | None] = mapped_column(Text)
     transcript_status: Mapped[TranscriptStatus] = mapped_column(
         enum_type(TranscriptStatus),

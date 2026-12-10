@@ -108,6 +108,26 @@ describe('searchMirror transcripts', () => {
 	});
 });
 
+describe('searchMirror photo captions', () => {
+	it('matches a caption offline and snippets from it', () => {
+		const photo = { ...recording(null), kind: 'photo' as const, caption: "Ruth's wedding" };
+		const result = searchMirror(
+			[entry({ body: 'A day out.', attachments: [photo] })],
+			[MARY],
+			'wedding'
+		);
+		const hit = result.groups[0].hits[0];
+		expect(hit.entry_id).toBe('entry-1');
+		expect(hit.snippet.text).toContain('wedding');
+		expect(hit.snippet.marks.length).toBeGreaterThan(0);
+	});
+
+	it('does not throw on legacy rows without attachments', () => {
+		const legacy = entry({ attachments: undefined as unknown as MirrorEntry['attachments'] });
+		expect(() => searchMirror([legacy], [MARY], 'wedding')).not.toThrow();
+	});
+});
+
 describe('searchMirror', () => {
 	it('excludes trashed entries', () => {
 		const result = searchMirror(

@@ -178,6 +178,19 @@ predicate everything else uses — with one additional clause: a trashed attachm
 only to the Journaler who owns it, never to a shared Viewer, even while its parent entry is
 still visible to them.
 
+### Photos
+
+A photo is re-encoded **on the device** before upload: longest side ≤3200 px, JPEG quality 0.9,
+EXIF orientation applied, all metadata (including GPS) dropped — so the server stays free of
+any image library and never stores a location. `width`/`height` are display-only client
+metadata (they reserve layout space; the server does not verify them). The EXIF capture date is
+read before re-encoding and only ever *suggested*: when the memory is undated and the photo is
+more than 60 days old, the editor offers it, never applies it automatically. A caption is the
+Journaler's own words about one photo; it is indexed with transcripts in
+`attachment_fts(transcript, caption)`, so a caption hit counts as a body hit in both the server
+search and the offline mirror search (`search/service.py::_attachment_text_pass`,
+`lib/search/local.ts`).
+
 Attachment media ship inside the export zip. For backups, restic covers the attachment files
 and Litestream does not — it replicates only the database — see `docs/ops/BACKUPS.md`'s own
 Attachments section for the fuller treatment.

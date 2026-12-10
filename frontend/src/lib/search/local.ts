@@ -55,9 +55,10 @@ export function searchMirror(
 
 		const title = entry.title ?? '';
 		const titleHit = contains(title, phrase, searchTerms);
-		// Spoken words rank as body words (the server's transcript pass does the same), and are
-		// matched whatever the Steward switches say: words that exist stay findable.
-		const transcript = transcriptText(entry);
+		// Spoken words and photo captions rank as body words (the server's attachment-text pass
+		// does the same), and are matched whatever the Steward switches say: words that exist
+		// stay findable.
+		const transcript = attachmentText(entry);
 		const bodyHit =
 			contains(entry.body, phrase, searchTerms) ||
 			(transcript !== '' && contains(transcript, phrase, searchTerms));
@@ -135,19 +136,23 @@ function buildHit(entry: MirrorEntry, highlightTerms: readonly string[]): Search
 	};
 }
 
-/** Every audio transcript on the entry, joined. Legacy mirror rows may lack `attachments`. */
-function transcriptText(entry: MirrorEntry): string {
-	return (entry.attachments ?? [])
-		.filter((a) => a.kind === 'audio' && a.transcript)
-		.map((a) => a.transcript)
+/**
+ * Every attachment's transcript (audio) and caption (any kind), non-empty, in position order,
+ * joined. Legacy mirror rows may lack `attachments`.
+ */
+function attachmentText(entry: MirrorEntry): string {
+	return [...(entry.attachments ?? [])]
+		.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+		.flatMap((a) => [a.transcript, a.caption])
+		.filter((text): text is string => typeof text === 'string' && text !== '')
 		.join('\n');
 }
 
-/** The body's snippet, unless the body has no mark and the spoken words do. */
+/** The body's snippet, unless the body has no mark and the spoken words or a caption do. */
 function snippetFor(entry: MirrorEntry, highlightTerms: readonly string[]) {
 	const fromBody = makeSnippet(entry.body, highlightTerms);
 	if (fromBody.marks.length > 0) return fromBody;
-	const transcript = transcriptText(entry);
+	const transcript = attachmentText(entry);
 	if (transcript === '') return fromBody;
 	const fromTranscript = makeSnippet(transcript, highlightTerms);
 	return fromTranscript.marks.length > 0 ? fromTranscript : fromBody;

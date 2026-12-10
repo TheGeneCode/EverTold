@@ -1,9 +1,10 @@
 """Putting the search indexes back in step with the rows they describe.
 
 `entry_fts` and `attachment_fts` are external-content: each keeps its own copy of the text it
-indexes (every title and body; every recording's transcript), and three triggers per table
-(`entry_fts_ai`/`_ad`/`_au`, phase 2; `attachment_fts_ai`/`_ad`/`_au`, migration
-`5d8a3f2e9c71`) keep that copy current. Drift is silent by construction — a stale index does
+indexes (every title and body; every attachment's transcript and caption), and three triggers per
+table (`entry_fts_ai`/`_ad`/`_au`, phase 2; `attachment_fts_ai`/`_ad`/`_au`, migration
+`5d8a3f2e9c71`, rebuilt over two columns by `f8ba13a686c8`)
+keep that copy current. Drift is silent by construction — a stale index does
 not error, it just stops finding a memory that is sitting right there. So this module exists
 for the two moments when the triggers cannot have run: a restore from a Litestream/restic
 snapshot, and any future migration that rewrites `entry` or `attachment`.

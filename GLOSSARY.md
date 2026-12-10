@@ -34,6 +34,10 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
   (`attachment.deleted_at`) and leaves the blob untouched — its own 30-day trash, restorable
   by the Journaler, independent of the entry's.
 - **Recording** — an audio Attachment a Journaler made in the app or uploaded.
+- **Photo** — an image Attachment, re-encoded on the device (≤3200 px JPEG, metadata
+  dropped) before upload.
+- **Caption** — the Journaler's words about one Attachment, shown under a Photo and
+  searchable.
 - **Transcript** — the words written down from a Recording, by the Transcriber or fixed by the
   Journaler; never written into the Entry body by the server.
 - **Transcriber** — the pull worker that turns Recordings into Transcripts

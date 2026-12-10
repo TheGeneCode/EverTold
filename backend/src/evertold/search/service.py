@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from evertold.journals.visibility import visible_entry_filter
-from evertold.models import AttachmentKind, Entry, Journal, LifeFact
+from evertold.models import Entry, Journal, LifeFact
 from evertold.search import query as query_module
 from evertold.search.highlight import Snippet, make_snippet, mark_all, to_utf16
 from evertold.search.ranking import Candidate, merge, rank
@@ -94,9 +94,9 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
     **candidate ids and nothing else** — no titles, no bodies, no transcripts, no journal
     names. A single `select(Entry).where(visible_entry_filter(person_id))` then decides which
     of those ids become results, so an entry the caller cannot read cannot reach the response
-    by any route, including a pass that was written later and forgot to check. The transcript
-    pass (`_transcript_pass`, spoken words in `attachment_fts`) is one of those candidate-only
-    passes: it maps a recording to its entry's id and stops there.
+    by any route, including a pass that was written later and forgot to check. The attachment
+    text pass (`_attachment_text_pass`, spoken words and captions in `attachment_fts`) is one
+    of those candidate-only passes: it maps an attachment to its entry's id and stops there.
 
     `Journal` is resolved in a *second* query rather than joined here, for the reason
     `notifications.service.list_for` documents: the predicate's own subqueries reference
@@ -125,7 +125,7 @@ def search(session: Session, person_id: str, raw_query: str) -> SearchResults:
     seed_names = _seed_names(session, person_id, searched)
     # Transcript candidates join the FTS ones *before* `body_scope` is taken, so past the
     # body-scan gate the literal name scan still reads entries found only by their recordings.
-    fts_candidates = _fts_pass(session, searched) + _transcript_pass(session, searched)
+    fts_candidates = _fts_pass(session, searched) + _attachment_text_pass(session, searched)
     body_scope = (
         [candidate.entry_id for candidate in fts_candidates]
         if _entry_count(session) > LITERAL_BODY_SCAN_MAX_ENTRIES
@@ -218,24 +218,26 @@ def _build_hit(entry: Entry, highlight_terms: list[str], seed_names: list[str]) 
 
 
 def _snippet(entry: Entry, highlight_terms: list[str]) -> Snippet:
-    """The body's snippet, unless the body has no match and a recording's words do.
+    """The body's snippet, unless the body has no match and a recording's words or a caption do.
 
-    A memory found only by what was said aloud has to show *why* it is here, or the card reads
-    as a wrong answer. So when the body snippet carries no mark, the first live recording whose
-    transcript does contain a term supplies the snippet instead. `entry.attachments` is already
-    live rows only (the relationship's `deleted_at IS NULL` leg), so a trashed recording's words
-    cannot surface here. With no marked transcript either — a title-only hit, or a stemmed FTS
-    match no literal term lands on — the unmarked body opening stays, as before.
+    A memory found only by what was said aloud, or by the line under a photo, has to show *why*
+    it is here, or the card reads as a wrong answer. So when the body snippet carries no mark,
+    the first live attachment whose transcript or caption does contain a term supplies the
+    snippet instead. `entry.attachments` is already live rows only (the relationship's
+    `deleted_at IS NULL` leg), so a trashed attachment's words cannot surface here. With no
+    marked text either — a title-only hit, or a stemmed FTS match no literal term lands on —
+    the unmarked body opening stays, as before.
     """
     body_snippet = make_snippet(entry.body, highlight_terms)
     if body_snippet.marks:
         return body_snippet
-    for attachment in entry.attachments:
-        if attachment.kind != AttachmentKind.audio or not attachment.transcript:
-            continue
-        spoken = make_snippet(attachment.transcript, highlight_terms)
-        if spoken.marks:
-            return spoken
+    for attachment in sorted(entry.attachments, key=lambda a: a.position):
+        for text in (attachment.transcript, attachment.caption):
+            if not text:
+                continue
+            found = make_snippet(text, highlight_terms)
+            if found.marks:
+                return found
     return body_snippet
 
 
@@ -270,18 +272,19 @@ def _fts_pass(session: Session, searched: str) -> list[Candidate]:
     )
 
 
-def _transcript_pass(session: Session, searched: str) -> list[Candidate]:
-    """Candidate entry ids whose live recordings' transcripts match, with bm25 scores.
+def _attachment_text_pass(session: Session, searched: str) -> list[Candidate]:
+    """Candidate entry ids whose live attachments' transcript or caption match, with bm25 scores.
 
     Ids only, like every pass: `search()`'s single visibility query decides what is readable.
     `a.deleted_at IS NULL` is the one filter this pass must apply itself — `attachment_fts`
-    indexes trashed recordings too (the index mirrors row content), and the visibility query
-    checks the *entry*, not the attachment, so a trashed recording's words on a live entry
-    would otherwise still find it. `kind = 'audio'` keeps this agreeing with `_snippet`, which
-    only reads recordings.
+    indexes trashed attachments too (the index mirrors row content), and the visibility query
+    checks the *entry*, not the attachment, so a trashed attachment's words on a live entry
+    would otherwise still find it. No `kind` filter: a transcript only exists on a recording,
+    and a caption on any attachment is the Journaler's own words.
 
-    A transcript hit is a body hit: the words were the Journaler's, said instead of typed.
-    Several matching recordings on one entry give several candidates; `merge` folds them.
+    A transcript or caption hit is a body hit: the words were the Journaler's, said or written
+    under a photo instead of typed in the body. Several matching attachments on one entry give
+    several candidates; `merge` folds them.
 
     Deliberately blind to the Steward's voice switches: turning recording or transcription
     off stops new work, it does not make words that already exist unfindable.
@@ -294,7 +297,7 @@ def _transcript_pass(session: Session, searched: str) -> list[Candidate]:
         "FROM attachment_fts JOIN attachment AS a ON a.rowid = attachment_fts.rowid "
         "                    JOIN entry AS e ON e.id = a.entry_id "
         "WHERE attachment_fts MATCH :expression "
-        "  AND a.deleted_at IS NULL AND a.kind = 'audio' "
+        "  AND a.deleted_at IS NULL "
         "ORDER BY score LIMIT :limit",
     )
 

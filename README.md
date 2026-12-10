@@ -28,7 +28,7 @@ private, offline-tolerant, and extensible (voice, photos, printed books later).
 | Area | Decision |
 |---|---|
 | Form factor | Installable PWA (one web app for iPhone/iPad, Android, desktop — devices are mixed/unknown) |
-| Entry input | Typed text, plus voice answers with private on-host transcription — **optional**: the Steward can switch recording and transcription off separately (both on by default), and a host that cannot run Whisper just leaves the transcriber unconfigured. Photos remain a top future feature. |
+| Entry input | Typed text, plus voice answers with private on-host transcription — **optional**: the Steward can switch recording and transcription off separately (both on by default), and a host that cannot run Whisper just leaves the transcriber unconfigured. Photos too: shrunk on the device before upload, with an optional caption that search finds. |
 | Elder login | **Steward + claim link** — a tech-comfortable family member sets everything up; the elder taps one link/QR and their device is signed in permanently. No elder-facing passwords, ever. |
 | Privacy | Standing default audience per journal + one-tap per-entry override (private / specific people) |
 | Viewer interaction | Follow-up questions (attach to an entry, feed the prompt pile), plus one-tap emoji reactions — read back to the Journaler as a plain-English sentence, never a bare emoji. Free-text comments remain deferred. |

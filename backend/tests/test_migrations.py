@@ -21,6 +21,8 @@ from alembic import command
 from evertold import db
 from evertold.config import get_settings
 from evertold.models import (
+    Attachment,
+    AttachmentKind,
     Base,
     DeviceSession,
     Entry,
@@ -32,6 +34,7 @@ from evertold.models import (
 )
 from evertold.models.base import new_id, utcnow
 from evertold.models.misc import SyncOp
+from evertold.search.maintenance import check_integrity
 from evertold.sync.revision import soft_delete
 
 
@@ -1394,3 +1397,42 @@ def test_scrub_link_job_urls_migration(migrated_engine: sa.Engine) -> None:
     assert "claim_url" not in stored[link_job]
     assert '"purpose"' in stored[link_job]
     assert stored[digest_job] == digest_payload
+
+
+def _attachment_fts_count(session: Session, expression: str) -> int:
+    return session.execute(
+        sa.text("SELECT count(*) FROM attachment_fts WHERE attachment_fts MATCH :e"),
+        {"e": expression},
+    ).scalar_one()
+
+
+def test_attachment_fts_upgrade_downgrade(migrated_engine: sa.Engine) -> None:
+    """The caption column is added by recreating the index; both directions stay consistent."""
+    with db.session_scope() as session:
+        entry = _make_entry(session, "plain")
+        session.add(
+            Attachment(
+                entry_id=entry.id,
+                kind=AttachmentKind.photo,
+                sha256="b" * 64,
+                mime="image/jpeg",
+                size_bytes=10,
+                caption="Ruth's wedding",
+            )
+        )
+        session.commit()
+        assert _attachment_fts_count(session, "caption:wedding") == 1
+        assert check_integrity(session)
+
+    cfg = _alembic_config()
+    db.reset_engine()
+    command.downgrade(cfg, "-1")
+    with db.session_scope() as session:
+        assert check_integrity(session)
+        assert _attachment_fts_count(session, "wedding") == 0
+    db.reset_engine()
+
+    command.upgrade(cfg, "head")
+    with db.session_scope() as session:
+        assert check_integrity(session)
+        assert _attachment_fts_count(session, "caption:wedding") == 1
