@@ -1,10 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
+import { makeAttachment } from '#lib/sync/test-helpers.ts';
 import {
 	attachmentBlobUrl,
+	attachmentsOfKind,
 	restoreAttachment,
 	setCaption,
 	uploadAttachment
 } from '#lib/api/attachments.ts';
+
+describe('attachmentsOfKind', () => {
+	it('filters by kind and orders by position', () => {
+		const mk = (id: string, kind: 'photo' | 'audio', position: number) =>
+			makeAttachment({ id, kind, position });
+
+		const result = attachmentsOfKind(
+			{
+				attachments: [
+					mk('b', 'photo', 2),
+					mk('x', 'audio', 0),
+					mk('a', 'photo', 0),
+					mk('c', 'photo', 1)
+				]
+			},
+			'photo'
+		);
+
+		expect(result.map((a) => a.id)).toEqual(['a', 'c', 'b']);
+	});
+
+	it('tolerates a missing array', () => {
+		expect(attachmentsOfKind({}, 'photo')).toEqual([]);
+	});
+});
 
 describe('attachmentBlobUrl', () => {
 	it('encodes the id', () => {

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { attachmentsOfKind } from '#lib/api/attachments.ts';
 	import AudioAttachment from '#lib/components/AudioAttachment.svelte';
+	import PhotoList from '#lib/components/PhotoList.svelte';
 	import HighlightedBody from '#lib/components/HighlightedBody.svelte';
 	import { entryBadge, entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts';
 	import { strings } from '#lib/strings.ts';
@@ -25,6 +27,7 @@
 	const badge = $derived(showBadge ? entryBadge(entry) : null);
 	const occurred = $derived(memoryDateSummary(entry));
 	const recordings = $derived(audioAttachments(entry));
+	const photos = $derived(attachmentsOfKind(entry, 'photo'));
 </script>
 
 <article class="mt-4" data-print="entry" data-testid={testIds.article}>
@@ -58,6 +61,8 @@
 	<div data-print="body">
 		<HighlightedBody text={entry.body} {query} testId={testIds.body} />
 	</div>
+
+	<PhotoList {photos} />
 
 	{#if recordings.length > 0}
 		<section aria-label={strings.voice.recordingsLabel} class="mt-6 flex flex-col gap-4">

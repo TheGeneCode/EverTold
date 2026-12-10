@@ -2,12 +2,13 @@
 	import { onMount, untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
 	import { liveQuery } from 'dexie';
-	import type { Attachment } from '#lib/api/attachments.ts';
+	import { attachmentsOfKind, type Attachment } from '#lib/api/attachments.ts';
 	import type { Entry } from '#lib/api/entries.ts';
 	import AudioAttachment from '#lib/components/AudioAttachment.svelte';
 	import MemoryDatePicker from '#lib/components/MemoryDatePicker.svelte';
 	import PendingUploads from '#lib/components/PendingUploads.svelte';
 	import PhotoDateSuggestion from '#lib/components/PhotoDateSuggestion.svelte';
+	import PhotoList from '#lib/components/PhotoList.svelte';
 	import PhotoPicker from '#lib/components/PhotoPicker.svelte';
 	import SaveBar from '#lib/components/SaveBar.svelte';
 	import VoiceRecorder from '#lib/components/VoiceRecorder.svelte';
@@ -159,14 +160,19 @@
 	// Uploaded recordings come from the live mirror row, so words that arrive while the editor is
 	// open show up without a reload.
 	let recordings = $state<Attachment[]>([]);
+	let photos = $state<Attachment[]>([]);
 	$effect(() => {
 		const id = entryId;
 		if (id === null) {
 			recordings = [];
+			photos = [];
 			return;
 		}
 		const subscription = liveQuery(() => db.entries.get(id)).subscribe({
-			next: (row) => (recordings = row ? audioAttachments(row) : []),
+			next: (row) => {
+				recordings = row ? audioAttachments(row) : [];
+				photos = row ? attachmentsOfKind(row, 'photo') : [];
+			},
 			error: (caught) => console.error('recordings query failed', caught)
 		});
 		return () => subscription.unsubscribe();
@@ -358,6 +364,7 @@
 			ontakendate={onTakenDate}
 		/>
 	</div>
+	<PhotoList {photos} actions={{ online, onchanged: () => void engine.syncNow() }} />
 	{#if voiceOffered}
 		<div class="mt-4">
 			<VoiceRecorder

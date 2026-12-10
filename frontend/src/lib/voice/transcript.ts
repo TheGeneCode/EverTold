@@ -1,4 +1,4 @@
-import type { Attachment } from '#lib/api/attachments.ts';
+import { attachmentsOfKind, type Attachment } from '#lib/api/attachments.ts';
 import type { Entry } from '#lib/api/entries.ts';
 import { formatClock } from '#lib/voice/clock.ts';
 
@@ -56,7 +56,5 @@ export function formatDuration(ms: number | null): string | null {
 
 /** The entry's recordings in display order: by position, then oldest first. */
 export function audioAttachments(entry: Pick<Entry, 'attachments'>): Attachment[] {
-	return entry.attachments
-		.filter((a) => a.kind === 'audio')
-		.sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at));
+	return attachmentsOfKind(entry, 'audio');
 }

@@ -23,6 +23,16 @@ export interface Attachment {
 	updated_at: string;
 }
 
+/** Live attachments of one kind, in the Journaler's order. Legacy mirror rows may lack the array. */
+export function attachmentsOfKind(
+	entry: { attachments?: Attachment[] | null },
+	kind: Attachment['kind']
+): Attachment[] {
+	return (entry.attachments ?? [])
+		.filter((a) => a.kind === kind)
+		.sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at));
+}
+
 /**
  * Where the bytes live.
  *

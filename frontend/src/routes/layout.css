@@ -130,6 +130,18 @@
 		orphans: 3;
 		widows: 3;
 	}
+	/* A photo is part of the memory on paper: never split it across pages, and keep a tall
+	   portrait from running past the page. */
+	[data-print='entry'] [data-print='photo'] {
+		break-inside: avoid;
+		margin: 0 0 12pt;
+	}
+	[data-print='entry'] [data-print='photo'] img {
+		max-width: 100%;
+		max-height: 18cm;
+		width: auto;
+		height: auto;
+	}
 	a[href]::after {
 		content: '';
 	} /* no "(https://...)" URL suffixes on a keepsake */

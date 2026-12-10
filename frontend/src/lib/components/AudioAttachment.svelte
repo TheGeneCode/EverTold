@@ -6,7 +6,7 @@
 		trashAttachment,
 		type Attachment
 	} from '#lib/api/attachments.ts';
-	import { ApiError } from '#lib/api/client.ts';
+	import { AttachmentAction } from '#lib/attachments/action.svelte.ts';
 	import { features } from '#lib/features/store.svelte.ts';
 	import { strings } from '#lib/strings.ts';
 	import { alreadyInBody, formatDuration, transcriptView } from '#lib/voice/transcript.ts';
@@ -40,45 +40,25 @@
 
 	let editing = $state(false);
 	let draft = $state('');
-	let busy = $state(false);
-	let error = $state('');
 	let removed = $state(false);
+	const action = new AttachmentAction(strings.voice.actionFailed, () => actions?.onchanged());
 
 	function startEditing(): void {
 		draft = transcript;
-		error = '';
+		action.error = '';
 		editing = true;
 	}
 
-	/** One REST call with the shared busy/error handling; the server's own kind copy wins on 409. */
-	async function run(call: () => Promise<unknown>): Promise<boolean> {
-		busy = true;
-		error = '';
-		try {
-			await call();
-			actions?.onchanged();
-			return true;
-		} catch (caught) {
-			error =
-				caught instanceof ApiError && caught.status === 409
-					? caught.detail
-					: strings.voice.actionFailed;
-			return false;
-		} finally {
-			busy = false;
-		}
-	}
-
 	async function saveWords(): Promise<void> {
-		if (await run(() => setTranscript(attachment.id, draft))) editing = false;
+		if (await action.run(() => setTranscript(attachment.id, draft))) editing = false;
 	}
 
 	async function retry(): Promise<void> {
-		await run(() => retryTranscription(attachment.id));
+		await action.run(() => retryTranscription(attachment.id));
 	}
 
 	async function remove(): Promise<void> {
-		if (await run(() => trashAttachment(attachment.id))) removed = true;
+		if (await action.run(() => trashAttachment(attachment.id))) removed = true;
 	}
 </script>
 
@@ -148,7 +128,7 @@
 					<button
 						type="button"
 						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
-						disabled={busy || !actions.online}
+						disabled={action.busy || !actions.online}
 						onclick={saveWords}
 						data-testid="audio-save-words"
 					>
@@ -166,7 +146,7 @@
 					<button
 						type="button"
 						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
-						disabled={busy || !actions.online}
+						disabled={action.busy || !actions.online}
 						onclick={startEditing}
 						data-testid="audio-fix-words"
 					>
@@ -178,7 +158,7 @@
 					<button
 						type="button"
 						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
-						disabled={busy || !actions.online}
+						disabled={action.busy || !actions.online}
 						onclick={retry}
 						data-testid="audio-retry"
 					>
@@ -189,7 +169,7 @@
 				<button
 					type="button"
 					class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
-					disabled={busy || !actions.online}
+					disabled={action.busy || !actions.online}
 					onclick={remove}
 					data-testid="audio-remove"
 				>
@@ -202,8 +182,8 @@
 					{strings.voice.needsConnection}
 				</p>
 			{/if}
-			{#if error}
-				<p class="mt-2 text-red-800" role="alert" data-testid="audio-error">{error}</p>
+			{#if action.error}
+				<p class="mt-2 text-red-800" role="alert" data-testid="audio-error">{action.error}</p>
 			{/if}
 		{/if}
 	{/if}

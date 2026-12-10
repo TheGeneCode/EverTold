@@ -88,7 +88,7 @@
 	type="file"
 	accept="image/*"
 	multiple
-	class="sr-only"
+	class="hidden"
 	tabindex="-1"
 	aria-hidden="true"
 	bind:this={input}
