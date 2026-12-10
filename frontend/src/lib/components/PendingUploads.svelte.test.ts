@@ -1,6 +1,6 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import PendingRecordings from '#lib/components/PendingRecordings.svelte';
+import PendingUploads from '#lib/components/PendingUploads.svelte';
 import { db, type PendingUpload } from '#lib/sync/db.ts';
 import { strings } from '#lib/strings.ts';
 
@@ -29,10 +29,10 @@ beforeEach(async () => {
 	URL.revokeObjectURL = vi.fn();
 });
 
-describe('PendingRecordings', () => {
+describe('PendingUploads', () => {
 	it('offers release only after a copy is saved', async () => {
 		await db.pendingUploads.put(row({ state: 'stuck', last_status: 413, attempts: 1 }));
-		mount(PendingRecordings, { props: { entryId: 'entry-1', refreshKey: 0 } });
+		mount(PendingUploads, { props: { entryId: 'entry-1', refreshKey: 0 } });
 
 		expect(await screen.findByText(strings.voice.stuck.tooBig)).toBeInTheDocument();
 		expect(screen.queryByTestId('pending-release')).toBeNull();
@@ -46,7 +46,7 @@ describe('PendingRecordings', () => {
 
 	it('shows waiting copy for a queued row and never offers release', async () => {
 		await db.pendingUploads.put(row({}));
-		mount(PendingRecordings, { props: { entryId: 'entry-1', refreshKey: 0 } });
+		mount(PendingUploads, { props: { entryId: 'entry-1', refreshKey: 0 } });
 
 		expect(await screen.findByText(strings.voice.waitingToSend)).toBeInTheDocument();
 		await fireEvent.click(screen.getByTestId('pending-save-copy'));
@@ -54,7 +54,40 @@ describe('PendingRecordings', () => {
 	});
 
 	it('renders nothing without an entry or rows', () => {
-		mount(PendingRecordings, { props: { entryId: null, refreshKey: 0 } });
-		expect(screen.queryByTestId('pending-recordings')).toBeNull();
+		mount(PendingUploads, { props: { entryId: null, refreshKey: 0 } });
+		expect(screen.queryByTestId('pending-uploads')).toBeNull();
+	});
+
+	it('renders a queued photo as an image, not an audio player', async () => {
+		await db.pendingUploads.put(
+			row({
+				blob: new Blob(['abc'], { type: 'image/jpeg' }),
+				mime: 'image/jpeg',
+				filename: 'photo-2026-12-09.jpg',
+				duration_ms: null,
+				width: 4,
+				height: 3
+			})
+		);
+		const { container } = mount(PendingUploads, { props: { entryId: 'entry-1', refreshKey: 0 } });
+
+		expect(await screen.findByTestId('pending-photo')).toBeInTheDocument();
+		expect(screen.getByAltText(strings.photos.pendingAlt)).toBeInTheDocument();
+		expect(container.querySelector('audio')).toBeNull();
+	});
+
+	it('explains a stuck photo with photo copy', async () => {
+		await db.pendingUploads.put(
+			row({
+				blob: new Blob(['abc'], { type: 'image/jpeg' }),
+				mime: 'image/jpeg',
+				filename: 'photo-2026-12-09.jpg',
+				duration_ms: null,
+				state: 'stuck',
+				last_status: 409
+			})
+		);
+		mount(PendingUploads, { props: { entryId: 'entry-1', refreshKey: 0 } });
+		expect(await screen.findByText(strings.photos.stuck.full)).toBeInTheDocument();
 	});
 });

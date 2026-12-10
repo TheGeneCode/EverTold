@@ -919,7 +919,6 @@ export const strings = {
 		noMic: "We couldn't find a microphone on this device.",
 		failed: "The recording didn't start. Please try again.",
 		unsupported: "This device can't record here, but you can still write your answer.",
-		pendingHeading: 'Recordings on this phone',
 		recordingHeading: 'Recording',
 		recordingsLabel: 'Recordings',
 		wordsComing: "We're writing down the words. This can take a little while.",
@@ -939,6 +938,32 @@ export const strings = {
 			format: "We couldn't read this recording. Please save a copy so it isn't lost.",
 			gone: "This memory was removed, so the recording couldn't be added. Please save a copy.",
 			other: "This recording couldn't be sent. Please save a copy so it isn't lost."
+		}
+	},
+	uploads: {
+		pendingHeading: 'Still on this phone'
+	},
+	photos: {
+		add: 'Add a photo',
+		preparing: 'Getting your photo ready…',
+		added: (count: number) =>
+			count === 1
+				? "Your photo is saved on this phone. We'll send it along as soon as we can."
+				: `${count} photos are saved on this phone. We'll send them along as soon as we can.`,
+		unreadable:
+			"We couldn't open that picture on this device. If it's on an iPhone, try adding it from the iPhone.",
+		addFailed: "We couldn't put that photo away. Please try again.",
+		pendingAlt: 'A photo waiting to be sent',
+		dateSuggestion: (when: string) =>
+			`This photo looks like it was taken on ${when}. Is that when this memory happened?`,
+		useDate: 'Yes, use that date',
+		noThanks: 'No thanks',
+		stuck: {
+			tooBig: "This photo is too large for us to take. Please save a copy so it isn't lost.",
+			format: "We couldn't read this photo. Please save a copy so it isn't lost.",
+			full: "This memory already has as many photos and recordings as it can hold. Please save a copy so it isn't lost.",
+			gone: "This memory was removed, so the photo couldn't be added. Please save a copy.",
+			other: "This photo couldn't be sent. Please save a copy so it isn't lost."
 		}
 	},
 	adminVoice: {

@@ -6,7 +6,9 @@
 	import type { Entry } from '#lib/api/entries.ts';
 	import AudioAttachment from '#lib/components/AudioAttachment.svelte';
 	import MemoryDatePicker from '#lib/components/MemoryDatePicker.svelte';
-	import PendingRecordings from '#lib/components/PendingRecordings.svelte';
+	import PendingUploads from '#lib/components/PendingUploads.svelte';
+	import PhotoDateSuggestion from '#lib/components/PhotoDateSuggestion.svelte';
+	import PhotoPicker from '#lib/components/PhotoPicker.svelte';
 	import SaveBar from '#lib/components/SaveBar.svelte';
 	import VoiceRecorder from '#lib/components/VoiceRecorder.svelte';
 	import { features } from '#lib/features/store.svelte.ts';
@@ -14,6 +16,7 @@
 	import { createAutosave, type AutosaveStatus } from '#lib/journaler/autosave.ts';
 	import type { EntryFields, MemoryDate } from '#lib/journaler/fields.ts';
 	import { nextAnnouncement, STALL_AFTER_MS } from '#lib/journaler/saveAnnouncement.ts';
+	import { suggestMemoryDate } from '#lib/photos/dateSuggestion.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { createEntry, patchEntry } from '#lib/sync/entries.ts';
 	import { db, type MirrorPrompt } from '#lib/sync/db.ts';
@@ -132,10 +135,25 @@
 		if (!recorderBusy) voiceOffered = live;
 	});
 
-	function onRecordingQueued(): void {
+	let photoBusy = $state(false);
+	let dateSuggestion = $state<MemoryDate | null>(null);
+	let datePickerKey = $state(0);
+
+	function onUploadQueued(): void {
 		pendingKey++;
-		// Same as a keystroke for the save announcer; nothing is autosaved for a recording.
+		// Same as a keystroke for the save announcer; nothing is autosaved for a recording or photo.
 		edited = true;
+	}
+
+	function onTakenDate(taken: string): void {
+		dateSuggestion = suggestMemoryDate(taken, memoryDate, new Date());
+	}
+
+	function acceptDateSuggestion(): void {
+		if (!dateSuggestion) return;
+		onMemoryDateChange(dateSuggestion);
+		dateSuggestion = null;
+		datePickerKey++;
 	}
 
 	// Uploaded recordings come from the live mirror row, so words that arrive while the editor is
@@ -177,6 +195,8 @@
 
 	function onMemoryDateChange(value: MemoryDate): void {
 		memoryDate = value;
+		// A date set by hand makes any showing suggestion stale.
+		dateSuggestion = null;
 		change();
 	}
 
@@ -330,12 +350,20 @@
 			data-testid="entry-body"></textarea>
 	</label>
 
+	<div class="mt-4">
+		<PhotoPicker
+			bind:busy={photoBusy}
+			ensureEntry={() => ensureEntryId(fields())}
+			onqueued={onUploadQueued}
+			ontakendate={onTakenDate}
+		/>
+	</div>
 	{#if voiceOffered}
 		<div class="mt-4">
 			<VoiceRecorder
 				bind:busy={recorderBusy}
 				ensureEntry={() => ensureEntryId(fields())}
-				onqueued={onRecordingQueued}
+				onqueued={onUploadQueued}
 			/>
 		</div>
 	{/if}
@@ -356,16 +384,27 @@
 	{/if}
 	<!-- Always rendered when rows exist, whatever the Steward's switch says: a recording already on
 		 this phone stays visible and keeps uploading. -->
-	<PendingRecordings {entryId} refreshKey={pendingKey} />
+	<PendingUploads {entryId} refreshKey={pendingKey} />
 
-	<MemoryDatePicker
-		precision={memoryDate.occurred_precision}
-		start={memoryDate.occurred_start}
-		end={memoryDate.occurred_end}
-		eraLabel={memoryDate.era_label}
-		birthYear={null}
-		onchange={onMemoryDateChange}
-	/>
+	{#if dateSuggestion}
+		<PhotoDateSuggestion
+			suggestion={dateSuggestion}
+			onaccept={acceptDateSuggestion}
+			ondismiss={() => (dateSuggestion = null)}
+		/>
+	{/if}
+	<!-- The picker snapshots its props once (`untrack`, MemoryDatePicker.svelte), so an accepted
+		 suggestion only shows if it re-mounts. -->
+	{#key datePickerKey}
+		<MemoryDatePicker
+			precision={memoryDate.occurred_precision}
+			start={memoryDate.occurred_start}
+			end={memoryDate.occurred_end}
+			eraLabel={memoryDate.era_label}
+			birthYear={null}
+			onchange={onMemoryDateChange}
+		/>
+	{/key}
 
 	<div data-testid="entry-save-bar-slot">
 		<SaveBar

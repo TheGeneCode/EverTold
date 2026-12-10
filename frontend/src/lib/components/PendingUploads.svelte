@@ -6,9 +6,9 @@
 	import { formatClock } from '#lib/voice/clock.ts';
 
 	/**
-	 * The recordings still on this device for one entry — queued and stuck alike. Rows vanish by
-	 * themselves once the upload is confirmed (`liveQuery`). Nothing here deletes a recording except
-	 * `releaseStuck`, offered only after the person has saved a copy in this session.
+	 * The recordings and photos still on this device for one entry — queued and stuck alike. Rows
+	 * vanish by themselves once the upload is confirmed (`liveQuery`). Nothing here deletes an upload
+	 * except `releaseStuck`, offered only after the person has saved a copy in this session.
 	 */
 	let { entryId, refreshKey = 0 }: { entryId: string | null; refreshKey?: number } = $props();
 
@@ -27,7 +27,7 @@
 		}
 		const subscription = liveQuery(() => pendingForEntry(db, id)).subscribe({
 			next: (next) => (rows = next),
-			error: (caught) => console.error('pending recordings query failed', caught)
+			error: (caught) => console.error('pending uploads query failed', caught)
 		});
 		return () => subscription.unsubscribe();
 	});
@@ -43,7 +43,23 @@
 		return urls.find((u) => u.id === id)?.url ?? '';
 	}
 
-	function stuckCopy(status: number | null): string {
+	const isPhoto = (row: PendingUpload): boolean => row.mime.startsWith('image/');
+
+	function stuckCopy(status: number | null, photo: boolean): string {
+		if (photo) {
+			switch (status) {
+				case 413:
+					return strings.photos.stuck.tooBig;
+				case 415:
+					return strings.photos.stuck.format;
+				case 409:
+					return strings.photos.stuck.full;
+				case 404:
+					return strings.photos.stuck.gone;
+				default:
+					return strings.photos.stuck.other;
+			}
+		}
 		switch (status) {
 			case 413:
 				return strings.voice.stuck.tooBig;
@@ -73,26 +89,39 @@
 </script>
 
 {#if rows.length > 0}
-	<section class="mt-4 flex flex-col gap-3" data-testid="pending-recordings">
-		<h2 class="text-xl font-semibold">{strings.voice.pendingHeading}</h2>
+	<section class="mt-4 flex flex-col gap-3" data-testid="pending-uploads">
+		<h2 class="text-xl font-semibold">{strings.uploads.pendingHeading}</h2>
 		<ul class="flex flex-col gap-3">
 			{#each rows as row (row.id)}
+				{@const photo = isPhoto(row)}
 				<li
 					class="flex flex-col gap-2 rounded-xl border border-neutral-300 p-4"
-					data-testid="pending-recording"
+					data-testid={photo ? 'pending-photo' : 'pending-recording'}
 				>
-					<audio controls preload="metadata" src={urlFor(row.id)} class="w-full"></audio>
-					{#if row.duration_ms !== null}
-						<span class="text-neutral-700">{formatClock(row.duration_ms)}</span>
+					{#if photo}
+						<img
+							src={urlFor(row.id)}
+							alt={strings.photos.pendingAlt}
+							width={row.width ?? undefined}
+							height={row.height ?? undefined}
+							class="h-auto max-h-64 w-full rounded-lg object-contain"
+						/>
+					{:else}
+						<audio controls preload="metadata" src={urlFor(row.id)} class="w-full"></audio>
+						{#if row.duration_ms !== null}
+							<span class="text-neutral-700">{formatClock(row.duration_ms)}</span>
+						{/if}
 					{/if}
 					<p class="text-neutral-700" data-testid="pending-status">
-						{row.state === 'stuck' ? stuckCopy(row.last_status) : strings.voice.waitingToSend}
+						{row.state === 'stuck'
+							? stuckCopy(row.last_status, photo)
+							: strings.voice.waitingToSend}
 					</p>
 					<!-- eslint-disable svelte/no-navigation-without-resolve -- a blob: download, not a route -->
 					<a
 						class="flex min-h-touch items-center justify-center rounded-xl border border-neutral-400 px-4 text-lg"
 						href={urlFor(row.id)}
-						download={`recording.${extension(row)}`}
+						download={`${photo ? 'photo' : 'recording'}.${extension(row)}`}
 						onclick={() => (copied[row.id] = true)}
 						data-testid="pending-save-copy"
 					>

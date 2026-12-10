@@ -1,3 +1,8 @@
+## Notes for future plans
+- `PendingRecordings` is now `PendingUploads` (testids `pending-uploads`, `pending-photo`, `pending-recording`); `voice.pendingHeading` is gone, use `strings.uploads.pendingHeading`.
+- `EntryEditor` re-mounts `MemoryDatePicker` via `{#key datePickerKey}` because the picker snapshots props once; any new programmatic date change must bump the key.
+- Fixed during phase 3: `refreshFeatures()` reads its state `untrack`ed (a tracked read inside the root layout's engine `$effect` looped features fetch + sync until the sync rate limit 429'd pushes), and the editor's save chip is latest-wins (`refreshChip`). Never call a rune-reading helper synchronously inside an effect that starts the engine.
+
 ## Phase Context
 Phase 4 of 5. Phases 1-3 built the photo upload path, on-device preparation, and the editor's
 capture UI (`PhotoPicker`, `PendingUploads`, the date suggestion). An uploaded photo reaches every

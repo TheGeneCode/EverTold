@@ -1,5 +1,5 @@
 /**
- * A recording length as `m:ss` — the recorder's running timer and the pending-recordings list
+ * A recording length as `m:ss` — the recorder's running timer and the pending-uploads list
  * both show it. Minutes are not capped at 59: a recording tops out at 20 minutes, and "20:00"
  * reads more plainly to an elder than "0:20:00". Negative or non-finite input reads as `0:00`.
  */
