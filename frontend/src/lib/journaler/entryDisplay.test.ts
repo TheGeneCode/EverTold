@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Entry, EntryStatus, Visibility } from '#lib/api/entries.ts';
 import {
+	calendarDateLabel,
 	confirmationFor,
 	entryBadge,
 	entryHeading,
@@ -170,11 +171,35 @@ describe('memoryDateSummary', () => {
 		);
 	});
 
-	it('formats an exact day', () => {
-		const iso = '1972-03-12T00:00:00Z';
-		expect(memoryDateSummary(entry({ occurred_precision: 'exact', occurred_start: iso }))).toBe(
-			strings.memoryDate.summaryExact(new Date(iso).toLocaleDateString())
-		);
+	describe('in a time zone west of UTC', () => {
+		// The API sends `occurred_start` as a bare calendar date ("1998-06-20", a Pydantic `date`),
+		// which `new Date()` reads as UTC midnight. Formatting that instant in local time shows the
+		// day before anywhere west of Greenwich. Pin a US zone so the suite catches it even on a
+		// UTC CI runner.
+		let savedTz: string | undefined;
+		beforeEach(() => {
+			savedTz = process.env.TZ;
+			process.env.TZ = 'America/Chicago';
+		});
+		afterEach(() => {
+			if (savedTz === undefined) delete process.env.TZ;
+			else process.env.TZ = savedTz;
+		});
+
+		it('shows an exact day as the calendar day the writer chose', () => {
+			// Built from local parts, so it is 20 June wherever the suite runs: an expectation that
+			// does not share the code under test's parsing.
+			const twentiethOfJune = new Date(1998, 5, 20).toLocaleDateString();
+			expect(
+				memoryDateSummary(entry({ occurred_precision: 'exact', occurred_start: '1998-06-20' }))
+			).toBe(strings.memoryDate.summaryExact(twentiethOfJune));
+		});
+
+		it('formats a calendar date in any style without shifting the day', () => {
+			expect(calendarDateLabel('1998-06-20', { dateStyle: 'long' })).toBe(
+				new Date(1998, 5, 20).toLocaleDateString(undefined, { dateStyle: 'long' })
+			);
+		});
 	});
 
 	it('formats a year', () => {

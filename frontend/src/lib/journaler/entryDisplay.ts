@@ -47,6 +47,20 @@ export function entryPreview(entry: Entry, maxLength = 120): string {
 }
 
 /**
+ * A calendar date (`YYYY-MM-DD`, as the API sends `occurred_start`) in the reader's locale.
+ *
+ * `new Date('1998-06-20')` is UTC midnight, so formatting it in local time shows 19 June
+ * anywhere west of Greenwich. Formatting in UTC keeps the day the writer chose. Every display
+ * of a memory date goes through here so none of them can drift a day.
+ */
+export function calendarDateLabel(
+	isoDate: string,
+	options: Intl.DateTimeFormatOptions = {}
+): string {
+	return new Date(isoDate).toLocaleDateString(undefined, { ...options, timeZone: 'UTC' });
+}
+
+/**
  * When the memory happened, in the fuzzy-friendly words the writer chose — "around 1972",
  * "in her childhood", "sometime in 1955–1961".
  *
@@ -63,7 +77,7 @@ export function memoryDateSummary(
 	const { occurred_precision, occurred_start, occurred_end, era_label } = entry;
 	if (occurred_precision === 'era' && era_label) return strings.memoryDate.summaryEra(era_label);
 	if (occurred_precision === 'exact' && occurred_start)
-		return strings.memoryDate.summaryExact(new Date(occurred_start).toLocaleDateString());
+		return strings.memoryDate.summaryExact(calendarDateLabel(occurred_start));
 	if (occurred_precision === 'year' && occurred_start)
 		return strings.memoryDate.summaryYear(new Date(occurred_start).getUTCFullYear());
 	if (occurred_precision === 'range' && occurred_start && occurred_end)
