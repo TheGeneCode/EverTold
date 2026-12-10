@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { fetchFeatures } from '#lib/api/features.ts';
 import {
 	DEFAULT_FEATURES,
@@ -39,7 +40,15 @@ export const features = {
 	}
 };
 
-/** Refresh from the server at app start and after each sync cycle. Never throws. */
+/**
+ * Refresh from the server at app start and after each sync cycle. Never throws.
+ *
+ * Reads `state` untracked: the root layout calls this from inside the `$effect` that starts the
+ * sync engine, and a tracked read would make every refresh re-run that effect — restart the
+ * engine, sync, refresh again — an endless loop that flooded `/api/features` and tripped the
+ * sync rate limit.
+ */
 export async function refreshFeatures(): Promise<void> {
-	state = await refreshFeatureState(fetchFeatures, storage(), state);
+	const current = untrack(() => state);
+	state = await refreshFeatureState(fetchFeatures, storage(), current);
 }
