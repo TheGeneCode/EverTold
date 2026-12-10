@@ -206,10 +206,20 @@
 	 * outbox can answer — so the state is fetched rather than computed.
 	 */
 	let chip = $state<ChipState>('hidden');
+	/**
+	 * Latest-wins: a settled check awaits IndexedDB twice while a typing check resolves at once,
+	 * so a check started just before a keystroke can land after it and overwrite "Saving…" with a
+	 * stale verdict. Plain `let`, not `$state` — the effects below must not track it.
+	 */
+	let chipRequest = 0;
+	function refreshChip(id: string | null, typing: boolean): void {
+		const request = ++chipRequest;
+		void chipFor(id, typing).then((next) => {
+			if (request === chipRequest) chip = next;
+		});
+	}
 	$effect(() => {
-		const status = saveStatus;
-		const id = entryId;
-		void chipFor(id, status === 'pending').then((next) => (chip = next));
+		refreshChip(entryId, saveStatus === 'pending');
 	});
 
 	// A background sync landing is the other thing that can change the answer, and it happens
@@ -219,7 +229,7 @@
 			// Mid-keystroke the debounce owns the chip; a sync settling some *other* entry must
 			// not overwrite "Saving…" with a stale verdict.
 			if (saveStatus === 'pending') return;
-			void chipFor(entryId, false).then((next) => (chip = next));
+			refreshChip(entryId, false);
 		})
 	);
 
