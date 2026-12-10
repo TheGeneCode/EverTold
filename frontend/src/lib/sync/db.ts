@@ -150,11 +150,18 @@ export interface PendingUpload {
 	entry_id: string;
 	person_id: string | null;
 	blob: Blob;
-	/** Recorder's mime, for the filename extension and local playback. */
+	/** The queued file's mime: a recorder's, or `image/jpeg` for a prepared photo. */
 	mime: string;
-	/** e.g. `recording-2026-12-09.webm`. */
+	/** e.g. `recording-2026-12-09.webm` or `photo-2026-12-10.jpg`. */
 	filename: string;
-	duration_ms: number;
+	/** A recording's length; `null` for a photo. */
+	duration_ms: number | null;
+	/**
+	 * A photo's pixel size after `photos/prepare.ts`. Optional because rows queued before photos
+	 * existed lack them. Not indexed, so no `version()` bump: Dexie stores unindexed fields as-is.
+	 */
+	width?: number | null;
+	height?: number | null;
 	/** ISO timestamp. */
 	created_at: string;
 	state: PendingUploadState;

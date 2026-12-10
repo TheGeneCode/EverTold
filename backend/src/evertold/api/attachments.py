@@ -14,6 +14,7 @@ from evertold.api.schemas import AttachmentCaptionIn, AttachmentOut, AttachmentT
 from evertold.attachments import blobs, transcripts
 from evertold.attachments import service as attachments_service
 from evertold.attachments.mime import media_for_mime
+from evertold.attachments.service import MAX_IMAGE_EDGE_PX
 from evertold.auth.deps import CurrentPersonDep
 from evertold.auth.ratelimit import RateLimit, limiter, session_bucket
 from evertold.config import get_settings
@@ -78,6 +79,10 @@ def upload_attachment(
     # recording queued on a phone before the Steward flipped a switch must still arrive.
     attachment_id: Annotated[str | None, Form(max_length=36)] = None,
     duration_ms: Annotated[int | None, Form(ge=1, le=21_600_000)] = None,
+    # Display-only pixel size of a photo (`attachments/service.py::photo_dimensions` decides
+    # whether to keep it). Bounded here too so a nonsense value is a 422, not a silent drop.
+    width: Annotated[int | None, Form(ge=1, le=MAX_IMAGE_EDGE_PX)] = None,
+    height: Annotated[int | None, Form(ge=1, le=MAX_IMAGE_EDGE_PX)] = None,
 ) -> AttachmentOut:
     _enforce_upload_rate_limit(request, current)
     attachment = attachments_service.add_attachment(
@@ -89,6 +94,8 @@ def upload_attachment(
         caption=caption,
         attachment_id=attachment_id,
         duration_ms=duration_ms,
+        width=width,
+        height=height,
     )
     logger.info(
         "Attachment %s (%s, %d bytes) added to entry %s",

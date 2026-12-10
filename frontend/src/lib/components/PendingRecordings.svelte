@@ -82,7 +82,9 @@
 					data-testid="pending-recording"
 				>
 					<audio controls preload="metadata" src={urlFor(row.id)} class="w-full"></audio>
-					<span class="text-neutral-700">{formatClock(row.duration_ms)}</span>
+					{#if row.duration_ms !== null}
+						<span class="text-neutral-700">{formatClock(row.duration_ms)}</span>
+					{/if}
 					<p class="text-neutral-700" data-testid="pending-status">
 						{row.state === 'stuck' ? stuckCopy(row.last_status) : strings.voice.waitingToSend}
 					</p>

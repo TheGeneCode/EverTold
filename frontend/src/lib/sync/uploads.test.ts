@@ -10,6 +10,7 @@ import {
 	extensionFor,
 	pendingForEntry,
 	pendingUploadCount,
+	queuePhoto,
 	queueRecording,
 	releaseStuck
 } from '#lib/sync/uploads.ts';
@@ -71,6 +72,44 @@ describe('uploads', () => {
 		await expect(
 			queueRecording(db, { entryId: 'e', blob: new Blob([]), mime: 'audio/webm', durationMs: 0 })
 		).rejects.toThrow();
+		expect(await db.pendingUploads.count()).toBe(0);
+	});
+
+	it('queuePhoto names a jpg and stores dimensions', async () => {
+		const row = await queuePhoto(db, {
+			entryId: 'entry-1',
+			blob: new Blob(['x'], { type: 'image/jpeg' }),
+			width: 4,
+			height: 3,
+			now: new Date('2026-12-09T10:00:00Z')
+		});
+		const stored = await db.pendingUploads.get(row.id);
+		expect(stored?.filename).toMatch(/^photo-\d{4}-\d{2}-\d{2}\.jpg$/);
+		expect(stored?.duration_ms).toBeNull();
+		expect(stored?.width).toBe(4);
+		expect(stored?.height).toBe(3);
+		expect(stored?.state).toBe('queued');
+	});
+
+	it('queuePhoto refuses an empty blob', async () => {
+		await expect(
+			queuePhoto(db, { entryId: 'e', blob: new Blob([]), width: 1, height: 1 })
+		).rejects.toThrow();
+		expect(await db.pendingUploads.count()).toBe(0);
+	});
+
+	it('drainUploads forwards dimensions', async () => {
+		const upload = okUpload();
+		await queuePhoto(db, {
+			entryId: 'entry-1',
+			blob: new Blob(['x'], { type: 'image/jpeg' }),
+			width: 4,
+			height: 3
+		});
+
+		await drainUploads(db, upload);
+
+		expect(upload.mock.calls[0][1]).toMatchObject({ width: 4, height: 3, durationMs: null });
 		expect(await db.pendingUploads.count()).toBe(0);
 	});
 

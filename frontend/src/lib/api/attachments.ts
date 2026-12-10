@@ -47,13 +47,27 @@ export function attachmentBlobUrl(attachmentId: string): string {
  */
 export function uploadAttachment(
 	entryId: string,
-	input: { attachmentId: string; blob: Blob; filename: string; durationMs: number },
+	input: {
+		attachmentId: string;
+		blob: Blob;
+		filename: string;
+		durationMs?: number | null;
+		width?: number | null;
+		height?: number | null;
+	},
 	fetchFn?: typeof fetch
 ): Promise<Attachment> {
 	const form = new FormData();
 	form.append('file', input.blob, input.filename);
 	form.append('attachment_id', input.attachmentId);
-	form.append('duration_ms', String(Math.max(1, Math.round(input.durationMs))));
+	if (input.durationMs != null) {
+		form.append('duration_ms', String(Math.max(1, Math.round(input.durationMs))));
+	}
+	// A size is only useful as a pair, so one side alone is not sent.
+	if (input.width != null && input.height != null) {
+		form.append('width', String(Math.round(input.width)));
+		form.append('height', String(Math.round(input.height)));
+	}
 	return requestForm<Attachment>(
 		`/entries/${encodeURIComponent(entryId)}/attachments`,
 		form,
@@ -75,6 +89,22 @@ export function setTranscript(
 /** Queue a recording for another go at writing it down. */
 export function retryTranscription(attachmentId: string): Promise<Attachment> {
 	return request<Attachment>(`/attachments/${encodeURIComponent(attachmentId)}/transcribe`, {
+		method: 'POST'
+	});
+}
+
+/** The Journaler's words about a photo; `null` or blank clears them. */
+export function setCaption(attachmentId: string, caption: string | null): Promise<Attachment> {
+	const trimmed = caption?.trim() ?? '';
+	return request<Attachment>(`/attachments/${encodeURIComponent(attachmentId)}/caption`, {
+		method: 'PUT',
+		body: { caption: trimmed === '' ? null : trimmed }
+	});
+}
+
+/** Undo a removal (the 30-day trash). */
+export function restoreAttachment(attachmentId: string): Promise<Attachment> {
+	return request<Attachment>(`/attachments/${encodeURIComponent(attachmentId)}/restore`, {
 		method: 'POST'
 	});
 }

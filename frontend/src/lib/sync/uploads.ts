@@ -8,21 +8,24 @@ import { readAuth } from '#lib/sync/session.ts';
 /**
  * Server answers that no retry can change: the entry is gone or not this person's (404), the
  * id is already taken by a different upload (409), the file is too large (413), the bytes are
- * not a recording the server accepts (415), or the form itself is refused (422). Retrying any
+ * not a file the server accepts (415), or the form itself is refused (422). The 409 also covers
+ * the per-entry file cap (`TooManyAttachmentsError`). Retrying any
  * of these would fail the same way forever and keep the engine spinning, so the row is marked
  * `stuck` instead. Everything else — offline (0), 401, 429, 5xx — is transient.
  */
 export const PERMANENT_STATUSES: ReadonlySet<number> = new Set([404, 409, 413, 415, 422]);
 
 /**
- * The filename extension for a recorder mime. `MediaRecorder` reports parameters
+ * The filename extension for a recorder or photo mime. `MediaRecorder` reports parameters
  * (`audio/webm;codecs=opus`), so only the bare type is matched. Cosmetic only: the server
  * sniffs the bytes and decides the stored type itself, so an unrecognised mime falls back to
  * `webm`, the Chrome/Firefox recorder default, rather than refusing a recording.
  */
-export function extensionFor(mime: string): 'webm' | 'm4a' | 'ogg' | 'wav' | 'mp3' {
+export function extensionFor(mime: string): 'webm' | 'm4a' | 'ogg' | 'wav' | 'mp3' | 'jpg' {
 	const bare = mime.split(';')[0].trim().toLowerCase();
 	switch (bare) {
+		case 'image/jpeg':
+			return 'jpg';
 		case 'audio/mp4':
 		case 'audio/x-m4a':
 		case 'audio/aac':
@@ -64,6 +67,59 @@ export async function queueRecording(
 		throw new Error('The recording is empty.');
 	}
 	const now = input.now ?? new Date();
+	return enqueueUpload(
+		db,
+		{
+			entry_id: input.entryId,
+			blob: input.blob,
+			mime: input.mime,
+			filename: `recording-${localDate(now)}.${extensionFor(input.mime)}`,
+			duration_ms: input.durationMs,
+			width: null,
+			height: null
+		},
+		now
+	);
+}
+
+/**
+ * Queue a prepared photo (`photos/prepare.ts` output: always JPEG). Same durability promise as
+ * `queueRecording`: from the moment this resolves the photo survives a closed tab.
+ */
+export async function queuePhoto(
+	db: EvertoldDb,
+	input: { entryId: string; blob: Blob; width: number; height: number; now?: Date }
+): Promise<PendingUpload> {
+	// Rule: an empty blob is refused, never queued (same reasoning as `queueRecording`).
+	if (input.blob.size === 0) {
+		throw new Error('The photo is empty.');
+	}
+	const now = input.now ?? new Date();
+	const mime = input.blob.type || 'image/jpeg';
+	return enqueueUpload(
+		db,
+		{
+			entry_id: input.entryId,
+			blob: input.blob,
+			mime,
+			filename: `photo-${localDate(now)}.${extensionFor(mime)}`,
+			duration_ms: null,
+			width: input.width,
+			height: input.height
+		},
+		now
+	);
+}
+
+/** The one write both `queueRecording` and `queuePhoto` end in. */
+async function enqueueUpload(
+	db: EvertoldDb,
+	fields: Pick<
+		PendingUpload,
+		'entry_id' | 'blob' | 'mime' | 'filename' | 'duration_ms' | 'width' | 'height'
+	>,
+	now: Date
+): Promise<PendingUpload> {
 	// Rule: `readAuth` runs inside a transaction that also covers `meta`, the same reasoning as
 	// `outbox.ts::enqueue` — a concurrent `adoptIdentity` either fully precedes or fully follows
 	// this write, so the row is never stamped for a person who has already signed out.
@@ -73,12 +129,8 @@ export async function queueRecording(
 			// Rule: the id is client-minted and is the server's idempotency key. It is fixed
 			// here, once, so every retry — including one after a lost 201 — names the same upload.
 			id: uuidv7(),
-			entry_id: input.entryId,
+			...fields,
 			person_id: auth?.person_id ?? null,
-			blob: input.blob,
-			mime: input.mime,
-			filename: `recording-${localDate(now)}.${extensionFor(input.mime)}`,
-			duration_ms: input.durationMs,
 			created_at: now.toISOString(),
 			state: 'queued',
 			attempts: 0,
@@ -153,7 +205,9 @@ export async function drainUploads(
 				attachmentId: row.id,
 				blob: row.blob,
 				filename: row.filename,
-				durationMs: row.duration_ms
+				durationMs: row.duration_ms,
+				width: row.width ?? null,
+				height: row.height ?? null
 			});
 		} catch (error) {
 			// Rule: a non-`ApiError` (a bug, not a server answer) rethrows unchanged and touches

@@ -24,6 +24,7 @@ from evertold.attachments.service import (
     TooManyAttachmentsError,
     add_attachment,
     list_for_entry,
+    photo_dimensions,
     readable_attachment,
     restore_attachment,
     set_caption,
@@ -39,6 +40,57 @@ from evertold.journals.service import (
     trash_entry as trash_entry_service,
 )
 from evertold.models import Attachment, Entry, EntryStatus, GrantRole, Journal, Visibility
+from evertold.models.attachment import AttachmentKind
+
+
+@pytest.mark.parametrize(
+    ("kind", "width", "height", "expected"),
+    [
+        (AttachmentKind.photo, 800, 600, (800, 600)),
+        (AttachmentKind.photo, None, 600, (None, None)),
+        (AttachmentKind.photo, 800, None, (None, None)),
+        (AttachmentKind.photo, 0, 600, (None, None)),
+        (AttachmentKind.photo, 20_000, 1, (20_000, 1)),
+        (AttachmentKind.photo, 20_001, 1, (None, None)),
+        (AttachmentKind.audio, 800, 600, (None, None)),
+    ],
+)
+def test_photo_dimensions_cells(
+    kind: AttachmentKind,
+    width: int | None,
+    height: int | None,
+    expected: tuple[int | None, int | None],
+) -> None:
+    assert photo_dimensions(kind, width, height) == expected
+
+
+def test_add_attachment_stores_photo_dimensions(db_session: Session) -> None:
+    journaler = make_person(db_session)
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+
+    attachment = add_attachment(db_session, journaler.id, entry.id, [jpeg], width=3200, height=2400)
+
+    assert (attachment.width, attachment.height) == (3200, 2400)
+
+
+def test_add_attachment_repeat_keeps_original_dimensions(db_session: Session) -> None:
+    journaler = make_person(db_session)
+    journal = make_journal(db_session, journaler)
+    entry = make_entry(db_session, journal, status=EntryStatus.published)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 28
+    attachment_id = str(uuid.uuid4())
+
+    first = add_attachment(
+        db_session, journaler.id, entry.id, [jpeg], attachment_id=attachment_id, width=10, height=10
+    )
+    second = add_attachment(
+        db_session, journaler.id, entry.id, [jpeg], attachment_id=attachment_id, width=99, height=99
+    )
+
+    assert second.id == first.id
+    assert (second.width, second.height) == (10, 10)
 
 
 def test_add_attachment_stores_blob_and_row(db_session: Session, blob_root: Path) -> None:

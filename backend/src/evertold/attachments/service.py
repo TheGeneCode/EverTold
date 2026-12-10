@@ -30,6 +30,7 @@ from evertold.journals.service import (
     _require_writable_entry,
 )
 from evertold.models import Attachment, Entry, Journal, new_id
+from evertold.models.attachment import AttachmentKind
 from evertold.sync.revision import restore as restore_row
 from evertold.sync.revision import soft_delete, touch
 
@@ -43,6 +44,11 @@ MAX_ATTACHMENTS_PER_ENTRY = 24
 
 #: A recording longer than six hours is a client bug, not a memory; the duration is dropped.
 MAX_DURATION_MS = 6 * 3600 * 1000
+
+# Longest image edge, in pixels, that is stored as display metadata. Far above anything this
+# app's own client sends (photos/prepare.ts caps at 3200) so another client or an import is not
+# refused. A value past it is dropped, not rejected: width/height only size a placeholder.
+MAX_IMAGE_EDGE_PX = 20_000
 
 
 class TooManyAttachmentsError(Exception):
@@ -156,6 +162,21 @@ def _next_position(session: Session, entry_id: str) -> int:
     return 0 if highest is None else int(highest) + 1
 
 
+def photo_dimensions(
+    kind: AttachmentKind, width: int | None, height: int | None
+) -> tuple[int | None, int | None]:
+    """(width, height) to store, or (None, None).
+
+    Only a photo has dimensions, and only as a pair: one side without the other cannot size
+    anything. Each side must be 1..MAX_IMAGE_EDGE_PX. Client-declared and display-only.
+    """
+    if kind is not AttachmentKind.photo or width is None or height is None:
+        return None, None
+    if not (0 < width <= MAX_IMAGE_EDGE_PX and 0 < height <= MAX_IMAGE_EDGE_PX):
+        return None, None
+    return width, height
+
+
 def add_attachment(
     session: Session,
     person_id: str,
@@ -166,8 +187,13 @@ def add_attachment(
     caption: str | None = None,
     attachment_id: str | None = None,
     duration_ms: int | None = None,
+    width: int | None = None,
+    height: int | None = None,
 ) -> Attachment:
     """Store a file against an entry and return its row.
+
+    `width`/`height` come from the client, are kept for photos only (`photo_dimensions`), and an
+    idempotent repeat (step 2) returns the existing row unchanged, dimensions included.
 
     Order matters and is deliberate:
 
@@ -224,6 +250,7 @@ def add_attachment(
     if declared_filename:
         filename = Path(declared_filename).name[:255] or None
 
+    stored_width, stored_height = photo_dimensions(media.kind, width, height)
     attachment = Attachment(
         id=attachment_id or new_id(),
         entry_id=entry.id,
@@ -235,6 +262,8 @@ def add_attachment(
         duration_ms=(
             duration_ms if duration_ms is not None and 0 < duration_ms <= MAX_DURATION_MS else None
         ),
+        width=stored_width,
+        height=stored_height,
         transcript_status=transcripts.initial_status(session, media.kind),
         original_filename=filename,
         caption=caption,

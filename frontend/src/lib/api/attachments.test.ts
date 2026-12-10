@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { attachmentBlobUrl, uploadAttachment } from '#lib/api/attachments.ts';
+import {
+	attachmentBlobUrl,
+	restoreAttachment,
+	setCaption,
+	uploadAttachment
+} from '#lib/api/attachments.ts';
 
 describe('attachmentBlobUrl', () => {
 	it('encodes the id', () => {
@@ -55,5 +60,63 @@ describe('uploadAttachment', () => {
 		expect(form.get('attachment_id')).toBe('11111111-1111-4111-8111-111111111111');
 		expect(form.get('duration_ms')).toBe('1235');
 		expect((form.get('file') as File).name).toBe('voice.webm');
+	});
+
+	async function send(extra: { width?: number | null; height?: number | null }): Promise<FormData> {
+		const fetchFn = vi.fn(async () => new Response(JSON.stringify({ id: 'a' }), { status: 201 }));
+		await uploadAttachment(
+			'entry-1',
+			{
+				attachmentId: '11111111-1111-4111-8111-111111111111',
+				blob: new Blob(['x'], { type: 'image/jpeg' }),
+				filename: 'photo.jpg',
+				...extra
+			},
+			fetchFn as unknown as typeof fetch
+		);
+		const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+		return init.body as FormData;
+	}
+
+	it('omits duration and sends dimensions only as a pair', async () => {
+		const both = await send({ width: 1600.4, height: 1200 });
+		expect(both.has('duration_ms')).toBe(false);
+		expect(both.get('width')).toBe('1600');
+		expect(both.get('height')).toBe('1200');
+
+		const one = await send({ width: 1600, height: null });
+		expect(one.has('width')).toBe(false);
+		expect(one.has('height')).toBe(false);
+	});
+});
+
+describe('setCaption', () => {
+	it('sends null for a blank caption', async () => {
+		const fetchFn = vi.fn(async () => new Response(JSON.stringify({ id: 'a' }), { status: 200 }));
+		vi.stubGlobal('fetch', fetchFn);
+		try {
+			await setCaption('a', '   ');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+		const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toBe('/api/attachments/a/caption');
+		expect(init.method).toBe('PUT');
+		expect(JSON.parse(init.body as string)).toEqual({ caption: null });
+	});
+});
+
+describe('restoreAttachment', () => {
+	it('POSTs to the restore route', async () => {
+		const fetchFn = vi.fn(async () => new Response(JSON.stringify({ id: 'a' }), { status: 200 }));
+		vi.stubGlobal('fetch', fetchFn);
+		try {
+			await restoreAttachment('a b');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+		const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toBe('/api/attachments/a%20b/restore');
+		expect(init.method).toBe('POST');
 	});
 });

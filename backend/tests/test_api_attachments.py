@@ -101,6 +101,33 @@ def test_upload_returns_201_and_metadata(client: TestClient, app_db: Session) ->
     assert blobs.exists(get_settings().attachment_root, body["sha256"])
 
 
+def test_upload_accepts_width_height(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+
+    response = client.post(
+        f"/api/entries/{fam.entry_id}/attachments",
+        files={"file": ("photo.jpg", JPEG_1KiB, "image/jpeg")},
+        data={"width": "1600", "height": "1200"},
+    )
+
+    assert response.status_code == 201
+    assert (response.json()["width"], response.json()["height"]) == (1600, 1200)
+
+
+def test_upload_rejects_out_of_range_width(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+
+    response = client.post(
+        f"/api/entries/{fam.entry_id}/attachments",
+        files={"file": ("photo.jpg", JPEG_1KiB, "image/jpeg")},
+        data={"width": "0", "height": "10"},
+    )
+
+    assert response.status_code == 422
+
+
 def test_upload_stores_sniffed_type_not_declared(client: TestClient, app_db: Session) -> None:
     """Upload PNG with declared content-type of JPEG stores the sniffed PNG type."""
     fam = _family(app_db)
