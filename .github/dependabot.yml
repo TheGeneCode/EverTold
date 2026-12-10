@@ -30,6 +30,20 @@ updates:
     groups:
       uv-minor-patch:
         update-types: ["minor", "patch"]
+  # Separate from /backend so its PRs stay apart; lockfile-only for the same reason (`av<19`).
+  - package-ecosystem: "uv"
+    directory: "/worker/transcriber"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps(worker)"
+    versioning-strategy: lockfile-only
+    groups:
+      worker-minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
@@ -48,7 +62,7 @@ updates:
       npm-minor-patch:
         update-types: ["minor", "patch"]
   - package-ecosystem: "docker"
-    directories: ["/", "/ops"]
+    directories: ["/", "/ops", "/worker/transcriber"]
     schedule:
       interval: "monthly"
     cooldown:
