@@ -23,6 +23,7 @@ from evertold.attachments.service import (
     InvalidAttachmentIdError,
     TooManyAttachmentsError,
     add_attachment,
+    is_canonical_uuid,
     list_for_entry,
     photo_dimensions,
     readable_attachment,
@@ -808,6 +809,36 @@ def test_add_attachment_rejects_malformed_id(db_session: Session) -> None:
     person_id, entry = _published_entry(db_session)
     with pytest.raises(InvalidAttachmentIdError):
         add_attachment(db_session, person_id, entry.id, [_JPEG], attachment_id="not-a-uuid")
+
+
+_CANONICAL = "0190a6e4-1c2d-7abc-8def-0123456789ab"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (_CANONICAL, True),
+        (_CANONICAL.upper(), False),
+        ("{" + _CANONICAL + "}", False),
+        ("urn:uuid:" + _CANONICAL, False),
+        (_CANONICAL.replace("-", ""), False),
+        (" " + _CANONICAL, False),
+        (_CANONICAL[:-2] + "\r\n", False),
+        ("not-a-uuid", False),
+        ("", False),
+    ],
+)
+def test_is_canonical_uuid(value: str, expected: bool) -> None:
+    assert is_canonical_uuid(value) is expected
+
+
+def test_add_attachment_rejects_second_spelling_of_known_id(db_session: Session) -> None:
+    # The bug this guards: an uppercase spelling parsed as the same UUID, missed the
+    # idempotency lookup on the raw string, and inserted a duplicate row.
+    person_id, entry = _published_entry(db_session)
+    add_attachment(db_session, person_id, entry.id, [_JPEG], attachment_id=_CANONICAL)
+    with pytest.raises(InvalidAttachmentIdError):
+        add_attachment(db_session, person_id, entry.id, [_JPEG], attachment_id=_CANONICAL.upper())
 
 
 def test_add_attachment_duration_out_of_range_dropped(db_session: Session) -> None:

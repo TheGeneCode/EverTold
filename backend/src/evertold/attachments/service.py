@@ -56,7 +56,27 @@ class TooManyAttachmentsError(Exception):
 
 
 class InvalidAttachmentIdError(Exception):
-    """The client-minted attachment id is not a UUID."""
+    """The client-minted attachment id is not a canonical (lowercase, hyphenated) UUID."""
+
+
+def is_canonical_uuid(value: str) -> bool:
+    """True only for the lowercase, hyphenated 36-character spelling of a UUID.
+
+    `uuid.UUID()` alone is not enough: it also parses `{...}`, `urn:uuid:...`, unhyphenated
+    hex, uppercase, and strings with stray whitespace or CR/LF. Stored raw, a second spelling
+    of a known id slips past the idempotency lookup (a duplicate row), and a CR/LF one breaks
+    the `Content-Disposition` header on the transcriber's blob fetch. Round-tripping through
+    `str(uuid.UUID(...))` admits exactly the form `new_id` and the client's `uuidv7` mint.
+
+    >>> is_canonical_uuid("0190a6e4-0000-7000-8000-000000000000")
+    True
+    >>> is_canonical_uuid("0190A6E4-0000-7000-8000-000000000000")
+    False
+    """
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
 
 
 def attachment_root() -> Path:
@@ -223,10 +243,8 @@ def add_attachment(
     entry = _require_writable_entry(session, person_id, entry_id)
 
     if attachment_id is not None:
-        try:
-            uuid.UUID(attachment_id)
-        except ValueError as exc:
-            raise InvalidAttachmentIdError("That recording id isn't valid.") from exc
+        if not is_canonical_uuid(attachment_id):
+            raise InvalidAttachmentIdError("That recording id isn't valid.")
         existing = session.get(Attachment, attachment_id)
         if existing is not None:
             if existing.entry_id != entry.id:

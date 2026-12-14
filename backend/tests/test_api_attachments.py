@@ -128,6 +128,21 @@ def test_upload_rejects_out_of_range_width(client: TestClient, app_db: Session) 
     assert response.status_code == 422
 
 
+def test_upload_rejects_non_canonical_attachment_id(client: TestClient, app_db: Session) -> None:
+    """An uppercase client-minted id is a 422, not a second row for the same UUID."""
+    fam = _family(app_db)
+    login_as(client, app_db, fam.mary)
+
+    response = client.post(
+        f"/api/entries/{fam.entry_id}/attachments",
+        files={"file": ("photo.jpg", JPEG_1KiB, "image/jpeg")},
+        data={"attachment_id": new_id().upper()},
+    )
+
+    assert response.status_code == 422
+    assert app_db.scalars(select(Attachment)).first() is None
+
+
 def test_upload_stores_sniffed_type_not_declared(client: TestClient, app_db: Session) -> None:
     """Upload PNG with declared content-type of JPEG stores the sniffed PNG type."""
     fam = _family(app_db)
