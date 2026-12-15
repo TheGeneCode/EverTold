@@ -90,7 +90,7 @@ jobs:
 
       # Needed even though this is the frontend suite: playwright.config.ts's webServer
       # shells `uv run --project ../backend` to migrate and serve the API.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -99,7 +99,7 @@ jobs:
         working-directory: backend
         run: uv sync --locked
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
