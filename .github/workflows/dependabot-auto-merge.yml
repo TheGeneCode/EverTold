@@ -2,7 +2,9 @@ name: Dependabot auto-merge
 
 # Squash-merges a Dependabot github-actions PR once every check on its head commit is green.
 # Other ecosystems stay manual. Private repos on GitHub Free have no native auto-merge and no
-# required checks, so this waits for the CI workflow to finish instead of `gh pr merge --auto`.
+# required checks, so this waits for the CI workflow to finish instead of `gh pr merge --auto`
+# (true while private; once public, native auto-merge and required checks exist, see
+# plans/public-release/phase-06-history-rewrite-go-public.md § Notes from phase 2).
 #
 # Token: an Actions bump edits .github/workflows/*, and GITHUB_TOKEN can never get the
 # `workflows` permission, so its merge is refused. DEPENDABOT_AUTOMERGE_TOKEN is a fine-grained
@@ -26,6 +28,13 @@ concurrency:
 
 jobs:
   merge:
+    # Fork safety. A `workflow_run` job executes in the base repo with secrets (the PAT), so it
+    # must never act on code from a fork. `head_repository.full_name == github.repository`
+    # rejects every fork PR, `actor.login == 'dependabot[bot]'` rejects every human-triggered
+    # run, and the `dependabot/github_actions/` prefix limits it to SHA-pinned action bumps.
+    # `head_branch` and `head_sha` reach shell steps only through `env:`, never as inline
+    # `${{ }}` in `run:`, so a crafted branch name cannot inject commands. (The one inline
+    # value in `run:` is the PR number from `steps.find`, a jq-selected integer.)
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&

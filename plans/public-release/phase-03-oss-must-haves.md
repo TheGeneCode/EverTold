@@ -1,3 +1,8 @@
+## Notes for future plans (from phase 2)
+- Entry points: `docs/ops/SECURITY.md` § Threat model (the repo-root SECURITY.md should link there, not restate it) and § Deployment shapes (phase 5 consumes that table for non-Cloudflare runbooks).
+- The About screen will show the version; § What a stranger can learn without signing in already accounts for it. Any new public route must be added to that section.
+- New unsafe `/api` routes are covered by the cross-site guard automatically.
+
 # Phase 3 — Open-source must-haves (files + the licence's product requirement)
 
 Builds on Phase 1. Can swap with Phase 2. Findings F8, F9 in `plans/public-release/README.md`.

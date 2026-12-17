@@ -67,7 +67,7 @@ gotchas) so each planning session starts oriented.
 | Phase | File | Builds on | Outcome |
 |------:|------|-----------|---------|
 | 1 | `phase-01-privacy-scrub-tree.md` | — | HEAD free of personal/infra identifiers; local denylist scanner; gitleaks in CI + pre-commit; decision on what internal folders ship ✓ |
-| 2 | `phase-02-app-security-pass.md` | 1 | safe-by-default config for strangers; security review of auth/tokens/uploads/import; dependency audit; threat-model section; GitHub security settings checklist |
+| 2 | `phase-02-app-security-pass.md` | 1 | safe-by-default config for strangers; security review of auth/tokens/uploads/import; dependency audit; threat-model section; GitHub security settings checklist ✓ |
 | 3 | `phase-03-oss-must-haves.md` | 1 | LICENSE + manifests, SECURITY/CONTRIBUTING/CoC, templates, in-app About + source link (AGPL §13), version + CHANGELOG |
 | 4 | `phase-04-readme-docs-restructure.md` | 3 | README rewritten for strangers (≤ ~12 KB); reference material moved into `docs/`; screenshots; docs index; no stale/broken links |
 | 5 | `phase-05-ops-docs-accuracy.md` | 4 | ops runbooks generalised beyond one NAS; quickstart proven on a clean machine; link + env-var accuracy guards |

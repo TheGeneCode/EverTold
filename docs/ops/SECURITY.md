@@ -1,9 +1,42 @@
-# Edge security: headers, CSP, and the tunnel trust boundary
+# Security: threat model, edge, and trust boundaries
 
-This is the reference for what protects Evertold once it's reachable from the public
-internet through the Cloudflare Tunnel (see `docs/ops/DEPLOY.md`). It covers three things
-that only make sense together: the response headers, the split CSP, and which client-IP
-header the app is allowed to believe.
+This is the reference for anyone exposing an Evertold instance, whether through a Cloudflare
+Tunnel (`docs/ops/DEPLOY.md`), their own reverse proxy, a VPN, or a LAN. It states what the app
+defends against and what it does not, which proxy setting fits which network, and what was
+checked and deliberately left alone.
+
+## Threat model
+
+**Scope.** One family per instance. There is no multi-tenant isolation, and an instance never
+hosts two unrelated families.
+
+**Assets**, most valuable first:
+1. Entries and attachments: the memories, including private entries and drafts.
+2. Session, claim, invite, reset and device tokens.
+3. The Steward's password and email (the email is the reset channel).
+4. People's emails and phone numbers.
+5. Data-volume secrets: `link_secret`, the unsubscribe key, `setup_code`.
+
+**Actors and what stops each one**
+
+| Actor | Can | Stopped by |
+|---|---|---|
+| Internet stranger who knows every route from the public source | Reach the unauthenticated routes | Setup code ([First-run setup](#first-run-setup)), [rate limits](#rate-limits) keyed by proxy mode, one-outcome errors, help-contact gating ([What a stranger can learn](#what-a-stranger-can-learn-without-signing-in)), the [cross-site guard](#cross-site-requests), no dev routes in the prod profile ([Boot-time warnings](#boot-time-warnings-and-the-production-profile)) |
+| Curious Viewer with a valid session | Read what is shared with them | The single visibility predicate, export scope and prompt redaction ([Re-audit](#re-audit-for-public-release-2026-12)) |
+| Revoked or lost device | Replay an old session | Session revocation at the chokepoint, sync reach-change resync |
+| Malicious import file | Escape or exhaust the importer | The reader's size, member and symlink rules, journal binding, re-sniffing |
+| Sibling site on the same domain | Send same-site requests with the cookie | The `Sec-Fetch-Site` guard ([Cross-site requests](#cross-site-requests)) |
+| Compromised dependency or action | Run code in build or CI | Lockfiles, digest and SHA pins, weekly audit, Dependabot |
+| Someone on the network path | Read or alter traffic | TLS at the edge. Not covered on plain-HTTP LAN deployments; the app warns at boot |
+
+**Trust boundaries.** The ingress (tunnel, proxy or direct, per `EVERTOLD_TRUSTED_PROXY`);
+the session cookie; the Steward role; the data volume (disk and restic repository); the
+transcriber token between two processes.
+
+**Out of scope.** Host or container-runtime compromise; a malicious Steward (they administer
+everything, and their export includes private entries by design, ARCHITECTURE §Export/Import);
+a Journaler reading their own journal; physical access to an unlocked elder device; denial of
+service beyond the in-process rate limits; side channels on shared hardware.
 
 ## Response headers: who sets what
 
@@ -45,9 +78,14 @@ future page needs a new source, add it to the `csp.directives` block in
 `backend/src/evertold/auth/ratelimit.py`'s `client_ip()` resolves the caller's address for
 rate-limit bucketing (login attempts, claim attempts, unsubscribe attempts).
 
-Three modes (legacy `0` = `off`, `1` = `cloudflare`). Every failure falls back to the direct
-peer, which can be throttled but not forged. uvicorn runs with `--no-proxy-headers`, so
-`client_ip()` is the only place a proxy header is believed.
+Three modes (legacy `0` = `off`, `1` = `cloudflare`). Every failure (missing header, too few
+hops, a value that is not an IP address) falls back to the direct peer, which can be throttled
+but not forged. There is no leftmost-hop fallback anywhere: the leftmost
+`X-Forwarded-For` entry is whatever the caller sent. uvicorn runs with
+`--no-proxy-headers --workers 1` (`scripts/entrypoint.sh`), so `client_ip()` is the only place a
+proxy header is believed, and a stray `FORWARDED_ALLOW_IPS` or `WEB_CONCURRENCY` in the
+environment cannot change that. One worker matters because the rate limiter and the scheduler
+live in process memory: two workers would mean two limiters and every email job run twice.
 
 - **`off` (default).** `request.client.host` is used directly. Correct for any deployment
   where the app is directly reachable — a forwarded-for header from an untrusted network
@@ -60,11 +98,23 @@ peer, which can be throttled but not forged. uvicorn runs with `--no-proxy-heade
   Trusts the Nth-from-right `X-Forwarded-For` entry, N = `EVERTOLD_TRUSTED_PROXY_HOPS`
   (proxies you run). A chain shorter than N, or a non-IP value, uses the direct peer.
 
-**What breaks if this is not `off` while a port is published:** if the app (or the `cloudflared`
-sidecar) is ever reachable directly — a published port, a LAN route that bypasses the
-tunnel — a caller can set `CF-Connecting-IP` or `X-Forwarded-For` themselves and the app
-will believe it, turning every per-client rate limit into a self-service bypass. Only turn
-this on when the tunnel is provably the sole ingress.
+### Deployment shapes
+
+| Shape | `EVERTOLD_COOKIE_SECURE` | `EVERTOLD_TRUSTED_PROXY` | `…_HOPS` | Must also be true |
+|---|---|---|---|---|
+| Local development (`just dev-api`, compose override on 127.0.0.1) | `1` (browsers treat `localhost` as secure) | `off` | — | — |
+| Plain-HTTP LAN (`http://192.168.x.y:8081`) | `0` (boot warns) | `off` | — | Trusted network only: cookies travel in clear |
+| Cloudflare Tunnel (`docker-compose.prod.yml`, NAS or VPS) | forced `1` | forced `cloudflare` | — | No published port: the override file is not loaded |
+| Your own TLS reverse proxy (Caddy, nginx, Traefik) | `1` | `forwarded` | number of proxies you run (usually `1`; `2` if a CDN sits in front of yours) | The app port is reachable **only** from the proxy |
+| Tailscale, tailnet only (`http://host:port` over WireGuard) | `0` | `off` | — | — |
+| Tailscale Serve / Funnel (https) | `1` | `forwarded` | `1` | Check with one request that the logged client address is yours |
+
+**Mode `off` behind a proxy** puts every visitor in one bucket (the proxy's address), so a
+stranger can burn the shared login limit and lock the family out.
+
+**Any trusting mode on a directly reachable port** lets a caller set `CF-Connecting-IP` or
+`X-Forwarded-For` themselves, and the app believes it: every per-client rate limit becomes a
+self-service bypass. Turn a trusting mode on only when the proxy is provably the sole ingress.
 
 ## Request body ceilings
 
@@ -89,6 +139,9 @@ check catches it. A caller over the limit gets `413` with plain-language copy; a
 | Re-auth (a Steward's email change on `PATCH /api/auth/me`) | `EVERTOLD_LOGIN_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address, own `reauth` bucket | `login_attempts_per_hour` |
 | Bootstrap/claim | `EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address | `claim_attempts_per_hour` |
 | Unsubscribe | `EVERTOLD_UNSUBSCRIBE_ATTEMPTS_PER_HOUR` (default 30) | 1 hour | Client address | `unsubscribe_attempts_per_hour` |
+| Password reset (`/api/auth/forgot`, `/api/auth/reset`) | `EVERTOLD_PASSWORD_RESET_ATTEMPTS_PER_HOUR` (default 10) | 1 hour | Client address | `password_reset_attempts_per_hour` |
+| Attachment uploads | `EVERTOLD_ATTACHMENT_UPLOADS_PER_HOUR` (default 200) | 1 hour | Device session | `attachment_uploads_per_hour` |
+| Transcriber bad tokens (see § Transcriber token) | 20 failures (fixed, `_AUTH_FAILURES` in `api/transcriber.py`) | 1 hour | Client address | none |
 | Sync (`/api/sync/pull`, `/api/sync/push`) | `EVERTOLD_SYNC_ATTEMPTS_PER_MINUTE` (default 120) | 1 minute | Device session, falling back to client address | `sync_attempts_per_minute` |
 | Search (`/api/search`) | `EVERTOLD_SEARCH_ATTEMPTS_PER_MINUTE` (default 60) | 1 minute | Device session, falling back to client address | `search_attempts_per_minute` |
 
@@ -157,6 +210,44 @@ and hostname against the system CA store on both STARTTLS and implicit TLS. The 
 present a publicly valid certificate for `EVERTOLD_SMTP_HOST`; a private-CA relay is not
 supported for now.
 
+## Cross-site requests
+
+Session cookies are `SameSite=Lax`, which stops a page on another *site* from sending them on
+a POST. It does not stop a sibling subdomain: `evil.example.com` and `evertold.example.com`
+are "same-site", so a page there could POST `multipart/form-data` (attachment upload, import)
+with the cookie attached. `middleware/cross_origin.py` closes that: an unsafe method
+(anything but GET, HEAD, OPTIONS) on `/api/*` whose `Sec-Fetch-Site` is `cross-site` or
+`same-site` is refused with 403. `same-origin` and `none` pass. A missing header passes too:
+every current browser sends it, so absence means a non-browser client (curl, the transcriber
+worker), which holds no ambient cookie to abuse. New unsafe `/api` routes are covered
+automatically.
+
+## What a stranger can learn without signing in
+
+- `/api/health`: status, version and schema revision. The version is public via the About
+  screen anyway.
+- `/api/auth/status`: whether setup is complete.
+- `/api/auth/help-contact`: the Steward's name, plus the phone only for a browser that has
+  held a session here.
+- A failed `/api/auth/claim`: the Steward's name (see the accepted list below).
+- No OpenAPI, Swagger or ReDoc routes are mounted.
+
+Any new public route must be added to this list.
+
+## Boot-time warnings and the production profile
+
+`Settings.insecure_setting_warnings()` (`config.py`) logs one WARNING per weakening setting at
+every boot, in any mode. Its seven conditions: `EVERTOLD_DEV_SEED`, `EVERTOLD_DEV_MAILBOX`,
+`EVERTOLD_DEV_MAILBOX_API`, `EVERTOLD_DEV_SEED_API`, `EVERTOLD_CSP_REPORT_ONLY`,
+`EVERTOLD_COOKIE_SECURE=0`, and a placeholder `EVERTOLD_PUBLIC_BASE_URL` while SMTP is
+configured. Separately, `_dev_surfaces_refused_in_production` refuses to boot when
+`EVERTOLD_COOKIE_SECURE=1` and a dev seed or dev API flag is on.
+
+`docker-compose.prod.yml` forces, through the app service's `environment:` (which outranks
+`.env`): `EVERTOLD_TRUSTED_PROXY=cloudflare`, `EVERTOLD_COOKIE_SECURE=1`,
+`EVERTOLD_CSP_REPORT_ONLY=0`, and the four dev flags off. A `.env` copied from a dev box cannot
+weaken that stack.
+
 ## A Steward's email
 
 A Steward's email is where `/forgot` sends the password-reset link, so whoever controls it can
@@ -179,7 +270,9 @@ Threat: `cloudflared` publishes the hostname as soon as the app is healthy, and
 `data/setup_code` and logged at WARNING on every boot until a Steward exists
 (`docker compose logs app`). Matching ignores case, spaces and hyphens. Order: rate limit, `409`
 if already set up, then `403` on a wrong code, so a finished instance never reveals whether a
-code was right. The code is not deleted afterwards: it is useless once a Steward exists, and
+code was right. An operator-chosen `EVERTOLD_SETUP_CODE` must have at least 12 letters or
+digits; shorter codes are refused at boot, and a code made only of separators counts as unset.
+The code is not deleted afterwards: it is useless once a Steward exists, and
 deleting it would add a write path. Holding `cloudflared` back until setup was rejected —
 compose cannot depend on application state.
 
@@ -224,6 +317,42 @@ evertold app python -m ...`). A bare `exec` runs as root and creates root-owned 
 `/data`. The read-only health probes are exempt. `test_no_root_exec_of_app_python_in_scripts`
 pins this for `scripts/` and `docs/ops/`.
 
+## Re-audit for public release (2026-12)
+
+One pass over every route and workflow with a stranger's deployment in mind. Fixed items are
+described in their own sections; these were checked and left alone, so start from here.
+
+- **Tokens.** Session, claim, invite and reset tokens are stored as `sha256` only
+  (`auth/tokens.py`). Claim and invite are single-use; re-issue burns the old token; a reset
+  burns every purpose. Python equality checks use `hmac.compare_digest` (setup code,
+  transcriber). Claim errors are one outcome for unknown, used and expired. Passwords: argon2,
+  12-character minimum.
+- **Setup code.** Minted as 12 characters from a 31-symbol alphabet (about 2^59). Bootstrap
+  checks the rate limit, then 409, then 403.
+- **Visibility.** One predicate, `journals/visibility.py`, with no Steward branch, used by
+  search, sync, export, attachments, reactions, notifications, mail and prompts. Covered by
+  per-path tests and `test_visibility_property.py`.
+- **Attachments.** Magic-byte sniffing against an allowlist (no SVG or HTML), a sandboxed CSP
+  on the blob route, `octet-stream` plus `attachment` for anything off the list, ids as
+  filenames, `max_attachment_bytes`.
+- **Import.** The reader never extracts by member name and enforces both declared and
+  streamed size budgets. `tests/test_import_reader.py` covers traversal (POSIX and Windows),
+  symlinks, a zip bomb and journal binding.
+- **Emailed links** are built from `EVERTOLD_PUBLIC_BASE_URL`, never the `Host` header
+  (`auth/links.py`), so host-header injection has nothing to inject into.
+- **SSRF.** The only outbound connection is SMTP to an operator-set host; no URL-shaped
+  setting is editable from the UI.
+- **Transcriber token.** At least 32 characters, `compare_digest`, failures rate-limited,
+  404 when the feature is off.
+- **Supply chain.** `pip-audit --strict` and `npm audit --audit-level=high` (`justfile`
+  `audit`, weekly `audit.yml`); `uv sync --frozen`/`--locked` and `npm ci` everywhere; genekit
+  pinned by commit in `backend/uv.lock`; every `FROM` is digest-pinned and every `uses:` and
+  compose sidecar image is SHA- or digest-pinned.
+- **CI.** No `pull_request_target`; workflows default to read-only permissions (only the
+  Dependabot auto-merge job elevates, and it is fork-gated, see the comment in
+  `.github/workflows/dependabot-auto-merge.yml`); e2e runs on schedule
+  and dispatch only, never on fork PRs; cache writes from a PR are scoped to that PR's ref.
+
 ## Accepted advisories
 
 | Advisory | Package | Why it's accepted | Reviewed |
@@ -247,6 +376,22 @@ pins this for `scripts/` and `docs/ops/`.
   `index.html` and the content-hashed `_app/immutable/` bundles are public and *should*
   cache; `no-store` on them would re-download the whole app on every navigation, which on
   an elder's slow connection is exactly the wrong trade (docs/UX-PRINCIPLES.md).
+- **The rate limiter lives in process memory** and resets on restart. uvicorn runs one worker
+  on purpose, so there is one copy.
+- **Cheap public reads are unthrottled** (`/api/health`, `/api/auth/status`,
+  `/api/auth/help-contact`). This follows the no-WAF stance above.
+- **The claim page names the Steward** (name only, no phone) for any token string. That keeps
+  the one-outcome rule: unknown, used and expired tokens look identical. A first name is
+  low-value, and the elder holding a dead link needs it.
+- **`/api/health` reports the version.** The About screen makes it public by design (AGPL).
+- **e2e Playwright artifacts** can hold session cookies for throwaway localhost instances.
+  Those instances no longer exist when an artifact is downloadable.
+- **No `osv-scanner`.** `pip-audit` already reads the full `uv export`, which includes
+  genekit's transitive dependencies, and `npm audit` reads `package-lock.json`. osv-scanner
+  would query the same OSV data for the same two lockfiles.
+- **Transcriber routes are reachable through public ingress.** A remote worker on another
+  machine is a supported shape (`docs/ops/TRANSCRIPTION.md`); the routes are gated by a token
+  of at least 32 characters, fail-limited per address, and answer 404 when the feature is off.
 
 ## Debugging a CSP violation
 

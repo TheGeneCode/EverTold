@@ -82,3 +82,14 @@ Out of scope: announcing the project anywhere, a website, image publishing imple
 - `.publish-denylist` lines accept an optional `==>REPLACEMENT` suffix, so the same file can feed `--replace-text`.
 - Verify command: `privacy_scan.py --repo <scratch clone> --denylist <working repo>/.publish-denylist --history`.
 - `.gitleaks.toml` allowlists are SHA-independent, so `just secret-scan` stays green after the rewrite.
+
+## Notes from phase 2
+GitHub security settings checklist that item 6 applies (repo is private until then):
+1. Settings → Code security: Private vulnerability reporting **on**; Dependency graph **on**; Dependabot alerts **on**; Dependabot security updates **on**; Secret scanning **on**; Push protection **on**.
+2. Settings → Actions → General: Workflow permissions **Read repository contents and packages**; "Allow GitHub Actions to create and approve pull requests" **off**; Fork pull request workflows from outside collaborators **Require approval for all outside collaborators**; "Require actions to be pinned to a full-length commit SHA" **on** if offered (every `uses:` already is, `tests/test_env_example.py::test_every_workflow_action_is_sha_pinned`).
+3. Rules → Rulesets → `main`: block force pushes; block deletion; require status checks `Backend (lint + tests)`, `Frontend (lint + typecheck + unit + build)`, `Secret scan (gitleaks, full history)` (names from `.github/workflows/ci.yml`; confirm them against the first green run on the new repo).
+4. Re-create `DEPENDABOT_AUTOMERGE_TOKEN` as a fine-grained PAT scoped to the new repo only (Contents, Pull requests, Workflows: read/write), stored as both an Actions and a Dependabot secret; revoke the old one.
+5. Optional follow-up, not a gate: public repos get native auto-merge and required checks, so `dependabot-auto-merge.yml` could become `gh pr merge --auto`.
+
+Also: phase 2 forced safe values in `docker-compose.prod.yml`, so the NAS re-point needs no `.env` edits.
+`EVERTOLD_TRUSTED_PROXY=1` in an old `.env` still means `cloudflare`.

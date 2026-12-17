@@ -37,6 +37,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Caches written by a pull_request run are scoped to that PR's ref and cannot be
+          # restored by main, so a fork PR cannot poison them.
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
