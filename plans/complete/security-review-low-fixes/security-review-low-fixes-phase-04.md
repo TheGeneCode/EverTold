@@ -50,12 +50,12 @@ application state.
 
 ### Step 1 — `auth/setup_code.py` and the setting
 **Model:** sonnet — modelled on `auth/link_secret.py`
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\config.py`: add
+- `backend\src\evertold\config.py`: add
   `setup_code: str | None = None` with a comment explaining that this is the first-run code. Unset means one is
   minted into the data dir and printed in the log until a Steward exists. Blank is treated as unset.
   Add a validator that turns blank or whitespace into `None`, if config already uses that pattern
   anywhere (grep `field_validator` in config.py); otherwise handle blank in `current_setup_code`.
-- New `c:\Users\localuser\dev\evertold\backend\src\evertold\auth\setup_code.py`:
+- New `backend\src\evertold\auth\setup_code.py`:
   ```python
   """The first-run setup code (BACKLOG #38).
 
@@ -86,22 +86,22 @@ application state.
 
 ### Step 2 — Bootstrap requires the code; startup announces it
 **Model:** sonnet — two call sites
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\auth.py::BootstrapIn`: add
+- `backend\src\evertold\api\schemas\auth.py::BootstrapIn`: add
   `setup_code: str = Field(min_length=1, max_length=64)`.
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py::bootstrap`: after the 409 check,
+- `backend\src\evertold\api\auth.py::bootstrap`: after the 409 check,
   `if not setup_code_matches(payload.setup_code): logger.warning("Refused a bootstrap with a wrong setup code"); raise HTTPException(status_code=403, detail=_WRONG_SETUP_CODE)`,
   with `_WRONG_SETUP_CODE = "That setup code isn't right. It's printed in the app's log (docker compose logs app)."`.
   Rewrite the docstring to say why the code exists (public tunnel before setup) and where it comes
   from. Keep the concurrent-bootstrap recount.
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\main.py::_lifespan`: after the reservoir block,
+- `backend\src\evertold\main.py::_lifespan`: after the reservoir block,
   in its own `try/except OperationalError` (unmigrated DB → skip quietly, like the reservoir), run
   `with db.session_scope() as session: announce_setup_code(session)`.
 
 ### Step 3 — Backend test wiring
 **Model:** sonnet — mechanical across named files
-- `c:\Users\localuser\dev\evertold\backend\tests\factories.py`: add `SETUP_CODE = "TEST-SETUP-CODE"` beside
+- `backend\tests\factories.py`: add `SETUP_CODE = "TEST-SETUP-CODE"` beside
   `STEWARD_PASSWORD`. `steward_client` sends `"setup_code": SETUP_CODE`.
-- `c:\Users\localuser\dev\evertold\backend\tests\conftest.py`: add an autouse fixture
+- `backend\tests\conftest.py`: add an autouse fixture
   `_fixed_setup_code(monkeypatch)` that sets `EVERTOLD_SETUP_CODE` to `factories.SETUP_CODE`, in the same
   style as `_disable_email_worker`. Import the constant, don't restate it.
 - Update every direct POST in `backend/tests/test_auth_sessions.py` (`_BOOTSTRAP`) and
@@ -110,27 +110,27 @@ application state.
 
 ### Step 4 — Frontend setup page
 **Model:** sonnet — one form field
-- `c:\Users\localuser\dev\evertold\frontend\src\lib\api\auth.ts::bootstrap`: the input type gains
+- `frontend\src\lib\api\auth.ts::bootstrap`: the input type gains
   `setup_code: string`. Update `auth.test.ts` expectations.
-- `c:\Users\localuser\dev\evertold\frontend\src\routes\setup\+page.svelte`: add `let setupCode = $state('')`.
+- `frontend\src\routes\setup\+page.svelte`: add `let setupCode = $state('')`.
   Put a first field before the name: label `strings.setup.codeLabel`, help text
   `strings.setup.codeHint` shown always (help before the mistake, as the password hint does),
   `autocomplete="one-time-code"`, `autocapitalize="characters"`, `data-testid="setup-code"`,
   `required`. Send `setup_code: setupCode.trim()`.
-- `c:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts` `setup:` add
+- `frontend\src\lib\strings.ts` `setup:` add
   `codeLabel: 'Setup code'` and
   `codeHint: "It's in the app's log the first time Evertold starts — run: docker compose logs app"`.
 
 ### Step 5 — e2e wiring and docs
 **Model:** sonnet — named call sites
-- `c:\Users\localuser\dev\evertold\frontend\e2e\instances.ts`: `export const E2E_SETUP_CODE = 'E2E-SETUP-CODE';`
+- `frontend\e2e\instances.ts`: `export const E2E_SETUP_CODE = 'E2E-SETUP-CODE';`
   and in `backendEnv` add `EVERTOLD_SETUP_CODE: E2E_SETUP_CODE`. The drill config already uses
   `backendEnv`.
 - `frontend/e2e/global-setup.ts::bootstrap`: include `setup_code: E2E_SETUP_CODE` in the body.
 - `frontend/e2e/onboarding-drill.spec.ts`: before `setup-name`, fill
   `getByTestId('setup-code')` with `E2E_SETUP_CODE`.
 - `grep -rn "auth/bootstrap\|setup-name" frontend/e2e frontend/src` and update any remaining caller.
-- `c:\Users\localuser\dev\evertold\.env.example`: add, with the comment above the key:
+- `.env.example`: add, with the comment above the key:
   ```
   # First-run setup code. Leave blank: Evertold mints one and prints it in `docker compose logs
   # app` until the first Steward is created. Set it only if you'd rather choose your own.
@@ -145,7 +145,7 @@ application state.
 **Model:** sonnet — from the Tests table
 Write the Tests-table cases: setup_code unit cells in a new `backend/tests/test_setup_code.py`
 (pure, no client), endpoint cases in `backend/tests/test_auth.py`. Then in
-`c:\Users\localuser\dev\evertold\docs\BACKLOG.md`, remove #38 from `## Open`, adjust the intro range,
+`docs\BACKLOG.md`, remove #38 from `## Open`, adjust the intro range,
 and add the closing paragraph.
 
 ## Tests

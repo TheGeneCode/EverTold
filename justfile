@@ -74,10 +74,12 @@ test-api-fast:
 test-api-ops:
     @cd backend && {{_q}} uv run pytest -x -q --no-header --tb=short -m ops
 
-# Regenerate ops/nas-canonical/*.baseline.diff after a reviewed script change or a snapshot
-# refresh. Never run it to silence a failing drift test without reading the diff first.
-nas-drift-accept:
-    cd backend && uv run python tests/test_nas_canonical_drift.py --accept
+# Scan for the maintainer's private strings (untracked .publish-denylist; format in
+# scripts/privacy_scan.py). Default: tracked files + paths. `--history`: every blob, path,
+# commit message, author/committer and ref reachable from all refs (release phase 6).
+# No denylist (CI, contributors) -> prints SKIPPED and exits 0, so this is not in check-fast.
+privacy-scan *args:
+    uv run --no-project --python 3.13 python scripts/privacy_scan.py "$@"
 
 # Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
 # autogenerate, so they drift like any other source file — and one had already slipped
@@ -85,7 +87,7 @@ nas-drift-accept:
 # baseline policy in backend/pyproject.toml): only errors absent from
 # backend/.basedpyright/baseline.json fail. Ruff ~1s, basedpyright ~19s (2026-11-28, dev box).
 lint-api:
-    @cd backend && {{_q}} uv run ruff check --output-format concise src tests alembic && {{_q}} uv run ruff format --check src tests alembic && {{_q}} uv run basedpyright
+    @cd backend && {{_q}} uv run ruff check --output-format concise src tests alembic ../scripts && {{_q}} uv run ruff format --check src tests alembic ../scripts && {{_q}} uv run basedpyright
 
 # The transcriber worker (worker/transcriber/): its own uv project, tested without the heavy
 # `engine` extra -- the tests drive a fake engine. Part of check-fast because it is fast (<5s).

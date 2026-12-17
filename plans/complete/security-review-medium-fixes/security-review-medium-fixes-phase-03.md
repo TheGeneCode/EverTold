@@ -50,7 +50,7 @@ does not spawn a copy, but the plan reason names it.
 
 ### Step 1 — `importer/binding.py`: the journal-binding guard
 **Model:** opus — security boundary; a missed reference path is a silent cross-journal write
-New file `c:\Users\localuser\dev\evertold\backend\src\evertold\importer\binding.py`.
+New file `backend\src\evertold\importer\binding.py`.
 Imports: `logging`; `from collections.abc import Iterable`; `import sqlalchemy as sa`;
 `from sqlalchemy.orm import Session`; `from evertold.importer.people import ImportPlanError`;
 `from evertold.importer.reader import Archive`; `from evertold.models import Attachment,
@@ -91,7 +91,7 @@ returning the first `(id, journal_id)` that is foreign. Keep each rule a small f
 (`_check_claimed`, `_check_local_rows`, `_check_references`) called in that order; the file
 should land well under 200 lines.
 
-Wire-in, `c:\Users\localuser\dev\evertold\backend\src\evertold\importer\plan.py`:
+Wire-in, `backend\src\evertold\importer\plan.py`:
 - `from evertold.importer.binding import assert_bound_to_journal`.
 - In `_guard_journal_identity`, delete the `for entry in archive.entries` loop and call
   `assert_bound_to_journal(session, archive)` first; update its docstring ("Refuse an archive
@@ -101,7 +101,7 @@ Wire-in, `c:\Users\localuser\dev\evertold\backend\src\evertold\importer\plan.py`
 
 ### Step 2 — Plan records new memberships and names visibility-changing updates
 **Model:** sonnet — additive fields on a frozen dataclass, test-backed
-`c:\Users\localuser\dev\evertold\backend\src\evertold\importer\plan.py`:
+`backend\src\evertold\importer\plan.py`:
 - `ImportPlan` gains `new_memberships: dict[str, list[str]]` — archive person id → sorted
   audience display names the person would newly join. Add with a default via
   `field(default_factory=dict)` (import `field` from dataclasses) placed last so existing
@@ -119,7 +119,7 @@ Wire-in, `c:\Users\localuser\dev\evertold\backend\src\evertold\importer\plan.py`
 
 ### Step 3 — Apply: consent-gated memberships and overwrite snapshot
 **Model:** sonnet — two localised edits following named patterns
-`c:\Users\localuser\dev\evertold\backend\src\evertold\importer\apply.py`:
+`backend\src\evertold\importer\apply.py`:
 - `_apply_audience_members(session, archive, records_by_key, id_map, grant_restores: set[str]) -> tuple[int, int]`
   returns `(dropped, withheld)`. Before the remap: `if record["person_id"] not in grant_restores:`
   `withheld += 1`, log INFO `"Import: withheld audience membership %s (not selected for restore)"`,
@@ -143,16 +143,16 @@ Wire-in, `c:\Users\localuser\dev\evertold\backend\src\evertold\importer\plan.py`
   (document each). `apply_plan` passes `grant_restores` into `_apply_audience_members`,
   unpacks both new returns, and fills the fields; include both in the summary log line.
 - Module docstring: the "one deliberate exception" paragraph now covers snapshot copies too.
-`c:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\imports.py::ImportResultOut`:
+`backend\src\evertold\api\schemas\imports.py::ImportResultOut`:
 add `preserved_copy_ids: list[str]` and `withheld_memberships: int`, mapped in `from_result`.
-Update `c:\Users\localuser\dev\evertold\frontend\src\lib\api\imports.ts`'s result type with the
+Update `frontend\src\lib\api\imports.ts`'s result type with the
 two fields (types only — UI is phase 4) so `npm run check` stays green.
 
 ### Step 4 — Docs
 **Model:** sonnet — prose
-- `c:\Users\localuser\dev\evertold\docs\ARCHITECTURE.md` § "Export / import" (line ~483): add the
+- `docs\ARCHITECTURE.md` § "Export / import" (line ~483): add the
   three rules — journal binding refusal, membership consent, overwrite snapshot.
-- `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: under #29, append "Backend landed (phase 3 of
+- `docs\BACKLOG.md`: under #29, append "Backend landed (phase 3 of
   plans/security-review-medium-fixes); preview surfacing pending." Do not close it yet.
 
 ## Tests

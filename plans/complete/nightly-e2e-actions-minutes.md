@@ -11,10 +11,10 @@ the 60-min job timeout cancelled the run. This plan makes the nightly run a ~1-m
 ## Critical Reference Files / Infrastructure to Reuse
 | Capability | File or import path |
 |---|---|
-| Workflow being changed | `C:\Users\localuser\dev\evertold\.github\workflows\e2e.yml` (playwright job lines 21–112; browser install step lines 71–76) |
-| Workflow pin tests (text-only, `re`, no YAML parser) | `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py` — reuse `WORKFLOW_DIR`, `_uncommented_lines`, `_MATRIX_CALL`; place new tests after `test_e2e_workflow_disables_core_dump_capture_before_the_suite` (ends line 752) |
+| Workflow being changed | `.github\workflows\e2e.yml` (playwright job lines 21–112; browser install step lines 71–76) |
+| Workflow pin tests (text-only, `re`, no YAML parser) | `backend\tests\test_ci_workflow.py` — reuse `WORKFLOW_DIR`, `_uncommented_lines`, `_MATRIX_CALL`; place new tests after `test_e2e_workflow_disables_core_dump_capture_before_the_suite` (ends line 752) |
 | Style precedent for a pin test on e2e.yml | `test_e2e_workflow_disables_core_dump_capture_before_the_suite` (lines 724–752): long "why" docstring with dated evidence, `code = "\n".join(_uncommented_lines(text))`, assertion messages that explain the invariant |
-| Workflows table to update | `C:\Users\localuser\dev\evertold\README.md` line 141 (`e2e.yml` row) |
+| Workflows table to update | `README.md` line 141 (`e2e.yml` row) |
 | `gh` CLI | Preinstalled on `ubuntu-latest`; authenticates from `GH_TOKEN` env |
 
 No genekit involvement (CI YAML, not Python utility code).
@@ -45,7 +45,7 @@ caching Playwright browsers (bigger change, not requested); lowering the 60-min 
 ### Step 1 — Gate job + step timeout in `e2e.yml`
 **Model:** sonnet — fully specified YAML edit with a pin-test backstop.
 
-File: `C:\Users\localuser\dev\evertold\.github\workflows\e2e.yml`
+File: `.github\workflows\e2e.yml`
 
 **1a. Header comment (lines 3–4).** Replace with:
 ```yaml
@@ -131,7 +131,7 @@ step, concurrency) untouched.
 ### Step 2 — Pin tests in `test_ci_workflow.py`
 **Model:** sonnet — new tests modeled on the existing coredump pin test in the same file.
 
-File: `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py`. Append a new section
+File: `backend\tests\test_ci_workflow.py`. Append a new section
 after line 752 (end of `test_e2e_workflow_disables_core_dump_capture_before_the_suite`):
 
 ```python
@@ -198,7 +198,7 @@ Run only this file after writing: `cd backend; uv run pytest tests/test_ci_workf
 ### Step 3 — README workflows table
 **Model:** sonnet — one-line doc edit.
 
-File: `C:\Users\localuser\dev\evertold\README.md`, line 141. Change the trigger cell from
+File: `README.md`, line 141. Change the trigger cell from
 `Nightly at 07:17 UTC, manual dispatch` to
 `Nightly at 07:17 UTC when `main` has moved since the last green run; manual dispatch always runs`.
 Append to the description cell: ` A one-minute gate job skips the suites when HEAD already
@@ -241,5 +241,5 @@ say-so):
    concludes `success`, ~1 billed minute.
 3. After a new commit lands on `main`: the next scheduled run logs differing SHAs and runs both
    legs.
-4. Optional measurement: `python -I C:\Users\localuser\AppData\Local\Temp\claude\C--Users-localuser-dev\9cc5ad4b-6b14-4edf-b109-93511ab5859d\scratchpad\usage.py 2026-11-01`
+4. Optional measurement: `python -I ~\AppData\Local\Temp\claude\<project-temp-dir>\9cc5ad4b-6b14-4edf-b109-93511ab5859d\scratchpad\usage.py 2026-11-01`
    at month end to confirm E2E minutes dropped (expected ~200/month vs ~1513).

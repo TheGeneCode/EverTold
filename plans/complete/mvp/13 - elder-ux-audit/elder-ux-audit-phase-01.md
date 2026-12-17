@@ -430,7 +430,7 @@ exactly what counts as a pass. If a step fails, add a row to the `## Findings` t
    down; every step below calls it `<IP>`.
 2. Confirm your phone is on the **same Wi-Fi network** as the PC. (Phone Settings → Wi-Fi →
    the network name must match the PC's.)
-3. In one terminal, from `c:\Users\localuser\dev\evertold`, seed a demo family with claim links
+3. In one terminal, from `~\dev\evertold`, seed a demo family with claim links
    built for the LAN address so they work from the phone (do this **before** starting the
    servers below — reseeding while they're running can fail to release the database file on
    Windows): `just demo-seed --base-url http://<IP>:5173`

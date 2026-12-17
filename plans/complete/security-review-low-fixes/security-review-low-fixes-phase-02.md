@@ -58,7 +58,7 @@ is server-only: it goes in no API schema and no export.
 
 ### Step 1 — `journals_written_by` and `PromptOut.for_reader`
 **Model:** opus — security boundary; a missed serializer silently leaks facts
-1. `c:\Users\localuser\dev\evertold\backend\src\evertold\journals\visibility.py` (next to
+1. `backend\src\evertold\journals\visibility.py` (next to
    `visible_entry_filter`, already imports `sqlalchemy as sa` and `evertold.models`): add
    ```python
    def journals_written_by(session: Session, person_id: str) -> frozenset[str]:
@@ -74,7 +74,7 @@ is server-only: it goes in no API schema and no export.
    Add `from sqlalchemy.orm import Session`, and add `Journal` to the `evertold.models` import if it is
    missing. It lives in `journals/` rather than `prompts/guards.py` because phase 3's sync tombstone
    rule needs it too, and `sync` already imports `journals.visibility`.
-2. `c:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\prompts.py`: on `PromptOut` add
+2. `backend\src\evertold\api\schemas\prompts.py`: on `PromptOut` add
    ```python
    @classmethod
    def for_reader(cls, prompt: "Prompt", *, sees_facts: bool) -> "PromptOut":
@@ -99,9 +99,9 @@ field set, since the frontend mirror types depend on it.
 
 ### Step 2 — Use the reader-aware serializer on every non-Journaler path
 **Model:** sonnet — mechanical wiring, against the list below
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\api\viewer.py::ask_question`:
+- `backend\src\evertold\api\viewer.py::ask_question`:
   `return PromptOut.for_reader(prompt, sees_facts=journal_id in journals_written_by(db, current.person.id))`.
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\api\sync.py::pull`: compute
+- `backend\src\evertold\api\sync.py::pull`: compute
   `own = journals_written_by(db, current.person.id)` once, then
   `prompts=[PromptOut.for_reader(p, sees_facts=p.journal_id in own) for p in page.prompts]`.
 - `api/sync.py::push`: compute `own` once before building results, and serialise
@@ -112,7 +112,7 @@ field set, since the frontend mirror types depend on it.
 
 ### Step 3 — `deleted_by_person_id` column and migration
 **Model:** sonnet — modelled on a named analogue
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\models\prompt.py::Prompt`: add after
+- `backend\src\evertold\models\prompt.py::Prompt`: add after
   `author_person_id`:
   ```python
   # Who moved this prompt to the trash: the asker (withdraw) or the journal's writer (retire,
@@ -131,11 +131,11 @@ field set, since the frontend mirror types depend on it.
 
 ### Step 4 — Stamp on trash, check on restore
 **Model:** sonnet — small logic change with named tests
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\prompts\actions.py::retire_prompt`: inside
+- `backend\src\evertold\prompts\actions.py::retire_prompt`: inside
   `if prompt.deleted_at is None:`, set `prompt.deleted_by_person_id = person_id` alongside
   `soft_delete(prompt)`. Leave the already-trashed case a no-op, as today. Document in the docstring
   that the admin path passes the Journaler's id, so a Steward's retire counts as the writer's.
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\prompts\authoring.py::set_own_question_withdrawn`:
+- `backend\src\evertold\prompts\authoring.py::set_own_question_withdrawn`:
   - withdraw branch: `prompt.deleted_by_person_id = person_id` next to `soft_delete(prompt)`.
   - restore branch: before `restore(prompt)`,
     `if prompt.deleted_by_person_id != person_id: raise ConflictStateError(_REMOVED_BY_WRITER)`,
@@ -155,7 +155,7 @@ factories those files already use. Keep one endpoint test per branch (CLAUDE.md 
 
 ### Step 6 — Backlog bookkeeping
 **Model:** sonnet — doc edit
-`c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: remove items 35 and 36 from `## Open`, adjust
+`docs\BACKLOG.md`: remove items 35 and 36 from `## Open`, adjust
 the intro's remaining-range sentence, and add one closing paragraph each to `## Closed`. #35: redaction
 at `PromptOut.for_reader`, `AskOut` showing typed text, the files. #36: the column, migration id,
 fail-closed NULL, not exported.

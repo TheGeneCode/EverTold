@@ -58,7 +58,7 @@ grouped. A weekly `audit.yml` runs `just audit`. Every `uses:` is pinned to a co
 
 ### Step 1 — One `EVERTOLD_TRUSTED_PROXY`; localhost dev port (#40)
 **Model:** sonnet — config edit with compose tests as backstop
-- `c:\Users\localuser\dev\evertold\.env.example`: delete line 211 and its three-line comment above it
+- `.env.example`: delete line 211 and its three-line comment above it
   (`# On only here: ...`). Rewrite the comment above line 76:
   ```
   # Whether an upstream proxy's client-IP header may be believed. Keep 0 here.
@@ -74,7 +74,7 @@ grouped. A weekly `audit.yml` runs `just audit`. Every `uses:` is pinned to a co
   # LAN; set 0.0.0.0 only to test from a phone, and only with EVERTOLD_TRUSTED_PROXY=0.
   EVERTOLD_DEV_BIND=127.0.0.1
   ```
-- `c:\Users\localuser\dev\evertold\docker-compose.prod.yml`: in the `app:` service (create the key if
+- `docker-compose.prod.yml`: in the `app:` service (create the key if
   absent; read the file first), add
   ```yaml
   environment:
@@ -82,7 +82,7 @@ grouped. A weekly `audit.yml` runs `just audit`. Every `uses:` is pinned to a co
     # not a caller's. Wins over env_file — prod is correct whatever .env says (BACKLOG #40).
     - EVERTOLD_TRUSTED_PROXY=1
   ```
-- `c:\Users\localuser\dev\evertold\docker-compose.override.yml`: `- "${EVERTOLD_DEV_BIND:-127.0.0.1}:8081:8000"`
+- `docker-compose.override.yml`: `- "${EVERTOLD_DEV_BIND:-127.0.0.1}:8081:8000"`
   and update its header comment.
 - `docs/ops/SECURITY.md` trusted-proxy section: replace any `.env` instruction with "set by
   `docker-compose.prod.yml`". Tell the human, in the step summary only and never by editing it,
@@ -90,7 +90,7 @@ grouped. A weekly `audit.yml` runs `just audit`. Every `uses:` is pinned to a co
 
 ### Step 2 — Compose and env-template tests (#40)
 **Model:** sonnet — extends a named test file
-`c:\Users\localuser\dev\evertold\backend\tests\test_ops_compose.py` (these are `ops`-marked, run by
+`backend\tests\test_ops_compose.py` (these are `ops`-marked, run by
 `just test-api-ops`):
 - Extend the dev-override test: the 8081 port's `host_ip == "127.0.0.1"`.
 - New `test_prod_compose_forces_trusted_proxy`: `docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json`
@@ -102,13 +102,13 @@ grouped. A weekly `audit.yml` runs `just audit`. Every `uses:` is pinned to a co
 
 ### Step 3 — Remove the cookie jar (#41)
 **Model:** sonnet — two commands and one line
-`git rm backend/cookies.txt`. In `c:\Users\localuser\dev\evertold\.gitignore`, under
+`git rm backend/cookies.txt`. In `.gitignore`, under
 `# curl cookie jars (dev/test session tokens)`, add `cookies.txt`. Run `git ls-files | grep -i -E "cookie|(^|/)jar$"`
 and confirm nothing remains tracked.
 
 ### Step 4 — Authenticated rest-server (#42)
 **Model:** sonnet — doc rewrite against a named section
-`c:\Users\localuser\dev\evertold\docs\ops\BACKUPS.md` § 3:
+`docs\ops\BACKUPS.md` § 3:
 - Step 3 command becomes
   `C:\rest-server\rest-server.exe --path C:\restic-repos --listen :8000 --htpasswd-file C:\rest-server\.htpasswd --private-repos`.
 - New sub-step before it, "Create the password file". Generate a bcrypt entry for user
@@ -124,7 +124,7 @@ and confirm nothing remains tracked.
 - Update the Task Scheduler step's arguments to match.
 - Add a "Migrating an existing desktop" note: stop the task, create `.htpasswd`, update task
   arguments, update `.env`, run `just nas-env`, and check the next nightly status.
-- `c:\Users\localuser\dev\evertold\.env.example`: `RESTIC_REPOSITORY=rest:http://evertold:CHANGE-ME@desktop.lan:8000/evertold/`
+- `.env.example`: `RESTIC_REPOSITORY=rest:http://evertold:CHANGE-ME@desktop.lan:8000/evertold/`
   with the comment above stating that the user/password match the desktop's `.htpasswd`.
 - `grep -rn "RESTIC_REPOSITORY" ops scripts backend/src docs` and make sure nothing echoes or logs
   the full value. The backup screen uses `RESTIC_REPOSITORY_LABEL`. Mask any echo you find
@@ -132,7 +132,7 @@ and confirm nothing remains tracked.
 
 ### Step 5 — Dependabot ecosystems (#43a)
 **Model:** sonnet — config file
-`c:\Users\localuser\dev\evertold\.github\dependabot.yml`: keep the `github-actions` entry. Add entries,
+`.github\dependabot.yml`: keep the `github-actions` entry. Add entries,
 each `schedule: interval: "monthly"`, `open-pull-requests-limit: 3`, with a `groups:` block
 grouping `update-types: ["minor","patch"]` into one PR:
 - `package-ecosystem: "uv"`, `directory: "/backend"`, commit prefix `deps(api)`
@@ -146,7 +146,7 @@ Check the ecosystem names against GitHub's current dependabot options reference 
 
 ### Step 6 — Scheduled audit workflow and SHA pins (#43a)
 **Model:** sonnet — new workflow modelled on `ci.yml`
-- New `c:\Users\localuser\dev\evertold\.github\workflows\audit.yml`: `name: Audit`; `on: schedule: - cron: '41 6 * * 1'`
+- New `.github\workflows\audit.yml`: `name: Audit`; `on: schedule: - cron: '41 6 * * 1'`
   (off the hour, like e2e.yml) plus `workflow_dispatch`; `permissions: contents: read`; one job
   `audit` on `ubuntu-latest`, `timeout-minutes: 15`. Steps: checkout, setup-just, setup-uv (cache
   on `backend/uv.lock`), setup-node (`node-version-file: frontend/.nvmrc`, cache npm,
@@ -161,14 +161,14 @@ Check the ecosystem names against GitHub's current dependabot options reference 
 
 ### Step 7 — Digest-pin base images, then backlog (#43a)
 **Model:** sonnet — mechanical with a lookup per image
-- For each `FROM` in `c:\Users\localuser\dev\evertold\Dockerfile` (`node:24-slim`,
+- For each `FROM` in `Dockerfile` (`node:24-slim`,
   `ghcr.io/astral-sh/uv:python3.13-bookworm-slim` ×2) and `ops/Dockerfile.backup` (`alpine:3.21`),
   get the index digest with `docker buildx imagetools inspect <ref> --format "{{json .Manifest.Digest}}"`.
   Rewrite as `FROM <ref>@sha256:<digest>`, keeping `AS <stage>`. Both uv stages must carry the same
   digest, because the venv symlinks rely on an identical base (see the Dockerfile comment at line 34).
 - Run `just compose-check` to make sure the build still resolves. If it does not build images, run
   `docker compose build app`.
-- `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: remove #40, #41 and #42 from `## Open`, adding closing
+- `docs\BACKLOG.md`: remove #40, #41 and #42 from `## Open`, adding closing
   paragraphs. Edit #43's text down to what remains: "app container runs as root; phase 6 of
   `plans/security-review-low-fixes/`". Adjust the intro range.
 

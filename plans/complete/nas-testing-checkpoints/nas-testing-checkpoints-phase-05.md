@@ -72,7 +72,7 @@ Sized for one `/implement-plan` session; if a limit interrupts the run, just re-
 | Capability | File or import path |
 |---|---|
 | Connection params + env-var defaults + the `$authOpts` / `$scpOpts` / `$sshOpts` split | `scripts/nas-deploy.ps1`, `scripts/sync-env-to-nas.ps1` (phase 2) |
-| `scp` on DSM: `-O`, `-P` for scp vs `-p` for ssh, `IdentitiesOnly=yes` | `C:\Users\localuser\dev\personal-agents\scripts\sync-env-to-nas.ps1` |
+| `scp` on DSM: `-O`, `-P` for scp vs `-p` for ssh, `IdentitiesOnly=yes` | `~\dev\personal-agents\scripts\sync-env-to-nas.ps1` |
 | The checkpoint CLI this drives inside the container | `python -m evertold.checkpoint` (phase 4) |
 | The compose `-f` pair that must be named explicitly on the NAS | `scripts/nas-update.sh`, `justfile` recipe `prod-rebuild` |
 | Where checkpoints land on the NAS host filesystem | `<repo>/data/checkpoints/` (bind-mounted to `/data/checkpoints` in the container) |

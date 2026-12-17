@@ -65,7 +65,7 @@ this phase, under the 1000-line cap. All new query logic therefore lives in `syn
 ### Step 2 — `sync/reach.py` and the `pull` protocol
 **Model:** opus — cursor-floor safety and snapshot ordering are silent-failure invariants.
 
-Create `c:\Users\localuser\dev\evertold\backend\src\evertold\sync\reach.py`:
+Create `backend\src\evertold\sync\reach.py`:
 ```python
 """Reach: which journals a person can get to, and the marker that tells a client its mirror
 predates a change to what that person may read.
@@ -108,7 +108,7 @@ Functions (type hints on all):
 6. `resync_rev_of(session: Session, person_id: str) -> int`:
    `session.execute(sa.select(Person.resync_rev).where(Person.id == person_id)).scalar_one()`.
 
-Edit `c:\Users\localuser\dev\evertold\backend\src\evertold\sync\service.py`:
+Edit `backend\src\evertold\sync\service.py`:
 - `_reachable_journal_ids(person_id)` body becomes
   `return reachable_journals_select(person_id).scalar_subquery()` (import from
   `evertold.sync.reach`; keep the function, it has 3 call sites).
@@ -140,20 +140,20 @@ Edit `c:\Users\localuser\dev\evertold\backend\src\evertold\sync\service.py`:
 - Pass `journal_ids=journal_ids` in the final `PullPage(...)` return. Append one paragraph to
   `pull`'s docstring describing `resync_ok` / `resync` / `journal_ids`, pointing at `sync/reach.py`.
 
-Edit `c:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\sync.py`:
+Edit `backend\src\evertold\api\schemas\sync.py`:
 - `SyncPullIn`: `resync_ok: bool = False`, with this comment: a client that can reset its
   cursor says so. Without it the server never sends `resync`, because an older client would
   drop the `new_cursor: 0` page as stale and never advance.
 - `SyncPullOut`: `journal_ids: list[str]` (comment: every journal the caller can reach at
   pull time; the client prunes mirror rows from any journal not listed) and `resync: bool`.
 
-Edit `c:\Users\localuser\dev\evertold\backend\src\evertold\api\sync.py::pull`: pass
+Edit `backend\src\evertold\api\sync.py::pull`: pass
 `resync_ok=payload.resync_ok`, and set `journal_ids=page.journal_ids, resync=page.resync` on
 the response.
 
 ### Step 3 — Mark the people whose reach changed
 **Model:** sonnet — five small, fully specified call sites.
-`c:\Users\localuser\dev\evertold\backend\src\evertold\people\service.py`. Import
+`backend\src\evertold\people\service.py`. Import
 `from evertold.sync.reach import audience_member_person_ids, audience_reaches_entries, mark_reach_changed`.
 - `grant_viewer`: track `added_audiences: list[Audience]` for memberships actually created.
   Before `session.flush()`:
@@ -189,7 +189,7 @@ the response.
 
 ### Step 5 — Backend tests
 **Model:** sonnet — from the Tests table, against named factories.
-New `c:\Users\localuser\dev\evertold\backend\tests\test_sync_reach.py` (own `owned` fixture
+New `backend\tests\test_sync_reach.py` (own `owned` fixture
 copied from `test_sync_api.py` lines 21-34, plus local `_pull(client, **body)` helper). Pure
 `sync/reach.py` cells use `db_session` with no `client`. Endpoint cases keep one test per
 branch. Add the device test to `backend/tests/test_admin_api.py` next to

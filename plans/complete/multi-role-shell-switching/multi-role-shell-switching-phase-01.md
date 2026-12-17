@@ -66,7 +66,7 @@ the link's purpose is.
 **Model:** opus — the precedence and reachability interaction is the invariant the whole
 feature rests on, and getting it wrong produces a redirect loop rather than a visible failure.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\lib\session.ts`
+File: `frontend\src\lib\session.ts`
 
 This step is self-contained; everything you need is below.
 
@@ -167,7 +167,7 @@ Do not touch `frontend/src/lib/shell/guard.ts`. Its `applyDecision` calls
 
 **Model:** sonnet — a small new module fully specified below.
 
-File (new): `C:\Users\localuser\dev\evertold\frontend\src\lib\boot\claimIntent.ts`
+File (new): `frontend\src\lib\boot\claimIntent.ts`
 
 ```ts
 import type { Surface } from '$lib/session';
@@ -232,7 +232,7 @@ export function rememberClaimIntent(role: ClaimResult['role']): void { ... }
 
 **Model:** sonnet — two small, well-specified wiring edits.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\routes\join\+page.svelte`
+File: `frontend\src\routes\join\+page.svelte`
 
 There are four navigations to `/`, and **all four** must record the intent first — the greeting
 already told the person where they are going, and which button they press must not change it:
@@ -269,7 +269,7 @@ Then `keepEmail`'s final line becomes `await leaveForApp();`, and each of the th
 result` branch, so it is never null in practice, but the store must not be handed an intent
 built from nothing.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\routes\+layout.svelte`
+File: `frontend\src\routes\+layout.svelte`
 
 Add the import:
 
@@ -317,16 +317,16 @@ Leave the `if (to !== '/')` guard, the `landing` latch and the `finally` block u
 
 **Model:** sonnet — spelled out in the Tests table; the existing files show the shape.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\lib\session.test.ts` — add a new
+File: `frontend\src\lib\session.test.ts` — add a new
 `describe('landingRouteFor — the claim-link intent')` block after the existing
 `describe('landingRouteFor — the default_surface override')` block (line 293). Import nothing
 new beyond what the file already imports.
 
 File (new):
-`C:\Users\localuser\dev\evertold\frontend\src\lib\boot\claimIntent.test.ts` — a plain vitest file, no
+`frontend\src\lib\boot\claimIntent.test.ts` — a plain vitest file, no
 fixtures, calling `resetClaimIntent()` in `beforeEach`.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\routes\join\joinPage.svelte.test.ts` — extend the
+File: `frontend\src\routes\join\joinPage.svelte.test.ts` — extend the
 existing file. It already mocks `$app/navigation` and `$lib/api/auth` and has a `claimResult()`
 factory at lines 24-33. Add `vi.mock` is **not** needed for `$lib/boot/claimIntent` — assert
 against the real store by importing `takeClaimIntent` and reading it after the click, which is

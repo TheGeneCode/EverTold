@@ -46,8 +46,8 @@ download filename/kind mismatch).
 
 ### Step 1 — `sniff_stream` becomes a shared public helper
 **Model:** sonnet — move + rename
-- Move `_sniff_head` from `c:\Users\localuser\dev\evertold\backend\src\evertold\attachments\service.py`
-  to `c:\Users\localuser\dev\evertold\backend\src\evertold\attachments\mime.py` as
+- Move `_sniff_head` from `backend\src\evertold\attachments\service.py`
+  to `backend\src\evertold\attachments\mime.py` as
   `def sniff_stream(chunks: Iterable[bytes]) -> tuple[MediaType, Iterator[bytes]]`, body and
   docstring unchanged except one added sentence: "Shared by upload and import
   (`importer/apply.py`), so both decide a stored type the same way." Add
@@ -58,7 +58,7 @@ download filename/kind mismatch).
 
 ### Step 2 — Import stores the sniffed type, or drops the row
 **Model:** sonnet — localised change in one function, test-backed
-`c:\Users\localuser\dev\evertold\backend\src\evertold\importer\apply.py`:
+`backend\src\evertold\importer\apply.py`:
 - Imports: `from evertold.attachments.mime import MediaType, UnsupportedMediaError, sniff_stream`.
 - `_attachment_row(record, media: MediaType)`: `"kind": media.kind.value`, `"mime": media.mime`;
   every other field unchanged. Docstring: the archive's `mime`/`kind` are labels, never trusted
@@ -82,7 +82,7 @@ download filename/kind mismatch).
 
 ### Step 3 — Blob route serves under a sandbox CSP and never renders an unknown type
 **Model:** sonnet — header wiring with a named pattern
-`c:\Users\localuser\dev\evertold\backend\src\evertold\middleware\security_headers.py`: add public
+`backend\src\evertold\middleware\security_headers.py`: add public
 ```python
 #: The policy for an attachment blob response (`api/attachments.py`). A route-set header wins
 #: over the middleware's `setdefault`, so this must restate `_CSP_DIRECTIVES` itself.
@@ -91,7 +91,7 @@ download filename/kind mismatch).
 #: or recording opened directly still display. BACKLOG #28.
 ATTACHMENT_CSP = "; ".join((*_CSP_DIRECTIVES, "sandbox", "default-src 'none'", "img-src 'self'", "media-src 'self'", "style-src 'unsafe-inline'"))
 ```
-`c:\Users\localuser\dev\evertold\backend\src\evertold\api\attachments.py` blob route:
+`backend\src\evertold\api\attachments.py` blob route:
 - `from evertold.middleware.security_headers import ATTACHMENT_CSP`.
 - Add `"Content-Security-Policy": ATTACHMENT_CSP` to `shared_headers` (so the 304 carries it too).
 - `media = media_for_mime(attachment.mime)`; if `media is None`: log WARNING with the
@@ -100,9 +100,9 @@ ATTACHMENT_CSP = "; ".join((*_CSP_DIRECTIVES, "sandbox", "default-src 'none'", "
   Otherwise unchanged (`media_type=media.mime`, `inline`).
 - Extend the route docstring: CSP is enforced even when `EVERTOLD_CSP_REPORT_ONLY` is on — the
   middleware's report-only header is a different header name and does not replace this one.
-`c:\Users\localuser\dev\evertold\docs\ops\SECURITY.md` § "Response headers: who sets what": one
+`docs\ops\SECURITY.md` § "Response headers: who sets what": one
 bullet — the attachment blob route sets its own enforced CSP (`ATTACHMENT_CSP`).
-`c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: move #28 to Closed with mechanism and files.
+`docs\BACKLOG.md`: move #28 to Closed with mechanism and files.
 
 ## Tests
 Shared fixtures: `db_session`, `client`, factories (`make_person`, `make_journal`,

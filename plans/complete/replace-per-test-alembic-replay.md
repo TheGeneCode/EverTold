@@ -106,7 +106,7 @@ design exists to eliminate).
 `pip-audit -> cachecontrol[filecache]`. The test suite must not depend on an audit tool's
 transitive graph.
 
-In `C:\Users\localuser\dev\evertold\backend\pyproject.toml`, add `"filelock>=3.13",` to the
+In `backend\pyproject.toml`, add `"filelock>=3.13",` to the
 `[dependency-groups] dev` list, keeping the existing ordering style (append after
 `"pip-audit>=2.7",`):
 
@@ -123,14 +123,14 @@ dev = [
 ]
 ```
 
-Then, from `C:\Users\localuser\dev\evertold\backend`, run `uv sync` and commit the resulting
+Then, from `backend`, run `uv sync` and commit the resulting
 `uv.lock` change alongside it.
 
 ### Step 2 — Capture the BEFORE timings
 
 **Model:** sonnet — measurement only, no edits. Must run before Step 3.
 
-Run both, from `C:\Users\localuser\dev\evertold\backend`, and record the wall-clock figures
+Run both, from `backend`, and record the wall-clock figures
 verbatim into the scratchpad for Step 6:
 
 ```
@@ -138,7 +138,7 @@ time uv run pytest -q tests/test_entries_api.py tests/test_search_api.py tests/t
 ```
 
 ```
-cd C:\Users\localuser\dev\evertold && time just test-api
+cd ~\dev\evertold && time just test-api
 ```
 
 **Why a subset for the serial number, stated rather than fudged.** The prompt asks for
@@ -163,7 +163,7 @@ build into the first test.
 
 This step is self-contained. Everything it needs is stated below.
 
-**File:** `C:\Users\localuser\dev\evertold\backend\tests\conftest.py` (187 lines today).
+**File:** `backend\tests\conftest.py` (187 lines today).
 
 **Invariants that must survive this edit:**
 
@@ -374,7 +374,7 @@ def run_migrations() -> None:
 
 **Model:** sonnet — fully specified below, modelled on `test_migrations.py`'s existing shape.
 
-**File:** `C:\Users\localuser\dev\evertold\backend\tests\test_schema_template.py`, new.
+**File:** `backend\tests\test_schema_template.py`, new.
 
 Module docstring: *"The template must be indistinguishable from a real `alembic upgrade head`.
 Everything else in the suite now trusts that; this is where it is checked."*
@@ -433,7 +433,7 @@ explicit deliverable of this plan and `check-fast` does not attribute wall-clock
 
 **Model:** sonnet — prose edit driven by the numbers from Steps 2 and 5.
 
-**File:** `C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md`.
+**File:** `docs\TEST-PERFORMANCE.md`.
 
 1. In §"Measurement baseline", update the `test-api (-n auto)`, `test-api (serial, no -n)` and
    `check-fast total` rows with the measured after-figures, and add a note line naming the tree
@@ -477,7 +477,7 @@ No existing test's assertions change. `backend/tests/test_migrations.py` is not 
 
 ## Verification
 
-From `C:\Users\localuser\dev\evertold`:
+From `~\dev\evertold`:
 
 ```
 just check-fast
@@ -487,7 +487,7 @@ just check-fast
 inside the 600s ceiling. Run once, in `/implement-plan` Step 5b after the qa-boundary-tester
 handoff.)
 
-Narrow commands the tier does not reach on its own, run from `C:\Users\localuser\dev\evertold\backend`:
+Narrow commands the tier does not reach on its own, run from `backend`:
 
 ```
 uv run pytest -q tests/test_schema_template.py tests/test_migrations.py tests/test_checkpoint_store.py tests/test_db_optimize.py tests/test_health.py tests/test_ops_migrate.py

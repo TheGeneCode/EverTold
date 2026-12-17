@@ -41,7 +41,7 @@ honours orientation in Chrome 81+, Safari 13.1+, Firefox 77+).
 
 ### Step 1 — Test fixture builder
 **Model:** sonnet — fully specified byte layout.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\photos\exifFixture.ts` (test/e2e helper only;
+New `frontend\src\lib\photos\exifFixture.ts` (test/e2e helper only;
 nothing in the app imports it). Exports:
 ```ts
 /** Splice an APP1 Exif segment carrying only DateTimeOriginal right after a JPEG's SOI. */
@@ -65,7 +65,7 @@ loud failure is right.
 
 ### Step 2 — EXIF date reader
 **Model:** sonnet — specified algorithm, exhaustive test backstop.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\photos\exif.ts`:
+New `frontend\src\lib\photos\exif.ts`:
 ```ts
 /** How much of a file is read looking for EXIF. APP1 is near the start; 256 KiB is generous. */
 export const EXIF_SCAN_BYTES = 256 * 1024;
@@ -98,7 +98,7 @@ comment that a reader bug must never block adding a photo. `readTakenDate`:
 
 ### Step 3 — Memory-date suggestion rule
 **Model:** sonnet — pure function.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\photos\dateSuggestion.ts`:
+New `frontend\src\lib\photos\dateSuggestion.ts`:
 ```ts
 import type { MemoryDate } from '#lib/journaler/fields.ts';
 
@@ -125,7 +125,7 @@ as `uploads.ts::localDate` does. Return
 
 ### Step 4 — Prepare a photo on the device
 **Model:** opus — browser image pipeline with silent-failure traps (orientation, alpha, canvas memory on iOS, leaked object URLs).
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\photos\prepare.ts`. Self-contained spec:
+New `frontend\src\lib\photos\prepare.ts`. Self-contained spec:
 ```ts
 import { readTakenDate } from '#lib/photos/exif.ts';
 

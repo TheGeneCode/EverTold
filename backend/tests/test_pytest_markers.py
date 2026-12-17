@@ -22,13 +22,16 @@ _OPS_MODULES = frozenset(
         "test_ops_compose.py",
         "test_ops_deploy_scripts.py",
         "test_nas_checkpoint_script.py",
-        "test_nas_canonical_drift.py",
     }
 )
 
 # Modules that shell out but are deliberately NOT `ops`, each with the reason. Adding a
 # module here is a decision, which is the point: the guard forces one.
 _NOT_OPS_BY_DESIGN = {
+    "test_privacy_scan.py": (
+        "subject is scripts/privacy_scan.py, imported as Python; the only subprocess is native "
+        "git (no bash/powershell/docker), fast enough for check-fast"
+    ),
     "test_schemas_package.py": (
         "subject is Python (__all__, import cycles, OpenAPI), not an ops artefact"
     ),

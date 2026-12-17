@@ -52,7 +52,7 @@ restic snapshots are encrypted client-side.
 
 ### Step 1 — Verified TLS on the SMTP transport
 **Model:** sonnet — two call sites, test fakes need the new kwarg
-`c:\Users\localuser\dev\evertold\backend\src\evertold\mail\transport.py`:
+`backend\src\evertold\mail\transport.py`:
 - `import ssl`.
 - In `SmtpTransport.send`, build `context = ssl.create_default_context()` once before the
   `try`; pass `context=context` to `smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port,
@@ -60,16 +60,16 @@ restic snapshots are encrypted client-side.
 - Docstring line on `SmtpTransport`: the relay must present a certificate valid for
   `EVERTOLD_SMTP_HOST`; `ssl.SSLCertVerificationError` is an `OSError` subclass, so it is
   already wrapped as `TransportError` (retry, then dead-letter) — say so in a comment.
-`c:\Users\localuser\dev\evertold\backend\tests\test_mail_transport.py`: the existing fakes
+`backend\tests\test_mail_transport.py`: the existing fakes
 (`lambda host, port, timeout: _FakeSmtpClient(...)`) must accept `context=None`; make
 `_FakeSmtpClient.starttls` accept `context=None` and record it. Add the tests in the Tests
 table.
-`c:\Users\localuser\dev\evertold\.env.example`: on the comment line above `EVERTOLD_SMTP_USE_TLS`
+`.env.example`: on the comment line above `EVERTOLD_SMTP_USE_TLS`
 (no inline comments), add that the relay's certificate is verified against the system CA store.
 
 ### Step 2 — The link secret file
 **Model:** sonnet — mirror of `mail/secret.py`
-New `c:\Users\localuser\dev\evertold\backend\src\evertold\auth\link_secret.py`:
+New `backend\src\evertold\auth\link_secret.py`:
 ```python
 """The HMAC key emailed link tokens are derived from (auth/links.py::derive_link_token).
 
@@ -96,12 +96,12 @@ def link_secret_path() -> Path: ...          # _file.path(get_settings().data_di
 def _mint_secret() -> str: ...               # logger.info("Minted a new link secret"); token_urlsafe(LINK_SECRET_BYTES)
 def get_link_secret() -> bytes: ...          # _file.read(get_settings().data_dir, _mint_secret).encode("utf-8"); never log
 ```
-`c:\Users\localuser\dev\evertold\backend\src\evertold\datadir_file.py`: module docstring "Two things
+`backend\src\evertold\datadir_file.py`: module docstring "Two things
 live this way" → three, naming `auth/link_secret.py`.
 
 ### Step 3 — Derivable emailed links and send-time re-derivation
 **Model:** opus — security invariant; a silent hash mismatch would quietly stop every link mail
-File: `c:\Users\localuser\dev\evertold\backend\src\evertold\auth\links.py`. Existing imports:
+File: `backend\src\evertold\auth\links.py`. Existing imports:
 `secrets`, `sqlalchemy as sa`, `Session`, `hash_token` (`evertold.auth.tokens`), `get_settings`,
 `LinkPurpose, LinkToken, Person` (`evertold.models`), `utcnow` (`evertold.models.base`). Add
 `import base64, hashlib, hmac`, `from evertold.auth.link_secret import get_link_secret`,
@@ -140,18 +140,18 @@ File: `c:\Users\localuser\dev\evertold\backend\src\evertold\auth\links.py`. Exis
    `docs/ops/SECURITY.md` § Emailed links).
 
 Callers — pass `emailable=True`:
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\api\admin\links.py::send_link_by_email`
+- `backend\src\evertold\api\admin\links.py::send_link_by_email`
   (`issue_link(db, person=person, purpose=purpose, created_by=current.person, emailable=True)`).
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py` forgot route
+- `backend\src\evertold\api\auth.py` forgot route
   (`issue_link(db, person=person, purpose=LinkPurpose.password_reset, created_by=person, emailable=True)`).
 Do not change `reissue_link` or `demo_seed` — on-screen links stay random.
 
 ### Step 4 — Producer and context carry the id, not the URL
 **Model:** sonnet — two small edits plus test fixture updates
-`c:\Users\localuser\dev\evertold\backend\src\evertold\mail\producers.py::enqueue_link_delivery`:
+`backend\src\evertold\mail\producers.py::enqueue_link_delivery`:
 - First line: `if not issued.emailable: raise ValueError("enqueue_link_delivery needs a link issued with emailable=True")` (programming error, caught by tests).
 - Payload becomes `{"purpose": issued.token.purpose.value, "link_token_id": issued.token.id, "journaler": journaler_display_name}`. Rewrite the comment: the raw token is never stored; the URL is re-derived at send (`auth/links.py::deliverable_link_url`).
-`c:\Users\localuser\dev\evertold\backend\src\evertold\mail\context.py::_link_context`:
+`backend\src\evertold\mail\context.py::_link_context`:
 - `url = deliverable_link_url(session, job.payload.get("link_token_id"))`; `if url is None: return None` (worker marks the job sent — suppression, not failure). Context key stays `"claim_url": url` so `mail/render.py` and its tests are untouched. Update the docstring.
 Fix existing tests that assert the old payload: `tests/test_mail_producers.py` (~62-73,
 ~131: issue with `emailable=True`, assert `payload["link_token_id"] == issued.token.id` and
@@ -164,7 +164,7 @@ payloads from a real `issue_link(..., emailable=True)` row instead of a literal 
 
 ### Step 5 — Scrub stored URLs from existing link jobs
 **Model:** sonnet — single SQL statement migration
-New `c:\Users\localuser\dev\evertold\backend\alembic\versions\b4e8d2a61c95_scrub_link_job_urls.py`
+New `backend\alembic\versions\b4e8d2a61c95_scrub_link_job_urls.py`
 (`revision = "b4e8d2a61c95"`, `down_revision = "89987affba45"`). Docstring: one-way data
 scrub for BACKLOG #31; the reversibility invariant is met by `evertold.ops.migrate`'s verified
 pre-migration backup; pending legacy link jobs lose their URL and are suppressed at send
@@ -185,15 +185,15 @@ Verify the column name/table (`email_job.payload`, `kind`) against
 
 ### Step 6 — Docs and backlog
 **Model:** sonnet — prose
-- `c:\Users\localuser\dev\evertold\docs\ops\SECURITY.md`: new section `## Emailed links` after
+- `docs\ops\SECURITY.md`: new section `## Emailed links` after
   `## The unsubscribe token`: derivation, what a DB-only copy yields (nothing), what a
   data-volume copy yields (unused emailed links), WAL history from before this release ages
   out with the Litestream retention, SMTP certificate verification (relay must present a
   publicly valid cert; private-CA relays unsupported for now).
-- `c:\Users\localuser\dev\evertold\docs\ops\BACKUPS.md`: wherever `unsubscribe_secret` is listed
+- `docs\ops\BACKUPS.md`: wherever `unsubscribe_secret` is listed
   as a data-volume file, add `link_secret` with the loss consequence (queued link mails
   suppressed; nothing else).
-- `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: move #30 and #31 to Closed with mechanism
+- `docs\BACKLOG.md`: move #30 and #31 to Closed with mechanism
   and files (match the existing Closed-section style). Do not touch "Next issue number".
 
 ## Tests

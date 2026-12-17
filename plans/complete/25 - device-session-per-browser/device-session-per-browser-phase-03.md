@@ -75,7 +75,7 @@ identical iPhones apart, which is what BACKLOG item 11 exists for).
 
 **Model:** sonnet — additive config with a named idiom directly above it.
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\config.py`, immediately after
+`backend\src\evertold\config.py`, immediately after
 `session_cookie_name` (line 27):
 
 ```python
@@ -94,7 +94,7 @@ and, next to the other TTLs (after `session_touch_interval_minutes`, line 46):
     device_key_ttl_days: int = Field(default=730, ge=1, le=3650)
 ```
 
-`C:\Users\localuser\dev\evertold\.env.example`: add after the
+`.env.example`: add after the
 `EVERTOLD_SESSION_TOUCH_INTERVAL_MINUTES` block (line 52). Comment on the line **above** the
 key — dotenv parsers take everything after `=` as the value:
 
@@ -111,7 +111,7 @@ settings default nobody overrides per-deployment.
 
 **Model:** opus — this is the security boundary and the reuse rule; a wrong predicate here either resurrects a device a Steward killed or leaks one person's row to another. Self-contained below.
 
-File: `C:\Users\localuser\dev\evertold\backend\src\evertold\auth\sessions.py`. It currently
+File: `backend\src\evertold\auth\sessions.py`. It currently
 imports `logging`, `secrets`, `datetime`/`timedelta`, `fastapi.Response`,
 `sqlalchemy.orm.Session`, `evertold.auth.tokens.hash_token`, `evertold.config.get_settings`,
 `evertold.models.{DeviceSession, Person}`, `evertold.models.base.utcnow`. Add
@@ -281,7 +281,7 @@ are.
 
 **Model:** sonnet — a signature change plus three call sites, fully specified.
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`, replacing `_sign_in`
+`backend\src\evertold\api\auth.py`, replacing `_sign_in`
 (lines 91-96):
 
 ```python
@@ -329,7 +329,7 @@ stays locked out — add a sentence saying so to the comment already sitting abo
 
 **Model:** opus — a subtle guard: the session cookie and the device key can name *different* rows, and revoking the row that was just adopted would sign the elder straight back out. Everything needed is below.
 
-File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`, the `claim` route, at the
+File: `backend\src\evertold\api\auth.py`, the `claim` route, at the
 block currently spanning lines ~415-440 — the comment beginning "The browser redeeming this
 link may already be signed in", the `resolve_current_person` / `returning` / `revoke_session`
 lines, and the `create_device_session` + `set_session_cookie` pair that follows.
@@ -398,7 +398,7 @@ the response shape are unrelated.
 
 **Model:** sonnet — the matrix is specified below; the harness already exists.
 
-`C:\Users\localuser\dev\evertold\backend\tests\test_auth_sessions.py`. Add a `_device_cookie`
+`backend\tests\test_auth_sessions.py`. Add a `_device_cookie`
 helper mirroring `_session_cookie` (lines 39-50) but matching `get_settings().device_cookie_name`,
 and a `# --- device reuse ---` section for the cases in the Tests table. Notes for whoever
 writes them:
@@ -411,7 +411,7 @@ writes them:
 - Import `RevokeReason` and `DeviceSession` from `evertold.models` (both already available in
   this file after Phase 2).
 
-`C:\Users\localuser\dev\evertold\backend\tests\test_admin_api.py`: add the Steward-revoke case,
+`backend\tests\test_admin_api.py`: add the Steward-revoke case,
 which needs an admin `DELETE /api/admin/devices/{id}` and then a fresh login on the same
 client.
 

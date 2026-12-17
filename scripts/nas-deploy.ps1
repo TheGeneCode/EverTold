@@ -13,9 +13,16 @@
     the one-time sudoers rule, or pass -NoSudo where the ssh account reaches the socket
     directly.
 
-    Connection settings (-NasHost, -Port, -User, -KeyPath, -RepoDir, -DockerBin) default
-    from EVERTOLD_NAS_* environment variables, or from the same hardcoded fallbacks as
-    sync-env-to-nas.ps1, so the NAS host/port/key never has to be typed or committed.
+    Connection settings (-NasHost, -Port, -User, -KeyPath, -RepoDir, -DockerBin) resolve
+    from the parameter, then EVERTOLD_NAS_* environment variables, then the repo-root .env
+    (see scripts/lib/NasConfig.ps1). Host and user are required; the port defaults to 22.
+    The NAS host/user/port are never typed or committed.
+
+    Provenance: these scripts began as an adaptation of a sibling project's NAS toolkit. A
+    vendored snapshot + drift test (ops/nas-canonical/) was retired in the public-release
+    scrub because it only ever produced snapshot refreshes, never a change worth porting,
+    and it embedded a private repo's name. If deploy scripts are ever shared across repos
+    again, promote them to a shared library rather than vendoring a snapshot.
 
 .EXAMPLE
     .\scripts\nas-deploy.ps1
@@ -32,9 +39,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$NasHost = $(if ($env:EVERTOLD_NAS_HOST) { $env:EVERTOLD_NAS_HOST } else { "NAS IP" }),
-    [int]$Port       = $(if ($env:EVERTOLD_NAS_PORT) { [int]$env:EVERTOLD_NAS_PORT } else { 221 }),
-    [string]$User    = $(if ($env:EVERTOLD_NAS_USER) { $env:EVERTOLD_NAS_USER } else { "Gene" }),
+    [string]$NasHost = $env:EVERTOLD_NAS_HOST,
+    [string]$Port    = $env:EVERTOLD_NAS_PORT,
+    [string]$User    = $env:EVERTOLD_NAS_USER,
     [string]$KeyPath = $(if ($env:EVERTOLD_NAS_KEY)  { $env:EVERTOLD_NAS_KEY }  else { "$HOME\.ssh\nas_ed25519" }),
     [string]$RepoDir = $(if ($env:EVERTOLD_NAS_REPO) { $env:EVERTOLD_NAS_REPO } else { "/volume1/docker/evertold/repo" }),
     # Absolute path on purpose: `ssh host "cmd"` runs a non-login shell, and DSM does not
@@ -56,6 +63,14 @@ if ($SkipDeploy -and $LogsOnly) {
 }
 
 $ErrorActionPreference = "Stop"
+
+# repo root = parent of the scripts/ dir this file lives in
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "lib\NasConfig.ps1")
+$dotenv  = Read-DotenvFile (Join-Path $RepoRoot ".env")
+$NasHost = Resolve-NasSetting -Current $NasHost -Key "EVERTOLD_NAS_HOST" -Dotenv $dotenv -Required
+$User    = Resolve-NasSetting -Current $User    -Key "EVERTOLD_NAS_USER" -Dotenv $dotenv -Required
+$Port    = [int](Resolve-NasSetting -Current $Port -Key "EVERTOLD_NAS_PORT" -Dotenv $dotenv -Default "22")
 
 $authOpts = @()
 if (Test-Path $KeyPath) {

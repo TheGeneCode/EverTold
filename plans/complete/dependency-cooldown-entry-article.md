@@ -71,7 +71,7 @@ Rejected:
 ### Step 1 — npm and Dependabot cooldown
 **Model:** sonnet — small config edits with exact text given.
 
-`c:\Users\localuser\dev\evertold\frontend\.npmrc`: keep `engine-strict=true`. Add these lines (npmrc
+`frontend\.npmrc`: keep `engine-strict=true`. Add these lines (npmrc
 comments use `#` or `;` on their own line, never inline):
 ```
 # Supply-chain cooldown: `npm install` / `npm update` will not pick a version published < 7 days
@@ -80,7 +80,7 @@ comments use `#` or `;` on their own line, never inline):
 min-release-age=7
 ```
 
-`c:\Users\localuser\dev\evertold\.github\dependabot.yml`: add to **each** of the five `updates:`
+`.github\dependabot.yml`: add to **each** of the five `updates:`
 entries, directly after `schedule:`:
 ```yaml
     cooldown:
@@ -93,7 +93,7 @@ Put one comment above the first entry (after `updates:`):
 ### Step 2 — uv exclude-newer and relock
 **Model:** sonnet — config edit plus a lock regeneration that has to be checked.
 
-`c:\Users\localuser\dev\evertold\backend\pyproject.toml`: add a `[tool.uv]` table **directly above** the
+`backend\pyproject.toml`: add a `[tool.uv]` table **directly above** the
 existing `[tool.uv.sources]` table:
 ```toml
 [tool.uv]
@@ -113,7 +113,7 @@ did on 2026-12-03). Commit that. Run `uv sync` so the local venv matches.
 ### Step 3 — `loadEntryForPage` helper
 **Model:** sonnet — tiny pure-async function, unit-tested.
 
-Create `c:\Users\localuser\dev\evertold\frontend\src\lib\journaler\entryPage.ts`. It goes next to
+Create `frontend\src\lib\journaler\entryPage.ts`. It goes next to
 `entryDisplay.ts`, which both roles already import.
 ```ts
 import type { MirrorEntry } from '#lib/sync/db.ts';
@@ -138,7 +138,7 @@ export async function loadEntryForPage(id: string | undefined): Promise<MirrorEn
 ### Step 4 — `EntryArticle.svelte` and `EntryKeepsakeActions.svelte`
 **Model:** sonnet — markup moved from two named files; the testid contract below is exact.
 
-Create `c:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryArticle.svelte`:
+Create `frontend\src\lib\components\EntryArticle.svelte`:
 - Imports: `type { Snippet } from 'svelte'`, `HighlightedBody from '#lib/components/HighlightedBody.svelte'`,
   `{ entryBadge, entryHeading, memoryDateSummary } from '#lib/journaler/entryDisplay.ts'`,
   `type { MirrorEntry } from '#lib/sync/db.ts'`.
@@ -164,7 +164,7 @@ Create `c:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryArticle
 - An `undefined` `data-testid` leaves the attribute off in Svelte 5, so the Journaler's DOM
   gains no new testids.
 
-Create `c:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryKeepsakeActions.svelte`:
+Create `frontend\src\lib\components\EntryKeepsakeActions.svelte`:
 - Props: `entryId: string`.
 - Move the script verbatim from either page: `let exportError = $state('')` and
   `async function saveAsFile()`, which calls `downloadArchive(entryExportUrl(entryId), 'memory.zip')`
@@ -177,7 +177,7 @@ Create `c:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryKeepsak
 ### Step 5 — Journaler page uses the shared pieces
 **Model:** sonnet — mechanical swap; e2e specs back it up.
 
-`c:\Users\localuser\dev\evertold\frontend\src\routes\(journaler)\entries\[id]\+page.svelte`:
+`frontend\src\routes\(journaler)\entries\[id]\+page.svelte`:
 - The `$effect` becomes:
   ```ts
   $effect(() => {
@@ -205,7 +205,7 @@ Create `c:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryKeepsak
 **Model:** sonnet — mechanical swap, but the race-token logic must not change; existing page
 tests back it up.
 
-`c:\Users\localuser\dev\evertold\frontend\src\routes\(viewer)\read\[id]\+page.svelte`:
+`frontend\src\routes\(viewer)\read\[id]\+page.svelte`:
 - The first `$effect` becomes:
   ```ts
   $effect(() => {
@@ -243,8 +243,8 @@ tests back it up.
 **Model:** sonnet — tests from the table below, then moving doc sections.
 
 Write the tests in the Tests table. Then:
-- Move `### 20.` and `### 21.` out of `c:\Users\localuser\dev\evertold\docs\ENGINEERING-IMPROVEMENTS.md`
-  to the top of the item list in `c:\Users\localuser\dev\evertold\docs\archive\ENGINEERING-IMPROVEMENTS-2026.md`
+- Move `### 20.` and `### 21.` out of `docs\ENGINEERING-IMPROVEMENTS.md`
+  to the top of the item list in `docs\archive\ENGINEERING-IMPROVEMENTS-2026.md`
   (just below the intro paragraph). Put 21 above 20, add ` — DONE (<today>)` to each heading, and
   drop the `<!-- sweep:fp=… -->` markers *only if* the sweep tool doesn't need them to stay
   deduplicated. Check `~/.claude/scripts/archive_backlog.py` for how it treats them, and keep

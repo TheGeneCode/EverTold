@@ -134,7 +134,7 @@ Classify each failure into exactly one of:
 3. **Genuinely new information** — a spec that only ever passed because the old 2-worker cap
    serialized it. Treat as a product finding and file it.
 
-For (1) and (3), add an entry to `C:\Users\localuser\dev\evertold\docs\BACKLOG.md`: take the number
+For (1) and (3), add an entry to `docs\BACKLOG.md`: take the number
 from the "**Next issue number:**" line near the top, increment that line immediately, and put the
 entry under the severity heading its cost to the family warrants (the file is ordered by
 severity, not by number). Follow item 18's shape exactly: name the mechanism and the file, so the
@@ -154,7 +154,7 @@ having been its trigger. Do not close item 18.
 ### Step 4 — Close out §T3 and refresh the measurement comments
 **Model:** sonnet — writing down measured numbers in an existing document's voice.
 
-1. `C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md` — rewrite §T3 in the past tense: what
+1. `docs\TEST-PERFORMANCE.md` — rewrite §T3 in the past tense: what
    was done (per-worker instances via `frontend/e2e/instances.ts`; bootstrap stayed in
    `globalSetup` and fans out over every instance; `onboarding-drill.spec.ts` kept its own config
    because Playwright cannot pin a spec to a `parallelIndex`), the three run results with their
@@ -165,7 +165,7 @@ having been its trigger. Do not close item 18.
 2. `docs/TEST-PERFORMANCE.md` §T2's measurement table and its "Measured 2026-09-05" line: update
    the `test-e2e` and `test-matrix` rows with the new figures and today's date. The 15m18s /
    8m12s numbers must not be silently overwritten — show both, so the improvement is legible.
-3. `C:\Users\localuser\dev\evertold\justfile:328` — the same measurement comment above the
+3. `justfile:328` — the same measurement comment above the
    verification tiers lists `test-e2e 15m18s, test-matrix 8m12s`. Update both figures and the
    date. Do **not** move `test-e2e` or `test-matrix` out of
    `backend/tests/test_ci_workflow.py`'s `_OVER_CEILING` set on the strength of one measurement,

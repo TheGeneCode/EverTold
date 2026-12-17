@@ -71,7 +71,7 @@ result with `PRAGMA foreign_key_check`; the migration must not add its own pragm
 
 **Model:** sonnet — additive model change with a named precedent two functions away.
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\models\people.py`.
+`backend\src\evertold\models\people.py`.
 
 Add above `class DeviceSession` (line 79):
 
@@ -117,7 +117,7 @@ Import `enum_type` from `evertold.models.base` if this module does not already (
 it is present — verify rather than assume).
 
 Export `RevokeReason` from
-`C:\Users\localuser\dev\evertold\backend\src\evertold\models\__init__.py` alongside `LinkPurpose`,
+`backend\src\evertold\models\__init__.py` alongside `LinkPurpose`,
 in both the import list and `__all__` if that module keeps one.
 
 ### Step 2 — The migration
@@ -223,7 +223,7 @@ Invariants for this step:
 
 **Model:** sonnet — a required-keyword signature change plus five mechanical call sites the plan names exactly.
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\auth\sessions.py`, replacing
+`backend\src\evertold\auth\sessions.py`, replacing
 `revoke_session` (lines 107-112):
 
 ```python
@@ -269,11 +269,11 @@ than `db` in `people/service.py`). Add `RevokeReason` to each file's existing
 
 **Model:** sonnet — straightforward assertions against existing fixtures.
 
-`C:\Users\localuser\dev\evertold\backend\tests\test_auth_sessions.py`: add the reason cases from
+`backend\tests\test_auth_sessions.py`: add the reason cases from
 the Tests table. `DeviceSession` and `revoke_session` are already imported at the top of that
 file (lines 23-25); add `RevokeReason` to the `evertold.models` import at line 25.
 
-`C:\Users\localuser\dev\evertold\backend\tests\test_admin_api.py`: add the `steward` reason case
+`backend\tests\test_admin_api.py`: add the `steward` reason case
 next to the existing revoke tests at line 244.
 
 Then run the full backend suite. `factories.py::login_as` (line 311) and

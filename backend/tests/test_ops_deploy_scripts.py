@@ -24,6 +24,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.ops
 
 _SCRIPTS = ("scripts/sync-env-to-nas.ps1", "scripts/nas-deploy.ps1", "scripts/nas-checkpoint.ps1")
+# Dot-sourced by the three scripts above; parsed too, but it has no param block to inspect.
+_LIB_SCRIPTS = ("scripts/lib/NasConfig.ps1",)
 
 
 def test_deploy_scripts_exist() -> None:
@@ -35,7 +37,7 @@ def test_deploy_scripts_exist() -> None:
     shutil.which("powershell") is None,
     reason="powershell not available in this environment",
 )
-@pytest.mark.parametrize("script", _SCRIPTS)
+@pytest.mark.parametrize("script", _SCRIPTS + _LIB_SCRIPTS)
 def test_deploy_scripts_parse(script: str) -> None:
     path = REPO_ROOT / script
     parser = "[System.Management.Automation.Language.Parser]"
@@ -56,12 +58,25 @@ def test_deploy_scripts_parse(script: str) -> None:
 
 
 def test_nas_deploy_does_not_hardcode_secrets() -> None:
-    """Connection defaults (host, port, user) are fine; a literal credential is not."""
+    """No literal credential in any script. Host and user have no default at all (see
+    test_nas_scripts_have_no_literal_host_or_user_default)."""
     pattern = re.compile(r"(?i)(token|password|secret)\s*=\s*[\"'][^\"']{8,}")
     for script in _SCRIPTS:
         content = (REPO_ROOT / script).read_text(encoding="utf-8")
         for line in content.splitlines():
             assert not pattern.search(line), f"{script}: possible hardcoded secret: {line!r}"
+
+
+def test_nas_scripts_have_no_literal_host_or_user_default() -> None:
+    """The `$NasHost` / `$User` param lines default from the environment only: no
+    `else { ... }` fallback and no quoted literal, so no private value ships in the repo."""
+    for script in _SCRIPTS:
+        lines = (REPO_ROOT / script).read_text(encoding="utf-8").splitlines()
+        param_lines = [ln for ln in lines if re.match(r"\s*\[string\]\$(NasHost|User)\b", ln)]
+        assert len(param_lines) == 2, f"{script}: expected NasHost and User param lines"
+        for line in param_lines:
+            assert "else {" not in line, f"{script}: literal fallback on {line!r}"
+            assert '"' not in line and "'" not in line, f"{script}: quoted literal on {line!r}"
 
 
 def test_justfile_exposes_nas_recipes() -> None:
@@ -301,6 +316,9 @@ def _run_nas_deploy(
     env = dict(os.environ)
     env["PATH"] = f"{fake_ssh_bin}{os.pathsep}{env.get('PATH', '')}"
     env["FAKE_SSH_LOG"] = str(ssh_log)
+    # Host and user have no script default; a dev box's real .env must not decide the target.
+    env["EVERTOLD_NAS_HOST"] = "nas.test"
+    env["EVERTOLD_NAS_USER"] = "tester"
     for key, value in (
         ("FAKE_STATUS_JSON", status_json),
         ("FAKE_HEALTH_JSON", health_json),

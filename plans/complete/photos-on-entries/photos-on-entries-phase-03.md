@@ -49,7 +49,7 @@ re-mounts the picker with `{#key}` so it shows the new date. Rejected: auto-appl
 
 ### Step 1 — Copy
 **Model:** sonnet — strings only, but wording matters.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`. Add a top-level `uploads` block and a
+`frontend\src\lib\strings.ts`. Add a top-level `uploads` block and a
 `photos` block next to `voice`, then remove `voice.pendingHeading`. Its only reader is
 `PendingRecordings.svelte`, which step 3 replaces.
 ```ts
@@ -85,7 +85,7 @@ where they are. Phase 4 adds the display strings.
 
 ### Step 2 — `PhotoPicker.svelte`
 **Model:** sonnet — modelled on `VoiceRecorder.svelte::persist`.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\components\PhotoPicker.svelte`.
+New `frontend\src\lib\components\PhotoPicker.svelte`.
 ```ts
 interface Props {
 	/** Creates the entry on first use (EntryEditor.ensureEntryId); resolves its id. */
@@ -140,7 +140,7 @@ and the same for its `.svelte.test.ts`. Then, in `PendingUploads.svelte`:
 
 ### Step 4 — `PhotoDateSuggestion.svelte`
 **Model:** sonnet — small presentational component.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\components\PhotoDateSuggestion.svelte`.
+New `frontend\src\lib\components\PhotoDateSuggestion.svelte`.
 Props `{ suggestion: MemoryDate; onaccept: () => void; ondismiss: () => void }`.
 - Format `suggestion.occurred_start` (a `YYYY-MM-DD`) with
   `calendarDateLabel(suggestion.occurred_start, { dateStyle: 'long' })` from
@@ -155,7 +155,7 @@ Props `{ suggestion: MemoryDate; onaccept: () => void; ondismiss: () => void }`.
 
 ### Step 5 — Editor wiring
 **Model:** sonnet — additive wiring in one component.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryEditor.svelte`
+`frontend\src\lib\components\EntryEditor.svelte`
 - Imports: `PhotoPicker`, `PhotoDateSuggestion`, `PendingUploads` (replacing `PendingRecordings`),
   `suggestMemoryDate`.
 - Rename `onRecordingQueued` → `onUploadQueued` (both pickers bump `pendingKey`).

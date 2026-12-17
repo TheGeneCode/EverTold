@@ -45,7 +45,7 @@ at `:61` without the two new ones.
 
 **Model:** sonnet — the assertions are specified; the care needed is in staying parallel-safe, which the plan spells out.
 
-New file: `C:\Users\localuser\dev\evertold\frontend\e2e\device-reuse.spec.ts`.
+New file: `frontend\e2e\device-reuse.spec.ts`.
 
 **The constraint that shapes this spec:** `e2e/global-setup.ts` bootstraps one Steward for the
 whole suite, and both Playwright projects run `fullyParallel` against one uvicorn server and
@@ -113,7 +113,7 @@ Details to get right:
 
 **Model:** sonnet — prose that has to be accurate about a security boundary.
 
-`C:\Users\localuser\dev\evertold\docs\ARCHITECTURE.md`:
+`docs\ARCHITECTURE.md`:
 
 - Line 61, the `device_session` line in the schema listing, becomes:
 
@@ -140,7 +140,7 @@ device_session    id, person_id, token_hash, device_key_hash?, label ("Mary's iP
   that has already proved a password should reuse.
 ```
 
-`C:\Users\localuser\dev\evertold\GLOSSARY.md`: add a **Device key** entry in the file's existing
+`GLOSSARY.md`: add a **Device key** entry in the file's existing
 entry format and alphabetical position — "The random value in a browser's persistent
 `evertold_device` cookie, stored server-side only as a hash. It identifies a *browser*, so one
 browser keeps one device session row across sign-outs. Not a credential: it proves nothing on
@@ -153,7 +153,7 @@ table column the file does not already use.
 
 **Model:** sonnet — the file has a strong, specific house style that must be matched, not approximated.
 
-`C:\Users\localuser\dev\evertold\docs\BACKLOG.md`.
+`docs\BACKLOG.md`.
 
 Closed items in this file do **not** stay as sections — they are deleted and summarised in the
 preamble prose (lines 12-67), which names the item, what actually closed it, and the files a

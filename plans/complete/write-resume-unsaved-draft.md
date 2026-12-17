@@ -85,7 +85,7 @@ is the one thing §13 forbids — copy that is not true.
 
 **Model:** sonnet — small, but the copy audits constrain both the wording and the key names.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`
+File: `frontend\src\lib\strings.ts`
 
 Insert a new `resumeDraft` block immediately **after** the `journal: { … }` block (which ends
 at the line `backToJournal: 'Back to My Journal'` / `},`, currently around line 964–965) and
@@ -123,7 +123,7 @@ Constraints these strings already satisfy — do not lose them when editing:
 
 **Model:** sonnet — a direct copy of the `readTextSize`/`writeTextSize` shape already in the file.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\lib\journaler\prefs.ts`
+File: `frontend\src\lib\journaler\prefs.ts`
 
 This module currently documents itself as "The XL text toggle". Widen the module docstring to
 "Local, device-scoped preferences for the person writing" (keeping the existing sentence about
@@ -169,7 +169,7 @@ explaining too often, never leaving an elder wondering why their blank page has 
 
 **Model:** sonnet — a pure function with a named analogue (`entryDisplay.ts`) and a full test table.
 
-New file: `C:\Users\localuser\dev\evertold\frontend\src\lib\journaler\resumeDraft.ts`
+New file: `frontend\src\lib\journaler\resumeDraft.ts`
 
 ```ts
 import type { MirrorEntry } from '$lib/sync/db';
@@ -232,7 +232,7 @@ export function pickResumableDraft(
 
 **Model:** sonnet — a close structural copy of `ConflictNotice.svelte` with a fixed markup spec.
 
-New file: `C:\Users\localuser\dev\evertold\frontend\src\lib\components\ResumeDraftNotice.svelte`
+New file: `frontend\src\lib\components\ResumeDraftNotice.svelte`
 
 Props: `{ writtenOn: string; onclose: () => void; onnevershow: () => void; newHref: string }`.
 
@@ -274,7 +274,7 @@ the silent-failure class: get any of them wrong and the screen still renders, ju
 wrong story or a stale one.
 
 File (rewrite the `<script>` and the markup below it):
-`C:\Users\localuser\dev\evertold\frontend\src\routes\(journaler)\write\+page.svelte`
+`frontend\src\routes\(journaler)\write\+page.svelte`
 
 Context the escalated agent needs, stated in full because this step must stand alone:
 
@@ -474,14 +474,14 @@ Two properties to verify by reading, not by assuming:
 
 **Model:** sonnet — bulk generation from the Tests table against an established harness.
 
-**New file** `C:\Users\localuser\dev\evertold\frontend\src\lib\journaler\resumeDraft.test.ts` — plain
+**New file** `frontend\src\lib\journaler\resumeDraft.test.ts` — plain
 Vitest, no DOM. Build rows with `makeEntry` from `$lib/sync/test-helpers` spread with
 `{ is_deleted: 0 as const, is_conflict: 0 as const }` to make a `MirrorEntry`, exactly as
 `EntryEditor.svelte.test.ts` does for `makePrompt`. Cover every row of the Tests table below
 whose subject is `pickResumableDraft`.
 
 **New file**
-`C:\Users\localuser\dev\evertold\frontend\src\lib\journaler\writePage.svelte.test.ts` — mount the
+`frontend\src\lib\journaler\writePage.svelte.test.ts` — mount the
 route page, modelled line-for-line on
 `frontend/src/lib/journaler/questionsPage.svelte.test.ts`:
 
@@ -519,7 +519,7 @@ signed-in session with `rememberAuth(db, { … journal_id: JOURNAL … })` and r
 **Model:** sonnet — one Playwright case plus three prose edits, each against a named anchor.
 
 **e2e** — append to
-`C:\Users\localuser\dev\evertold\frontend\e2e\journaler-write.spec.ts`:
+`frontend\e2e\journaler-write.spec.ts`:
 
 ```ts
 test('coming back to Write picks up the unfinished story and says so', async ({ browser, page }) => {
@@ -563,17 +563,17 @@ now.
 
 **Docs:**
 
-1. `C:\Users\localuser\dev\evertold\docs\FUTURE-IDEAS.md` — delete the whole "Known gap: `/write`
+1. `docs\FUTURE-IDEAS.md` — delete the whole "Known gap: `/write`
    does not resume the most recent local-only draft" bullet (currently the third bullet under
    "Ticketed from the elder-UX audit (phase 13)", lines ~172–177). That file's own header says
    it is for capability the app does not have yet; this one now exists.
-2. `C:\Users\localuser\dev\evertold\docs\UX-AUDIT.md` — in the Findings row `| 10 | polish
+2. `docs\UX-AUDIT.md` — in the Findings row `| 10 | polish
    (downgraded from serious) | Write local draft | …` (line ~241), replace the trailing
    "Ticketed: `docs/FUTURE-IDEAS.md` › …" sentence with a resolution sentence naming
    `plans/complete/write-resume-draft/` and stating the behaviour that shipped: `/write`
    resumes the most recently worked-on unfinished story, explains it in a dismissible amber
    status strip (never a modal — §11), and keeps a blank page reachable at `/write?new=1`.
-3. `C:\Users\localuser\dev\evertold\README.md` — if and only if it already documents the Write
+3. `README.md` — if and only if it already documents the Write
    screen's behaviour, add one sentence there. Grep for `"/write"` first; if the screen has no
    prose entry, add nothing rather than inventing a section.
 
@@ -613,7 +613,7 @@ Shared fixtures: `frontend/src/lib/sync/test-helpers.ts` (`makeEntry`, `makeProm
 
 ## Verification
 
-From `C:\Users\localuser\dev\evertold`, using `just` recipes only — `backend/tests/test_ci_workflow.py`
+From `~\dev\evertold`, using `just` recipes only — `backend/tests/test_ci_workflow.py`
 fails the build if a workflow ever calls the underlying commands directly, and `just check` and
 CI must not drift:
 

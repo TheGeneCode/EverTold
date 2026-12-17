@@ -14,7 +14,7 @@ Sized for one `/implement-plan` session; if a limit interrupts the run, just re-
 `/implement-plan` — it resumes from its checkpoint file.
 
 Strategy index (decisions, naming rationale, out-of-scope list):
-`c:/Users/localuser/dev/evertold/plans/remove-people/strategy-remove-people.md`.
+`plans/remove-people/strategy-remove-people.md`.
 
 ## Context
 
@@ -29,15 +29,15 @@ person's membership and turn Restore back into a re-setup.
 
 | Capability | File or import path |
 |---|---|
-| People service (5 functions to edit) | `c:/Users/localuser/dev/evertold/backend/src/evertold/people/service.py` — `help_contact`, `list_people`, `audience_member_ids`, `set_audience_members`, `_require_grants_on` |
-| Journals service (2 functions to edit) | `c:/Users/localuser/dev/evertold/backend/src/evertold/journals/service.py` — `list_journals` (line ~117), `list_journal_readers` (line ~146) |
-| Digest recipient sweep | `c:/Users/localuser/dev/evertold/backend/src/evertold/jobs/digest.py` — the `candidates` query (line ~55) |
-| Cadence journal sweep | `c:/Users/localuser/dev/evertold/backend/src/evertold/jobs/cadence.py` — the `journals` query (line ~64) |
-| Import matcher | `c:/Users/localuser/dev/evertold/backend/src/evertold/importer/people.py::match_people` (line ~70, docstring at line ~74 explicitly says there is no soft-delete on `person` — it is now wrong) |
-| The predicate NOT to touch | `c:/Users/localuser/dev/evertold/backend/src/evertold/journals/visibility.py::visible_entry_filter` — pinned by `tests/test_visibility_property.py`; retirement is a listing state, not an access gate |
-| Export path that must keep working | `c:/Users/localuser/dev/evertold/backend/src/evertold/export/scope.py` (lines 86, 157: `person.is_steward` gets owner-level export) reached via `api/export.py::export_journal` |
+| People service (5 functions to edit) | `backend/src/evertold/people/service.py` — `help_contact`, `list_people`, `audience_member_ids`, `set_audience_members`, `_require_grants_on` |
+| Journals service (2 functions to edit) | `backend/src/evertold/journals/service.py` — `list_journals` (line ~117), `list_journal_readers` (line ~146) |
+| Digest recipient sweep | `backend/src/evertold/jobs/digest.py` — the `candidates` query (line ~55) |
+| Cadence journal sweep | `backend/src/evertold/jobs/cadence.py` — the `journals` query (line ~64) |
+| Import matcher | `backend/src/evertold/importer/people.py::match_people` (line ~70, docstring at line ~74 explicitly says there is no soft-delete on `person` — it is now wrong) |
+| The predicate NOT to touch | `backend/src/evertold/journals/visibility.py::visible_entry_filter` — pinned by `tests/test_visibility_property.py`; retirement is a listing state, not an access gate |
+| Export path that must keep working | `backend/src/evertold/export/scope.py` (lines 86, 157: `person.is_steward` gets owner-level export) reached via `api/export.py::export_journal` |
 | Client-side pruning that needs no change | `frontend/src/lib/sync/mirror.ts::putJournals` (replaces the journal cache, deleting stale ids) and `frontend/src/lib/viewer/feed.ts::feedItems` (drops entries whose journal is not cached) |
-| Test factories / fixtures | `c:/Users/localuser/dev/evertold/backend/tests/factories.py`, `c:/Users/localuser/dev/evertold/backend/tests/conftest.py` |
+| Test factories / fixtures | `backend/tests/factories.py`, `backend/tests/conftest.py` |
 
 ## Approach
 
@@ -100,7 +100,7 @@ def list_people(session: Session, *, include_removed: bool = False) -> Sequence[
 removed person's group membership on the next save, which turns Restore from an undo into a
 re-setup. Nothing in the type system or the existing suite catches it.
 
-Both functions are in `c:/Users/localuser/dev/evertold/backend/src/evertold/people/service.py`.
+Both functions are in `backend/src/evertold/people/service.py`.
 `sa` is `sqlalchemy`, and `Person`, `AudienceMember`, `Grant`, `Audience` are already imported
 there from `evertold.models`.
 
@@ -236,7 +236,7 @@ and extend the docstring:
 
 **Model:** sonnet — one clause each, both with a named test.
 
-**4a — `c:/Users/localuser/dev/evertold/backend/src/evertold/jobs/cadence.py`**, the `journals` query
+**4a — `backend/src/evertold/jobs/cadence.py`**, the `journals` query
 at line ~64:
 
 ```python
@@ -254,7 +254,7 @@ at line ~64:
     )
 ```
 
-**4b — `c:/Users/localuser/dev/evertold/backend/src/evertold/jobs/digest.py`**, the `candidates`
+**4b — `backend/src/evertold/jobs/digest.py`**, the `candidates`
 query at line ~55. Add `Person.removed_at.is_(None)` to the first `.where(...)` and extend the
 comment above it:
 
@@ -281,7 +281,7 @@ comment above it:
 
 **Model:** sonnet — one clause plus a docstring that currently asserts the opposite of the truth.
 
-In `c:/Users/localuser/dev/evertold/backend/src/evertold/importer/people.py::match_people` (line
+In `backend/src/evertold/importer/people.py::match_people` (line
 ~70), change the `local_people` query to
 `sa.select(Person).where(Person.removed_at.is_(None))` and replace the now-false docstring
 sentence. The docstring currently reads:
@@ -308,7 +308,7 @@ Replace that sentence with:
 signature this plan states verbatim, all in one new file, and `ruff` plus the assertions
 themselves catch any mistake. Batch with nothing else.
 
-Create `c:/Users/localuser/dev/evertold/backend/tests/test_remove_person_reads.py`. Use the
+Create `backend/tests/test_remove_person_reads.py`. Use the
 `db_session` fixture for service tests and `client` for the two route tests. Import
 `from evertold.people import service as people_service`,
 `from evertold.journals import service as journals_service`,
@@ -346,8 +346,8 @@ produces these results.
 ## Verification
 
 ```
-cd c:/Users/localuser/dev/evertold/backend && uv run pytest tests/test_remove_person_reads.py tests/test_remove_person.py -x -q
-cd c:/Users/localuser/dev/evertold/backend && uv run pytest tests/test_visibility_property.py tests/test_visibility.py tests/test_import_people.py tests/test_cadence_tick.py tests/test_digest_tick.py tests/test_help_contact.py tests/test_export_api.py -x -q
-cd c:/Users/localuser/dev/evertold/backend && uv run pytest -x -q -n auto
-cd c:/Users/localuser/dev/evertold/backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
+cd backend && uv run pytest tests/test_remove_person_reads.py tests/test_remove_person.py -x -q
+cd backend && uv run pytest tests/test_visibility_property.py tests/test_visibility.py tests/test_import_people.py tests/test_cadence_tick.py tests/test_digest_tick.py tests/test_help_contact.py tests/test_export_api.py -x -q
+cd backend && uv run pytest -x -q -n auto
+cd backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
 ```

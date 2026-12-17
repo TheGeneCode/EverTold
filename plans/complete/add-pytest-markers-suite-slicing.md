@@ -87,14 +87,14 @@ less under `-n auto`. That is why `slow` is a label and nothing deselects it.
 
 | Capability | File or import path |
 |---|---|
-| pytest config (markers go here) | `C:\Users\localuser\dev\evertold\backend\pyproject.toml`, `[tool.pytest.ini_options]` |
-| Verification tiers (T2) | `C:\Users\localuser\dev\evertold\justfile` — `test-api:44`, `check-fast:342`, `check-full:370` |
-| Linux CI reproducer that must stay unfiltered | `C:\Users\localuser\dev\evertold\justfile` — `ci-api:75` |
-| Justfile/workflow anti-drift guard + its parsing helpers | `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py` (`_RECIPE`, `_RECIPE_LINE`, `_recipe_deps()`, `_transitive_deps()`, `_invoked_recipes()`) |
+| pytest config (markers go here) | `backend\pyproject.toml`, `[tool.pytest.ini_options]` |
+| Verification tiers (T2) | `justfile` — `test-api:44`, `check-fast:342`, `check-full:370` |
+| Linux CI reproducer that must stay unfiltered | `justfile` — `ci-api:75` |
+| Justfile/workflow anti-drift guard + its parsing helpers | `backend\tests\test_ci_workflow.py` (`_RECIPE`, `_RECIPE_LINE`, `_recipe_deps()`, `_transitive_deps()`, `_invoked_recipes()`) |
 | Recipe-body regex to mirror for a new `_recipe_body()` helper | `test_ci_workflow.py::test_check_e2e_smoke_forwards_extra_args_after_both_pinned_projects` (the `^check-e2e-smoke \+specs: build-web\n(?P<body>(?:^[ \t].*\n?)+)` pattern) |
-| Push gate that must not weaken | `C:\Users\localuser\dev\evertold\.github\workflows\ci.yml` |
-| Tier documentation to keep true | `C:\Users\localuser\dev\evertold\README.md` (recipe table ~L106-109, tier prose ~L111-125, CI table ~L132) and `C:\Users\localuser\dev\evertold\CLAUDE.md` § Workflow |
-| Issue this closes | `C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md` §T4 (L418-470), baseline table (L32-45), §Sequencing (L595) |
+| Push gate that must not weaken | `.github\workflows\ci.yml` |
+| Tier documentation to keep true | `README.md` (recipe table ~L106-109, tier prose ~L111-125, CI table ~L132) and `CLAUDE.md` § Workflow |
+| Issue this closes | `docs\TEST-PERFORMANCE.md` §T4 (L418-470), baseline table (L32-45), §Sequencing (L595) |
 
 ## Approach
 
@@ -146,7 +146,7 @@ ops module would silently miss the marker).
 
 **Model:** sonnet — small, but it changes how every pytest invocation in the repo behaves.
 
-File: `C:\Users\localuser\dev\evertold\backend\pyproject.toml`.
+File: `backend\pyproject.toml`.
 
 Replace the `[tool.pytest.ini_options]` block's opening lines so that the existing
 `testpaths` and `filterwarnings` entries are preserved verbatim and two new keys are added
@@ -193,7 +193,7 @@ Do not touch `[tool.ruff]`, `[tool.ruff.lint]` or `[tool.ruff.format]`.
 **Model:** sonnet — mechanical, but two files already have a `pytestmark` that must become
 a list rather than be overwritten.
 
-All paths under `C:\Users\localuser\dev\evertold\backend\tests\`.
+All paths under `backend\tests\`.
 
 1. **`test_ops_compose.py`** — line 27 currently reads
    `pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason=...)`. Replace
@@ -247,7 +247,7 @@ interaction needs care.
 
 Add `@pytest.mark.slow` to exactly the nine test functions in the **`slow` label** table of
 the Measured data section — no others, and do not re-measure or re-derive the list. All
-paths under `C:\Users\localuser\dev\evertold\backend\tests\`:
+paths under `backend\tests\`:
 
 | File | Test function |
 |---|---|
@@ -280,7 +280,7 @@ No test gains or loses coverage in this step, and no recipe's behaviour changes.
 
 ### Step 4 — Add the `test-api-fast` and `test-api-ops` recipes and repoint `check-fast`
 
-**Model:** sonnet — four edits to `C:\Users\localuser\dev\evertold\justfile`; the two that
+**Model:** sonnet — four edits to `justfile`; the two that
 matter (the new recipes' flags, and `check-fast`'s backend leg) each have a Step 5 guard
 test that fails if they are wrong.
 
@@ -344,7 +344,7 @@ test that fails if they are wrong.
 **Model:** sonnet — must not weaken the existing anti-drift assertions while adding new
 ones.
 
-File: `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py` (588 lines).
+File: `backend\tests\test_ci_workflow.py` (588 lines).
 
 1. In `test_check_fast_stays_inside_the_600s_ceiling` (~L450), change the equality to:
 
@@ -393,7 +393,7 @@ File: `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py` (588 l
 
 **Model:** sonnet — the classification rule is the load-bearing part.
 
-New file `C:\Users\localuser\dev\evertold\backend\tests\test_pytest_markers.py`. Text/AST-based
+New file `backend\tests\test_pytest_markers.py`. Text/AST-based
 only, no subprocess (`tomllib` and `ast` are stdlib; the backend carries no YAML/TOML
 dependency and must not gain one). Module docstring: this guards the *classification*, not
 any application code — a new subprocess-heavy test module that nobody marks would land in
@@ -440,7 +440,7 @@ Tests:
 **Model:** haiku — fully specified prose edits across four files, verifier-caught by the
 Step 5 and Step 6 guards and by `just lint-api`.
 
-1. **`C:\Users\localuser\dev\evertold\CLAUDE.md` § Workflow.** After the existing
+1. **`CLAUDE.md` § Workflow.** After the existing
    "Verification tiers" bullet, insert:
 
    ```
@@ -456,7 +456,7 @@ Step 5 and Step 6 guards and by `just lint-api`.
    and extend the existing "A plan's `## Verification` block should name these tiers…"
    bullet with: `…and must add `just test-api-ops` when the change touches ops artefacts.`
 
-2. **`C:\Users\localuser\dev\evertold\README.md`.** In the recipe table (~L106) add two rows
+2. **`README.md`.** In the recipe table (~L106) add two rows
    above the `just check-fast` row:
 
    | `just test-api-fast` | Backend tests minus the `ops` marker — `check-fast`'s backend leg |
@@ -471,7 +471,7 @@ Step 5 and Step 6 guards and by `just lint-api`.
    `just check-fast` plus the `ops` tests it deselects — CI runs the backend suite
    unfiltered."
 
-3. **`C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md`.** Add a Resolved banner at the
+3. **`docs\TEST-PERFORMANCE.md`.** Add a Resolved banner at the
    top of §T4 (L420) in the exact shape of §T2's (L151-157): dated, naming the markers, the
    three recipes, the deliberate exclusion of `test_schemas_package.py` and why, the
    before/after numbers from the Measured data section, and the two guard modules. Add
@@ -488,7 +488,7 @@ Step 5 and Step 6 guards and by `just lint-api`.
 was not measured.
 
 The **before** numbers are already measured and are in the Measured data section — do not
-re-derive them. Run these three once each from `C:\Users\localuser\dev\evertold`, recording
+re-derive them. Run these three once each from `~\dev\evertold`, recording
 wall-clock and test counts, to confirm the marker selection matches the `--ignore`-based
 simulation the Measured data section used:
 

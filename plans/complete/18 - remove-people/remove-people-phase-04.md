@@ -35,7 +35,7 @@ Sized for one `/implement-plan` session; if a limit interrupts the run, just re-
 `/implement-plan` — it resumes from its checkpoint file.
 
 Strategy index (decisions, naming rationale, out-of-scope list):
-`c:/Users/localuser/dev/evertold/plans/remove-people/strategy-remove-people.md`.
+`plans/remove-people/strategy-remove-people.md`.
 
 ## Context
 
@@ -49,16 +49,16 @@ grant-revoke row already established on this same page.
 
 | Capability | File or import path |
 |---|---|
-| Admin API client + types | `c:/Users/localuser/dev/evertold/frontend/src/lib/api/admin.ts` — `AdminPerson`, `PersonJournal`, `listPeople`, `revokeJournal` (the closest analogous mutation) |
+| Admin API client + types | `frontend/src/lib/api/admin.ts` — `AdminPerson`, `PersonJournal`, `listPeople`, `revokeJournal` (the closest analogous mutation) |
 | HTTP helper | `request<T>(path, { method, body, fetchFn })` from `$lib/api/client` |
-| Pure presentation helpers | `c:/Users/localuser/dev/evertold/frontend/src/lib/admin/people.ts` (`roleLabel`, `sortPeople`, `writtenJournalId`, `readJournals`, `personLinkSummary`) and `lib/admin/grants.ts::grantableJournals` |
-| Copy module (all user-facing strings) | `c:/Users/localuser/dev/evertold/frontend/src/lib/strings.ts` — the `admin: {` block starts at line ~74; grant-revoke copy at lines ~202–205 is the tone to match |
-| Person page | `c:/Users/localuser/dev/evertold/frontend/src/routes/admin/people/[id]/+page.svelte` — `refresh()` at line ~72, `writes`/`writesAJournal` deriveds at line ~101, the grant-revoke row at line ~468, the devices section at the end |
-| People list page | `c:/Users/localuser/dev/evertold/frontend/src/routes/admin/+page.svelte` — `journalers` derived at line ~24, the people `<ul>` at line ~99, the export link at line ~117 |
+| Pure presentation helpers | `frontend/src/lib/admin/people.ts` (`roleLabel`, `sortPeople`, `writtenJournalId`, `readJournals`, `personLinkSummary`) and `lib/admin/grants.ts::grantableJournals` |
+| Copy module (all user-facing strings) | `frontend/src/lib/strings.ts` — the `admin: {` block starts at line ~74; grant-revoke copy at lines ~202–205 is the tone to match |
+| Person page | `frontend/src/routes/admin/people/[id]/+page.svelte` — `refresh()` at line ~72, `writes`/`writesAJournal` deriveds at line ~101, the grant-revoke row at line ~468, the devices section at the end |
+| People list page | `frontend/src/routes/admin/+page.svelte` — `journalers` derived at line ~24, the people `<ul>` at line ~99, the export link at line ~117 |
 | Destructive-action pattern to copy | the grant-revoke `<li>` in the person page: explanation sentence above the tap, `min-h-touch`, `data-testid`, no modal |
 | Export page route (the "export first" target) | `resolve('/admin/journals/[id]/export', { id })` — used already at `routes/admin/+page.svelte:121` |
-| Vitest component-test precedent | `c:/Users/localuser/dev/evertold/frontend/src/lib/admin/personPage.svelte.test.ts`, `lib/admin/grants.test.ts`, `lib/admin/people.test.ts` |
-| e2e precedent | `c:/Users/localuser/dev/evertold/frontend/e2e/admin-grants.spec.ts` and `e2e/revoke.spec.ts`; helpers in `e2e/fixtures.ts`, `e2e/journaler.ts` |
+| Vitest component-test precedent | `frontend/src/lib/admin/personPage.svelte.test.ts`, `lib/admin/grants.test.ts`, `lib/admin/people.test.ts` |
+| e2e precedent | `frontend/e2e/admin-grants.spec.ts` and `e2e/revoke.spec.ts`; helpers in `e2e/fixtures.ts`, `e2e/journaler.ts` |
 
 ## Approach
 
@@ -83,7 +83,7 @@ new Viewer's target.
 **Model:** haiku — fully specified literal additions to one object, caught by `npm run check`
 (every key below is referenced by name in Steps 3–5) and substantial enough to batch.
 
-In `c:/Users/localuser/dev/evertold/frontend/src/lib/strings.ts`, inside the `admin: {` object, add
+In `frontend/src/lib/strings.ts`, inside the `admin: {` object, add
 the following keys immediately after `surfaceFeed` (or after the last `surface*` key, wherever
 that block ends). Match the surrounding tone: plain language, second person, no jargon, never
 blame the Steward.
@@ -145,7 +145,7 @@ reflow.
 **Model:** sonnet — three thin wrappers plus two type edits, modelled on the existing exports in
 the same file.
 
-In `c:/Users/localuser/dev/evertold/frontend/src/lib/api/admin.ts`:
+In `frontend/src/lib/api/admin.ts`:
 
 **2a** — add `retired: boolean;` to `interface PersonJournal` with the comment
 `/** Retired because its writer was removed. Gone from every Viewer's app; entries and export intact. */`.
@@ -214,7 +214,7 @@ signature (`listPeople()` stays valid; `listPeople(fetch)` becomes `listPeople(f
 **Model:** sonnet — a new pure module modelled directly on `lib/admin/grants.ts`, with the
 warning set fully specified below and its own unit tests in Step 6.
 
-Create `c:/Users/localuser/dev/evertold/frontend/src/lib/admin/removal.ts`:
+Create `frontend/src/lib/admin/removal.ts`:
 
 ```ts
 import type { AdminPerson, RemovalImpact } from '$lib/api/admin';
@@ -297,7 +297,7 @@ export function exportFirstJournalId(impact: RemovalImpact | null): string | nul
 }
 ```
 
-Also update `c:/Users/localuser/dev/evertold/frontend/src/lib/admin/grants.ts::grantableJournals`:
+Also update `frontend/src/lib/admin/grants.ts::grantableJournals`:
 add a fourth exclusion to its docstring list and its filter — a removed candidate, whose journal
 is retired:
 
@@ -318,7 +318,7 @@ to the existing `.filter(({ candidate, written }) => …)` predicate.
 render *above* the control with no modal (UX-PRINCIPLES §7). It also owns the export-first
 affordance, which is the user's stated requirement for this feature.
 
-File: `c:/Users/localuser/dev/evertold/frontend/src/routes/admin/people/[id]/+page.svelte`.
+File: `frontend/src/routes/admin/people/[id]/+page.svelte`.
 
 **4a — imports.** Add to the existing `from '$lib/api/admin'` import block:
 `fetchRemovalImpact`, `removePerson`, `restorePerson`, and `type RemovalImpact`. Add a new import:
@@ -512,7 +512,7 @@ If the file passes ~1000 lines after this (it starts at 584), extract the whole 
 
 **Model:** sonnet — one new disclosure plus two filter changes, all in one file.
 
-File: `c:/Users/localuser/dev/evertold/frontend/src/routes/admin/+page.svelte`.
+File: `frontend/src/routes/admin/+page.svelte`.
 
 **5a** — import `livePeople`, `removedPeople` from `$lib/admin/removal`, and `formatDate` from
 `$lib/admin/people`.
@@ -587,29 +587,29 @@ screen, and the person page is where the Steward can see what they are putting b
 **Model:** sonnet — the unit cases come straight from the table below, but the e2e spec needs the
 real `e2e/fixtures.ts` helpers read first, and the docs edits are judgment about wording.
 
-**6a — `c:/Users/localuser/dev/evertold/frontend/src/lib/admin/removal.test.ts`** (new). Vitest,
+**6a — `frontend/src/lib/admin/removal.test.ts`** (new). Vitest,
 modelled on `lib/admin/grants.test.ts`. Cover the `removal.ts` rows in the Tests table.
 
-**6b — `c:/Users/localuser/dev/evertold/frontend/src/lib/admin/grants.test.ts`** — add the
+**6b — `frontend/src/lib/admin/grants.test.ts`** — add the
 removed-candidate case.
 
-**6c — `c:/Users/localuser/dev/evertold/frontend/e2e/remove-people.spec.ts`** (new). Read
+**6c — `frontend/e2e/remove-people.spec.ts`** (new). Read
 `e2e/admin-grants.spec.ts` and `e2e/fixtures.ts` first and reuse their Steward-bootstrap and
 person-creation helpers rather than inventing new ones. Cover the two e2e rows below.
 
 **6d — docs.** Three edits:
 
-* `c:/Users/localuser/dev/evertold/docs/FUTURE-IDEAS.md` — item 9 ships. Follow the file's own
+* `docs/FUTURE-IDEAS.md` — item 9 ships. Follow the file's own
   convention for a shipped Tier-1 item (see how item 2's status is reflected there and how item 6
   notes `plans/entry-reactions/`): replace item 9's body with a one-line "Shipped — see
   `plans/complete/18 - remove-people/`" note, and **keep the item number** so item 1's
   "Pairs with item 1" cross-reference and `plans/V2-TIER-1.md`'s references stay valid.
-* `c:/Users/localuser/dev/evertold/GLOSSARY.md` — add two terms in the file's existing format:
+* `GLOSSARY.md` — add two terms in the file's existing format:
   **Removed** (a person a Steward took out of the family: cannot sign in, receives no mail, named
   on no list, every grant and group membership preserved so Restore is a true undo; `person.removed_at`)
   and **Retired** (a journal whose writer was removed: no cadence, absent from every Viewer's
   listing and feed, entries/shares/export untouched; `journal.retired_at`).
-* `c:/Users/localuser/dev/evertold/README.md` — if it has a Steward-capabilities or admin list,
+* `README.md` — if it has a Steward-capabilities or admin list,
   add removing and restoring a person to it. If it does not, skip this edit rather than inventing
   a section.
 
@@ -638,18 +638,18 @@ Frontend units in `frontend/src/lib/admin/removal.test.ts` unless noted; e2e in
 ## Verification
 
 ```
-cd c:/Users/localuser/dev/evertold/frontend && npm run test:unit -- --run
-cd c:/Users/localuser/dev/evertold/frontend && npm run lint && npm run check
-cd c:/Users/localuser/dev/evertold && just build-web
-cd c:/Users/localuser/dev/evertold/frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone remove-people.spec.ts
-cd c:/Users/localuser/dev/evertold/frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone admin-grants.spec.ts revoke.spec.ts multi-role.spec.ts
-cd c:/Users/localuser/dev/evertold/backend && uv run pytest -x -q -n auto
+cd frontend && npm run test:unit -- --run
+cd frontend && npm run lint && npm run check
+cd ~/dev/evertold && just build-web
+cd frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone remove-people.spec.ts
+cd frontend && npx playwright test --project=desktop-chromium --project=mobile-iphone admin-grants.spec.ts revoke.spec.ts multi-role.spec.ts
+cd backend && uv run pytest -x -q -n auto
 ```
 
 Then the full gate, which is what this feature is finished against:
 
 ```
-cd c:/Users/localuser/dev/evertold && just check
+cd ~/dev/evertold && just check
 ```
 
 Manual smoke test (`just seed` then `just dev`, signed in as the Steward at `/admin`) — walk the

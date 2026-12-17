@@ -68,7 +68,7 @@ once per run, so a misbehaving server cannot make it spin.
 ### Step 2 — `reach.ts`, `applyPull` hook, engine resync
 **Model:** opus — mirror-deletion safety ("a local unsynced draft must never be silently lost") and transaction scoping.
 
-Create `c:\Users\localuser\dev\evertold\frontend\src\lib\sync\reach.ts`:
+Create `frontend\src\lib\sync\reach.ts`:
 ```ts
 import { AUTH_KEY, CURSOR_KEY, REACHABLE_JOURNALS_KEY, type EvertoldDb } from '#lib/sync/db.ts';
 import { pendingEntityIds } from '#lib/sync/outbox.ts';

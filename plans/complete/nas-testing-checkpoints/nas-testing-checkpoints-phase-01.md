@@ -17,7 +17,7 @@ Sized for one `/implement-plan` session; if a limit interrupts the run, just re-
 | Capability | File or import path |
 |---|---|
 | The current updater, and the `-f` pair that keeps the NAS tunnel-only | `scripts/nas-update.sh` |
-| Stamp-file deploy, fetch/ff-or-reset, `trap ... ERR` — the exact fix, already battle-tested | `C:\Users\localuser\dev\personal-agents\scripts\nas-update.sh` |
+| Stamp-file deploy, fetch/ff-or-reset, `trap ... ERR` — the exact fix, already battle-tested | `~\dev\personal-agents\scripts\nas-update.sh` |
 | POSIX-sh style used by NAS-side scripts (`set -eu`, unset-means-off, never fail the caller) | `ops/backup/uptime-ping.sh` |
 | Cron schedule style and comment density | `ops/backup/crontab` |
 | The update runbook this phase amends | `docs/ops/UPDATE.md` |

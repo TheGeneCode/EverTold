@@ -69,7 +69,7 @@ transactional behavior (`may_send`'s `"link"` bypass, `_footer_context(unsubscri
 ### Step 1 — Widen `LinkPurpose` and its persisted CHECK constraint
 **Model:** sonnet — mechanical enum + migration, precedented pattern
 
-1. `C:\Users\localuser\dev\evertold\backend\src\evertold\models\people.py` — in the `LinkPurpose`
+1. `backend\src\evertold\models\people.py` — in the `LinkPurpose`
    `StrEnum` (line 91), add a third member:
    ```python
    class LinkPurpose(StrEnum):
@@ -78,7 +78,7 @@ transactional behavior (`may_send`'s `"link"` bypass, `_footer_context(unsubscri
        password_reset = "password_reset"
    ```
 
-2. New file `C:\Users\localuser\dev\evertold\backend\alembic\versions\<generate>_widen_linkpurpose_password_reset.py`
+2. New file `backend\alembic\versions\<generate>_widen_linkpurpose_password_reset.py`
    (get a real revision id: `cd backend && uv run alembic revision -m "widen linkpurpose password_reset"`
    and edit the generated file rather than hand-typing a hex id). Set `down_revision =
    "f00f825dde4d"` (current head — confirm with `uv run alembic heads` before writing, in case
@@ -120,12 +120,12 @@ transactional behavior (`may_send`'s `"link"` bypass, `_footer_context(unsubscri
 ### Step 2 — Config and env
 **Model:** sonnet — mechanical, one field
 
-1. `C:\Users\localuser\dev\evertold\backend\src\evertold\config.py` — immediately after line 54
+1. `backend\src\evertold\config.py` — immediately after line 54
    (`claim_attempts_per_hour: int = Field(default=10, ge=1, le=1000)`), add:
    ```python
    password_reset_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
    ```
-2. `C:\Users\localuser\dev\evertold\.env.example` — after line 60
+2. `.env.example` — after line 60
    (`EVERTOLD_CLAIM_ATTEMPTS_PER_HOUR=10`), add:
    ```
    EVERTOLD_PASSWORD_RESET_ATTEMPTS_PER_HOUR=10
@@ -137,7 +137,7 @@ transactional behavior (`may_send`'s `"link"` bypass, `_footer_context(unsubscri
 ### Step 3 — Reset link URL builder
 **Model:** sonnet — mirrors an existing one-function pattern exactly
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\auth\links.py` — after `claim_url` (line 56),
+`backend\src\evertold\auth\links.py` — after `claim_url` (line 56),
 add:
 ```python
 def reset_password_url(raw_token: str) -> str:
@@ -152,7 +152,7 @@ def reset_password_url(raw_token: str) -> str:
 ### Step 4 — Schemas: forgot/reset payloads
 **Model:** sonnet — pydantic models mirroring existing siblings in the same file
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\auth.py` — after `ClaimUnusableOut`
+`backend\src\evertold\api\schemas\auth.py` — after `ClaimUnusableOut`
 (line 94), add:
 ```python
 class ForgotPasswordIn(BaseModel):
@@ -179,7 +179,7 @@ session-revocation ordering right against `redeem_link`'s uncommitted-stamp cont
 because a mistake here is exactly the class of silent-failure security bug this project's model
 tiers call out.
 
-File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`
+File: `backend\src\evertold\api\auth.py`
 
 1. Extend the import block:
    - From `evertold.api.schemas`: add `ForgotPasswordIn`, `ForgotPasswordOut`, `ResetPasswordIn`.
@@ -304,7 +304,7 @@ File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`
 ### Step 6 — Reset copy, template branches, and `render.py`
 **Model:** sonnet — extends an existing two-way branch to three-way, well-specified
 
-1. `C:\Users\localuser\dev\evertold\backend\src\evertold\mail\copy.py` — after `INVITE_ACTION`
+1. `backend\src\evertold\mail\copy.py` — after `INVITE_ACTION`
    (line 71), add:
    ```python
    RESET_SUBJECT = "Reset your Evertold password"
@@ -315,7 +315,7 @@ File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`
    RESET_ACTION = "Set a new password"
    ```
 
-2. `C:\Users\localuser\dev\evertold\backend\src\evertold\mail\render.py` — replace the two ternary
+2. `backend\src\evertold\mail\render.py` — replace the two ternary
    helpers (lines 51-57) with three-way branches:
    ```python
    def _link_action_text(context: dict[str, Any]) -> str:
@@ -338,7 +338,7 @@ File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`
        return template.format(journaler=context["journaler"])
    ```
 
-3. `C:\Users\localuser\dev\evertold\backend\src\evertold\mail\templates\link.html.j2` — replace the
+3. `backend\src\evertold\mail\templates\link.html.j2` — replace the
    `{% if purpose == 'claim' %}...{% else %}...{% endif %}` in both the `preheader` and `body`
    blocks with three-way branches:
    ```
@@ -347,13 +347,13 @@ File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`
    (preheader block) and the matching three-way form wrapped in `<p>...</p>` for the `body`
    block. Leave the `closing` block (`LINK_EXPIRY`) and `footer` block untouched.
 
-4. `C:\Users\localuser\dev\evertold\backend\src\evertold\mail\templates\link.txt.j2` — same
+4. `backend\src\evertold\mail\templates\link.txt.j2` — same
    three-way branch in the `body` block; `closing`/`footer` untouched.
 
 ### Step 7 — README and FUTURE-IDEAS
 **Model:** sonnet — docs, mechanical
 
-1. `C:\Users\localuser\dev\evertold\README.md` — in the `/api/auth/*` table (around line 319-327),
+1. `README.md` — in the `/api/auth/*` table (around line 319-327),
    add two rows after the `login` row:
    ```
    | `POST` | `/api/auth/forgot` | none | Request a password-reset link by Steward name. Always `202` with the same body, whether or not the name matched — see below. `429` when rate-limited. |
@@ -366,7 +366,7 @@ File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`
    when a Steward has no email on file or the SMTP relay is down — do not delete that fallback,
    only its framing as "the only path."
 
-2. `C:\Users\localuser\dev\evertold\docs\FUTURE-IDEAS.md` — remove the entire
+2. `docs\FUTURE-IDEAS.md` — remove the entire
    "## No password recovery for a Steward" section (lines 98-125), since it now describes a
    shipped capability rather than a parking-lot item. Leave the "Related: `docs/BACKLOG.md` #10"
    cross-reference sentence out too — that item stands on its own and needs no pointer to a
@@ -376,7 +376,7 @@ File: `C:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py`
 **Model:** haiku — fully specified by the table below, verifier-caught by `pytest`, substantial
 (~10 tests across two files), batches naturally after steps 5-7 land.
 
-New file `C:\Users\localuser\dev\evertold\backend\tests\test_password_reset_api.py`, modeled
+New file `backend\tests\test_password_reset_api.py`, modeled
 directly on `backend\tests\test_claim_api.py` (fixtures: `client: TestClient`, `app_db: Session`
 from the shared `conftest.py`; factories: `make_steward`, `make_link`, `make_person` from
 `factories.py`; `_session_cookie` helper pattern from `test_auth_sessions.py` if a test needs to

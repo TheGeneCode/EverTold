@@ -60,7 +60,7 @@ this whole feature is about — the person signing themselves out — so it beco
 
 **Model:** sonnet — small, but the wording is user-facing and must match the file's voice.
 
-`C:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`, inside the `admin` object, in the
+`frontend\src\lib\strings.ts`, inside the `admin` object, in the
 device block at lines 168-183.
 
 - Change `deviceRevoked: 'Signed out by you'` to `deviceRevoked: 'Signed out'`. It appears on
@@ -83,7 +83,7 @@ Leave `noDevices: "They haven't opened their link yet."` exactly as it is — it
 
 **Model:** sonnet — a pure helper plus its units, modelled on the file's existing shape.
 
-`C:\Users\localuser\dev\evertold\frontend\src\lib\admin\people.ts` — add directly below
+`frontend\src\lib\admin\people.ts` — add directly below
 `deviceStatusLabel` (which ends at line 88):
 
 ```ts
@@ -116,7 +116,7 @@ export function partitionDevices(devices: readonly AdminDevice[]): PartitionedDe
 second import.
 
 Add a `describe('partitionDevices')` block to
-`C:\Users\localuser\dev\evertold\frontend\src\lib\admin\people.test.ts` reusing the existing
+`frontend\src\lib\admin\people.test.ts` reusing the existing
 `device(...)` factory (see the `deviceStatusLabel` block at :349). Cases from the Tests table
 below.
 
@@ -124,7 +124,7 @@ below.
 
 **Model:** sonnet — a contained markup change, but it must not disturb the rename plumbing.
 
-`C:\Users\localuser\dev\evertold\frontend\src\routes\admin\people\[id]\+page.svelte`.
+`frontend\src\routes\admin\people\[id]\+page.svelte`.
 
 In the `<script>` block, add next to the other `$derived` values (near `const grantable =
 $derived(...)`, line ~124):
@@ -195,7 +195,7 @@ e2e green, since it ships on its own.
 
 **Model:** sonnet — three call sites plus a shared helper, no judgment calls left open.
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\people\service.py`:
+`backend\src\evertold\people\service.py`:
 
 Replace `has_live_device` (lines 719-752, ending just before `def list_devices`) with a
 counting primitive plus a thin predicate, keeping the existing docstring's reasoning on the
@@ -234,7 +234,7 @@ def has_live_device(session: Session, person_id: str) -> bool:
 In `removal_impact` (lines 665-668), replace the generator expression with
 `device_count=live_device_count(session, person_id),`.
 
-`C:\Users\localuser\dev\evertold\backend\src\evertold\api\admin.py` line 198, inside
+`backend\src\evertold\api\admin.py` line 198, inside
 `_admin_person_out`: replace `device_count=len(service.list_devices(db, person.id)),` with
 `device_count=service.live_device_count(db, person.id),`.
 
@@ -244,12 +244,12 @@ In `removal_impact` (lines 665-668), replace the generator expression with
 
 **Model:** sonnet — component tests against an existing mocked harness.
 
-`C:\Users\localuser\dev\evertold\frontend\src\lib\admin\personPage.svelte.test.ts`: add a
+`frontend\src\lib\admin\personPage.svelte.test.ts`: add a
 `describe('device list')` block. `listDevices` is already in the `vi.mock('$lib/api/admin')`
 factory at the top of the file, so resolve it with the fixtures the Tests table names and
 assert on the testids from Step 3.
 
-`C:\Users\localuser\dev\evertold\backend\tests\test_admin_api.py`: add the two `device_count`
+`backend\tests\test_admin_api.py`: add the two `device_count`
 cases from the Tests table to the `# --- devices ---` region (line 244). `_second_device(app_db,
 person_id=..., revoked=True)` at line 34 already builds a revoked row without disturbing the
 client's own session cookie — use it. Then run the whole backend suite: any existing
@@ -260,7 +260,7 @@ should be corrected to the live count with a one-line comment saying so.
 
 **Model:** sonnet — small, but getting the assertion order wrong makes the spec flaky.
 
-`C:\Users\localuser\dev\evertold\frontend\e2e\revoke.spec.ts`, the block at lines 21-26. After
+`frontend\e2e\revoke.spec.ts`, the block at lines 21-26. After
 `page.getByTestId('device-revoke').first().click()`, the revoked row moves out of the inline
 list and into the shut disclosure, so `device-revoked` is no longer visible. Replace the
 single assertion with:

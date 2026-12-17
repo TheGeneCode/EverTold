@@ -54,7 +54,7 @@ already long screen for no extra safety; the existing box already means "reading
 
 ### Step 1 — Preview schema
 **Model:** sonnet — additive schema fields, test-backed
-`c:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\imports.py`:
+`backend\src\evertold\api\schemas\imports.py`:
 - `ImportPersonOut.new_audiences: list[str]`.
 - `ImportPlanOut.replacements: list[ImportConflictOut]`.
 - In `from_plan`: build `replacements` exactly like `conflicts` but filtered on
@@ -69,11 +69,11 @@ already long screen for no extra safety; the existing box already means "reading
 
 ### Step 2 — Frontend types and copy
 **Model:** sonnet — types + strings
-`c:\Users\localuser\dev\evertold\frontend\src\lib\api\imports.ts`: `ImportPerson.new_audiences:
+`frontend\src\lib\api\imports.ts`: `ImportPerson.new_audiences:
 string[]`; `ImportPlan.replacements: ImportConflict[]`. Update any test fixtures in
 `imports.test.ts`, `importPlan.test.ts`, `importPage.svelte.test.ts` that build these objects
 (add `new_audiences: []`, `replacements: []`).
-`c:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts` `importArchive`:
+`frontend\src\lib\strings.ts` `importArchive`:
 - `replacementsHeading: 'Memories this will replace'`
 - `replacementsIntro: "The archive has a newer version of these. We'll keep today's version as a private draft for the writer, then use the archive's."`
 - `newAudiencesLine: (names: string[]) => \`Would also be added to: ${names.join(', ')}\``
@@ -84,11 +84,11 @@ Keep the tone of the surrounding block (plain, kind, no jargon).
 
 ### Step 3 — Shared record list + page wiring
 **Model:** sonnet — small component extraction following the existing markup
-New `c:\Users\localuser\dev\evertold\frontend\src\lib\components\ImportRecordList.svelte`:
+New `frontend\src\lib\components\ImportRecordList.svelte`:
 props `{ heading: string; intro: string; rows: ImportConflict[]; testid: string; rowTestid: string; labelFor: (collection: string) => string }`;
 renders the `<section>`/`<h2>`/`<p>`/`<ul>` markup currently inline in the conflicts block
 (`+page.svelte` ~190-205), keyed `row.collection + row.key`, title fallback via `labelFor`.
-`c:\Users\localuser\dev\evertold\frontend\src\routes\admin\import\+page.svelte`:
+`frontend\src\routes\admin\import\+page.svelte`:
 - Replace the conflicts block with `<ImportRecordList … testid="import-conflicts" rowTestid="import-conflict-row" />` (keep existing test ids) and add, **before** it, a replacements list (`testid="import-replacements"`, `rowTestid="import-replacement-row"`) shown when `plan.replacements.length > 0`.
 - Inside the `{#if person.has_grant_in_archive}` block, under the checkbox label, when
   `person.new_audiences.length > 0`: `<p data-testid="import-person-new-audiences">` with
@@ -100,7 +100,7 @@ Respect `docs/UX-PRINCIPLES.md` (≥18px type is inherited; no new touch targets
 
 ### Step 4 — Close the backlog item
 **Model:** sonnet — prose
-`c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: move #29 to Closed with the mechanism and files
+`docs\BACKLOG.md`: move #29 to Closed with the mechanism and files
 from phases 3 and 4 (binding guard, consent-gated memberships, snapshot-then-update, preview
 surfacing); remove the "Backend landed…" note phase 3 added.
 

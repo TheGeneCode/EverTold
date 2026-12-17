@@ -51,9 +51,9 @@ handling); a confirm dialog for removal (UX §12).
 
 ### Step 1 — Outbox verb + sync functions
 **Model:** sonnet — follows `askQuestion`/`retirePrompt` exactly.
-- `C:\Users\localuser\dev\evertold\frontend\src\lib\sync\db.ts`: add `| 'withdraw'` to `OutboxAction`
+- `frontend\src\lib\sync\db.ts`: add `| 'withdraw'` to `OutboxAction`
   after `'retire'`.
-- `C:\Users\localuser\dev\evertold\frontend\src\lib\sync\prompts.ts`: append after `askQuestion`:
+- `frontend\src\lib\sync\prompts.ts`: append after `askQuestion`:
 ```ts
 /**
  * Reword a question this person asked. The server refuses it once answered
@@ -103,7 +103,7 @@ export async function setAskWithdrawn(
 
 ### Step 2 — `canChangeAsk`
 **Model:** sonnet — one pure function.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\viewer\asks.ts`, after `askStatusLabel`:
+`frontend\src\lib\viewer\asks.ts`, after `askStatusLabel`:
 ```ts
 /**
  * Whether the asker may still reword or remove this question. The client twin of the server's
@@ -118,7 +118,7 @@ export function canChangeAsk(item: AskListItem): boolean {
 
 ### Step 3 — Copy
 **Model:** sonnet — small strings edit.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`, in `strings.viewer` right after
+`frontend\src\lib\strings.ts`, in `strings.viewer` right after
 `askOpenAnswer`:
 ```ts
 		// Changing or taking back a question — only while it waits (prompts/authoring.py locks it
@@ -135,7 +135,7 @@ export function canChangeAsk(item: AskListItem): boolean {
 
 ### Step 4 — `PromptComposer` props: `initialText`, `primary`
 **Model:** sonnet — two optional props with defaults that keep every current caller unchanged.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\components\PromptComposer.svelte`:
+`frontend\src\lib\components\PromptComposer.svelte`:
 - `import { tick, untrack } from 'svelte';`
 - Add to the props destructure: `initialText = ''` and `primary = true`, typed
   `initialText?: string;` (doc: "Prefills the box, e.g. rewording an existing question.") and
@@ -149,7 +149,7 @@ export function canChangeAsk(item: AskListItem): boolean {
 
 ### Step 5 — New `AskRow.svelte`
 **Model:** sonnet — new component on the page's existing markup.
-Create `C:\Users\localuser\dev\evertold\frontend\src\lib\components\AskRow.svelte`:
+Create `frontend\src\lib\components\AskRow.svelte`:
 - Props: `item: AskListItem`, `onchange: (text: string) => Promise<unknown>`,
   `onremove: () => Promise<unknown>`.
 - State: `let editing = $state(false);` and
@@ -177,7 +177,7 @@ Create `C:\Users\localuser\dev\evertold\frontend\src\lib\components\AskRow.svelt
 
 ### Step 6 — Ask screen wiring
 **Model:** sonnet — wiring onto the page's existing `send`/`refreshAsked` pattern.
-`C:\Users\localuser\dev\evertold\frontend\src\routes\(viewer)\ask\+page.svelte`:
+`frontend\src\routes\(viewer)\ask\+page.svelte`:
 - Imports: `AskRow` from `$lib/components/AskRow.svelte`; `editAsk, setAskWithdrawn` added to the
   `$lib/sync/prompts` import; `type MirrorPrompt` added to the `$lib/sync/db` import.
 - State: `let removed = $state<MirrorPrompt | null>(null);`. The last question taken back,
@@ -237,7 +237,7 @@ using `seedViewer`/`seedAsked`).
 
 ### Step 8 — E2E join
 **Model:** sonnet — one spec on the existing family-loop helpers.
-Append to `C:\Users\localuser\dev\evertold\frontend\e2e\viewer-family-loop.spec.ts` a
+Append to `frontend\e2e\viewer-family-loop.spec.ts` a
 `test('an asker can change a question until it is answered', …)` with `test.slow()`, following
 the file's waiting rules (UI signals and `reloadUntil`, never `waitForTimeout`; all copy from
 `strings`):

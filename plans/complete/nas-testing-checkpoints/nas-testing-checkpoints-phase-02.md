@@ -16,7 +16,7 @@ Sized for one `/implement-plan` session; if a limit interrupts the run, just re-
 
 | Capability | File or import path |
 |---|---|
-| scp-to-Synology, the hard-won details (`-O`, `-P` vs `-p`, `IdentitiesOnly`, batched `chmod`) | `C:\Users\localuser\dev\personal-agents\scripts\sync-env-to-nas.ps1` |
+| scp-to-Synology, the hard-won details (`-O`, `-P` vs `-p`, `IdentitiesOnly`, batched `chmod`) | `~\dev\personal-agents\scripts\sync-env-to-nas.ps1` |
 | Repo PowerShell conventions: `$ErrorActionPreference`, `$RepoRoot`, `Wait-ForUrl`, `$LASTEXITCODE` | `scripts/demo.ps1` |
 | How a `just` recipe invokes a PowerShell script (recipes run under `sh`) | `justfile` recipe `demo` |
 | The updater this phase drives remotely, and its status file | `scripts/nas-update.sh` (phase 1) |
@@ -51,9 +51,9 @@ the values never need to be typed or committed):
 ```powershell
 [CmdletBinding()]
 param(
-    [string]$NasHost = $(if ($env:EVERTOLD_NAS_HOST) { $env:EVERTOLD_NAS_HOST } else { "NAS IP" }),
-    [int]$Port       = $(if ($env:EVERTOLD_NAS_PORT) { [int]$env:EVERTOLD_NAS_PORT } else { 221 }),
-    [string]$User    = $(if ($env:EVERTOLD_NAS_USER) { $env:EVERTOLD_NAS_USER } else { "Gene" }),
+    [string]$NasHost = $(if ($env:EVERTOLD_NAS_HOST) { $env:EVERTOLD_NAS_HOST } else { "<nas-host>" }),
+    [int]$Port       = $(if ($env:EVERTOLD_NAS_PORT) { [int]$env:EVERTOLD_NAS_PORT } else { <ssh-port> }),
+    [string]$User    = $(if ($env:EVERTOLD_NAS_USER) { $env:EVERTOLD_NAS_USER } else { "<nas-user>" }),
     [string]$KeyPath = $(if ($env:EVERTOLD_NAS_KEY)  { $env:EVERTOLD_NAS_KEY }  else { "$HOME\.ssh\nas_ed25519" }),
     [string]$RepoDir = $(if ($env:EVERTOLD_NAS_REPO) { $env:EVERTOLD_NAS_REPO } else { "/volume1/docker/evertold/repo" }),
     [switch]$DryRun
@@ -183,13 +183,13 @@ so the four switches read as one group, and reject the nonsense combination
    # These are consumed by PowerShell, not by the backend, and have no EVERTOLD_ prefix
    # collision with Settings. Leave them unset to use the script defaults.
    # LAN address or hostname of the NAS
-   EVERTOLD_NAS_HOST=NAS IP
+   EVERTOLD_NAS_HOST=<nas-host>
    # SSH port DSM listens on
-   EVERTOLD_NAS_NAS IP:PORT
+   EVERTOLD_NAS_PORT=<ssh-port>
    # DSM account with docker permissions
-   EVERTOLD_NAS_USER=Gene
+   EVERTOLD_NAS_USER=<nas-user>
    # Path to the private key half; the public half goes in DSM's authorized_keys
-   EVERTOLD_NAS_KEY=C:\Users\you\.ssh\nas_ed25519
+   EVERTOLD_NAS_KEY=~\.ssh\nas_ed25519
    # Where the deploy clone lives on the NAS
    EVERTOLD_NAS_REPO=/volume1/docker/evertold/repo
    ```

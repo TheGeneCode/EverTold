@@ -59,7 +59,7 @@ counter. There is one password-bearing role, so per-account covers it.
 
 ### Step 1 — Tombstone only what could have been seen (#37)
 **Model:** opus — silent-failure invariant: under-tombstoning would leave content in a mirror
-`c:\Users\localuser\dev\evertold\backend\src\evertold\sync\service.py::pull`:
+`backend\src\evertold\sync\service.py::pull`:
 - After `page_entries` is built, compute `own = journals_written_by(session, person_id)`, imported
   from `evertold.journals.visibility`. Call it once per pull.
 - Replace the `entry_tombstones` comprehension with
@@ -89,7 +89,7 @@ counter. There is one password-bearing role, so per-account covers it.
 
 ### Step 2 — Limiter: per-bucket window, failure counting, IPv6 /64 (#39a)
 **Model:** sonnet — contained module with direct unit tests
-`c:\Users\localuser\dev\evertold\backend\src\evertold\auth\ratelimit.py`:
+`backend\src\evertold\auth\ratelimit.py`:
 - `_Bucket` gains `window: timedelta`. `check` stores `limit.window` when it creates a bucket.
 - `_prune(self, now: datetime) -> None` drops buckets where `now - held.started_at >= held.window`.
   Update the one caller in `check`.
@@ -114,11 +114,11 @@ counter. There is one password-bearing role, so per-account covers it.
 
 ### Step 3 — Per-account login failure ceiling (#39b)
 **Model:** sonnet — wiring with a named setting
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\config.py`: add after
+- `backend\src\evertold\config.py`: add after
   `login_attempts_per_hour`:
   `login_failures_per_account_per_hour: int = Field(default=20, ge=1, le=1000)`, with a comment:
   wrong passwords for one Steward name, from any address; correct passwords never count.
-- `c:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py::login`:
+- `backend\src\evertold\api\auth.py::login`:
   ```python
   account_limit = RateLimit(
       max_attempts=get_settings().login_failures_per_account_per_hour, window=timedelta(hours=1)
@@ -132,16 +132,16 @@ counter. There is one password-bearing role, so per-account covers it.
   `verify_password`, so a blocked name costs no argon2 work. That is fine, because the per-address
   bucket already ran. Unknown names get buckets too, so a blocked response says nothing about
   whether the name exists.
-- `c:\Users\localuser\dev\evertold\.env.example`: add, under the login/claim rate-limit keys (comment
+- `.env.example`: add, under the login/claim rate-limit keys (comment
   on the line above, never inline):
   ```
   # Wrong passwords allowed per hour for one Steward name, from every address combined. A
   # correct password never counts. Locked out? "Forgot password" still works.
   EVERTOLD_LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR=20
   ```
-- `c:\Users\localuser\dev\evertold\frontend\e2e\instances.ts::backendEnv`: add
+- `frontend\e2e\instances.ts::backendEnv`: add
   `EVERTOLD_LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR: '500'` beside the other raised limits.
-- `c:\Users\localuser\dev\evertold\docs\ops\SECURITY.md` `## Rate limits`: one paragraph on the
+- `docs\ops\SECURITY.md` `## Rate limits`: one paragraph on the
   per-account bucket, the IPv6 /64 rule, and per-bucket windows.
 
 ### Step 4 — Tests
@@ -154,7 +154,7 @@ already uses for a draft, a published private entry and a conflict copy.
 
 ### Step 5 — Backlog bookkeeping
 **Model:** sonnet — doc edit
-`c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: remove 37 and 39 from `## Open`, adjust the
+`docs\BACKLOG.md`: remove 37 and 39 from `## Open`, adjust the
 intro's remaining range, and add closing paragraphs. #37 names the residual (published-private still
 tombstones), which is also listed under the strategy's Deferred.
 

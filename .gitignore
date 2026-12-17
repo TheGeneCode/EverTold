@@ -35,6 +35,8 @@ preview.json
 .env
 .env.*
 !.env.example
+# Release-privacy inputs: denylist (scripts/privacy_scan.py) and phase-6 filter-repo inputs. Local only, never commit.
+.publish-*
 
 # curl cookie jars (dev/test session tokens)
 jar

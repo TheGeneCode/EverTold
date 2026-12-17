@@ -73,7 +73,7 @@ helper extracted from `identity()` costs no extra request and closes the gap at 
 
 **Model:** sonnet — a small pure module, fully specified.
 
-File (new): `C:\Users\localuser\dev\evertold\frontend\src\lib\shell\surfaces.ts`
+File (new): `frontend\src\lib\shell\surfaces.ts`
 
 ```ts
 import { SURFACE_ROUTES, type LandingFacts, type LandingRoute, type Surface } from '$lib/session';
@@ -141,7 +141,7 @@ consults it, and a landing *preference* has no bearing on which doors exist.
 
 **Model:** sonnet — markup copied from an existing, named cross-link.
 
-File (new): `C:\Users\localuser\dev\evertold\frontend\src\lib\components\ShellSwitch.svelte`
+File (new): `frontend\src\lib\components\ShellSwitch.svelte`
 
 ```svelte
 <script lang="ts">
@@ -197,7 +197,7 @@ Two constraints on this file, both checked by existing tests:
 
 **Model:** sonnet — small, and the wording is product copy rather than mechanical.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`
+File: `frontend\src\lib\strings.ts`
 
 Add a `shellSwitch` section. Place it immediately after the `nav` section (line 449-455) so the
 shell-chrome copy sits together, and key it by `Surface` so the component indexes it directly:
@@ -236,7 +236,7 @@ The component is `$lib/components/ShellSwitch.svelte` (Step 2). Its props are
 elements and **nothing else** — no wrapper — so it must be placed directly inside the flex row
 that should lay its links out.
 
-**(a) `C:\Users\localuser\dev\evertold\frontend\src\routes\(journaler)\+layout.svelte`**
+**(a) `frontend\src\routes\(journaler)\+layout.svelte`**
 
 Delete the entire `{#if isSteward} … {/if}` block at lines 144-155 (the
 `data-testid="journaler-back-to-admin"` link and its explanatory comment) and put in its place,
@@ -252,7 +252,7 @@ stays. Then delete the now-unused `isSteward` derived state at line 55 (`const i
 $derived(authState.current?.is_steward ?? false);`) **only if** nothing else in the file reads
 it — grep the file first; if the settings sheet or a tab uses it, leave it.
 
-**(b) `C:\Users\localuser\dev\evertold\frontend\src\routes\(viewer)\+layout.svelte`**
+**(b) `frontend\src\routes\(viewer)\+layout.svelte`**
 
 Delete the entire `{#if ownJournal} … {/if}` block at lines 176-199 — the
 `data-testid="viewer-back-to-own"` link, its arrow `<svg>`, and its comment — and put in its
@@ -271,7 +271,7 @@ The arrow icon is dropped with the link, and that is intended: `ShellSwitch` is 
 which is what makes one component serve three shells. UX-PRINCIPLES §22 requires words, never
 icons alone; it does not require an icon.
 
-**(c) `C:\Users\localuser\dev\evertold\frontend\src\routes\admin\+layout.svelte`**
+**(c) `frontend\src\routes\admin\+layout.svelte`**
 
 This is the dead end being closed. The header is a single `<nav class="mx-auto flex max-w-3xl
 flex-wrap items-center gap-4 p-4">` (line 37) holding the app name, five admin links, and a
@@ -302,7 +302,7 @@ alone, never through `/` and never through `identity()`, so `authState.current` 
 Steward's first admin screen and `ShellSwitch` renders nothing. Close it at the source, with no
 new request — `login/+page.svelte` already has both answers in hand.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\lib\boot\identity.ts`
+File: `frontend\src\lib\boot\identity.ts`
 
 Extract the `CachedAuth` object literal from inside `identity()` (lines 25-35) into an exported
 pure function, and have `identity()` call it so there is one construction of this object:
@@ -338,7 +338,7 @@ the literal with `const auth = cachedAuthFrom(status, person, journals);` and le
 surrounding order untouched — `adoptIdentity` before `putJournals` is load-bearing and its
 comment says why.
 
-File: `C:\Users\localuser\dev\evertold\frontend\src\routes\login\+page.svelte`
+File: `frontend\src\routes\login\+page.svelte`
 
 Inside the **inner** `try` at lines 42-46, after `const journals = await listJournals();` and
 before `landing = decideLandingRoute(person, journals);`, publish the facts:
@@ -394,8 +394,8 @@ Leave every `tab-family` assertion alone: that bottom tab is unchanged, which is
 **Model:** sonnet — see the Tests table; copy the harness from the file named there.
 
 Files:
-- new `C:\Users\localuser\dev\evertold\frontend\src\lib\shell\surfaces.test.ts` — pure, no fixtures.
-- new `C:\Users\localuser\dev\evertold\frontend\src\lib\admin\adminShell.svelte.test.ts` — the admin
+- new `frontend\src\lib\shell\surfaces.test.ts` — pure, no fixtures.
+- new `frontend\src\lib\admin\adminShell.svelte.test.ts` — the admin
   shell has no test file today. Copy the mock preamble and `createRawSnippet` children from
   `frontend/src/lib/viewer/viewerShell.svelte.test.ts:24-58`, mounting
   `routes/admin/+layout.svelte` and seeding through `rememberAuth` as `seedViewer` does at lines

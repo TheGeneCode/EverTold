@@ -11,7 +11,7 @@ Sized for one `/implement-plan` session; if a limit interrupts the run, just re-
 `/implement-plan` — it resumes from its checkpoint file.
 
 Strategy index (decisions, naming rationale, out-of-scope list):
-`c:/Users/localuser/dev/evertold/plans/remove-people/strategy-remove-people.md`.
+`plans/remove-people/strategy-remove-people.md`.
 
 ## Context
 
@@ -23,14 +23,14 @@ and point at export instead of springing a surprise on somebody's memories.
 
 | Capability | File or import path |
 |---|---|
-| Schemas | `c:/Users/localuser/dev/evertold/backend/src/evertold/api/schemas.py` — `PersonJournalOut` (line ~144), `AdminPersonOut` (line ~158) |
-| Admin router | `c:/Users/localuser/dev/evertold/backend/src/evertold/api/admin.py` — `_admin_person_out` (line ~148), the `# --- people ---` block (line ~228 onward) |
+| Schemas | `backend/src/evertold/api/schemas.py` — `PersonJournalOut` (line ~144), `AdminPersonOut` (line ~158) |
+| Admin router | `backend/src/evertold/api/admin.py` — `_admin_person_out` (line ~148), the `# --- people ---` block (line ~228 onward) |
 | Steward-only enforcement | already declared on the router: `dependencies=[Depends(get_current_steward)]` in `api/admin.py`. `StewardDep` gives the acting person |
 | Service functions from Phase 1 | `people/service.py::remove_person(session, *, person_id, actor_person_id)`, `restore_person(session, *, person_id)`, `removal_impact(session, *, person_id, actor_person_id)`, `RemovalImpact`, `SelfRemovalError` |
 | Service function from Phase 2 | `people/service.py::list_people(session, *, include_removed=False)` |
-| Domain-exception → HTTP mapping | `c:/Users/localuser/dev/evertold/backend/src/evertold/main.py::_ERROR_MAP` (line ~53). `LastStewardError` is **already** there at 409 with "There has to be at least one helper."; `SelfRemovalError` is new |
+| Domain-exception → HTTP mapping | `backend/src/evertold/main.py::_ERROR_MAP` (line ~53). `LastStewardError` is **already** there at 409 with "There has to be at least one helper."; `SelfRemovalError` is new |
 | Closest analogous route pair | `revoke_person_journal` (`DELETE /people/{person_id}/grants/{journal_id}`, returns the remaining state rather than 204) and `give_person_journal` (`POST /people/{person_id}/journal`) in `api/admin.py` |
-| Test precedent | `c:/Users/localuser/dev/evertold/backend/tests/test_admin_grants.py`, `test_admin_person_journal.py`, `test_admin_people_roles.py` — same fixtures and `steward_client` login pattern |
+| Test precedent | `backend/tests/test_admin_grants.py`, `test_admin_person_journal.py`, `test_admin_people_roles.py` — same fixtures and `steward_client` login pattern |
 
 ## Approach
 
@@ -54,7 +54,7 @@ same file, and the judgment calls were all made in Phases 1–2.
 
 **Model:** sonnet — three additive changes in one file, each with documented intent.
 
-In `c:/Users/localuser/dev/evertold/backend/src/evertold/api/schemas.py`:
+In `backend/src/evertold/api/schemas.py`:
 
 **1a — `PersonJournalOut`** (line ~144). Add one field after `relation`:
 
@@ -117,7 +117,7 @@ class RemovalImpactOut(BaseModel):
 
 **Model:** sonnet — two lines inside an existing builder.
 
-In `c:/Users/localuser/dev/evertold/backend/src/evertold/api/admin.py::_admin_person_out` (line
+In `backend/src/evertold/api/admin.py::_admin_person_out` (line
 ~148), add `removed_at=person.removed_at,` to the `AdminPersonOut(...)` construction (next to
 `default_surface=person.default_surface,`), and add `retired=entry.journal.retired_at is not
 None,` to the `PersonJournalOut(...)` construction inside the `journals=[...]` comprehension.
@@ -130,7 +130,7 @@ historical primary-relationship meanings — the docstring already warns against
 **Model:** sonnet — modelled directly on `revoke_person_journal` and `give_person_journal`
 immediately above them in the same file.
 
-All in `c:/Users/localuser/dev/evertold/backend/src/evertold/api/admin.py`.
+All in `backend/src/evertold/api/admin.py`.
 
 **3a — imports.** Add `RemovalImpactOut` to the `from evertold.api.schemas import (...)` block
 (alphabetical; `ruff format` owns the ordering). Add `Query` to the existing
@@ -219,7 +219,7 @@ Note on route ordering: `DELETE /people/{person_id}` does not collide with
 **Model:** sonnet — one registry line plus a route-level test file whose assertions are status
 codes and response bodies.
 
-**4a** — in `c:/Users/localuser/dev/evertold/backend/src/evertold/main.py`, add `SelfRemovalError` to
+**4a** — in `backend/src/evertold/main.py`, add `SelfRemovalError` to
 the `from evertold.people.service import (...)` block and add one row to `_ERROR_MAP`, beside the
 existing `LastStewardError` row:
 
@@ -230,7 +230,7 @@ existing `LastStewardError` row:
 `LastStewardError` needs no change — it is already mapped, and Phase 1 made it raisable for the
 first time.
 
-**4b** — create `c:/Users/localuser/dev/evertold/backend/tests/test_admin_remove_person.py`, modelled
+**4b** — create `backend/tests/test_admin_remove_person.py`, modelled
 on `tests/test_admin_grants.py`: the `client` fixture, `steward_client` to bootstrap and sign in,
 and `login_as` where a second identity is needed. Cover exactly the table below.
 
@@ -264,10 +264,10 @@ made as a signed-in Steward unless the row says otherwise.
 ## Verification
 
 ```
-cd c:/Users/localuser/dev/evertold/backend && uv run pytest tests/test_admin_remove_person.py -x -q
-cd c:/Users/localuser/dev/evertold/backend && uv run pytest tests/test_admin_api.py tests/test_admin_grants.py tests/test_admin_people_roles.py tests/test_admin_person_journal.py -x -q
-cd c:/Users/localuser/dev/evertold/backend && uv run pytest -x -q -n auto
-cd c:/Users/localuser/dev/evertold/backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
+cd backend && uv run pytest tests/test_admin_remove_person.py -x -q
+cd backend && uv run pytest tests/test_admin_api.py tests/test_admin_grants.py tests/test_admin_people_roles.py tests/test_admin_person_journal.py -x -q
+cd backend && uv run pytest -x -q -n auto
+cd backend && uv run ruff check src tests alembic && uv run ruff format --check src tests alembic
 ```
 
 ## Manual smoke test
@@ -277,7 +277,7 @@ the `/admin` router carries `dependencies=[Depends(get_current_steward)]`, so an
 call answers `401 {"detail":"Not signed in"}` — which is exactly what you get if you skip Step 2
 below, or run the curls without `-b cookies.txt`.
 
-Run every command from **one** shell in `c:/Users/localuser/dev/evertold`, so `cookies.txt` lands in
+Run every command from **one** shell in `~/dev/evertold`, so `cookies.txt` lands in
 one place and stays findable. Nothing here needs a browser, and nobody needs to be "signed in"
 anywhere else — `cookies.txt` *is* the whole session.
 

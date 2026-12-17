@@ -72,7 +72,7 @@ stays hand-written. Run it in phase 2 on kit 3 only as a cross-check.
 ### Step 1 — Add `#lib` subpath imports and probe them
 **Model:** sonnet — small config change plus a go/no-go check.
 
-`c:\Users\localuser\dev\evertold\frontend\package.json`: add a top-level key after `"type"`:
+`frontend\package.json`: add a top-level key after `"type"`:
 
 ```json
 "imports": {
@@ -117,7 +117,7 @@ must list only `docs/BACKLOG.md` lines (and none in `frontend/`). Then `npm run 
 ### Step 3 — Shared `$app/paths` fake
 **Model:** sonnet — new small module modelled on the searchPage stub.
 
-New file `c:\Users\localuser\dev\evertold\frontend\src\lib\testing\appPaths.ts`:
+New file `frontend\src\lib\testing\appPaths.ts`:
 
 ```ts
 /**
@@ -153,13 +153,13 @@ export function appPaths(): { resolve: typeof fakeResolve } {
 }
 ```
 
-New file `c:\Users\localuser\dev\evertold\frontend\src\lib\testing\appPaths.test.ts` (runs in the
+New file `frontend\src\lib\testing\appPaths.test.ts` (runs in the
 `server` Vitest project) — cases in the Tests table below.
 
 ### Step 4 — Route-id `resolve()` call sites and `LANDING_ROUTE_ID`
 **Model:** sonnet — table-driven rewrite with svelte-check and lint as backstop.
 
-**4a.** `c:\Users\localuser\dev\evertold\frontend\src\lib\session.ts`, after `LandingRoute` (line 25):
+**4a.** `frontend\src\lib\session.ts`, after `LandingRoute` (line 25):
 
 ```ts
 import type { RouteId } from '$app/types';   // with the other imports at the top

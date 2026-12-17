@@ -261,7 +261,7 @@ first, and the first is the one that matters.
 
 ### A. Set up a genuinely fresh instance
 
-1. Open PowerShell in `c:\Users\localuser\dev\evertold`.
+1. Open PowerShell in `~\dev\evertold`.
 2. Stop anything already running (`Ctrl+C` in any `just dev-*` terminals).
 3. Make a scratch data directory so you do not touch your real dev database:
    `New-Item -ItemType Directory -Force .\.drill-data`

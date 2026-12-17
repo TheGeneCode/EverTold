@@ -163,7 +163,7 @@ mute) and no compiler or linter would say a word; it also touches a live region 
 depends on.
 
 **Self-contained context for this step.** File:
-`c:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryEditor.svelte` (241 lines, Svelte 5
+`frontend\src\lib\components\EntryEditor.svelte` (241 lines, Svelte 5
 runes: `$state`, `$derived`, `$props`, `$effect`, `untrack`). It already imports `untrack` from
 `'svelte'` (line 2) — do not add a second import. Existing state you are extending, near line 145:
 
@@ -379,7 +379,7 @@ reason Step 3d leaves `save-status` alone): `frontend/e2e/conflict.ts:50,60`,
 
 ## Verification
 
-Run from `c:\Users\localuser\dev\evertold` (each `just` target wraps the `frontend/` npm script):
+Run from `~\dev\evertold` (each `just` target wraps the `frontend/` npm script):
 
 ```powershell
 just test-web                                  # vitest --run: the two new suites + strings.copy.test.ts

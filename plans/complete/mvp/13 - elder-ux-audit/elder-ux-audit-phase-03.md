@@ -271,7 +271,7 @@ The mechanical tests catch vocabulary. They cannot catch tone. This is the read 
 
 ### A. Print the copy and read it aloud
 
-1. From `c:\Users\localuser\dev\evertold`, run:
+1. From `~\dev\evertold`, run:
    `code frontend/src/lib/strings.ts`
 2. Read **every string in the file out loud**, at normal speaking pace. Reading aloud is not
    a flourish — it is the only reliable way to catch copy that scans fine and sounds

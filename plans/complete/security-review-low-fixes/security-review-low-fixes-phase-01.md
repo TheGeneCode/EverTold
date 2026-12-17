@@ -51,14 +51,14 @@ is unchanged. Rejected: mailing a notice to the old address. It warns, but it do
 
 ### Step 1 — Public link-burning helper
 **Model:** sonnet — rename plus caller update, covered by existing tests
-`c:\Users\localuser\dev\evertold\backend\src\evertold\auth\links.py`:
+`backend\src\evertold\auth\links.py`:
 - Replace `_invalidate_unused(session, *, person_id, purpose)` with
   `def invalidate_unused_links(session: Session, *, person_id: str, purposes: Iterable[LinkPurpose] = tuple(LinkPurpose)) -> int:`.
   Keep the ORM select-and-stamp body, but filter `LinkToken.purpose.in_(list(purposes))`. Return the
   number burned. Keep the docstring's ORM-vs-Core note. Import `Iterable` from `collections.abc`.
 - `issue_link` calls `invalidate_unused_links(session, person_id=person.id, purposes=(purpose,))`.
 - Does not commit (callers commit), same as today.
-`c:\Users\localuser\dev\evertold\backend\src\evertold\people\service.py`: change the import at line
+`backend\src\evertold\people\service.py`: change the import at line
 21 to `from evertold.auth.links import invalidate_unused_links`. Replace the
 `for purpose in (LinkPurpose.claim, LinkPurpose.invite): _invalidate_unused(...)` loop
 (~:478) with `invalidate_unused_links(session, person_id=person_id)`, which burns all purposes,
@@ -67,7 +67,7 @@ repo (`backend/src`, `backend/tests`) for `_invalidate_unused` and update any re
 
 ### Step 2 — Claim checks purpose; admin re-issue cannot mint reset links (#33)
 **Model:** sonnet — mirrors the existing `/reset` guard
-`c:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py::claim`: right after the
+`backend\src\evertold\api\auth.py::claim`: right after the
 `removed_at` refusal, add:
 ```python
 if token.purpose not in (LinkPurpose.claim, LinkPurpose.invite):
@@ -86,7 +86,7 @@ must still roll back. Read `backend/src/evertold/db.py::get_session`. If it comm
 call `db.rollback()` before returning, so the reset link stays usable on `/reset` for its real
 owner. Apply the same check to the existing removed-person branch and note what you find in a
 comment.
-`c:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\admin.py::LinkReissueIn`: change
+`backend\src\evertold\api\schemas\admin.py::LinkReissueIn`: change
 to `purpose: Literal["claim", "invite"] = "claim"`. `Literal` is already imported for
 `LinkSendIn`. In `api/admin/links.py::reissue_link`, convert with
 `LinkPurpose(payload.purpose)` wherever the enum is compared or passed (the `is LinkPurpose.invite`
@@ -95,7 +95,7 @@ confirm no admin screen sends it.
 
 ### Step 3 — Reset burns every outstanding link (#34a)
 **Model:** sonnet — one call inserted
-`c:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py::reset_password`: immediately
+`backend\src\evertold\api\auth.py::reset_password`: immediately
 after `person.password_hash = hash_password(payload.password)`, add
 `burned = invalidate_unused_links(db, person_id=person.id)` and include `burned` in the existing
 `logger.info("Password reset for Steward %s; ...")` line. The current token is already
@@ -106,10 +106,10 @@ this person dies with it.
 ### Step 4 — Re-authenticate a Steward's email change (#34b)
 **Model:** opus — auth boundary with a rate-limit and timing invariant
 Files and exact changes:
-1. `c:\Users\localuser\dev\evertold\backend\src\evertold\api\schemas\auth.py::MePatch`: add
+1. `backend\src\evertold\api\schemas\auth.py::MePatch`: add
    `current_password: str | None = Field(default=None, max_length=1024)`. Docstring: required
    only when a Steward changes `email`. Never stored.
-2. `c:\Users\localuser\dev\evertold\backend\src\evertold\api\auth.py::patch_me`: add a
+2. `backend\src\evertold\api\auth.py::patch_me`: add a
    `request: Request` parameter. Before applying `email`, when
    `"email" in payload.model_fields_set and current.person.is_steward and payload.email != current.person.email`:
    - `_enforce_rate_limit(request, "reauth")`. Its own bucket prefix, the login budget
@@ -122,7 +122,7 @@ Files and exact changes:
    - An unchanged email (same value re-sent) needs no password: the autosave re-sends on blur.
    - Phone changes never need a password.
    - Non-Stewards: unchanged behaviour, and `current_password` is ignored.
-3. `c:\Users\localuser\dev\evertold\backend\src\evertold\api\admin\people.py::patch_person_contact`:
+3. `backend\src\evertold\api\admin\people.py::patch_person_contact`:
    when `"email" in payload.model_fields_set and person.is_steward and payload.email != person.email`, raise
    `ConflictStateError("A Steward changes their own email, from their Settings, with their password.")`.
    Find the import path with `grep -rn "class ConflictStateError" backend/src`, and use the same
@@ -135,12 +135,12 @@ whose `password_hash` is None (should not exist) fails closed in constant time.
 
 ### Step 5 — Frontend: Steward email form and read-only admin field
 **Model:** sonnet — UI wiring on existing components
-- `c:\Users\localuser\dev\evertold\frontend\src\lib\api\auth.ts`: change to
+- `frontend\src\lib\api\auth.ts`: change to
   `saveMyEmail(email: string | null, currentPassword?: string)`, sending
   `{ email, ...(currentPassword ? { current_password: currentPassword } : {}) }`. Update the doc comment
   ("also the Steward's own address, which needs their password"). Update
   `frontend/src/lib/api/auth.test.ts` if it pins the body.
-- `c:\Users\localuser\dev\evertold\frontend\src\lib\components\SettingsSheet.svelte`: track
+- `frontend\src\lib\components\SettingsSheet.svelte`: track
   `savedEmail` (set from `prefs.email` in `loadPrefs`). When `isSteward`:
   - The email input no longer autosaves `onchange`.
   - When `email.trim() !== savedEmail`, show `PasswordField` (`$lib/components/PasswordField.svelte`,
@@ -152,12 +152,12 @@ whose `password_hash` is None (should not exist) fails closed in constant time.
   - Non-Stewards keep today's autosave exactly.
   The Steward is the tech-comfortable role, so an explicit save here does not break the
   elder-facing autosave rule (UX-PRINCIPLES §5). Say so in a comment.
-- `c:\Users\localuser\dev\evertold\frontend\src\routes\admin\people\[id]\+page.svelte`: when
+- `frontend\src\routes\admin\people\[id]\+page.svelte`: when
   `person.is_steward`, render the email as text (`person.email ?? strings.admin.noEmail`. If that key
   does not exist, add `contactStewardEmailNone: 'No email yet'`) followed by
   `<p>{strings.admin.contactStewardEmailHint}</p>`, in place of the input. Keep
   `data-testid="person-email"` on the text element.
-- `c:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`: add `settings.emailPasswordLabel:
+- `frontend\src\lib\strings.ts`: add `settings.emailPasswordLabel:
   'Your password (needed to change your email)'`, `settings.emailSave: 'Save my email'`,
   `admin.contactStewardEmailHint: 'A Steward changes their own email from Settings, with their password.'`.
 
@@ -166,7 +166,7 @@ whose `password_hash` is None (should not exist) fails closed in constant time.
 Add the backend tests from the Tests table. `test_auth.py` gets the claim, reset and patch-me cases,
 `test_links.py` the helper case, and the admin case goes in the existing admin-people test file
 (`grep -ln "people/.*/contact" backend/tests`). Add the frontend unit case to
-`frontend/src/lib/api/auth.test.ts`. Then in `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: remove
+`frontend/src/lib/api/auth.test.ts`. Then in `docs\BACKLOG.md`: remove
 items 33 and 34 from `## Open`, change the intro's "Low items 33-43 remain" to "Low items 35-43
 remain", and append a closing paragraph per item to `## Closed` in the existing style (mechanism,
 files, "fixed 2026-11-…").

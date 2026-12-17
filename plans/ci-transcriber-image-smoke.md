@@ -56,7 +56,7 @@ Python sockets cannot see the native client.
 ### Step 1 — Generate and commit the speech fixtures
 **Model:** sonnet — one-off command plus a size check
 
-Create `c:\Users\localuser\dev\evertold\worker\transcriber\smoke\` and run in the PowerShell tool
+Create `worker\transcriber\smoke\` and run in the PowerShell tool
 (ffmpeg with `libopus` and `aac` is on this box):
 
 ```powershell
@@ -67,7 +67,7 @@ $s.SelectVoice('Microsoft Zira Desktop')
 $s.SetOutputToWaveFile($wav)
 $s.Speak('My grandmother planted a garden full of yellow roses beside the kitchen window.')
 $s.Dispose()
-$out = 'c:\Users\localuser\dev\evertold\worker\transcriber\smoke'
+$out = 'worker\transcriber\smoke'
 ffmpeg -y -i $wav -map_metadata -1 -ac 1 -c:a libopus -b:a 24k "$out\speech.webm"
 ffmpeg -y -i $wav -map_metadata -1 -ac 1 -c:a aac -b:a 48k -movflags empty_moov+default_base_moof -frag_duration 1000000 "$out\speech.m4a"
 Remove-Item $wav

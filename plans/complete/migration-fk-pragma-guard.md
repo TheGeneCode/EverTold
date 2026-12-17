@@ -68,8 +68,8 @@ next author of a `batch_alter_table` on a self-referencing table to rediscover t
 ### Step 1 — Global FK guard and post-run integrity check in `env.py`
 **Model:** opus — pragma/transaction-ordering semantics where a wrong placement silently no-ops and leaves the bug in place with no error.
 
-File: `c:\Users\localuser\dev\evertold\backend\alembic\env.py` (absolute path; the repo root is
-`c:\Users\localuser\dev\evertold`).
+File: `backend\alembic\env.py` (absolute path; the repo root is
+`~\dev\evertold`).
 
 This file currently contains `run_migrations_offline()`, `run_migrations_online()` and a
 module-level `if context.is_offline_mode():` dispatch. Existing imports at the top are:
@@ -191,7 +191,7 @@ import — `exec_driver_sql` needs no `sa` symbol.
 ### Step 2 — Make the two `prompt` migrations rely on the env.py guard
 **Model:** sonnet — two mechanical, precisely located edits with a named test backstop.
 
-**2a.** `c:\Users\localuser\dev\evertold\backend\alembic\versions\c9a2f61d8e34_add_prompt_visibility.py`
+**2a.** `backend\alembic\versions\c9a2f61d8e34_add_prompt_visibility.py`
 
 Remove the now-harmful in-migration brackets from **both** `upgrade()` and `downgrade()`. In
 each, delete the `bind = op.get_bind()`, the `bind.execute(sa.text("PRAGMA foreign_keys=OFF"))`,
@@ -234,7 +234,7 @@ adjusting the leading clause):
 Keep `import sqlalchemy as sa` — it is still used by `_visibility_column()`. Do not touch
 `_CHECK_NAME`, `_VALUES`, `_CHECK_SQL`, `_visibility_column()`, or the module docstring.
 
-**2b.** `c:\Users\localuser\dev\evertold\backend\alembic\versions\819bec268b5c_add_prompt_reservoir_prompt_id.py`
+**2b.** `backend\alembic\versions\819bec268b5c_add_prompt_reservoir_prompt_id.py`
 
 No code change. Add a comment above the `with op.batch_alter_table("prompt") as batch:` line
 inside `downgrade()` (currently line 41):
@@ -263,7 +263,7 @@ fan-out data.
 ### Step 3 — Regression tests in `test_migrations.py`
 **Model:** sonnet — new tests whose raw-SQL/downgrade sequencing must be right to avoid passing vacuously.
 
-File: `c:\Users\localuser\dev\evertold\backend\tests\test_migrations.py`. Append the three tests
+File: `backend\tests\test_migrations.py`. Append the three tests
 below at the end of the module. They reuse what the module already imports — `sqlite3`, `pytest`,
 `sqlalchemy as sa`, `command`, `db`, `Journal`, `Person`, `new_id`, `Session`, the
 `migrated_engine` fixture and `_alembic_config()`. Add no new imports unless ruff says one is
@@ -404,7 +404,7 @@ If `get_settings` is not already imported at module level in this file, import i
 ### Step 4 — Close BACKLOG #8
 **Model:** sonnet — small prose edit that must match the file's established closed-item convention.
 
-File: `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`.
+File: `docs\BACKLOG.md`.
 
 1. Delete the whole `## P1 — Safety-invariant risk` section (heading, the `### 8.` entry, and its
    trailing `---` separator), leaving `## P3 — Missing affordance, or friction` as the first
@@ -440,7 +440,7 @@ and `_alembic_config()` helper are at `backend/tests/test_migrations.py:26-46`.
 
 ## Verification
 
-Run from `c:\Users\localuser\dev\evertold\backend`:
+Run from `backend`:
 
 ```
 uv run pytest tests/test_migrations.py -x -q

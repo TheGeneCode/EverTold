@@ -31,11 +31,11 @@ param(
     [switch]$Overwrite,
     [switch]$Force,
     [switch]$All,
-    # The same five connection params as scripts/nas-deploy.ps1, with the same
-    # EVERTOLD_NAS_* environment-variable defaults.
-    [string]$NasHost = $(if ($env:EVERTOLD_NAS_HOST) { $env:EVERTOLD_NAS_HOST } else { "NAS IP" }),
-    [int]$Port       = $(if ($env:EVERTOLD_NAS_PORT) { [int]$env:EVERTOLD_NAS_PORT } else { 221 }),
-    [string]$User    = $(if ($env:EVERTOLD_NAS_USER) { $env:EVERTOLD_NAS_USER } else { "Gene" }),
+    # The same five connection params as scripts/nas-deploy.ps1, resolved the same way
+    # (parameter / EVERTOLD_NAS_* env -> repo-root .env -> default; host and user required).
+    [string]$NasHost = $env:EVERTOLD_NAS_HOST,
+    [string]$Port    = $env:EVERTOLD_NAS_PORT,
+    [string]$User    = $env:EVERTOLD_NAS_USER,
     [string]$KeyPath = $(if ($env:EVERTOLD_NAS_KEY)  { $env:EVERTOLD_NAS_KEY }  else { "$HOME\.ssh\nas_ed25519" }),
     [string]$RepoDir = $(if ($env:EVERTOLD_NAS_REPO) { $env:EVERTOLD_NAS_REPO } else { "/volume1/docker/evertold/repo" }),
     # Not part of the "five connection params" above -- these are the docker-privilege
@@ -56,6 +56,11 @@ if ($Action -ne "enable" -and $Action -ne "list" -and [string]::IsNullOrWhiteSpa
 
 # repo root = parent of the scripts/ dir this file lives in
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "lib\NasConfig.ps1")
+$dotenv  = Read-DotenvFile (Join-Path $RepoRoot ".env")
+$NasHost = Resolve-NasSetting -Current $NasHost -Key "EVERTOLD_NAS_HOST" -Dotenv $dotenv -Required
+$User    = Resolve-NasSetting -Current $User    -Key "EVERTOLD_NAS_USER" -Dotenv $dotenv -Required
+$Port    = [int](Resolve-NasSetting -Current $Port -Key "EVERTOLD_NAS_PORT" -Dotenv $dotenv -Default "22")
 
 $authOpts = @()
 if (Test-Path $KeyPath) {
@@ -77,18 +82,10 @@ $RemoteCheckpoints = "$RepoDir/data/checkpoints"
 # Local checkpoint dir defaults to backend\data\checkpoints (matching evertold.config's
 # data_dir default of "data" relative to the backend cwd), but is overridden by
 # EVERTOLD_CHECKPOINT_DIR / EVERTOLD_DATA_DIR when either is set -- in the real environment
-# first, falling back to the repo-root .env, matching sync-env-to-nas.ps1's own parser
-# (`^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$`, comment lines skipped separately).
-function Get-LocalDataOverride([string]$Key, [string]$DotenvPath) {
+# first, falling back to the repo-root .env (parsed once by lib/NasConfig.ps1).
+function Get-LocalDataOverride([string]$Key, [hashtable]$Dotenv) {
     $value = (Get-Item -Path "Env:$Key" -ErrorAction SilentlyContinue).Value
-    if (-not $value -and (Test-Path $DotenvPath)) {
-        foreach ($line in Get-Content $DotenvPath) {
-            if ($line -match '^\s*#') { continue }
-            if ($line -match '^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$' -and $Matches[1] -eq $Key) {
-                $value = $Matches[2].Trim()
-            }
-        }
-    }
+    if (-not $value -and $Dotenv.ContainsKey($Key)) { $value = $Dotenv[$Key] }
     if ($value -and $value.StartsWith('/')) {
         # The repo-root .env carries the CONTAINER's path (EVERTOLD_DATA_DIR=/data, for the
         # NAS deploy) -- meaningless as a Windows dev-box path, so a bare POSIX-absolute
@@ -99,9 +96,8 @@ function Get-LocalDataOverride([string]$Key, [string]$DotenvPath) {
     return $value
 }
 
-$dotenvPath = Join-Path $RepoRoot ".env"
-$checkpointDirOverride = Get-LocalDataOverride "EVERTOLD_CHECKPOINT_DIR" $dotenvPath
-$dataDirOverride = Get-LocalDataOverride "EVERTOLD_DATA_DIR" $dotenvPath
+$checkpointDirOverride = Get-LocalDataOverride "EVERTOLD_CHECKPOINT_DIR" $dotenv
+$dataDirOverride = Get-LocalDataOverride "EVERTOLD_DATA_DIR" $dotenv
 if ($checkpointDirOverride) {
     $LocalCheckpoints = $checkpointDirOverride
 } elseif ($dataDirOverride) {

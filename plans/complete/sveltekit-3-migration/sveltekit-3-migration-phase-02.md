@@ -80,7 +80,7 @@ svelte ^5.57.3, typescript ^6.0.3, vite-plugin-svelte ^7.3.1) — do not bump th
 **Model:** sonnet — config with an explicit parity rule.
 
 Read `node_modules/$app/tsconfig.json` and `ls .svelte-kit` first. Replace
-`c:\Users\localuser\dev\evertold\frontend\tsconfig.json` with (keep every `compilerOptions` key and
+`frontend\tsconfig.json` with (keep every `compilerOptions` key and
 value exactly as today):
 
 ```jsonc
@@ -117,7 +117,7 @@ trailing kit-2 comment block (it points at `$lib` and the old generated config).
 ### Step 3 — Service worker onto `$app/manifest` / `$app/env`
 **Model:** opus — the offline shell cache; a wrong URL shape fails silently (install rejects or caches nothing) and only an offline device notices.
 
-File `c:\Users\localuser\dev\evertold\frontend\src\service-worker.ts`. Kit 3 removed the
+File `frontend\src\service-worker.ts`. Kit 3 removed the
 `$service-worker` virtual module (build error `module_removed_service_worker`). Replace line 4
 `import { build, files, version } from '$service-worker';` with:
 
@@ -149,7 +149,7 @@ Keep `CACHE = \`evertold-${version}\`` and every handler unchanged; keep the `im
 guards and the two `/// <reference>` lines. Update prose that names `$service-worker` (the
 `install` comment's "`version` (see below)" stays true; adjust any wording naming `build`/`files`).
 
-File `c:\Users\localuser\dev\evertold\frontend\src\service-worker.test.ts`: replace the
+File `frontend\src\service-worker.test.ts`: replace the
 `vi.mock('$service-worker', …)` block (lines 16-20) with
 
 ```ts
@@ -192,14 +192,14 @@ because phase 1 already removed the BACKLOG #44 categories (`$lib`, plain groupe
 ### Step 5 — Docs, CI note, BACKLOG
 **Model:** sonnet — prose edits with exact targets.
 
-- `c:\Users\localuser\dev\evertold\docs\ARCHITECTURE.md` ~line 315: "`$service-worker` already
+- `docs\ARCHITECTURE.md` ~line 315: "`$service-worker` already
   supplies the exact precache…" → name `immutable`/`assets` from `$app/manifest` and `version`
   from `$app/env`, and that paths are base-relative and mapped to root-relative.
-- `c:\Users\localuser\dev\evertold\.github\workflows\ci.yml:73-74` comment: `svelte-kit sync` now
+- `.github\workflows\ci.yml:73-74` comment: `svelte-kit sync` now
   generates `node_modules/$app/tsconfig.json` (the parent `frontend/tsconfig.json` extends) as
   well as `./.svelte-kit` types. First `grep -n "svelte-kit" backend/tests/test_ci_workflow.py`;
   if that test pins the comment text, update it in the same change.
-- `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: delete the `### 44.` section from `## Open`, and
+- `docs\BACKLOG.md`: delete the `### 44.` section from `## Open`, and
   add a closing paragraph at the top of `## Closed` in the file's style: item 44 closed — kit
   `^3.3.1` / adapter-static `^4.0.1`; `$lib` → `#lib` (package.json `imports`); grouped routes
   resolved by route id (`LANDING_ROUTE_ID` in `frontend/src/lib/session.ts`); unit specs mock

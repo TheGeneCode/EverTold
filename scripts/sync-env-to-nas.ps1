@@ -3,8 +3,8 @@
     Copy the local .env to the Evertold checkout on the NAS, and lock it down.
 
 .DESCRIPTION
-    Evertold is a single app (unlike the personal-agents repo this script is adapted
-    from), so there is no apps/*/.env discovery loop -- just the repo-root .env. Warns
+    Evertold is a single app, so there is no apps/*/.env discovery loop -- just the
+    repo-root .env. Warns
     (does not throw) when required NAS-breaking keys are missing or empty, and warns
     loudly if EVERTOLD_PUBLIC_BASE_URL still points at localhost or a LAN address.
 
@@ -21,9 +21,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$NasHost = $(if ($env:EVERTOLD_NAS_HOST) { $env:EVERTOLD_NAS_HOST } else { "NAS IP" }),
-    [int]$Port       = $(if ($env:EVERTOLD_NAS_PORT) { [int]$env:EVERTOLD_NAS_PORT } else { 221 }),
-    [string]$User    = $(if ($env:EVERTOLD_NAS_USER) { $env:EVERTOLD_NAS_USER } else { "Gene" }),
+    [string]$NasHost = $env:EVERTOLD_NAS_HOST,
+    [string]$Port    = $env:EVERTOLD_NAS_PORT,
+    [string]$User    = $env:EVERTOLD_NAS_USER,
     [string]$KeyPath = $(if ($env:EVERTOLD_NAS_KEY)  { $env:EVERTOLD_NAS_KEY }  else { "$HOME\.ssh\nas_ed25519" }),
     [string]$RepoDir = $(if ($env:EVERTOLD_NAS_REPO) { $env:EVERTOLD_NAS_REPO } else { "/volume1/docker/evertold/repo" }),
     [switch]$DryRun
@@ -33,6 +33,11 @@ $ErrorActionPreference = "Stop"
 
 # repo root = parent of the scripts/ dir this file lives in
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "lib\NasConfig.ps1")
+$dotenv  = Read-DotenvFile (Join-Path $RepoRoot ".env")
+$NasHost = Resolve-NasSetting -Current $NasHost -Key "EVERTOLD_NAS_HOST" -Dotenv $dotenv -Required
+$User    = Resolve-NasSetting -Current $User    -Key "EVERTOLD_NAS_USER" -Dotenv $dotenv -Required
+$Port    = [int](Resolve-NasSetting -Current $Port -Key "EVERTOLD_NAS_PORT" -Dotenv $dotenv -Default "22")
 
 if (-not (Get-Command scp -ErrorAction SilentlyContinue)) {
     throw "scp not found on PATH. Install the OpenSSH client (Windows optional feature)."
@@ -50,13 +55,7 @@ if (-not (Test-Path $rootEnv)) {
 # feature (e.g. SMTP-less just disables email; a missing tunnel token refuses to start
 # cloudflared, and a stale PUBLIC_BASE_URL ships dead claim links to the family).
 $requiredKeys = @("CLOUDFLARE_TUNNEL_TOKEN", "EVERTOLD_PUBLIC_BASE_URL", "EVERTOLD_SMTP_HOST")
-$values = @{}
-foreach ($line in Get-Content $rootEnv) {
-    if ($line -match '^\s*#') { continue }
-    if ($line -match '^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$') {
-        $values[$Matches[1]] = $Matches[2].Trim()
-    }
-}
+$values = Read-DotenvFile $rootEnv
 
 # Never print a value below this point -- this file is secrets end to end.
 foreach ($key in $requiredKeys) {

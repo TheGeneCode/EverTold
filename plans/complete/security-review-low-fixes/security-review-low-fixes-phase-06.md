@@ -47,7 +47,7 @@ Dockerfile plus a one-off host `chown`, because the next root-run restore would 
 
 ### Step 1 — Unprivileged user and privilege-dropping entrypoint
 **Model:** opus — deploy-breaking if wrong; privilege drop and file-ownership invariants
-1. `c:\Users\localuser\dev\evertold\Dockerfile`, final stage, after `WORKDIR /app`:
+1. `Dockerfile`, final stage, after `WORKDIR /app`:
    ```dockerfile
    # The app never runs as root (BACKLOG #43). Fixed ids so ownership on the bind-mounted
    # ./data is stable across rebuilds; entrypoint.sh repairs drift (restores and sidecars
@@ -62,7 +62,7 @@ Dockerfile plus a one-off host `chown`, because the next root-run restore would 
    `static_dir` or `Path(__file__)`. If one exists, stop and report it rather than chown `/app`.
    Confirm that `/app/.venv/bin/python` and `/app/.venv/bin/uvicorn` exist in the built image with
    `docker compose build app && docker compose run --rm --entrypoint sh app -c "ls /app/.venv/bin/python /app/.venv/bin/uvicorn && command -v setpriv"`.
-2. `c:\Users\localuser\dev\evertold\scripts\entrypoint.sh`. Keep the existing comment header and
+2. `scripts\entrypoint.sh`. Keep the existing comment header and
    extend it, then:
    ```sh
    set -e
@@ -129,7 +129,7 @@ resolves: the base image's `/usr/local/bin/python`, or the venv's via `PATH`. Ei
 - `docs/ops/UPDATE.md` (or the NAS deploy doc, `grep -ln "nas-deploy" docs/ops`): one note. The first
   deploy after this change chowns `./data`, which can take a few seconds on a large attachment
   store, and needs no manual step.
-- `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: remove #43 from `## Open`, add its closing
+- `docs\BACKLOG.md`: remove #43 from `## Open`, add its closing
   paragraph (dependabot, audit, pins from phase 5; non-root here; `uv` still in the runtime image
   but no longer invoked, which is deferred). If `## Open` then holds only #27, rewrite its intro paragraph
   to say items 28–43 are all closed.

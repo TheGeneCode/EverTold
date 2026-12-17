@@ -43,7 +43,7 @@ already see who reacted in the app).
 
 ### Step 1 — Non-owner filters in `resolve()`
 **Model:** sonnet — query predicates on an existing function, test-backed
-`c:\Users\localuser\dev\evertold\backend\src\evertold\export\scope.py`, all inside `resolve`, each
+`backend\src\evertold\export\scope.py`, all inside `resolve`, each
 guarded by `if not is_owner` (owners unchanged):
 - attachments query: add `.where(Attachment.deleted_at.is_(None))`. Rewrite the comment above
   it: tombstoned rows are owner-only, mirroring `attachments/service.py::readable_attachment`.
@@ -67,7 +67,7 @@ private `_viewer_filters(person_id)` helper returning the subquery.
 
 ### Step 2 — Names-only people for non-owner archives
 **Model:** sonnet — one serializer + one call site
-`c:\Users\localuser\dev\evertold\backend\src\evertold\export\canonical.py`: add
+`backend\src\evertold\export\canonical.py`: add
 ```python
 def person_public_record(person: Person) -> Record:
     """`person_record` as a non-owner archive carries it: same keys, contact details withheld
@@ -75,16 +75,16 @@ def person_public_record(person: Person) -> Record:
     (BACKLOG #32); importers already ignore these fields (`importer/apply.py::_apply_people`)."""
     return {**person_record(person), "email": None, "email_verified_at": None, "phone": None}
 ```
-`c:\Users\localuser\dev\evertold\backend\src\evertold\export\service.py` (~line 99):
+`backend\src\evertold\export\service.py` (~line 99):
 `serialize = person_record if rows.is_owner else person_public_record` and use it for
 `data/people.json`. Leave `generated_by=person_record(actor)` — that is the caller's own record.
 Export it in `export/__init__.py` only if `person_record` is exported there.
 
 ### Step 3 — Docs and backlog
 **Model:** sonnet — prose
-- `c:\Users\localuser\dev\evertold\docs\ARCHITECTURE.md` § "Export / import": state what a
+- `docs\ARCHITECTURE.md` § "Export / import": state what a
   Viewer's archive contains vs an owner's.
-- `c:\Users\localuser\dev\evertold\docs\BACKLOG.md`: move #32 to Closed with mechanism and files.
+- `docs\BACKLOG.md`: move #32 to Closed with mechanism and files.
 
 ## Tests
 Fixtures: `db_session`, `client`, factories (`make_person`, `make_journal`, `make_entry`),

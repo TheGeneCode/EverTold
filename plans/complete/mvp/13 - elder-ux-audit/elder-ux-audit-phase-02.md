@@ -300,7 +300,7 @@ runs. Do them in order; they take about 25 minutes each the first time.
    says, so you must be able to hear it.
 3. Learn the two keys you need: **NVDA key** is `Insert` (or `CapsLock` if you chose laptop
    layout during install). **`Insert`+`Q`** quits NVDA when you are done.
-4. Start the app: from `c:\Users\localuser\dev\evertold` run `just dev-api` in one terminal and
+4. Start the app: from `~\dev\evertold` run `just dev-api` in one terminal and
    `just dev-web` in another. Open `http://localhost:5173/` in **Chrome**.
    **Do not re-seed here** (`just demo-seed` wipes the database) — this phase reuses phase 1's
    already-installed phone session in section B below, so run phase 1 first if you haven't.

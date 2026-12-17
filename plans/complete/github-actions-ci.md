@@ -73,7 +73,7 @@ the `opus` step escalates to a subagent, the two `haiku` doc steps batch into on
 **Model:** sonnet — new file, fully specified, but the cache/permissions wiring wants a
 careful eye.
 
-Create `c:\Users\localuser\dev\evertold\.github\workflows\ci.yml` with exactly this content:
+Create `.github\workflows\ci.yml` with exactly this content:
 
 ```yaml
 name: CI
@@ -170,7 +170,7 @@ jobs:
 **Model:** sonnet — new file, fully specified; the browser install and artifact scoping are
 the parts to get right.
 
-Create `c:\Users\localuser\dev\evertold\.github\workflows\e2e.yml` with exactly this content:
+Create `.github\workflows\e2e.yml` with exactly this content:
 
 ```yaml
 name: E2E
@@ -270,7 +270,7 @@ jobs:
 
 **Model:** sonnet — two small edits, one of which touches a config with load-time semantics.
 
-**3a.** Create `c:\Users\localuser\dev\evertold\frontend\.nvmrc` containing exactly one line:
+**3a.** Create `frontend\.nvmrc` containing exactly one line:
 
 ```
 24
@@ -279,7 +279,7 @@ jobs:
 (No trailing content. README already states "Node 24+"; this turns that prose into the pin
 that both `actions/setup-node` and a local `nvm use` read.)
 
-**3b.** Edit `c:\Users\localuser\dev\evertold\frontend\playwright.config.ts`. It currently has
+**3b.** Edit `frontend\playwright.config.ts`. It currently has
 `reporter: 'list'` at line 75 and no `use.trace`. Under CI, `list` alone leaves nothing to
 upload and no way to debug a nightly failure after the fact. Replace the `reporter: 'list',`
 line with:
@@ -304,7 +304,7 @@ Do **not** change `workers`, `timeout`, `webServer`, `testMatch`, or the project
 one of those carries a load-bearing comment explaining a failure it already fixed.
 
 Apply the same `reporter` change to
-`c:\Users\localuser\dev\evertold\frontend\playwright.drill.config.ts` (also `reporter: 'list',`
+`frontend\playwright.drill.config.ts` (also `reporter: 'list',`
 at line 29) for consistency, but no `trace` key there — the drill is not run by any workflow
 in this plan.
 
@@ -316,10 +316,10 @@ in this plan.
 classic silent-failure invariant: a regex that matches nothing makes every assertion below
 it trivially true and the drift protection disappears without a single red test.
 
-Create `c:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py`. Full context for a
+Create `backend\tests\test_ci_workflow.py`. Full context for a
 cold start:
 
-- The pytest suite runs from `c:\Users\localuser\dev\evertold\backend` (`testpaths = ["tests"]`
+- The pytest suite runs from `backend` (`testpaths = ["tests"]`
   in `backend/pyproject.toml`), so the repo root is
   `Path(__file__).resolve().parents[2]` — this is the exact idiom
   `backend/tests/test_ops_compose.py` already uses; copy it, do not invent a different one.
@@ -387,7 +387,7 @@ carries no YAML parser.
 
 **Model:** haiku — mechanical documentation edit, fully specified, batches with Step 6.
 
-Two edits to `c:\Users\localuser\dev\evertold\README.md`:
+Two edits to `README.md`:
 
 **5a.** Immediately under the `# Evertold` heading (line 1) and above the
 `> Working title — …` blockquote, add the status badges:
@@ -435,7 +435,7 @@ still broader than `ci.yml` (it also runs the e2e suites and `just audit`).
 
 **Model:** haiku — mechanical doc edit following an in-file convention, batches with Step 5.
 
-Edit `c:\Users\localuser\dev\evertold\docs\ENGINEERING-IMPROVEMENTS.md`. Change the heading at
+Edit `docs\ENGINEERING-IMPROVEMENTS.md`. Change the heading at
 line 65 from:
 
 ```markdown
@@ -474,7 +474,7 @@ Do not renumber the other items.
 
 ## Tests
 
-All in `c:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py` (Step 4). No fixtures
+All in `backend\tests\test_ci_workflow.py` (Step 4). No fixtures
 needed from `backend/tests/conftest.py` — these tests read files, they never build an app.
 
 | Test | Setup | Expected result |

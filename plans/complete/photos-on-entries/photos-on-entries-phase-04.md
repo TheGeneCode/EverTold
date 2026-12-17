@@ -50,7 +50,7 @@ the HTTP cache only).
 
 ### Step 1 — `attachmentsOfKind`
 **Model:** sonnet — small refactor.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\api\attachments.ts`: add
+`frontend\src\lib\api\attachments.ts`: add
 ```ts
 /** Live attachments of one kind, in the Journaler's order. Legacy mirror rows may lack the array. */
 export function attachmentsOfKind(
@@ -67,7 +67,7 @@ export function attachmentsOfKind(
 
 ### Step 2 — `AttachmentAction` and the AudioAttachment refactor
 **Model:** sonnet — extraction with existing component tests as backstop.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\attachments\action.svelte.ts`:
+New `frontend\src\lib\attachments\action.svelte.ts`:
 ```ts
 import { ApiError } from '#lib/api/client.ts';
 
@@ -89,7 +89,7 @@ behaviour change, and the existing `AudioAttachment.svelte.test.ts` must pass un
 
 ### Step 3 — Display copy
 **Model:** sonnet — strings.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`, inside the `photos` block from phase 3:
+`frontend\src\lib\strings.ts`, inside the `photos` block from phase 3:
 ```ts
 photosLabel: 'Photos',
 altFallback: 'A photo from this memory',
@@ -109,7 +109,7 @@ actionFailed: "That didn't work. Please try again in a moment."
 
 ### Step 4 — `PhotoAttachment.svelte`
 **Model:** sonnet — modelled on AudioAttachment.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\components\PhotoAttachment.svelte`.
+New `frontend\src\lib\components\PhotoAttachment.svelte`.
 ```ts
 interface Props {
 	attachment: Attachment;
@@ -154,7 +154,7 @@ interface Props {
 
 ### Step 5 — `PhotoList.svelte`
 **Model:** sonnet — bookkeeping spelled out below.
-New `C:\Users\localuser\dev\evertold\frontend\src\lib\components\PhotoList.svelte`.
+New `frontend\src\lib\components\PhotoList.svelte`.
 Props `{ photos: Attachment[]; actions?: { online: boolean; onchanged: () => void } }`.
 ```ts
 /** Photos taken off in this session, kept on screen with "Put it back". Without this, the pull
@@ -175,15 +175,15 @@ const shown = $derived(
 
 ### Step 6 — Wire into article, editor, print
 **Model:** sonnet — additive wiring.
-- `C:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryArticle.svelte`:
+- `frontend\src\lib\components\EntryArticle.svelte`:
   `const photos = $derived(attachmentsOfKind(entry, 'photo'));`. Render `<PhotoList {photos} />`
   after the body `<div data-print="body">` and **before** the recordings section.
-- `C:\Users\localuser\dev\evertold\frontend\src\lib\components\EntryEditor.svelte`: add
+- `frontend\src\lib\components\EntryEditor.svelte`: add
   `let photos = $state<Attachment[]>([]);`. In the existing mirror `liveQuery` `next`, also set
   `photos = row ? attachmentsOfKind(row, 'photo') : []`, and reset it where `recordings = []` is
   reset. Render `<PhotoList {photos} actions={{ online, onchanged: () => void engine.syncNow() }} />`
   directly after the `PhotoPicker` wrapper.
-- `C:\Users\localuser\dev\evertold\frontend\src\routes\layout.css`, inside `@media print`:
+- `frontend\src\routes\layout.css`, inside `@media print`:
   ```css
   /* A photo is part of the memory on paper: never split it across pages, and keep a tall
      portrait from running past the page. */
@@ -208,7 +208,7 @@ for `attachmentsOfKind`. Mock `#lib/api/attachments.ts` REST functions with `vi.
 
 ### Step 8 — e2e spec
 **Model:** sonnet — modelled on `e2e/voice-recording.spec.ts`.
-New `C:\Users\localuser\dev\evertold\frontend\e2e\photos.spec.ts`. Build the photo **in the browser**
+New `frontend\e2e\photos.spec.ts`. Build the photo **in the browser**
 so no binary fixture is committed:
 ```ts
 const dataUrl = await app.evaluate(() => {

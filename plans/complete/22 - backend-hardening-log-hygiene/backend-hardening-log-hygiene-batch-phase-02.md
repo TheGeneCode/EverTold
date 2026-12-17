@@ -376,7 +376,7 @@ subtly wrong (rotating the token, hashing the wrong value, committing on every e
 links in already-sent mail, and nothing in the app would report it.
 
 **Self-contained context for this step.** Edit exactly one file:
-`c:\Users\localuser\dev\evertold\backend\src\evertold\mail\prefs.py`. It currently defines
+`backend\src\evertold\mail\prefs.py`. It currently defines
 `may_send`, `UNSUB_TOKEN_BYTES`, `TOGGLE_BY_KIND`, `UnknownUnsubscribeTokenError`,
 `ensure_unsubscribe_token`, `person_by_unsubscribe_token`, `set_preference`,
 `all_preferences`. Only the two token functions and the module's imports change; leave

@@ -1,7 +1,7 @@
 ## Notes for future plans (from phase 3)
 - `worker/transcriber/` is a standalone uv project (no `evertold` import); `just lint-worker test-worker` are in `check-fast`, `check-full` and `ci.yml` (pinned by `test_ci_workflow.py`) — new tiers must keep that composition.
 - The worker only speaks the HTTP contract: any change to `/api/transcriber/*` shapes must update `worker/transcriber/src/evertold_transcriber/client.py` and `docs/ops/TRANSCRIPTION.md` together.
-- `just test-api-ops` currently fails on `test_nas_canonical_drift` (quicknote snapshot drift), unrelated to this feature.
+- `just test-api-ops` currently fails on the NAS-toolkit drift test (sibling-project snapshot drift; retired in the public-release privacy scrub), unrelated to this feature.
 
 ## Phase Context
 Phase 4 of 7. Phases 1-2 made the upload route idempotent on a client-minted `attachment_id`

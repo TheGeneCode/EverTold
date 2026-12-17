@@ -23,7 +23,7 @@ code path (sync push) where it matters most.
 | Session factory to hook | `backend/src/evertold/db.py` (`get_engine()` creates `_session_factory`) |
 | Mixin + counter models | `from evertold.models import RevCounter, SyncMixin, utcnow` |
 | Fixture pattern (env + cache clearing) | `backend/tests/conftest.py` (`_app_client`, plan-notes rule on `cache_clear`/`reset_engine`) |
-| genekit candidate ledger | `C:\Users\localuser\dev\genekit\ledger\CANDIDATES.md` |
+| genekit candidate ledger | `~\dev\genekit\ledger\CANDIDATES.md` |
 
 ## Approach
 
@@ -159,7 +159,7 @@ specific gap-free value.
 ### Step 5 — genekit ledger sightings
 **Model:** haiku — mechanical ledger edit.
 
-Per the user-global genekit rule: in `C:\Users\localuser\dev\genekit\ledger\CANDIDATES.md`,
+Per the user-global genekit rule: in `~\dev\genekit\ledger\CANDIDATES.md`,
 add or update sighting lines (format: `repo/path:lines — 2026-07-19 — note`) for:
 - `utc-datetime-sqlalchemy` — the `UTCDateTime` TypeDecorator (`evertold/models/base.py`).
 - `uuid7-string-ids` — `new_id()` wrapper, if an entry exists; create otherwise.

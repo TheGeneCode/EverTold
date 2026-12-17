@@ -52,7 +52,7 @@ locked one behind one verb).
 
 ### Step 1 — `clean_question_text` + `render_asked_text` in composition.py
 **Model:** sonnet — extraction plus one new pure function, with a test backstop.
-File: `C:\Users\localuser\dev\evertold\backend\src\evertold\prompts\composition.py`.
+File: `backend\src\evertold\prompts\composition.py`.
 
 Both helpers live here, not in `authoring.py`: `authoring` imports `composition`, never the
 reverse (`test_prompts_facade.py` pins the one-way layering), and `compose_viewer_prompt` needs
@@ -118,7 +118,7 @@ def render_asked_text(session: Session, journal_id: str, text: str) -> RenderRes
 ### Step 2 — New module `prompts/authoring.py`
 **Model:** opus — concurrency invariant (lock re-check under SQLite's write lock) and the
 offered→pile rule. This step stands alone.
-Create `C:\Users\localuser\dev\evertold\backend\src\evertold\prompts\authoring.py`:
+Create `backend\src\evertold\prompts\authoring.py`:
 
 Imports (exactly):
 ```python
@@ -210,24 +210,24 @@ Import direction: authoring → composition, guards, render. None of those may i
 
 ### Step 3 — Facade, sync verbs, wire vocabulary
 **Model:** sonnet — wiring onto a named pattern.
-- `C:\Users\localuser\dev\evertold\backend\src\evertold\prompts\service.py`: add
+- `backend\src\evertold\prompts\service.py`: add
   `from evertold.prompts.authoring import edit_own_question, is_locked, set_own_question_withdrawn`;
   add `clean_question_text` and `render_asked_text` to the `composition` import. Add all five names to `__all__`,
   alphabetically. In the module docstring, "six siblings" becomes "seven", and add the bullet
   `* prompts/authoring.py — the asker's own reword / withdraw, until answered`.
-- `C:\Users\localuser\dev\evertold\backend\tests\test_prompts_facade.py`: add `authoring` to the
+- `backend\tests\test_prompts_facade.py`: add `authoring` to the
   imports and `SUBMODULES`, and
   `"authoring": frozenset({"composition", "guards", "render"})` to `_ALLOWED_INTERNAL_IMPORTS`.
   If `test_shared_guards_are_the_same_function_object_everywhere` or
   `test_shared_render_helpers_…` enumerate modules, add `authoring` there too. Fix the "six
   layered siblings" comment.
-- `C:\Users\localuser\dev\evertold\backend\src\evertold\sync\ops.py`: add `"withdraw"` to `SyncAction`
+- `backend\src\evertold\sync\ops.py`: add `"withdraw"` to `SyncAction`
   after `"retire"`. Change the comment's prompt line to
   `prompt: create, update, withdraw, skip, snooze, reorder, answer, retire`, and add
   `(update {text} and withdraw {withdrawn} are the asker's; withdraw is one desired-state verb
   for the same reason reaction set is)`.
-- `C:\Users\localuser\dev\evertold\backend\tests\test_schemas_package.py` (L224 set): add `"withdraw"`.
-- `C:\Users\localuser\dev\evertold\backend\src\evertold\sync\service.py`:
+- `backend\tests\test_schemas_package.py` (L224 set): add `"withdraw"`.
+- `backend\src\evertold\sync\service.py`:
   - `_PROMPT_ACTIONS = frozenset({"create", "update", "withdraw", "skip", "snooze", "reorder", "answer", "retire"})`.
   - Rewrite the comment above it (L359-361). A Viewer may push `create`, `update` and
     `withdraw`: `update`/`withdraw` go through `authoring._require_own_question` (author + live
@@ -254,7 +254,7 @@ Import direction: authoring → composition, guards, render. None of those may i
 
 ### Step 4 — Answer wins over a trashed prompt in `create_entry`
 **Model:** sonnet — small, specified change with a test flip.
-- `C:\Users\localuser\dev\evertold\backend\src\evertold\journals\service.py::create_entry`: delete
+- `backend\src\evertold\journals\service.py::create_entry`: delete
   L235-236 (`if answered_prompt.deleted_at is not None: raise ConflictStateError(...)`). Keep the
   journal-mismatch check. Rewrite the docstring sentence that says the prompt "must also not be
   trashed" to explain the new rule. The prompt **may** be trashed: its asker can withdraw it
@@ -263,7 +263,7 @@ Import direction: authoring → composition, guards, render. None of those may i
   answer wins: the entry is created with its link, and the trashed prompt is marked `answered`
   (which also locks it against the asker's Undo). Every listing already filters `deleted_at`,
   so the combination stays invisible.
-- `C:\Users\localuser\dev\evertold\backend\tests\test_sync_prompts.py`: rename
+- `backend\tests\test_sync_prompts.py`: rename
   `test_answer_via_entry_create_on_retired_prompt_is_rejected` (L636) →
   `test_answer_via_entry_create_on_retired_prompt_keeps_the_answer`. Update its docstring. Assert
   `result["status"] == "applied"`, `GET /api/entries/{entry_id}` → 200 with the body, and after
@@ -274,16 +274,16 @@ Import direction: authoring → composition, guards, render. None of those may i
 ### Step 5 — Tests
 **Model:** sonnet — from the Tests table below. `QA mode: race` for the qa-boundary-tester
 handoff; the highest-risk area is `_commit_unless_answered`.
-- New `C:\Users\localuser\dev\evertold\backend\tests\test_prompt_authoring.py`: pure cells with no
+- New `backend\tests\test_prompt_authoring.py`: pure cells with no
   fixture, then service tests on `db_session`.
-- Append to `C:\Users\localuser\dev\evertold\backend\tests\test_sync_viewer_prompts.py` the two
+- Append to `backend\tests\test_sync_viewer_prompts.py` the two
   gap-closure `create` tests next to the existing create-op tests. Then, under a
   `# --- asker edits` banner, reusing `shared`, `_op`, `_push`, `_pull`, `_ask_op`. One test per
   branch only (CLAUDE.md test layering). Boundary cells live on `clean_question_text`.
 
 ### Step 6 — Glossary
 **Model:** sonnet — two-line doc edit.
-`C:\Users\localuser\dev\evertold\GLOSSARY.md`, right after the **Ask** entry:
+`GLOSSARY.md`, right after the **Ask** entry:
 `- **Withdrawn question** — an Ask its author took back before it was answered: soft-deleted
   (30-day trash), restorable by that author with Undo while still unanswered. An Ask is
   **locked** once answered: neither its wording nor its withdrawal can change. In code:

@@ -40,7 +40,7 @@ counts as a body hit, exactly as a transcript hit does. Rejected: a third FTS ta
 
 ### Step 1 — Migration: `attachment_fts(transcript, caption)`
 **Model:** opus — external-content FTS5 triggers fail silently: a `'delete'` row whose values differ from what was indexed corrupts the index with no error.
-New `C:\Users\localuser\dev\evertold\backend\alembic\versions\<new12hex>_add_caption_to_attachment_fts.py`.
+New `backend\alembic\versions\<new12hex>_add_caption_to_attachment_fts.py`.
 Generate the id with `cd backend; uv run alembic revision -m "add caption to attachment_fts"`, then
 replace the body. `down_revision` is the head at run time: confirm with `uv run alembic heads`
 (today `5d8a3f2e9c71`). Module docstring: why recreate (FTS5 virtual tables have no ADD COLUMN);
@@ -100,7 +100,7 @@ to say it is indexed with `caption`, and add the same note on the `caption` colu
 
 ### Step 2 — Server search
 **Model:** sonnet — rename + SQL/loop edit with tests as backstop.
-`C:\Users\localuser\dev\evertold\backend\src\evertold\search\service.py`
+`backend\src\evertold\search\service.py`
 - Rename `_transcript_pass` → `_attachment_text_pass` (and its call at ~128). In the SQL, drop
   `AND a.kind = 'audio'` (keep `a.deleted_at IS NULL`). Rewrite the docstring: it matches a
   recording's words *or* any attachment's caption, a hit is a body hit, the deleted filter is still
@@ -116,7 +116,7 @@ to say it is indexed with `caption`, and add the same note on the `caption` colu
 
 ### Step 3 — Offline search
 **Model:** sonnet — small rename in one file.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\search\local.ts`: rename `transcriptText` →
+`frontend\src\lib\search\local.ts`: rename `transcriptText` →
 `attachmentText`, returning every attachment's transcript (audio) and caption (any kind),
 non-empty, joined by `'\n'`, in `position` order. Update both call sites and comments ("Spoken
 words and photo captions rank as body words…").
@@ -130,7 +130,7 @@ that a photo or caption does **not** match, and invert it deliberately.
 
 ### Step 5 — Close-out docs
 **Model:** sonnet — doc edits needing judgment about wording.
-- `C:\Users\localuser\dev\evertold\docs\FUTURE-IDEAS.md`: delete item 2's text, leaving the gap (the
+- `docs\FUTURE-IDEAS.md`: delete item 2's text, leaving the gap (the
   file's own "Item numbering" rule). Add new **item 24, "Photo follow-ups"**, under Tier 2 next
   to item 23. It lists keeping the original alongside the ≤3200 px copy if the printed book (item
   3) needs more, server thumbnails and photos in the Viewer feed, a lightbox/zoom, reordering and

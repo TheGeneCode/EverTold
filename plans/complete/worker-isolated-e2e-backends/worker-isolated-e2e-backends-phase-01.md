@@ -62,7 +62,7 @@ then fails loudly on the first relative `goto` instead of silently sharing worke
 ### Step 1 — `frontend/e2e/instances.ts` (new)
 **Model:** sonnet — a new file fully specified below, modelled on the config it is extracted from.
 
-Create `C:\Users\localuser\dev\evertold\frontend\e2e\instances.ts`:
+Create `frontend\e2e\instances.ts`:
 
 ```ts
 import { fileURLToPath } from 'node:url';
@@ -191,7 +191,7 @@ having a single copy of the rate-limit rationale.
 **Model:** opus — this is the linchpin, and every way of getting it wrong fails *silently* by
 sending a worker at another worker's backend instead of erroring.
 
-Absolute path: `C:\Users\localuser\dev\evertold\frontend\e2e\fixtures.ts`.
+Absolute path: `frontend\e2e\fixtures.ts`.
 
 Context you need without opening anything else. The file currently exports `scan(page)`,
 `newScaledContext(browser)`, `expect` (re-exported from `@playwright/test`), and:
@@ -298,7 +298,7 @@ shadow the override.
 ### Step 3 — `frontend/playwright.config.ts`
 **Model:** sonnet — a mechanical rewrite of two blocks against a named module.
 
-Absolute path: `C:\Users\localuser\dev\evertold\frontend\playwright.config.ts`.
+Absolute path: `frontend\playwright.config.ts`.
 
 1. Replace the `fileURLToPath`/`path`/`here`/`origin`/`staticDir`/`dataDir` header (lines 1-14)
    with:
@@ -399,7 +399,7 @@ Absolute path: `C:\Users\localuser\dev\evertold\frontend\playwright.config.ts`.
 ### Step 4 — `frontend/playwright.drill.config.ts`
 **Model:** sonnet — same mechanical shape, one file.
 
-Absolute path: `C:\Users\localuser\dev\evertold\frontend\playwright.drill.config.ts`.
+Absolute path: `frontend\playwright.drill.config.ts`.
 
 Replace the header (lines 1-17) with:
 
@@ -459,7 +459,7 @@ working — `origin` is still exported, now derived rather than literal.
 ### Step 5 — `frontend/e2e/global-setup.ts`
 **Model:** sonnet — small, fully specified, and its failure mode is a loud throw.
 
-Replace the whole file at `C:\Users\localuser\dev\evertold\frontend\e2e\global-setup.ts` with:
+Replace the whole file at `frontend\e2e\global-setup.ts` with:
 
 ```ts
 import type { FullConfig } from '@playwright/test';
@@ -521,7 +521,7 @@ async function bootstrap(instance: Instance): Promise<void> {
 **Model:** haiku — fully mechanical, no judgment, and `npm run check` + `npm run lint` catch any
 slip.
 
-In `C:\Users\localuser\dev\evertold\frontend\e2e\`, rewrite the first import line of each file below
+In `frontend\e2e\`, rewrite the first import line of each file below
 so the **runtime** bindings (`expect`, `test`) come from `'./fixtures'` and any **type** bindings
 stay on `'@playwright/test'` as a separate `import type` line. Nothing else in these files
 changes.
@@ -563,7 +563,7 @@ hand-fix it (CLAUDE.md § auto-fixable lint).
 **Model:** sonnet — small, but the import-scanning rule needs to be written precisely rather than
 approximated.
 
-Create `C:\Users\localuser\dev\evertold\frontend\e2e\harness.test.ts`, modelled on
+Create `frontend\e2e\harness.test.ts`, modelled on
 `e2e/urls.test.ts` (same directory, `server` Vitest project, `expect.requireAssertions` is on so
 every `it` must assert). Two describes:
 
@@ -607,7 +607,7 @@ Guard `.spec.ts` only: helper modules legitimately import `expect` and types fro
 **Model:** sonnet — small edits across five files, but each comment is a rationale that has to be
 rewritten rather than deleted.
 
-1. `C:\Users\localuser\dev\evertold\justfile`, `check-e2e-smoke` — change the recipe body to boot two
+1. `justfile`, `check-e2e-smoke` — change the recipe body to boot two
    backends instead of `WORKERS`:
    ```
    check-e2e-smoke +specs: build-web
@@ -619,12 +619,12 @@ rewritten rather than deleted.
    `test-matrix` get."* Recipe **name and dependencies are unchanged**, which is all
    `backend/tests/test_ci_workflow.py` pins; the body is free.
 
-2. `C:\Users\localuser\dev\evertold\justfile`, `test-e2e` — its comment still explains the contention
+2. `justfile`, `test-e2e` — its comment still explains the contention
    that forced the two suites apart. Add one sentence: the split is still right (seven projects
    in one `fullyParallel` run is browser load, not just server load), but the "single
    uvicorn+SQLite server" half of the reasoning is now `frontend/e2e/instances.ts`'s job.
 
-3. `C:\Users\localuser\dev\evertold\.github\workflows\e2e.yml` — the artifact `path:` excludes
+3. `.github\workflows\e2e.yml` — the artifact `path:` excludes
    `!frontend/test-results/e2e-data`, which no longer matches anything. Change it to
    `!frontend/test-results/e2e-data-*` and leave `!frontend/test-results/drill-data` alone.
 

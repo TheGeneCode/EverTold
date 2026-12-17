@@ -236,7 +236,7 @@ intentional or as broken.
 
 ### A. The 500-entry journal on the real Android
 
-1. On the PC, from `c:\Users\localuser\dev\evertold`, wipe and seed a demo family with bulk
+1. On the PC, from `~\dev\evertold`, wipe and seed a demo family with bulk
    entries: `just demo-seed -Bulk 500`
    Wait for it to print the persona manifest. Note **Marjorie Hale**'s claim link from the
    output — the bulk filler entries land on her journal.

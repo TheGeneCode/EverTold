@@ -18,15 +18,15 @@ authoritative in `CLAUDE.md` § Workflow.
 
 | Capability | File or import path |
 |---|---|
-| The recipe being split, and every recipe it composes | `C:\Users\localuser\dev\evertold\justfile` (lines 322–323) |
-| Anti-drift guard over justfile recipes + workflows (regex helpers `_RECIPE`, `_justfile_recipes`, `_invoked_recipes`, `_uncommented_lines`) | `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py` |
-| The push gate that must not get weaker | `C:\Users\localuser\dev\evertold\.github\workflows\ci.yml` |
-| The nightly Playwright gate (both halves, full five device profiles) | `C:\Users\localuser\dev\evertold\.github\workflows\e2e.yml` |
-| Why the two Playwright halves cannot share a server; `auditOnly` testMatch | `C:\Users\localuser\dev\evertold\frontend\playwright.config.ts` |
-| Measured baseline, the 600s-ceiling analysis, and issue T2 itself | `C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md` |
-| Recipe table + "pre-commit gate" prose + CI section | `C:\Users\localuser\dev\evertold\README.md` (lines 85–121) |
-| Workflow rules `/implement-plan` and qa-boundary-tester read | `C:\Users\localuser\dev\evertold\CLAUDE.md` § Workflow |
-| Running list of gotchas future plans must know | `C:\Users\localuser\dev\evertold\docs\plan-notes.md` |
+| The recipe being split, and every recipe it composes | `justfile` (lines 322–323) |
+| Anti-drift guard over justfile recipes + workflows (regex helpers `_RECIPE`, `_justfile_recipes`, `_invoked_recipes`, `_uncommented_lines`) | `backend\tests\test_ci_workflow.py` |
+| The push gate that must not get weaker | `.github\workflows\ci.yml` |
+| The nightly Playwright gate (both halves, full five device profiles) | `.github\workflows\e2e.yml` |
+| Why the two Playwright halves cannot share a server; `auditOnly` testMatch | `frontend\playwright.config.ts` |
+| Measured baseline, the 600s-ceiling analysis, and issue T2 itself | `docs\TEST-PERFORMANCE.md` |
+| Recipe table + "pre-commit gate" prose + CI section | `README.md` (lines 85–121) |
+| Workflow rules `/implement-plan` and qa-boundary-tester read | `CLAUDE.md` § Workflow |
+| Running list of gotchas future plans must know | `docs\plan-notes.md` |
 | Variadic-args idiom (`set positional-arguments := true`, forward with `"$@"`) | `justfile:3–7`, and `demo *args:` / `ckpt-save name *args:` as worked examples |
 
 ## Approach
@@ -60,7 +60,7 @@ rejected: a narrow `test-api-only +tests` pytest tier. `test-api` already fits t
 
 **Model:** sonnet — one file, exact content given, and `just --list` catches a syntax error.
 
-In `C:\Users\localuser\dev\evertold\justfile`, replace the final two lines (322–323):
+In `justfile`, replace the final two lines (322–323):
 
 ```
 # Pre-commit gate (extended in later phases)
@@ -132,7 +132,7 @@ Load-bearing details, all already established by this file and verified against 
 
 **Model:** sonnet — new tests in an existing, heavily-commented module; `just test-api` verifies.
 
-Append to `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py`, after the existing
+Append to `backend\tests\test_ci_workflow.py`, after the existing
 "Regex-boundary coverage" block, keeping the module's docstring-heavy house style. Add the two
 module-level constants next to the existing regexes near the top of the file (after
 `_FORBIDDEN_DIRECT_COMMANDS`), and the helper + tests at the end.
@@ -214,7 +214,7 @@ Do not modify any existing test in this file.
 
 **Model:** sonnet — small file, but this is the text that decides what every future plan run does.
 
-In `C:\Users\localuser\dev\evertold\CLAUDE.md`, replace the `# Workflow` section's first two
+In `CLAUDE.md`, replace the `# Workflow` section's first two
 bullets, leaving the `Keep README.md, .env.example, and docs/ current…` bullet untouched:
 
 ```markdown
@@ -244,7 +244,7 @@ bullets, leaving the `Keep README.md, .env.example, and docs/ current…` bullet
 
 **Model:** sonnet — three separate edits in one file, exact replacement text supplied.
 
-In `C:\Users\localuser\dev\evertold\README.md`:
+In `README.md`:
 
 **(a)** Replace the single recipe-table row at line 106 —
 ``| `just check` | Pre-commit gate: lint + tests, both stacks (extended in later phases) |`` —
@@ -287,7 +287,7 @@ keeps its reference to `just check` accurate.
 
 **Model:** sonnet — three docs, each edit exactly specified.
 
-**(a)** `C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md`: immediately below the
+**(a)** `docs\TEST-PERFORMANCE.md`: immediately below the
 `### T2. \`just check\` exceeds /implement-plan's hard 600s command ceiling by 3x` heading
 (line 134), insert:
 
@@ -311,7 +311,7 @@ their reasoning are permanent in this document. Do not change the "Next issue nu
 | **`check-fast` total** | **~5m15s** | the tier `/implement-plan` runs; 52% of the 600s ceiling |
 ```
 
-**(c)** `C:\Users\localuser\dev\evertold\docs\plan-notes.md`: append a bullet in the file's existing
+**(c)** `docs\plan-notes.md`: append a bullet in the file's existing
 style (bold lead sentence, then the mechanism, then a parenthetical source):
 
 ```markdown
@@ -326,7 +326,7 @@ style (bold lead sentence, then the mechanism, then a parenthetical source):
   `plans/complete/` agree. (`docs/TEST-PERFORMANCE.md` §T2)
 ```
 
-**(d)** `C:\Users\localuser\dev\evertold\.github\workflows\ci.yml`: extend the existing comment
+**(d)** `.github\workflows\ci.yml`: extend the existing comment
 block above the `extractions/setup-just@v4` step (currently two lines beginning "Every check
 below runs through `just`") by appending these **full-line** comment lines:
 
@@ -349,7 +349,7 @@ No `run:` line, `job`, `step` or `timeout-minutes` in either workflow changes.
 
 ## Tests
 
-All new tests land in `C:\Users\localuser\dev\evertold\backend\tests\test_ci_workflow.py`, which has
+All new tests land in `backend\tests\test_ci_workflow.py`, which has
 no fixtures — it reads `JUSTFILE` and `WORKFLOW_DIR` from `REPO_ROOT` at module scope.
 
 | Test name | Setup | Expected |
@@ -367,7 +367,7 @@ No existing assertion changes, and no test's expectations are relaxed.
 ## Verification
 
 Project commands, from `CLAUDE.md` § Workflow and the recipes themselves. Run from the repo
-root, `C:\Users\localuser\dev\evertold`:
+root, `~\dev\evertold`:
 
 ```
 just --list

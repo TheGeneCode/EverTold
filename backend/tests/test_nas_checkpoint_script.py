@@ -49,6 +49,7 @@ pytestmark = [
 _FAKE_SSH_PS1 = r"""
 $cmdText = $args[$args.Count - 1]
 if ($env:FAKE_SSH_LOG) { Add-Content -Path $env:FAKE_SSH_LOG -Value $cmdText }
+if ($env:FAKE_SSH_ARGV_LOG) { Add-Content -Path $env:FAKE_SSH_ARGV_LOG -Value ($args -join ' ') }
 
 if ($cmdText -match 'checkpoint show') {
     if ($env:FAKE_SHOW_EXIT) { exit ([int]$env:FAKE_SHOW_EXIT) }
@@ -197,6 +198,7 @@ def scratch_repo(tmp_path: Path) -> Path:
     scripts_dir = tmp_path / "scripts"
     scripts_dir.mkdir()
     shutil.copy2(_NAS_CHECKPOINT_SRC, scripts_dir / "nas-checkpoint.ps1")
+    shutil.copytree(_NAS_CHECKPOINT_SRC.parent / "lib", scripts_dir / "lib")
     return tmp_path
 
 
@@ -214,6 +216,12 @@ def _run_nas_checkpoint(
     # untestable and could leak a real checkpoint dir into an assertion -- always start clean.
     for key in ("EVERTOLD_CHECKPOINT_DIR", "EVERTOLD_DATA_DIR"):
         env.pop(key, None)
+    # Connection settings: start from a known host/user so tests are independent of the dev
+    # box's exports; fake_env can override or remove them (None).
+    for key in ("EVERTOLD_NAS_HOST", "EVERTOLD_NAS_USER", "EVERTOLD_NAS_PORT"):
+        env.pop(key, None)
+    env["EVERTOLD_NAS_HOST"] = "nas.test"
+    env["EVERTOLD_NAS_USER"] = "tester"
     # restore polls /api/health for 2 minutes by default (see Wait-AppHealth); a failure-path
     # test would otherwise spend that whole budget sleeping and blow the subprocess timeout
     # below. Individual tests override these when the poll cadence is what they assert on.
@@ -948,3 +956,93 @@ def test_restore_health_probe_targets_the_loopback_address(
     assert probes, "the restore path made no health probe at all"
     for probe in probes:
         assert "http://127.0.0.1:8000/api/health" in probe, probe
+
+
+# --- connection settings: precedence is process env -> .env -> default/error ----------------
+
+
+@pytest.mark.parametrize("key", ["EVERTOLD_NAS_HOST", "EVERTOLD_NAS_USER"])
+def test_missing_required_connection_setting_fails_with_key_name(
+    key: str, scratch_repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    ssh_log = tmp_path / "ssh.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "list"],
+        scratch_repo,
+        fake_bin,
+        fake_env={key: None, "FAKE_SSH_LOG": str(ssh_log)},
+    )
+    assert result.returncode != 0
+    assert key in result.stderr
+    assert not _log_lines(ssh_log)
+
+
+def test_nas_host_falls_back_to_dotenv(scratch_repo: Path, fake_bin: Path, tmp_path: Path) -> None:
+    (scratch_repo / ".env").write_text("EVERTOLD_NAS_HOST=from-dotenv.test\n", encoding="utf-8")
+    argv_log = tmp_path / "argv.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "list"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"EVERTOLD_NAS_HOST": None, "FAKE_SSH_ARGV_LOG": str(argv_log)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "tester@from-dotenv.test" in "\n".join(_log_lines(argv_log))
+
+
+def test_process_env_beats_dotenv(scratch_repo: Path, fake_bin: Path, tmp_path: Path) -> None:
+    (scratch_repo / ".env").write_text("EVERTOLD_NAS_HOST=from-dotenv.test\n", encoding="utf-8")
+    argv_log = tmp_path / "argv.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "list"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"EVERTOLD_NAS_HOST": "from-env.test", "FAKE_SSH_ARGV_LOG": str(argv_log)},
+    )
+    assert result.returncode == 0, result.stderr
+    argv = "\n".join(_log_lines(argv_log))
+    assert "@from-env.test" in argv
+    assert "from-dotenv.test" not in argv
+
+
+def test_port_defaults_to_22(scratch_repo: Path, fake_bin: Path, tmp_path: Path) -> None:
+    argv_log = tmp_path / "argv.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "list"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"FAKE_SSH_ARGV_LOG": str(argv_log)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "-p 22" in "\n".join(_log_lines(argv_log))
+
+
+def test_blank_dotenv_host_is_treated_as_unset(
+    scratch_repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    (scratch_repo / ".env").write_text("EVERTOLD_NAS_HOST=   \n", encoding="utf-8")
+    ssh_log = tmp_path / "ssh.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "list"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"EVERTOLD_NAS_HOST": None, "FAKE_SSH_LOG": str(ssh_log)},
+    )
+    assert result.returncode != 0
+    assert "EVERTOLD_NAS_HOST" in result.stderr
+    assert not _log_lines(ssh_log)
+
+
+def test_port_from_dotenv_is_used_as_integer(
+    scratch_repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    (scratch_repo / ".env").write_text("EVERTOLD_NAS_PORT=2222\n", encoding="utf-8")
+    argv_log = tmp_path / "argv.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "list"],
+        scratch_repo,
+        fake_bin,
+        fake_env={"FAKE_SSH_ARGV_LOG": str(argv_log)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "-p 2222" in "\n".join(_log_lines(argv_log))

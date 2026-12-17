@@ -42,7 +42,7 @@ stuck/release semantics the voice feature already got right.
 
 ### Step 1 — Server: dimensions in the domain service
 **Model:** sonnet — small, test-backed change to an existing function.
-`C:\Users\localuser\dev\evertold\backend\src\evertold\attachments\service.py`
+`backend\src\evertold\attachments\service.py`
 - Next to `MAX_ATTACHMENTS_PER_ENTRY = 24` (line ~41) add:
   ```python
   # Longest image edge, in pixels, that is stored as display metadata. Far above anything this
@@ -77,7 +77,7 @@ stuck/release semantics the voice feature already got right.
 
 ### Step 2 — Server: form fields on the upload route
 **Model:** sonnet — wiring.
-`C:\Users\localuser\dev\evertold\backend\src\evertold\api\attachments.py::upload_attachment`
+`backend\src\evertold\api\attachments.py::upload_attachment`
 - Add after `duration_ms`:
   ```python
   # Display-only pixel size of a photo (`attachments/service.py::photo_dimensions` decides
@@ -91,7 +91,7 @@ stuck/release semantics the voice feature already got right.
 
 ### Step 3 — Client API: optional duration, dimensions, caption, restore
 **Model:** sonnet — mirrors existing functions in the same file.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\api\attachments.ts`
+`frontend\src\lib\api\attachments.ts`
 - `uploadAttachment` input becomes
   `{ attachmentId: string; blob: Blob; filename: string; durationMs?: number | null; width?: number | null; height?: number | null }`.
   Append `duration_ms` only when `durationMs != null` (same `Math.max(1, Math.round(...))`).
@@ -117,7 +117,7 @@ stuck/release semantics the voice feature already got right.
 
 ### Step 4 — Queue row type
 **Model:** sonnet — type change with compiler backstop.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\sync\db.ts::PendingUpload`
+`frontend\src\lib\sync\db.ts::PendingUpload`
 - `duration_ms: number | null;` with the doc comment "A recording's length; `null` for a photo."
 - Add `width?: number | null;` and `height?: number | null;` with the comment: "A photo's pixel
   size after `photos/prepare.ts`. Optional because rows queued before photos existed lack them.
@@ -130,7 +130,7 @@ stuck/release semantics the voice feature already got right.
 
 ### Step 5 — Queue: shared enqueue, `queuePhoto`, jpg extension
 **Model:** sonnet — refactor with an existing test file as backstop.
-`C:\Users\localuser\dev\evertold\frontend\src\lib\sync\uploads.ts`
+`frontend\src\lib\sync\uploads.ts`
 - `extensionFor`: widen the return type to `'webm' | 'm4a' | 'ogg' | 'wav' | 'mp3' | 'jpg'` and
   add `case 'image/jpeg': return 'jpg';`. Update its doc ("a recorder or photo mime").
 - Extract the transaction body of `queueRecording` into an unexported

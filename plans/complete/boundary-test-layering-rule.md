@@ -39,9 +39,9 @@ reach them.
 
 | Capability | File or import path |
 |---|---|
-| The rule's destination | `C:\Users\localuser\dev\evertold\CLAUDE.md` § Workflow (last bullet block) |
-| The issue this closes | `C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md` § T6 (P3 section) |
-| Demonstration module (endpoint layer) | `C:\Users\localuser\dev\evertold\backend\tests\test_admin_prompts.py` |
+| The rule's destination | `CLAUDE.md` § Workflow (last bullet block) |
+| The issue this closes | `docs\TEST-PERFORMANCE.md` § T6 (P3 section) |
+| Demonstration module (endpoint layer) | `backend\tests\test_admin_prompts.py` |
 | The pure validator the matrix belongs on | `evertold.api.schemas.prompts._strip_required_text` (`backend/src/evertold/api/schemas/prompts.py:61-71`) |
 | The models that bind it | `PromptComposeIn` (`:74`), `ViewerAskIn` (`:86`), `PromptPreviewIn` (`:181`), `FanoutComposeIn` (`:234`) |
 | Endpoint under test | `compose_journal_prompt` (`backend/src/evertold/api/admin.py:855-871`), guarded by `StewardDep` |
@@ -105,7 +105,7 @@ preference.
 
 **Model:** sonnet — verbatim text supplied, but it needs a byte-cap check and a judged trim if it fails.
 
-File: `C:\Users\localuser\dev\evertold\CLAUDE.md`.
+File: `CLAUDE.md`.
 
 Insert the following bullet in § Workflow, **immediately after** the existing `` `QA mode:` ``
 bullet (which currently ends `...  `race` shared state, `review` docs/config.`) and before the
@@ -125,7 +125,7 @@ of the QA-mode bullet, which is the other half of the same handoff:
 Then verify the budget:
 
 ```bash
-cd /c/Users/localuser/dev/evertold && wc -l -c CLAUDE.md
+cd <repo-root> && wc -l -c CLAUDE.md
 ```
 
 Expected: **97 lines, 6019 bytes**. If bytes exceed 6144, apply the trim named in the Approach
@@ -135,7 +135,7 @@ section above and re-check. Do not remove any existing bullet to make room.
 
 **Model:** sonnet — a new file modelled on a named analogous pattern (`tests/test_agemath.py`).
 
-Create `C:\Users\localuser\dev\evertold\backend\tests\test_schemas_prompts.py`. No fixtures of any
+Create `backend\tests\test_schemas_prompts.py`. No fixtures of any
 kind — no `client`, `app_db`, `db_session`, `tmp_path`. Imports only:
 
 ```python
@@ -178,7 +178,7 @@ nothing and is not a durations outlier, so `test_pytest_markers.py`'s
 
 **Model:** sonnet — deletions are mechanical, but the retained/added set is the point of the demonstration.
 
-File: `C:\Users\localuser\dev\evertold\backend\tests\test_admin_prompts.py`.
+File: `backend\tests\test_admin_prompts.py`.
 
 **Delete** these five test functions (11 collected tests) — every cell now lives in Step 2's
 module:
@@ -232,7 +232,7 @@ removing anything; if `pytest` becomes unused, Ruff F401 will say so in verifica
 First measure, in this order, and record the exact output of each:
 
 ```bash
-cd /c/Users/localuser/dev/evertold/backend
+cd <repo-root>/backend
 uv run pytest tests/test_admin_prompts.py -q -p no:randomly
 uv run pytest tests/test_schemas_prompts.py -q -p no:randomly
 uv run pytest tests/test_admin_prompts.py tests/test_schemas_prompts.py -q -p no:randomly
@@ -244,7 +244,7 @@ combined test count 46 against a before of 40, with combined wall-clock below th
 Note that the count *rises* while the runtime falls — say so, because it is the evidence that
 this was a relocation plus a coverage gain, not a deletion.
 
-Then edit `C:\Users\localuser\dev\evertold\docs\TEST-PERFORMANCE.md`, § P3, item T6:
+Then edit `docs\TEST-PERFORMANCE.md`, § P3, item T6:
 
 1. Change the heading to `### T6. ~~Boundary tests hold a database fixture when the boundary is a pure function~~ — RESOLVED 2026-09-08`, matching the strikethrough-plus-date form T1/T3/T4 already use.
 2. Replace the existing `> **Policy half resolved 2026-09-05.**` block with a full resolution block that keeps the 2026-09-05 agent-definition sentence and adds: the `CLAUDE.md` § Workflow rule (Step 1); the demonstration module, naming `test_admin_prompts.py` → `test_schemas_prompts.py`, which two endpoint tests stayed and why (the strip case is the wiring case), and the authorisation-refusal branch that was **added**; and the before/after table below.
@@ -301,7 +301,7 @@ required; it touches no shared layout, bottom bar, `app.css`/Tailwind config or
 
 ```bash
 # the two modules this plan touches, plus the marker guard that watches new test modules
-cd /c/Users/localuser/dev/evertold/backend
+cd <repo-root>/backend
 uv run pytest tests/test_admin_prompts.py tests/test_schemas_prompts.py tests/test_pytest_markers.py -q -p no:randomly
 uv run ruff check tests/test_admin_prompts.py tests/test_schemas_prompts.py
 uv run ruff format --check tests/test_admin_prompts.py tests/test_schemas_prompts.py
@@ -310,7 +310,7 @@ uv run ruff format --check tests/test_admin_prompts.py tests/test_schemas_prompt
 ```bash
 # the fast tier, once, from the repo root (per CLAUDE.md: /implement-plan runs this exactly
 # once per phase, in Step 5b after the qa-boundary-tester handoff)
-cd /c/Users/localuser/dev/evertold
+cd <repo-root>
 just check-fast
 ```
 

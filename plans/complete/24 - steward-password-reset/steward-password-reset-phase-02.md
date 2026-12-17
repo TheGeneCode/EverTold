@@ -79,7 +79,7 @@ distinctions of its own).
 ### Step 1 — API client functions
 **Model:** sonnet — mirrors existing functions in the same file exactly
 
-`C:\Users\localuser\dev\evertold\frontend\src\lib\api\auth.ts` — after `saveMyEmail` (line 63),
+`frontend\src\lib\api\auth.ts` — after `saveMyEmail` (line 63),
 add:
 ```typescript
 export function forgotPassword(display_name: string): Promise<void> {
@@ -98,7 +98,7 @@ interface `login()` and `claim()` already return, since `POST /auth/reset` respo
 ### Step 2 — Strings
 **Model:** sonnet — copy additions following the existing block shapes in the same file
 
-`C:\Users\localuser\dev\evertold\frontend\src\lib\strings.ts`:
+`frontend\src\lib\strings.ts`:
 
 1. In `titles` (after `join: 'Your invitation — Evertold',` around line 13), add:
    ```typescript
@@ -157,7 +157,7 @@ is unclear).
 ### Step 3 — "Forgot password?" link on `/login`
 **Model:** sonnet — one small, well-specified addition to an existing file
 
-`C:\Users\localuser\dev\evertold\frontend\src\routes\login\+page.svelte` — add the import
+`frontend\src\routes\login\+page.svelte` — add the import
 `import { resolve } from '$app/paths';` is already present (line 3); add a link after the
 closing `</form>` (after line 101), before `</main>`:
 ```svelte
@@ -174,7 +174,7 @@ closing `</form>` (after line 101), before `</main>`:
 **Model:** sonnet — new file modeled closely on `/login`'s form-submit shape, with a
 deliberately simpler (non-branching) result state
 
-New file `C:\Users\localuser\dev\evertold\frontend\src\routes\forgot-password\+page.svelte`:
+New file `frontend\src\routes\forgot-password\+page.svelte`:
 
 ```svelte
 <script lang="ts">
@@ -257,7 +257,7 @@ frontend adding an enumeration channel the backend deliberately doesn't have.
 **Model:** sonnet — new file modeled directly on `/join`'s token-in-fragment `$effect` pattern
 (named analogous file, per the tiering guide's sonnet-default case)
 
-New file `C:\Users\localuser\dev\evertold\frontend\src\routes\reset-password\+page.svelte`:
+New file `frontend\src\routes\reset-password\+page.svelte`:
 
 ```svelte
 <script lang="ts">
@@ -379,13 +379,13 @@ success with no separate "done" screen.
 **Model:** haiku — fully specified by the table below, verifier-caught by Vitest, substantial
 (2 new route test files plus `auth.test.ts` additions), batches with Step 2's copy-test rerun.
 
-Add to `C:\Users\localuser\dev\evertold\frontend\src\lib\api\auth.test.ts`: unit tests for
+Add to `frontend\src\lib\api\auth.test.ts`: unit tests for
 `forgotPassword` and `resetPassword` following that file's existing pattern for `login`/`claim`
 (mock `request`, assert method/path/body).
 
-New file `C:\Users\localuser\dev\evertold\frontend\src\routes\forgot-password\forgotPasswordPage.svelte.test.ts`
+New file `frontend\src\routes\forgot-password\forgotPasswordPage.svelte.test.ts`
 and new file
-`C:\Users\localuser\dev\evertold\frontend\src\routes\reset-password\resetPasswordPage.svelte.test.ts`,
+`frontend\src\routes\reset-password\resetPasswordPage.svelte.test.ts`,
 both modeled on `frontend\src\routes\join\joinPage.svelte.test.ts`'s structure (render via
 `@testing-library/svelte` or this repo's existing helper, mock `$lib/api/auth`'s functions).
 
