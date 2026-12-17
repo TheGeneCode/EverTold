@@ -27,7 +27,7 @@ from evertold.api.schemas import (
     PersonOut,
     ResetPasswordIn,
 )
-from evertold.auth.deps import CurrentPersonDep, resolve_current_person
+from evertold.auth.deps import CurrentPersonDep, is_recognised_browser, resolve_current_person
 from evertold.auth.links import (
     LinkUnusableError,
     invalidate_unused_links,
@@ -388,19 +388,19 @@ def reset_password(
 
 
 @router.get("/help-contact")
-def help_contact(db: Annotated[Session, Depends(get_session)]) -> HelpContactOut:
+def help_contact(request: Request, db: Annotated[Session, Depends(get_session)]) -> HelpContactOut:
     """The name and number the elder-facing help footer shows.
 
-    Public, deliberately: `/needs-link` (`decideBootRoute`'s landing for a session that is
-    gone — expired, or a Steward's revoke) is the one screen that most needs this and is by
-    definition the one screen where the visitor has no valid session to send. Requiring one
-    made the footer 401 silently right where a kind explanation matters most — found by
-    `edge-states.spec.ts`'s revoked-device test. Not a new leak either way: `/auth/claim`
-    already hands the same steward_name to any stranger holding any token, valid or not
-    (`_steward_name` below), and this reads no `current` — the answer is the same for
-    everyone regardless of who is asking.
+    The route is public, because `/needs-link` (`decideBootRoute`'s landing for a session
+    that is gone — expired, or a Steward's revoke) is the one screen that most needs it and
+    is by definition a screen where the visitor has no valid session to send. The **name**
+    goes to anyone: `/auth/claim` already hands the same steward_name to any stranger
+    (`_steward_name` below). The **phone** goes only to a recognised browser (one that has
+    held a session here, live or not — see `is_recognised_browser`), so a stranger scanning
+    instances cannot harvest a family member's number.
     """
     steward_name, phone = people_service.help_contact(db)
+    phone = phone if is_recognised_browser(request, db) else None
     return HelpContactOut(steward_name=steward_name, phone=phone)
 
 

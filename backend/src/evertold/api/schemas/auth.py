@@ -118,8 +118,8 @@ class ResetPasswordIn(BaseModel):
 class HelpContactOut(BaseModel):
     """Who an elder calls when they are stuck (UX-PRINCIPLES §14).
 
-    Every signed-in person may read this — a Journaler needs the footer without any
-    admin scope — and it deliberately carries nothing but a name and a number.
+    The name is public; the number is sent only to a browser that has held a session here
+    (`phone` is None for a stranger). It deliberately carries nothing but those two.
     """
 
     steward_name: str

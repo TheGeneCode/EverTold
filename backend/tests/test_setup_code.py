@@ -43,10 +43,10 @@ def test_minted_code_shape_and_persistence(data_dir: Path) -> None:
 
 
 def test_env_code_overrides_file(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(_ENV, "  my-own-code ")
+    monkeypatch.setenv(_ENV, "  my-own-family-code ")
     get_settings.cache_clear()
 
-    assert current_setup_code() == "my-own-code"
+    assert current_setup_code() == "my-own-family-code"
     assert not (data_dir / "setup_code").exists()
 
 
@@ -122,6 +122,13 @@ def test_lifespan_announces_setup_code_on_boot(
         db.reset_engine()
 
     spy.assert_called_once()
+
+
+def test_normalise_is_shared() -> None:
+    from evertold import config
+    from evertold.auth import setup_code
+
+    assert setup_code.normalise is config.normalise_setup_code
 
 
 @pytest.mark.parametrize("env", ["---", " - "])

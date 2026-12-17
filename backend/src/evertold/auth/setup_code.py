@@ -12,7 +12,7 @@ import secrets
 
 from sqlalchemy.orm import Session
 
-from evertold.config import get_settings
+from evertold.config import get_settings, normalise_setup_code
 from evertold.datadir_file import DataDirFile
 from evertold.people.service import steward_exists
 
@@ -30,16 +30,14 @@ def _mint() -> str:
     )
 
 
-def normalise(code: str) -> str:
-    """Upper-case and drop spaces and hyphens, so a hand-typed code still matches."""
-    return code.upper().replace(" ", "").replace("-", "")
+normalise = normalise_setup_code
 
 
 def _env_code() -> str | None:
     configured = get_settings().setup_code
     stripped = configured.strip() if configured else ""
-    # A value that normalises to nothing (e.g. "---") would match any equally empty
-    # candidate, so it counts as unset and the minted code applies instead.
+    # The Settings validator is the first line (it nulls an empty-after-normalising value and
+    # refuses a short one); this guard stays so an empty code can never match an empty candidate.
     return stripped if normalise(stripped) else None
 
 

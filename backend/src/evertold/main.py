@@ -38,6 +38,7 @@ from evertold.journals.service import (
 from evertold.logging_config import configure_logging
 from evertold.mail.worker import run_email_tick
 from evertold.middleware.body_limit import BodyLimitMiddleware
+from evertold.middleware.cross_origin import CrossOriginGuardMiddleware
 from evertold.middleware.security_headers import SecurityHeadersMiddleware
 from evertold.models import utcnow
 from evertold.people.service import (
@@ -320,12 +321,25 @@ def create_app() -> FastAPI:
     configure_logging(settings.data_dir, level=settings.log_level)
     for warning in settings.insecure_setting_warnings():
         logger.warning("%s", warning)
-    app = FastAPI(title="Evertold", version=__version__, lifespan=_lifespan)
+    # Swagger UI and ReDoc load their assets from a CDN, which the self-contained invariant
+    # forbids, and the schema map is of no use to a family. `app.openapi()` still builds the
+    # schema for tests/test_schemas_package.py.
+    app = FastAPI(
+        title="Evertold",
+        version=__version__,
+        lifespan=_lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     # `add_middleware` inserts at the front of Starlette's list, so the LAST call here ends
-    # up OUTERMOST. BodyLimitMiddleware is added first (innermost) so SecurityHeadersMiddleware
-    # wraps it and its headers land on the 413 the cap returns too. (Both are raw ASGI
-    # middleware now, so there is no BaseHTTPMiddleware task group to worry about here.)
+    # up OUTERMOST. Order, innermost first: BodyLimitMiddleware, then
+    # CrossOriginGuardMiddleware (so a cross-site write is refused with a 403 before the
+    # body limit reads a single byte), then SecurityHeadersMiddleware outermost (so its
+    # headers land on both the guard's 403 and the cap's 413). All three are raw ASGI
+    # middleware, so there is no BaseHTTPMiddleware task group to worry about here.
     app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(CrossOriginGuardMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(api_router)
     _register_error_handlers(app)

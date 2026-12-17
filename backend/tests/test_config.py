@@ -187,6 +187,25 @@ def test_log_level_defaults_to_info(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings().log_level == "INFO"
 
 
+@pytest.mark.parametrize("code", ["ABC", "ABCD-EFGH-JKL"])
+def test_setup_code_floor(code: str) -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(setup_code=code)
+
+    assert code not in str(excinfo.value)
+    assert "at least 12" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("code", ["ABCD-EFGH-JKLM", " abcd efgh jklm "])
+def test_setup_code_floor_accepts_twelve(code: str) -> None:
+    assert Settings(setup_code=code).setup_code == code
+
+
+@pytest.mark.parametrize("code", ["---", " - "])
+def test_setup_code_all_separators_is_unset(code: str) -> None:
+    assert Settings(setup_code=code).setup_code is None
+
+
 def test_invalid_log_level_is_refused_at_boot(monkeypatch: pytest.MonkeyPatch) -> None:
     """A typo'd level must fail at boot, not silently disable logging."""
     monkeypatch.setenv("EVERTOLD_LOG_LEVEL", "verbose")

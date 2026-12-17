@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from evertold.auth.sessions import is_expired, set_session_cookie, should_touch, touch_session
@@ -41,6 +41,26 @@ class CurrentPerson:
     @property
     def is_steward(self) -> bool:
         return self.person.is_steward
+
+
+def is_recognised_browser(request: Request, db: Session) -> bool:
+    """Whether this browser has ever held a session here, live or not.
+
+    Gates what a stranger may learn from public routes. Revoked and expired rows count on
+    purpose: `/needs-link` is reached by exactly those browsers, and it is where the help
+    number matters most. Two cookies are checked because logout clears only the session
+    cookie; the device cookie survives it (BACKLOG item 8).
+    """
+    settings = get_settings()
+    session_raw = request.cookies.get(settings.session_cookie_name)
+    device_raw = request.cookies.get(settings.device_cookie_name)
+    clauses = [
+        *([DeviceSession.token_hash == hash_token(session_raw)] if session_raw else []),
+        *([DeviceSession.device_key_hash == hash_token(device_raw)] if device_raw else []),
+    ]
+    if not clauses:
+        return False
+    return db.execute(select(DeviceSession.id).where(or_(*clauses)).limit(1)).first() is not None
 
 
 def resolve_current_person(request: Request, db: Session) -> CurrentPerson | None:

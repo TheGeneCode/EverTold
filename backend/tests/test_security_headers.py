@@ -219,6 +219,16 @@ def test_security_headers_do_not_override_a_handler_set_header() -> None:
 # --- cache control ---------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_openapi_routes_are_not_served(client: TestClient, path: str) -> None:
+    """Swagger UI and ReDoc pull assets from a CDN; the schema map helps no family."""
+    text = client.get(path).text.lower()
+
+    assert "swagger" not in text
+    assert "redoc" not in text
+    assert '"openapi"' not in text
+
+
 def test_api_responses_carry_no_store(client: TestClient) -> None:
     response = client.get(_HEALTH)
 

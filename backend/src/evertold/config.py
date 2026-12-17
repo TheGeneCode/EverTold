@@ -15,6 +15,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _PUBLIC_DEV_TOKENS = frozenset({"dev-steward-token"})
 
 
+SETUP_CODE_MIN_CHARS = 12
+
+
+def normalise_setup_code(code: str) -> str:
+    """Upper-case and drop spaces and hyphens, so a hand-typed code still matches."""
+    return code.upper().replace(" ", "").replace("-", "")
+
+
 class ProxyTrust(StrEnum):
     """Which upstream header, if any, names the real client (docs/ops/SECURITY.md)."""
 
@@ -276,6 +284,22 @@ class Settings(BaseSettings):
         """Treat `EVERTOLD_SETUP_CODE=""` (the `.env.example` default) as unset."""
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("setup_code")
+    @classmethod
+    def _setup_code_is_long_enough(cls, value: str | None) -> str | None:
+        """A chosen setup code guards a public route, so a short one fails at boot."""
+        if value is None:
+            return None
+        length = len(normalise_setup_code(value))
+        if length == 0:
+            return None
+        if length < SETUP_CODE_MIN_CHARS:
+            raise ValueError(
+                "EVERTOLD_SETUP_CODE needs at least 12 letters or digits (spaces and hyphens "
+                "do not count). Leave it blank and one is minted for you."
+            )
         return value
 
     @field_validator("static_dir", mode="before")
