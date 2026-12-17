@@ -52,7 +52,14 @@ def pull(
     payload: SyncPullIn, request: Request, current: CurrentPersonDep, db: SessionDep
 ) -> SyncPullOut:
     _enforce_sync_rate_limit(request, current)
-    page = sync_service.pull(db, current.person.id, cursor=payload.cursor, limit=payload.limit)
+    page = sync_service.pull(
+        db,
+        current.person.id,
+        cursor=payload.cursor,
+        limit=payload.limit,
+        resync_ok=payload.resync_ok,
+        resync_seen=payload.resync_seen,
+    )
     own = journals_written_by(db, current.person.id)
     return SyncPullOut(
         entries=[EntryOut.model_validate(entry) for entry in page.entries],
@@ -67,6 +74,9 @@ def pull(
         ],
         new_cursor=page.new_cursor,
         has_more=page.has_more,
+        journal_ids=page.journal_ids,
+        resync=page.resync,
+        resync_rev=page.resync_rev,
     )
 
 

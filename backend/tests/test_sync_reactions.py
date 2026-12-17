@@ -575,6 +575,9 @@ def test_pull_reactions_cursor_beyond_all_revs_is_empty(
         "reaction_tombstones": [],
         "new_cursor": 1_000_000,
         "has_more": False,
+        "journal_ids": [owned.journal.id],
+        "resync": False,
+        "resync_rev": 0,
     }
 
 

@@ -1426,7 +1426,8 @@ def test_attachment_fts_upgrade_downgrade(migrated_engine: sa.Engine) -> None:
 
     cfg = _alembic_config()
     db.reset_engine()
-    command.downgrade(cfg, "-1")
+    # Pinned to the revision before the caption migration, not "-1": later migrations move head.
+    command.downgrade(cfg, "5d8a3f2e9c71")
     with db.session_scope() as session:
         assert check_integrity(session)
         assert _attachment_fts_count(session, "wedding") == 0

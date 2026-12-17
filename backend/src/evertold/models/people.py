@@ -73,6 +73,12 @@ class Person(Base):
     # is one chokepoint: `auth/deps.py::resolve_current_person` refuses a removed person, so
     # no route can hold a session for them.
     removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # The rev at which this person's reach (what they may read) last changed outside any synced
+    # row: a grant given, a group joined or left, a default group swapped. `pull` restarts an
+    # opted-in client whose cursor predates it. See `sync/reach.py`.
+    resync_rev: Mapped[int] = mapped_column(
+        sa.BigInteger, nullable=False, default=0, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 

@@ -43,6 +43,7 @@ from evertold.models import utcnow
 from evertold.people.service import (
     AlreadyWritesError,
     DefaultAudienceInUseError,
+    DeviceRevokedError,
     InvalidAudienceError,
     LastStewardError,
     PersonNotFoundError,
@@ -89,6 +90,7 @@ _ERROR_MAP: list[tuple[type[Exception], int, str]] = [
     (InvalidAudienceError, 400, "That group doesn't belong to this journal."),
     (LastStewardError, 409, "There has to be at least one helper."),
     (SelfRemovalError, 409, "You can't remove yourself."),
+    (DeviceRevokedError, 409, "That device is already signed out, so its name can't be changed."),
     (SelfGrantError, 409, "They already write this journal."),
     (UnknownSurfaceError, 400, "We don't know that screen."),
     (

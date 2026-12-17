@@ -8,7 +8,7 @@ as list/get/export do.
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
@@ -37,22 +37,14 @@ from evertold.models import (
 from evertold.prompts import service as prompts_service
 from evertold.reactions import service as reactions_service
 from evertold.sync.ops import OpEnvelope
+from evertold.sync.reach import reachable_journal_ids, reachable_journals_select, resync_rev_of
 
 logger = logging.getLogger(__name__)
 
 
 def _reachable_journal_ids(person_id: str) -> sa.ScalarSelect[str]:
-    """Journals the caller writes or holds a grant on.
-
-    Scoping the pull sweep to these keeps a tombstone from ever naming a row in a journal
-    the caller has no relationship with — the id itself would otherwise be a (small) leak.
-    """
-    return (
-        sa.select(Journal.id)
-        .outerjoin(Grant, sa.and_(Grant.journal_id == Journal.id, Grant.person_id == person_id))
-        .where(sa.or_(Journal.journaler_person_id == person_id, Grant.person_id == person_id))
-        .scalar_subquery()
-    )
+    """`sync/reach.py::reachable_journals_select` as a subquery for the sweep's `IN (...)`."""
+    return reachable_journals_select(person_id).scalar_subquery()
 
 
 def _prompt_visible_to(person_id: str) -> sa.ColumnElement[bool]:
@@ -120,9 +112,20 @@ class PullPage:
     reaction_tombstones: list[Tombstone]
     new_cursor: int
     has_more: bool
+    journal_ids: list[str] = field(default_factory=list)
+    resync: bool = False
+    resync_rev: int = 0
 
 
-def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200) -> PullPage:
+def pull(
+    session: Session,
+    person_id: str,
+    *,
+    cursor: int = 0,
+    limit: int = 200,
+    resync_ok: bool = False,
+    resync_seen: int = 0,
+) -> PullPage:
     """Rows with `rev > cursor` across entries, prompts and facts, merged into one page.
 
     `rev` is a single global counter (ARCHITECTURE.md), so one cursor watermark can page all
@@ -170,7 +173,48 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     still visible to this caller. A reaction on an entry that stops being visible therefore
     tombstones out of the mirror on the next pull that touches it — the same withdrawal the
     entry itself already gets, by the same predicate.
+
+    Reach changes (a grant given, a group joined or left, a default group swapped) move no row's
+    `rev`, so they are carried by a per-person marker instead (`sync/reach.py`). A client that
+    can reset its cursor sends `resync_ok`; if its `cursor` predates the marker it gets an empty
+    page with `resync=True`, `new_cursor=0` and `has_more=False`, and restarts from 0.
+
+    Every page reports the marker it was judged against as `resync_rev` (0 without
+    `resync_ok`), and the client echoes the last one it received as `resync_seen`. That echo is
+    what lets a paged restart finish: every non-final page of a sweep from 0 ends below the
+    marker (the marker belongs to no row), so judging on `cursor` alone would resync page 2
+    forever. A client that has already seen this marker has restarted for it, so only a marker
+    newer than `resync_seen` resyncs. A client that never echoes (`resync_seen=0`) is still
+    resynced on any positive marker — the safe direction.
+
+    Every page also reports `journal_ids`, every journal the caller can reach right now, so the
+    client can prune mirror rows from a journal it has lost (a revoked grant marks nobody).
     """
+    # Read the marker before sweeping. A rev below it was drawn by a write transaction that
+    # committed before the marker's own (SQLite has one writer, and the counter UPDATE holds the
+    # write lock to commit), so every row it could hide is already visible to the sweep below.
+    floor = resync_rev_of(session, person_id) if resync_ok else 0
+    journal_ids = reachable_journal_ids(session, person_id)
+    if 0 < cursor < floor and resync_seen < floor:
+        # `has_more=False` is deliberate: a client that misreads `resync` stops instead of
+        # spinning on an empty page. `resync_rev=floor` is how the client learns which marker
+        # it is restarting for, so its next pages echo it and are not resynced again.
+        return PullPage(
+            entries=[],
+            prompts=[],
+            facts=[],
+            reactions=[],
+            entry_tombstones=[],
+            prompt_tombstones=[],
+            fact_tombstones=[],
+            reaction_tombstones=[],
+            new_cursor=0,
+            has_more=False,
+            journal_ids=journal_ids,
+            resync=True,
+            resync_rev=floor,
+        )
+
     entry_rows = list(
         session.execute(
             sa.select(Entry)
@@ -246,9 +290,29 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
     has_more = len(tagged) > limit
     page = tagged[:limit]
     if not page:
-        return PullPage([], [], [], [], [], [], [], [], cursor, False)
+        return PullPage(
+            entries=[],
+            prompts=[],
+            facts=[],
+            reactions=[],
+            entry_tombstones=[],
+            prompt_tombstones=[],
+            fact_tombstones=[],
+            reaction_tombstones=[],
+            new_cursor=max(cursor, floor),
+            has_more=False,
+            journal_ids=journal_ids,
+            resync_rev=floor,
+        )
 
     new_cursor = page[-1][1].rev
+    # `floor` belongs to no row. Without this, a client paging up from 0 would finish below it
+    # and be told to resync again forever. Lifting the cursor to it is safe only on a final
+    # page, where the sweep returned every in-scope row above `cursor`. `floor` is 0 when
+    # `resync_ok` is false, so an old client's cursor is never lifted past a marker it never
+    # honoured.
+    if not has_more:
+        new_cursor = max(new_cursor, floor)
     page_entries = [row for kind, row in page if kind == "entry"]
     page_prompts = [row for kind, row in page if kind == "prompt"]
     page_facts = [row for kind, row in page if kind == "fact"]
@@ -339,6 +403,8 @@ def pull(session: Session, person_id: str, *, cursor: int = 0, limit: int = 200)
         reaction_tombstones=reaction_tombstones,
         new_cursor=new_cursor,
         has_more=has_more,
+        journal_ids=journal_ids,
+        resync_rev=floor,
     )
 
 

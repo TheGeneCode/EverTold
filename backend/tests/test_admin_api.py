@@ -360,6 +360,23 @@ def test_rename_device_for_a_nonexistent_device_is_404(client: TestClient) -> No
     assert response.status_code == 404
 
 
+def test_rename_revoked_device_is_409(client: TestClient, app_db: Session) -> None:
+    steward = steward_client(client)
+    device_id = _second_device(app_db, person_id=steward["id"])
+    assert client.delete(f"/api/admin/devices/{device_id}").status_code == 200
+
+    response = client.patch(f"/api/admin/devices/{device_id}", json={"label": "Renamed"})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "That device is already signed out, so its name can't be changed."
+    )
+    app_db.expire_all()
+    device = app_db.get(DeviceSession, device_id)
+    assert device is not None
+    assert device.label == "Old laptop"
+
+
 def test_rename_device_does_not_touch_a_different_devices_label(
     client: TestClient, app_db: Session
 ) -> None:
@@ -412,22 +429,6 @@ def test_rename_device_to_its_current_label_succeeds_unchanged(
 
     assert response.status_code == 200
     assert response.json()["label"] == current_label
-
-
-def test_rename_device_is_allowed_on_an_already_revoked_device(
-    client: TestClient, app_db: Session
-) -> None:
-    """Not necessarily wrong (a Steward may want to label a lost device for the history list
-    even after revoking it) but nothing here or in the service blocks it — pinned as the
-    current, permissive behaviour rather than left unverified. Worth a follow-up decision."""
-    steward = steward_client(client)
-    device_id = _second_device(app_db, person_id=steward["id"], revoked=True)
-
-    response = client.patch(f"/api/admin/devices/{device_id}", json={"label": "Old laptop, gone"})
-
-    assert response.status_code == 200
-    assert response.json()["label"] == "Old laptop, gone"
-    assert response.json()["revoked_at"] is not None
 
 
 def test_device_count_ignores_a_revoked_device(client: TestClient, app_db: Session) -> None:

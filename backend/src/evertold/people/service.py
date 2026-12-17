@@ -35,6 +35,11 @@ from evertold.models import (
     RevokeReason,
 )
 from evertold.models.base import utcnow
+from evertold.sync.reach import (
+    audience_member_person_ids,
+    audience_reaches_entries,
+    mark_reach_changed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +76,10 @@ class DefaultAudienceInUseError(Exception):
 
 class AlreadyWritesError(Exception):
     """Refusing to give somebody a second journal of their own."""
+
+
+class DeviceRevokedError(Exception):
+    """Refusing to rename a device that has already been signed out."""
 
 
 class SelfRemovalError(Exception):
@@ -369,10 +378,16 @@ def grant_viewer(
     if existing_grant is None:
         session.add(Grant(journal_id=journal_id, person_id=person_id, role=GrantRole.viewer))
 
+    added_audiences: list[Audience] = []
     for audience_id in audience_ids:
         member = session.get(AudienceMember, {"audience_id": audience_id, "person_id": person_id})
         if member is None:
             session.add(AudienceMember(audience_id=audience_id, person_id=person_id))
+            added_audiences.append(get_audience(session, audience_id))
+    # A new grant always marks (a direct `EntryShare` naming them may now resolve); a claim-path
+    # top-up that creates nothing marks nobody.
+    if existing_grant is None or any(audience_reaches_entries(session, a) for a in added_audiences):
+        mark_reach_changed(session, [person_id])
     session.flush()
 
 
@@ -416,6 +431,9 @@ def revoke_viewer(session: Session, *, journal_id: str, person_id: str) -> None:
       per-entry decisions about who may read one story. They are inert without a grant, and
       deleting them would silently discard a choice an elder made — and one that a later
       re-grant is expected to restore.
+
+    No `mark_reach_changed`: the journal leaves the person's `pull` `journal_ids` and their
+    client prunes its rows (re-stamping could not reach them, see `sync/reach.py`).
     """
     get_journal(session, journal_id)
     get_person(session, person_id)
@@ -522,6 +540,9 @@ def restore_person(session: Session, *, person_id: str) -> Person:
     if person.removed_at is None:
         return person
     person.removed_at = None
+    # While removed, `set_audience_members` skipped them, so their mirror can be behind in ways
+    # no other mark caught.
+    mark_reach_changed(session, [person_id])
 
     written = (
         session.execute(sa.select(Journal).where(Journal.journaler_person_id == person_id))
@@ -771,8 +792,14 @@ def get_device(session: Session, device_session_id: str) -> DeviceSession:
 
 
 def rename_device(session: Session, *, device_session_id: str, label: str) -> DeviceSession:
-    """Steward override of the UA-derived label — see `auth.sessions.device_label`."""
+    """Steward override of the UA-derived label — see `auth.sessions.device_label`.
+
+    Refused for a revoked device: the admin page already lists those read-only, and the API
+    matches so it cannot do what the UI hides (decision recorded 2026-12-17).
+    """
     device = get_device(session, device_session_id)
+    if device.revoked_at is not None:
+        raise DeviceRevokedError("That device is already signed out, so its name can't be changed.")
     device.label = label
     session.commit()
     return device
@@ -856,6 +883,8 @@ def delete_audience(session: Session, *, audience_id: str) -> None:
             "This group is the standing default — choose a different one first."
         )
 
+    if audience_shared_entry_count(session, audience_id) > 0:
+        mark_reach_changed(session, audience_member_person_ids(session, audience_id))
     session.execute(sa.delete(EntryShare).where(EntryShare.audience_id == audience_id))
     session.execute(sa.delete(AudienceMember).where(AudienceMember.audience_id == audience_id))
     session.delete(audience)
@@ -886,11 +915,14 @@ def set_audience_members(
         ).scalars()
     }
     wanted = set(person_ids)
-    for person_id, member in current.items():
-        if person_id not in wanted:
-            session.delete(member)
-    for person_id in wanted - current.keys():
+    removed = current.keys() - wanted
+    added = wanted - current.keys()
+    for person_id in removed:
+        session.delete(current[person_id])
+    for person_id in added:
         session.add(AudienceMember(audience_id=audience_id, person_id=person_id))
+    if (added or removed) and audience_reaches_entries(session, audience):
+        mark_reach_changed(session, added | removed)
 
     session.commit()
     logger.info("Set %d members on audience %s", len(wanted), audience_id)
@@ -931,6 +963,12 @@ def set_default_audience(session: Session, *, journal_id: str, audience_id: str 
     journal = get_journal(session, journal_id)
     if audience_id is not None:
         _require_audiences_of(session, journal_id=journal.id, audience_ids=[audience_id])
+    old = journal.default_audience_id
+    if old != audience_id:
+        # People in both groups keep standing access, so only the symmetric difference resyncs.
+        before = set(audience_member_person_ids(session, old)) if old is not None else set()
+        after = set(audience_member_person_ids(session, audience_id)) if audience_id else set()
+        mark_reach_changed(session, before ^ after)
     journal.default_audience_id = audience_id
     session.commit()
     logger.info("Journal %s default audience is now %s", journal.id, audience_id)

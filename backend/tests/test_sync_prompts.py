@@ -362,6 +362,9 @@ def test_pull_empty_when_already_caught_up(
         "reaction_tombstones": [],
         "new_cursor": caught_up["new_cursor"],
         "has_more": False,
+        "journal_ids": [owned.journal.id],
+        "resync": False,
+        "resync_rev": 0,
     }
 
 

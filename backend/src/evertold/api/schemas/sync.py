@@ -29,6 +29,14 @@ class SyncPullIn(BaseModel):
     # mirror design relies on being cheap.
     cursor: int = Field(default=0, ge=0)
     limit: int = Field(default=200, ge=1, le=1000)
+    # A client that can reset its cursor says so. Without it the server never sends `resync`,
+    # because an older client would drop the `new_cursor: 0` page as stale and never advance.
+    resync_ok: bool = False
+    # The last `resync_rev` this client received (0 if none). Every non-final page of a restart
+    # from 0 ends below the marker, so without this echo the server cannot tell "already
+    # restarting for this marker" from "stale cursor" and would resync page 2 forever. Omitting
+    # it only ever over-resyncs, never under-resyncs.
+    resync_seen: int = Field(default=0, ge=0)
 
 
 class SyncPullOut(BaseModel):
@@ -46,6 +54,15 @@ class SyncPullOut(BaseModel):
     # was cut by the limit, or the skipped rows would be invisible forever.
     new_cursor: int
     has_more: bool
+    # Every journal the caller can reach at pull time; the client prunes mirror rows from any
+    # journal not listed.
+    journal_ids: list[str]
+    # The caller's reach changed after its cursor: drop the cursor to `new_cursor` (0) and pull
+    # again. Only ever sent to a client that asked with `resync_ok`. See `sync/reach.py`.
+    resync: bool
+    # The reach marker this page was judged against (0 without `resync_ok`), on every page
+    # including the resync page itself. The client stores it and echoes it as `resync_seen`.
+    resync_rev: int
 
 
 class SyncOpIn(BaseModel):
