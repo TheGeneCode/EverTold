@@ -1,0 +1,24 @@
+# Gitleaks config: default rules plus two fixture allowlists. Allowlisted by rule + path +
+# line shape (condition AND), never by commit SHA, so the release phase-6 history rewrite
+# (new SHAs) stays allowlisted. Add a fixture here only with a reason; a real-looking value
+# in a test should be generated at runtime instead.
+title = "Evertold gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixture: fake CheckpointStore token_hash literal in a unit test, never a credential"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^backend[\\/]tests[\\/]test_checkpoint_store\.py$''']
+regexTarget = "line"
+regexes = ['''token_hash\s*=\s*"''']
+
+[[allowlists]]
+description = "Fixture: the deliberately unsafe `$Token = \"...\"` line the no-hardcoded-secret guard must reject"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^backend[\\/]tests[\\/]test_ops_deploy_scripts\.py$''']
+regexTarget = "line"
+regexes = ['''\$Token\s*=\s*"''']

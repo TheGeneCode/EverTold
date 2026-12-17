@@ -1,9 +1,25 @@
-#!/bin/sh
-# Blocks a commit that stages a secret. Enable once per clone: git config core.hooksPath .githooks
-set -e
-# Secret scan of the staged diff. --redact: a finding prints rule + file, never the value.
-# Config: repo-root .gitleaks.toml if present, else gitleaks defaults.
-command -v gitleaks >/dev/null 2>&1 \
-  || { echo "pre-commit: gitleaks not installed (winget install Gitleaks.Gitleaks)"; exit 1; }
-gitleaks git --pre-commit --staged --redact --no-banner -l error \
-  || { echo "pre-commit: possible secret staged (gitleaks). False positive: add '# gitleaks:allow' to the line."; exit 1; }
+#!/usr/bin/env bash
+# Pre-commit gate, enabled by `just install-hooks` (core.hooksPath=.githooks).
+# 1. Format staged backend/frontend files (CI rejects formatting drift before tests run).
+# 2. gitleaks on the staged diff. Missing gitleaks only warns: CI's `secrets` job is the gate.
+# 3. Maintainer-only denylist scan (.publish-denylist, untracked). Absent file = no-op.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+bash "$root/scripts/format-staged.sh"
+
+if command -v gitleaks >/dev/null 2>&1; then
+    gitleaks git --pre-commit --staged --redact --no-banner -l error --config "$root/.gitleaks.toml" "$root" \
+      || { echo "pre-commit: possible secret staged (gitleaks). False positive: add '# gitleaks:allow' to the line, or a path+line allowlist in .gitleaks.toml."; exit 1; }
+else
+    echo "pre-commit: WARNING gitleaks not installed - staged secret scan skipped (CI still runs it)." >&2
+fi
+
+if [ -f "$root/.publish-denylist" ]; then
+    if command -v uv >/dev/null 2>&1; then
+        uv run --no-project --python 3.13 python "$root/scripts/privacy_scan.py" --repo "$root" --staged \
+          || { echo "pre-commit: staged change contains a denylisted private string (value masked above)."; exit 1; }
+    else
+        echo "pre-commit: WARNING uv not installed - denylist scan skipped." >&2
+    fi
+fi

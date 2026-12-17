@@ -192,9 +192,9 @@ def test_justfile_recipes_parse() -> None:
 
 
 def test_ci_workflow_runs_the_local_gate() -> None:
-    """`ci.yml` must run exactly the five gate recipes — no more (a slow recipe sneaking into
-    the push gate) and no fewer (a check quietly dropped from CI while `just check` keeps
-    running it locally, which is the drift this plan exists to prevent)."""
+    """`ci.yml` must run exactly the gate recipes plus the secret scan — no more (a slow recipe
+    sneaking into the push gate) and no fewer (a check quietly dropped from CI while `just check`
+    keeps running it locally, which is the drift this plan exists to prevent)."""
     text = (WORKFLOW_DIR / "ci.yml").read_text(encoding="utf-8")
     invoked = _invoked_recipes(text)
     recipes = _justfile_recipes()
@@ -209,6 +209,7 @@ def test_ci_workflow_runs_the_local_gate() -> None:
         "lint-web",
         "test-web",
         "build-web",
+        "secret-scan",
     }, f"ci.yml's recipe set changed: {sorted(invoked)}"
 
 

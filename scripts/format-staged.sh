@@ -5,8 +5,8 @@
 # formatting drift fails the whole run in seconds without a single test executing. This
 # hook closes that gap locally by running the same formatters (`just fix-api` / `fix-web`)
 # and re-staging whatever they touch, so a commit can't introduce drift CI would reject.
-# Installed by `just install-hooks` (also run by `just setup`) since .git/hooks isn't
-# tracked by git.
+# Called by .githooks/pre-commit (enabled via `just install-hooks`, also run by
+# `just setup`); no longer copied into .git/hooks.
 set -euo pipefail
 
 readarray -d '' -t staged_backend < <(git diff --cached --name-only -z --diff-filter=ACM -- 'backend/src/*.py' 'backend/tests/*.py' 'backend/alembic/*.py')

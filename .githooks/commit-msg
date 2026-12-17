@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Commit-msg gate, enabled by `just install-hooks` (core.hooksPath=.githooks).
+# Maintainer-only denylist scan of the commit message (.publish-denylist, untracked).
+# Absent file = no-op; missing uv only warns.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+
+if [ -f "$root/.publish-denylist" ]; then
+    if command -v uv >/dev/null 2>&1; then
+        uv run --no-project --python 3.13 python "$root/scripts/privacy_scan.py" --repo "$root" --message-file "$1" \
+          || { echo "commit-msg: message contains a denylisted private string (value masked above)."; exit 1; }
+    else
+        echo "commit-msg: WARNING uv not installed - denylist scan skipped." >&2
+    fi
+fi

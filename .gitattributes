@@ -5,6 +5,8 @@ Dockerfile text eol=lf
 docker-compose.yml text eol=lf
 .env.example text eol=lf
 justfile text eol=lf
+# Git hooks run under sh/bash; a CRLF shebang breaks them.
+.githooks/* text eol=lf
 
 # Prettier (`endOfLine: "lf"` default) runs over the whole frontend tree; a CRLF checkout under
 # core.autocrlf=true made `prettier --check .` flag ~300 files and bury real errors (BACKLOG #48).

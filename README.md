@@ -60,11 +60,15 @@ just setup          # uv sync (backend/.venv) + npm install (frontend/node_modul
 Day-to-day you run two terminals: `just dev-api` (FastAPI on :8000) and `just dev-web`
 (Vite on :5173, proxying `/api` to the backend). Open http://localhost:5173.
 
-`just setup` also installs a pre-commit hook (`scripts/pre-commit`) that auto-formats
-staged files with `fix-api`/`fix-web` before each commit — CI's lint jobs run
-`ruff format --check` / `prettier --check` ahead of tests, so uncommitted formatting drift
-fails the whole run in seconds without a single test executing. Re-run `just install-hooks`
-if you ever need to reinstall it (it isn't tracked by git).
+`just setup` also enables the tracked git hooks in [`.githooks/`](.githooks) by setting
+`core.hooksPath` (re-run `just install-hooks` on a fresh clone). The pre-commit hook has three
+stages: it auto-formats staged files with `fix-api`/`fix-web` (CI's lint jobs run
+`ruff format --check` / `prettier --check` ahead of tests, so formatting drift fails the whole
+run in seconds), scans the staged diff with gitleaks, and, for the maintainer only, scans
+against an untracked `.publish-denylist`. The commit-msg hook runs the same denylist scan on the
+message. Installing [gitleaks](https://github.com/gitleaks/gitleaks)
+(`winget install Gitleaks.Gitleaks`) is recommended but optional: without it the hook only
+warns, and CI's `secrets` job scans the full history anyway.
 
 On Windows the recipes run through Git Bash (`set windows-shell := ["sh", "-c"]`), so the
 same `justfile` works on the dev machine and on the Linux NAS.
@@ -74,8 +78,10 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | Recipe | What it does |
 |---|---|
 | `just` | List all recipes |
-| `just setup` | Install backend and frontend dependencies, and the pre-commit format hook |
-| `just install-hooks` | (Re)install the pre-commit hook that auto-formats staged files |
+| `just setup` | Install backend and frontend dependencies, and the git hooks |
+| `just install-hooks` | Point git at the tracked `.githooks/` dir (`core.hooksPath`): format, gitleaks, denylist scan on commit |
+| `just secret-scan` | gitleaks over the full git history with `.gitleaks.toml` (what CI's `secrets` job runs; needs gitleaks installed) |
+| `just privacy-scan` | Maintainer-only: needs an untracked `.publish-denylist`; prints SKIPPED and exits 0 otherwise |
 | `just dev-api` | Run the API with auto-reload on http://localhost:8000 (claim links point at :5173, where the SPA's `/join` route lives) |
 | `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8000) |
 | `just dev-api-lan <ip>` / `just dev-web-lan` | Same as above, but bound to `0.0.0.0` with claim links pointing at `<ip>` instead of `localhost`, so a QR code scanned from another device (testing the join flow on a phone) can actually resolve — `localhost` in a link only ever means "this device". Pass your machine's LAN IP. |

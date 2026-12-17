@@ -76,3 +76,9 @@ grows logic beyond calling filter-repo (prefer it doesn't). Verification: scratc
 checklist, gate by gate.
 
 Out of scope: announcing the project anywhere, a website, image publishing implementation.
+
+## Notes from phase 1
+- Add the strategy's `## Dropped from HEAD` paths (`ops/nas-canonical/`, `backend/tests/test_nas_canonical_drift.py`) to `--invert-paths`.
+- `.publish-denylist` lines accept an optional `==>REPLACEMENT` suffix, so the same file can feed `--replace-text`.
+- Verify command: `privacy_scan.py --repo <scratch clone> --denylist <working repo>/.publish-denylist --history`.
+- `.gitleaks.toml` allowlists are SHA-independent, so `just secret-scan` stays green after the rewrite.

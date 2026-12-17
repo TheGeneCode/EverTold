@@ -19,17 +19,17 @@ _q := '''sh -c 'out=$("$@" 2>&1) || { rc=$?; printf "%s\n" "$out"; exit $rc; }; 
 default:
     @just --list
 
-# Install backend and frontend deps, and the pre-commit format hook
+# Install backend and frontend deps, and the git hooks
 setup:
     cd backend && uv sync
     cd frontend && npm install
     just install-hooks
 
-# Install the pre-commit hook that auto-formats staged files (scripts/pre-commit). Not
-# tracked by git itself, so this has to run once per clone -- `just setup` does it for you.
+# Point git at the tracked hook dir (.githooks/): pre-commit = format staged files
+# (scripts/format-staged.sh) -> gitleaks staged scan -> local denylist scan; commit-msg =
+# denylist scan of the message. Once per clone; `just setup` runs it.
 install-hooks:
-    cp scripts/pre-commit .git/hooks/pre-commit
-    chmod +x .git/hooks/pre-commit
+    git config core.hooksPath .githooks
 
 # Run the API with auto-reload (dev). Claim links point at the Vite dev server (:5173),
 # not the API's own port, since that's where the SPA's /join route actually lives.
@@ -80,6 +80,12 @@ test-api-ops:
 # No denylist (CI, contributors) -> prints SKIPPED and exits 0, so this is not in check-fast.
 privacy-scan *args:
     uv run --no-project --python 3.13 python scripts/privacy_scan.py "$@"
+
+# Secret scan of the full git history with the repo's .gitleaks.toml (fixture allowlists
+# inside). CI's `secrets` job runs exactly this. Needs gitleaks on PATH
+# (winget install Gitleaks.Gitleaks / brew install gitleaks).
+secret-scan:
+    gitleaks git --config .gitleaks.toml --redact --no-banner .
 
 # Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
 # autogenerate, so they drift like any other source file — and one had already slipped

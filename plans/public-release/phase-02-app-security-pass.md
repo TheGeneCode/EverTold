@@ -1,3 +1,9 @@
+## Notes for future plans (from phase 1)
+- Entry points: `just privacy-scan` (maintainer-only, untracked `.publish-denylist`), `just secret-scan` (gitleaks, full history), `.gitleaks.toml` (default rules + two fixture allowlists scoped by rule + path + line, never by SHA), hooks in `.githooks/` (enabled by `just install-hooks`).
+- NAS scripts now require `EVERTOLD_NAS_HOST` / `EVERTOLD_NAS_USER` via env or `.env` (`scripts/lib/NasConfig.ps1`); no host is baked into tracked files.
+- Agents must never print or Read `.publish-denylist`.
+- New plans and docs must use repo-relative paths, or the pre-commit denylist scan blocks them.
+
 # Phase 2 — App security pass for strangers' deployments
 
 Builds on Phase 1. Can swap with Phase 3. Existing work to build on, not redo:
