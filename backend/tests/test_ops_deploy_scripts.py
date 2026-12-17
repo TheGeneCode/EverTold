@@ -860,6 +860,15 @@ def test_entrypoint_drops_privileges_before_running_python() -> None:
     assert code.index("chown") < drop, "ownership repair must precede the privilege drop"
 
 
+def test_entrypoint_pins_uvicorn_proxy_and_workers() -> None:
+    content = (REPO_ROOT / "scripts" / "entrypoint.sh").read_text(encoding="utf-8")
+    exec_lines = [ln for ln in content.splitlines() if ln.startswith("exec uvicorn")]
+
+    assert len(exec_lines) == 1
+    assert "--no-proxy-headers" in exec_lines[0]
+    assert "--workers 1" in exec_lines[0]
+
+
 def test_no_root_exec_of_app_python_in_scripts() -> None:
     """Any `exec -T app python -m ...` / `uv run ...` without `-u` runs as root and leaves
     root-owned files in /data. Read-only `python -c` health probes are exempt."""

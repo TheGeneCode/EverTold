@@ -45,15 +45,22 @@ future page needs a new source, add it to the `csp.directives` block in
 `backend/src/evertold/auth/ratelimit.py`'s `client_ip()` resolves the caller's address for
 rate-limit bucketing (login attempts, claim attempts, unsubscribe attempts).
 
-- **Off (default).** `request.client.host` is used directly. Correct for any deployment
+Three modes (legacy `0` = `off`, `1` = `cloudflare`). Every failure falls back to the direct
+peer, which can be throttled but not forged. uvicorn runs with `--no-proxy-headers`, so
+`client_ip()` is the only place a proxy header is believed.
+
+- **`off` (default).** `request.client.host` is used directly. Correct for any deployment
   where the app is directly reachable — a forwarded-for header from an untrusted network
   would otherwise let any caller forge an address and walk past the rate limits entirely.
-- **On.** Set by `docker-compose.prod.yml` (the app service's `environment:`, which outranks `.env`), never in `.env`. `cloudflared`
-  originates its connection to the Cloudflare edge outbound, so nothing can reach the app
-  without passing through the edge that sets `CF-Connecting-IP` — that header wins.
-  `X-Forwarded-For`'s leftmost hop is the fallback if `CF-Connecting-IP` is absent.
+- **`cloudflare`.** Forced by `docker-compose.prod.yml` (the app service's `environment:`,
+  which outranks `.env`). `cloudflared` originates its connection to the Cloudflare edge
+  outbound, so nothing can reach the app without passing through the edge that sets
+  `CF-Connecting-IP`. Only that header is read; `X-Forwarded-For` is never consulted.
+- **`forwarded`.** Behind your own reverse proxy (Caddy, nginx, Traefik, Tailscale Serve).
+  Trusts the Nth-from-right `X-Forwarded-For` entry, N = `EVERTOLD_TRUSTED_PROXY_HOPS`
+  (proxies you run). A chain shorter than N, or a non-IP value, uses the direct peer.
 
-**What breaks if this is on while a port is published:** if the app (or the `cloudflared`
+**What breaks if this is not `off` while a port is published:** if the app (or the `cloudflared`
 sidecar) is ever reachable directly — a published port, a LAN route that bypasses the
 tunnel — a caller can set `CF-Connecting-IP` or `X-Forwarded-For` themselves and the app
 will believe it, turning every per-client rate limit into a self-service bypass. Only turn

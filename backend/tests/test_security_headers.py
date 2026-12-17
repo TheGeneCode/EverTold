@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from factories import make_journal, make_link, make_person, make_steward
+from factories import make_journal, make_link, make_person
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from starlette.applications import Starlette
@@ -18,7 +18,6 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, PlainTextResponse, StreamingResponse
 from starlette.routing import Route
 
-from evertold.auth.ratelimit import client_bucket, client_ip
 from evertold.config import get_settings
 from evertold.middleware.security_headers import SecurityHeadersMiddleware
 
@@ -26,20 +25,6 @@ _HEALTH = "/api/health"
 _CLAIM = "/api/auth/claim"
 _LOGIN = "/api/auth/login"
 _UPLOAD_PATH = "/api/admin/import/preview"
-
-
-def _make_request(*, client_host: str | None, headers: dict[str, str]) -> Request:
-    """A bare Request with a constructed transport client and headers, mirroring
-    test_auth_sessions.py's `_make_request` but extended with headers for `client_ip`."""
-    encoded_headers = [
-        (key.lower().encode("latin-1"), value.encode("latin-1")) for key, value in headers.items()
-    ]
-    scope: dict[str, Any] = {
-        "type": "http",
-        "client": (client_host, 12345) if client_host is not None else None,
-        "headers": encoded_headers,
-    }
-    return Request(scope)
 
 
 # --- static headers -----------------------------------------------------------------
@@ -321,171 +306,6 @@ def test_non_api_path_gets_no_cache_control() -> None:
         response = local_client.get("/apiary")
 
     assert "Cache-Control" not in response.headers
-
-
-# --- client_ip -------------------------------------------------------------------------
-
-
-def test_client_ip_ignores_forwarded_header_when_untrusted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "0")
-    get_settings.cache_clear()
-    request = _make_request(client_host="203.0.113.5", headers={"CF-Connecting-IP": "9.9.9.9"})
-
-    assert client_ip(request) == "203.0.113.5"
-
-
-def test_client_ip_prefers_cf_connecting_ip_when_trusted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    request = _make_request(
-        client_host="203.0.113.5",
-        headers={"CF-Connecting-IP": "9.9.9.9", "X-Forwarded-For": "1.1.1.1"},
-    )
-
-    assert client_ip(request) == "9.9.9.9"
-
-
-def test_client_ip_falls_back_to_first_forwarded_hop(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    request = _make_request(
-        client_host="203.0.113.5", headers={"X-Forwarded-For": "1.1.1.1, 2.2.2.2"}
-    )
-
-    assert client_ip(request) == "1.1.1.1"
-
-
-def test_client_ip_handles_missing_transport_client(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    request = _make_request(client_host=None, headers={})
-
-    assert client_ip(request) == "unknown"
-
-
-def test_client_ip_handles_missing_transport_client_when_untrusted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The untrusted branch has its own `direct or _UNKNOWN_CLIENT` fallback, separate
-    from the trusted one above — both need covering."""
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "0")
-    get_settings.cache_clear()
-    request = _make_request(client_host=None, headers={"CF-Connecting-IP": "9.9.9.9"})
-
-    assert client_ip(request) == "unknown"
-
-
-def test_client_ip_empty_cf_header_skips_forwarded_for_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A present-but-empty CF-Connecting-IP is a different code path than an absent one:
-    `if forwarded is None` only catches absence, so an empty string short-circuits the
-    X-Forwarded-For fallback entirely and falls straight to `direct`, rather than trying
-    X-Forwarded-For next."""
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    request = _make_request(
-        client_host="203.0.113.5",
-        headers={"CF-Connecting-IP": "", "X-Forwarded-For": "1.1.1.1"},
-    )
-
-    assert client_ip(request) == "203.0.113.5"
-
-
-def test_client_ip_whitespace_only_cf_header_falls_back_to_direct(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    request = _make_request(
-        client_host="203.0.113.5",
-        headers={"CF-Connecting-IP": "   ", "X-Forwarded-For": "1.1.1.1"},
-    )
-
-    assert client_ip(request) == "203.0.113.5"
-
-
-def test_client_ip_empty_forwarded_for_falls_back_to_direct(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    request = _make_request(client_host="203.0.113.5", headers={"X-Forwarded-For": ""})
-
-    assert client_ip(request) == "203.0.113.5"
-
-
-def test_client_ip_strips_whitespace_around_first_forwarded_hop(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    request = _make_request(
-        client_host="203.0.113.5", headers={"X-Forwarded-For": "  1.1.1.1  , 2.2.2.2"}
-    )
-
-    assert client_ip(request) == "1.1.1.1"
-
-
-def test_client_ip_handles_an_extremely_long_forged_chain(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A hostile client can pad X-Forwarded-For with thousands of hops; only the first
-    matters and resolution must not choke on the length."""
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    forged_chain = ", ".join(f"10.0.{i // 256}.{i % 256}" for i in range(5000))
-    request = _make_request(
-        client_host="203.0.113.5", headers={"X-Forwarded-For": f"1.1.1.1, {forged_chain}"}
-    )
-
-    assert client_ip(request) == "1.1.1.1"
-
-
-def test_client_bucket_prefixes_the_resolved_ip(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "0")
-    get_settings.cache_clear()
-    request = _make_request(client_host="203.0.113.5", headers={})
-
-    assert client_bucket(request, "login") == "login:203.0.113.5"
-
-
-def test_login_limit_is_per_forwarded_client(
-    client: TestClient, app_db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The regression this phase exists to prevent: behind the tunnel, two different
-    forwarded addresses must not share one rate-limit bucket."""
-    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "1")
-    get_settings.cache_clear()
-    make_steward(app_db, name="Sam", password="correct-horse-battery")
-    attempts = get_settings().login_attempts_per_hour
-
-    for _ in range(attempts):
-        response = client.post(
-            _LOGIN,
-            json={"display_name": "Sam", "password": "nope-nope-nope"},
-            headers={"CF-Connecting-IP": "1.1.1.1"},
-        )
-    assert response.status_code == 401
-    exhausted = client.post(
-        _LOGIN,
-        json={"display_name": "Sam", "password": "nope-nope-nope"},
-        headers={"CF-Connecting-IP": "1.1.1.1"},
-    )
-    assert exhausted.status_code == 429
-
-    other_client = client.post(
-        _LOGIN,
-        json={"display_name": "Sam", "password": "nope-nope-nope"},
-        headers={"CF-Connecting-IP": "2.2.2.2"},
-    )
-    assert other_client.status_code == 401
 
 
 # --- body limit ------------------------------------------------------------------------

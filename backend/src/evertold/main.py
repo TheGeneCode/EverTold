@@ -318,6 +318,8 @@ def create_app() -> FastAPI:
     # First thing in the process: everything below this line logs, and a handler installed
     # afterwards would miss the startup records that matter most when a boot goes wrong.
     configure_logging(settings.data_dir, level=settings.log_level)
+    for warning in settings.insecure_setting_warnings():
+        logger.warning("%s", warning)
     app = FastAPI(title="Evertold", version=__version__, lifespan=_lifespan)
     # `add_middleware` inserts at the front of Starlette's list, so the LAST call here ends
     # up OUTERMOST. BodyLimitMiddleware is added first (innermost) so SecurityHeadersMiddleware
@@ -334,7 +336,6 @@ def create_app() -> FastAPI:
         # `evertold.api` is only ever imported once per process.
         from evertold.api.dev import router as dev_router
 
-        logger.warning("EVERTOLD_DEV_MAILBOX_API is on — /api/dev/mailbox is exposed")
         app.include_router(dev_router, prefix="/api")
 
     if settings.dev_seed_api:
@@ -342,7 +343,6 @@ def create_app() -> FastAPI:
         # writes arbitrary entries to any journal_id with no auth check.
         from evertold.api.dev import seed_router
 
-        logger.warning("EVERTOLD_DEV_SEED_API is on — /api/dev/bulk-entries is exposed")
         app.include_router(seed_router, prefix="/api")
 
     static_dir = settings.static_dir

@@ -28,4 +28,10 @@ fi
 # that will not start — which is the point. Do NOT replace this with `alembic upgrade head`.
 python -m evertold.ops.migrate
 
-exec uvicorn evertold.main:app --host 0.0.0.0 --port 8000
+# --no-proxy-headers: evertold/auth/ratelimit.py::client_ip is the one place that decides
+# whether a forwarded header is believed (EVERTOLD_TRUSTED_PROXY). Without the flag, uvicorn
+# rewrites the client address itself whenever someone sets FORWARDED_ALLOW_IPS.
+# --workers 1: explicit so WEB_CONCURRENCY cannot raise it. The rate limiter and the
+# APScheduler jobs live in process memory; two workers would mean two limiters and every
+# email sent twice.
+exec uvicorn evertold.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers --workers 1

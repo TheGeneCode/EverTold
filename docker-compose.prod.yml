@@ -32,7 +32,15 @@ services:
     environment:
       # The tunnel is this stack's only ingress, so CF-Connecting-IP is the edge's word,
       # not a caller's. Wins over env_file — prod is correct whatever .env says (BACKLOG #40).
-      - EVERTOLD_TRUSTED_PROXY=1
+      - EVERTOLD_TRUSTED_PROXY=cloudflare
+      # Forced, not defaulted: `environment:` outranks env_file, so a .env copied from a dev
+      # box (or a stranger's guess) cannot weaken production (docs/ops/SECURITY.md).
+      - EVERTOLD_COOKIE_SECURE=1
+      - EVERTOLD_CSP_REPORT_ONLY=0
+      - EVERTOLD_DEV_SEED=0
+      - EVERTOLD_DEV_MAILBOX=0
+      - EVERTOLD_DEV_MAILBOX_API=0
+      - EVERTOLD_DEV_SEED_API=0
     cpu_shares: 1024
     deploy:
       resources:
@@ -62,7 +70,7 @@ services:
           memory: 1536m
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.11.2
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
     # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never
     # swap the ingress out from under a working tunnel. Bump deliberately, see
     # docs/ops/UPDATE.md.
@@ -88,7 +96,7 @@ services:
           memory: 128m
 
   litestream:
-    image: litestream/litestream:0.5.18
+    image: litestream/litestream:0.5.18@sha256:513bff62a88fc0c86c73d27333c41c54c89fe890a7c32a551600adff9309b11b
     command: replicate -config /etc/litestream.yml
     volumes:
       - ./ops/litestream.yml:/etc/litestream.yml:ro

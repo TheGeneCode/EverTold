@@ -17,6 +17,7 @@ no test here ever reads or writes the repo-root `.env`.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -121,16 +122,32 @@ def test_dev_bind_override_is_honoured(tmp_path: Path) -> None:
     assert published and published[0].get("host_ip") == "0.0.0.0"
 
 
-def test_prod_compose_forces_trusted_proxy(tmp_path: Path) -> None:
-    """The prod overlay's `environment:` outranks `env_file`, so a stray
-    `EVERTOLD_TRUSTED_PROXY=0` (or any value) in `.env` cannot turn it off in production."""
+def test_prod_sidecar_images_are_digest_pinned() -> None:
+    """A moved tag cannot swap a sidecar under us; Dependabot still reads the tag."""
+    lines = (REPO_ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8").splitlines()
+    images = [ln.split("image:", 1)[1].strip() for ln in lines if ln.lstrip().startswith("image:")]
+
+    assert images
+    pinned = re.compile(r"^[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}$")
+    assert [image for image in images if not pinned.match(image)] == []
+
+
+def test_prod_compose_forces_safe_values(tmp_path: Path) -> None:
+    """The prod overlay's `environment:` outranks `env_file`, so a hostile or dev-copied
+    `.env` cannot weaken production."""
     env = tmp_path / "proxy.env"
     env.write_text(
         "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
         "LITESTREAM_REPLICA_PATH=/tmp/qa-litestream-replica\n"
         "RESTIC_REPOSITORY=/tmp/qa-restic-repo\n"
         "RESTIC_PASSWORD_FILE=/tmp/qa-restic-password\n"
-        "EVERTOLD_TRUSTED_PROXY=0\n",
+        "EVERTOLD_TRUSTED_PROXY=0\n"
+        "EVERTOLD_COOKIE_SECURE=0\n"
+        "EVERTOLD_CSP_REPORT_ONLY=1\n"
+        "EVERTOLD_DEV_SEED=1\n"
+        "EVERTOLD_DEV_MAILBOX=1\n"
+        "EVERTOLD_DEV_MAILBOX_API=1\n"
+        "EVERTOLD_DEV_SEED_API=1\n",
         encoding="utf-8",
     )
     result = _run_compose(
@@ -140,7 +157,16 @@ def test_prod_compose_forces_trusted_proxy(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     app_env = json.loads(result.stdout)["services"]["app"]["environment"]
-    assert app_env["EVERTOLD_TRUSTED_PROXY"] == "1"
+    assert app_env["EVERTOLD_TRUSTED_PROXY"] == "cloudflare"
+    assert app_env["EVERTOLD_COOKIE_SECURE"] == "1"
+    for name in (
+        "EVERTOLD_CSP_REPORT_ONLY",
+        "EVERTOLD_DEV_SEED",
+        "EVERTOLD_DEV_MAILBOX",
+        "EVERTOLD_DEV_MAILBOX_API",
+        "EVERTOLD_DEV_SEED_API",
+    ):
+        assert app_env[name] == "0", name
 
 
 def test_base_file_alone_publishes_no_port_and_has_no_cloudflared(

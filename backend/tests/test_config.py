@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from evertold.config import Settings, get_settings
+from evertold.config import ProxyTrust, Settings, get_settings
 
 
 @pytest.fixture(autouse=True)
@@ -348,10 +348,6 @@ def test_db_optimize_tick_hours_accepts_the_supported_range(
 @pytest.mark.parametrize(
     ("field", "env_var", "raw", "expected"),
     [
-        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "true", True),
-        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "1", True),
-        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "false", False),
-        ("trusted_proxy", "EVERTOLD_TRUSTED_PROXY", "0", False),
         ("csp_report_only", "EVERTOLD_CSP_REPORT_ONLY", "true", True),
         ("csp_report_only", "EVERTOLD_CSP_REPORT_ONLY", "0", False),
     ],
@@ -364,6 +360,107 @@ def test_edge_security_bool_settings_env_coercion(
     assert getattr(Settings(), field) is expected
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1", ProxyTrust.cloudflare),
+        ("true", ProxyTrust.cloudflare),
+        ("0", ProxyTrust.off),
+        ("false", ProxyTrust.off),
+        ("", ProxyTrust.off),
+        ("forwarded", ProxyTrust.forwarded),
+        ("Cloudflare", ProxyTrust.cloudflare),
+    ],
+)
+def test_trusted_proxy_aliases(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: ProxyTrust
+) -> None:
+    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", raw)
+
+    assert Settings().trusted_proxy is expected
+
+
+def test_trusted_proxy_unknown_value_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY", "caddy")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("bad", ["0", "6"])
+def test_trusted_proxy_hops_out_of_range_refused(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY_HOPS", bad)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("good", ["1", "5"])
+def test_trusted_proxy_hops_edges_accepted(monkeypatch: pytest.MonkeyPatch, good: str) -> None:
+    monkeypatch.setenv("EVERTOLD_TRUSTED_PROXY_HOPS", good)
+
+    assert Settings().trusted_proxy_hops == int(good)
+
+
+@pytest.mark.parametrize("bad", ["ftp://x", "evertold.example.org", "https://"])
+def test_public_base_url_must_be_absolute_http(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setenv("EVERTOLD_PUBLIC_BASE_URL", bad)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_public_base_url_accepts_lan_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EVERTOLD_PUBLIC_BASE_URL", "http://192.168.1.5:8081")
+
+    assert Settings().public_base_url == "http://192.168.1.5:8081"
+
+
+def test_insecure_setting_warnings_default_is_empty() -> None:
+    assert Settings().insecure_setting_warnings() == []
+
+
+@pytest.mark.parametrize(
+    ("env", "needle"),
+    [
+        (
+            {
+                "EVERTOLD_DEV_SEED": "1",
+                "EVERTOLD_COOKIE_SECURE": "0",
+                "EVERTOLD_DEV_SESSION_TOKEN": "a-private-token",
+            },
+            "EVERTOLD_DEV_SEED is on",
+        ),
+        ({"EVERTOLD_DEV_MAILBOX": "1"}, "EVERTOLD_DEV_MAILBOX is on"),
+        (
+            {"EVERTOLD_DEV_MAILBOX_API": "1", "EVERTOLD_COOKIE_SECURE": "0"},
+            "EVERTOLD_DEV_MAILBOX_API is on",
+        ),
+        (
+            {"EVERTOLD_DEV_SEED_API": "1", "EVERTOLD_COOKIE_SECURE": "0"},
+            "EVERTOLD_DEV_SEED_API is on",
+        ),
+        ({"EVERTOLD_CSP_REPORT_ONLY": "1"}, "EVERTOLD_CSP_REPORT_ONLY is on"),
+        ({"EVERTOLD_COOKIE_SECURE": "0"}, "EVERTOLD_COOKIE_SECURE=0"),
+        ({"EVERTOLD_SMTP_HOST": "mail.test"}, "EVERTOLD_PUBLIC_BASE_URL is still a placeholder"),
+    ],
+)
+def test_insecure_setting_warnings_each_flag(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], needle: str
+) -> None:
+    """Each condition alone yields one message naming its env var. Dev flags that the
+    production validator refuses need cookie_secure off, which adds its own warning, so
+    those cases are filtered to the message under test."""
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    warnings = Settings().insecure_setting_warnings()
+
+    assert [w for w in warnings if needle in w] != []
+    if "EVERTOLD_COOKIE_SECURE" not in env:
+        assert len(warnings) == 1
+
+
 def test_trusted_proxy_and_csp_report_only_default_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """Both must default to the safe-closed position: an operator who never touches these
     env vars must not accidentally trust forged proxy headers or silently soften the CSP."""
@@ -372,7 +469,7 @@ def test_trusted_proxy_and_csp_report_only_default_off(monkeypatch: pytest.Monke
 
     settings = Settings()
 
-    assert settings.trusted_proxy is False
+    assert settings.trusted_proxy is ProxyTrust.off
     assert settings.csp_report_only is False
 
 

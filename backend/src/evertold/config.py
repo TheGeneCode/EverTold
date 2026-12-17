@@ -1,7 +1,9 @@
 from datetime import timedelta
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Self
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
@@ -11,6 +13,33 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # examples). A developer `.env` copied before BACKLOG #46 still carries one, so it is refused
 # by value rather than only by absence.
 _PUBLIC_DEV_TOKENS = frozenset({"dev-steward-token"})
+
+
+class ProxyTrust(StrEnum):
+    """Which upstream header, if any, names the real client (docs/ops/SECURITY.md)."""
+
+    off = "off"
+    cloudflare = "cloudflare"
+    forwarded = "forwarded"
+
+
+_PROXY_TRUST_ALIASES = {
+    "": "off",
+    "0": "off",
+    "false": "off",
+    "no": "off",
+    "1": "cloudflare",
+    "true": "cloudflare",
+    "yes": "cloudflare",
+}
+
+_PLACEHOLDER_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "example.com"})
+
+
+def _is_placeholder_host(url: str) -> bool:
+    """True when `url` points at a host no outside recipient could reach."""
+    host = urlsplit(url).hostname or ""
+    return host in _PLACEHOLDER_HOSTS or host.endswith(".example.com")
 
 
 class Settings(BaseSettings):
@@ -96,11 +125,16 @@ class Settings(BaseSettings):
     # of photographs in one sitting never trips it; per device session, like sync, so a whole
     # household behind one NAT can never throttle itself.
     attachment_uploads_per_hour: int = Field(default=200, ge=1, le=10_000)
-    # Whether an upstream proxy's client-IP header may be believed. OFF by default: trusting
-    # a forwarded header on a directly-reachable app lets any caller forge an address and
-    # walk straight past the login and claim rate limits. Turn on only when the ONLY route
-    # to this container is the Cloudflare Tunnel (docker-compose.prod.yml).
-    trusted_proxy: bool = False
+    # Whose word to take for the caller's address: `off` (default; the app is reached
+    # directly), `cloudflare` (trust CF-Connecting-IP only; the ONLY route in must be the
+    # Cloudflare Tunnel, which docker-compose.prod.yml forces) or `forwarded` (trust the
+    # Nth-from-right X-Forwarded-For hop, for your own reverse proxy). Trusting a header on a
+    # directly-reachable app lets any caller forge an address and walk past the login and
+    # claim rate limits (BACKLOG #40). Legacy `1`/`0` still work: `1` meant `cloudflare`.
+    trusted_proxy: ProxyTrust = ProxyTrust.off
+    # Proxies YOU run between the internet and the app, counted from the right of
+    # X-Forwarded-For. Used only in `forwarded` mode.
+    trusted_proxy_hops: int = Field(default=1, ge=1, le=5)
     # HSTS max-age in seconds; 0 omits the header entirely. One year with includeSubDomains
     # is the browser-preload-list baseline. Only ever sent when cookie_secure is on, so
     # plain-http local development can never poison a developer's browser for a year.
@@ -280,6 +314,29 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("trusted_proxy", mode="before")
+    @classmethod
+    def _legacy_trusted_proxy_values(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
+        """Map the old boolean spellings onto the enum; unknown strings fail at boot."""
+        if isinstance(value, bool):
+            return "cloudflare" if value else "off"
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            return _PROXY_TRUST_ALIASES.get(cleaned, cleaned)
+        return value
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _public_base_url_is_absolute_http(cls, value: str) -> str:
+        """Claim links are built from this, so it must be an absolute http(s) origin."""
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise ValueError(
+                "EVERTOLD_PUBLIC_BASE_URL must be an absolute http(s) URL, "
+                "e.g. https://evertold.example.org."
+            )
+        return value
+
     @field_validator("dev_session_token", mode="before")
     @classmethod
     def _blank_dev_session_token_is_unset(cls, value: Any) -> Any:  # noqa: ANN401 -- pydantic before-validator: raw pre-validation input, type unconstrained by design
@@ -301,6 +358,50 @@ class Settings(BaseSettings):
         """The *host* can accept a worker. The family's own choice is the Steward switch;
         the effective answer is `features.transcription_enabled(session)`, never this alone."""
         return self.transcriber_token is not None
+
+    def insecure_setting_warnings(self) -> list[str]:
+        """Every setting that weakens a deployment, phrased for the operator. Logged at boot
+        whatever the mode, because `_dev_surfaces_refused_in_production` only guards https
+        deployments."""
+        checks = (
+            (
+                self.dev_seed,
+                "EVERTOLD_DEV_SEED is on: a Steward session is seeded from "
+                "EVERTOLD_DEV_SESSION_TOKEN.",
+            ),
+            (
+                self.dev_mailbox,
+                "EVERTOLD_DEV_MAILBOX is on: email is written to data/dev-mail instead of "
+                "being sent.",
+            ),
+            (
+                self.dev_mailbox_api,
+                "EVERTOLD_DEV_MAILBOX_API is on: /api/dev/mailbox shows every emailed link "
+                "to anyone, with no sign-in.",
+            ),
+            (
+                self.dev_seed_api,
+                "EVERTOLD_DEV_SEED_API is on: /api/dev/bulk-entries lets anyone write "
+                "entries, with no sign-in.",
+            ),
+            (
+                self.csp_report_only,
+                "EVERTOLD_CSP_REPORT_ONLY is on: the Content-Security-Policy is reported, "
+                "not enforced.",
+            ),
+            (
+                not self.cookie_secure,
+                "EVERTOLD_COOKIE_SECURE=0: sign-in cookies travel over plain http; anyone on "
+                "the network path can copy them. Use only on a trusted LAN or for local "
+                "development.",
+            ),
+            (
+                self.smtp_host is not None and _is_placeholder_host(self.public_base_url),
+                f"EVERTOLD_PUBLIC_BASE_URL is still a placeholder ({self.public_base_url}): "
+                "emailed links will not reach this instance.",
+            ),
+        )
+        return [message for condition, message in checks if condition]
 
     @model_validator(mode="after")
     def _dev_surfaces_refused_in_production(self) -> Self:

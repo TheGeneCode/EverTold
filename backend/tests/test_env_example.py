@@ -28,8 +28,8 @@ def test_env_example_has_no_inline_comments() -> None:
 
 
 def test_env_example_trusted_proxy_defaults_off() -> None:
-    """Production gets 1 from docker-compose.prod.yml; the template must stay 0 (BACKLOG #40)."""
-    assert dict(_assignments())["EVERTOLD_TRUSTED_PROXY"] == "0"
+    """Production forces cloudflare in docker-compose.prod.yml; the template stays off (#40)."""
+    assert dict(_assignments())["EVERTOLD_TRUSTED_PROXY"] == "off"
 
 
 def test_every_workflow_action_is_sha_pinned() -> None:

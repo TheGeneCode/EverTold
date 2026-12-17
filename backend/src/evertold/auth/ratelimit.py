@@ -6,6 +6,9 @@ away long-window ones (login buckets last an hour, sync buckets a minute).
 Evertold is a single container serving one family, so a `slowapi`/Redis-shaped abstraction
 would buy nothing. Counters live in a module-level dict guarded by a lock and reset when
 the process restarts — accepted and documented, not an oversight.
+
+Which address a request is bucketed under depends on `EVERTOLD_TRUSTED_PROXY`; see
+`client_ip` and docs/ops/SECURITY.md § The `EVERTOLD_TRUSTED_PROXY` contract.
 """
 
 import ipaddress
@@ -103,29 +106,51 @@ _CF_CLIENT_IP_HEADER = "cf-connecting-ip"
 _FORWARDED_FOR_HEADER = "x-forwarded-for"
 
 
+def _valid_address(value: str) -> str | None:
+    """`value` stripped, if it parses as an IP address; otherwise None."""
+    candidate = value.strip()
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+    return candidate
+
+
 def client_ip(request: Request) -> str:
-    """The caller's address, believing proxy headers only when configured to.
+    """The caller's address, believing a proxy header only in the mode configured for it.
 
-    Behind the Cloudflare Tunnel `request.client.host` is the cloudflared sidecar's
-    container address for *every* visitor, which would collapse every per-client rate limit
-    into one shared bucket. With `EVERTOLD_TRUSTED_PROXY` off (the default, and correct for
-    a directly-reachable app) the headers are ignored entirely, because a forged
-    `CF-Connecting-IP` would otherwise be a free rate-limit bypass.
+    Behind a proxy `request.client.host` is the proxy's address for *every* visitor, which
+    would collapse every per-client rate limit into one shared bucket. Behind no proxy, a
+    believed header is a free rate-limit bypass. `EVERTOLD_TRUSTED_PROXY` picks one:
+
+    - `off` (default): headers are ignored; the direct peer is the client.
+    - `cloudflare`: only `CF-Connecting-IP`, which the edge rewrites on every request. A
+      missing or empty value uses the direct peer; `X-Forwarded-For` is never read.
+    - `forwarded`: `X-Forwarded-For` read from the **right**, `EVERTOLD_TRUSTED_PROXY_HOPS`
+      entries in (1 = the entry the nearest proxy appended). Fewer entries than hops means
+      the request did not pass through all your proxies, so the direct peer is used.
+
+    Invariants: there is no leftmost-hop fallback anywhere (the leftmost entry is whatever
+    the caller sent). A claimed value that does not parse as an IP address (garbage,
+    `host:port`, empty) uses the direct peer, which bounds bucket-key cardinality to real
+    addresses. Every failure resolves to `direct or "unknown"` — throttleable, not forgeable.
     """
-    from evertold.config import get_settings
+    from evertold.config import ProxyTrust, get_settings
 
+    settings = get_settings()
     direct = request.client.host if request.client is not None else ""
-    if not get_settings().trusted_proxy:
-        return direct or _UNKNOWN_CLIENT
-
-    forwarded = request.headers.get(_CF_CLIENT_IP_HEADER)
-    if forwarded is None:
-        # First hop, not the last: the leftmost entry is the original client; every hop
-        # after it was appended by a proxy closer to us.
-        chain = request.headers.get(_FORWARDED_FOR_HEADER, "")
-        forwarded = chain.split(",")[0]
-    forwarded = forwarded.strip()
-    return forwarded or direct or _UNKNOWN_CLIENT
+    fallback = direct or _UNKNOWN_CLIENT
+    mode = settings.trusted_proxy
+    if mode is ProxyTrust.off:
+        return fallback
+    if mode is ProxyTrust.cloudflare:
+        claimed = request.headers.get(_CF_CLIENT_IP_HEADER, "")
+    else:  # forwarded
+        hops = [part.strip() for part in request.headers.get(_FORWARDED_FOR_HEADER, "").split(",")]
+        hops = [hop for hop in hops if hop]
+        n = settings.trusted_proxy_hops
+        claimed = hops[-n] if len(hops) >= n else ""
+    return _valid_address(claimed) or fallback
 
 
 def _bucket_address(address: str) -> str:
