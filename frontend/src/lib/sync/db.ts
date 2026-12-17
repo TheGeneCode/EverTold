@@ -136,6 +136,11 @@ export interface MetaRow {
 }
 
 export const CURSOR_KEY = 'cursor';
+export const AUTH_KEY = 'auth';
+/** The sorted `string[]` of journal ids the mirror was last pruned against. */
+export const REACHABLE_JOURNALS_KEY = 'reachable_journals';
+/** The last `resync_rev` the server reported; echoed back as `resync_seen` on every pull. */
+export const RESYNC_SEEN_KEY = 'resync_seen';
 
 export type PendingUploadState = 'queued' | 'stuck';
 

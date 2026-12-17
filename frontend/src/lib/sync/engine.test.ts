@@ -417,6 +417,33 @@ describe('sync engine', () => {
 		expect(pull.mock.calls[1][0]).toBe(3);
 	});
 
+	it('resync resets the cursor and re-pulls from 0, echoing the marker', async () => {
+		await db.meta.put({ key: 'cursor', value: 40 });
+		pull.mockResolvedValueOnce(
+			page({ resync: true, resync_rev: 8, new_cursor: 0, has_more: false })
+		);
+		pull.mockResolvedValueOnce(
+			page({ entries: [makeEntry({ id: 'fresh' })], new_cursor: 6, resync_rev: 8 })
+		);
+
+		await engine.syncNow();
+
+		expect(pull).toHaveBeenCalledTimes(2);
+		expect(pull.mock.calls[0][0]).toBe(40);
+		expect(pull.mock.calls[1][0]).toBe(0);
+		expect(pull.mock.calls[1][1]).toBe(8);
+		expect(await db.entries.get('fresh')).toBeDefined();
+		expect(await readCursor(db)).toBe(6);
+	});
+
+	it('a second resync in one drain stops', async () => {
+		pull.mockResolvedValue(page({ resync: true, resync_rev: 3 }));
+
+		await engine.syncNow();
+
+		expect(pull).toHaveBeenCalledTimes(2);
+	});
+
 	it('pushes before it pulls', async () => {
 		const order: string[] = [];
 		const opId = await queueUpdate();

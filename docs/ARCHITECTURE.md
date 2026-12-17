@@ -230,7 +230,8 @@ sequenceDiagram
   (password + argon2). Steward screens: people, links, devices, audiences, backups.
 - **Device sessions:** long-lived sliding cookie (~13 months, renewed on use), one row per
   device, labeled, listed and revocable by the Steward. Logout exists but is buried (elder
-  devices shouldn't find it accidentally).
+  devices shouldn't find it accidentally). A revoked device can no longer be renamed (`rename_device`
+  raises `DeviceRevokedError`).
 - **One row per browser, not per sign-in:** a second cookie carries a random *device key*,
   stored only as `hash_token(...)` in `device_session.device_key_hash` and never cleared by
   logout. On a successful sign-in `auth/sessions.py::adopt_or_create_session` rotates the row
@@ -337,6 +338,24 @@ sequenceDiagram
   "Safe ✓" — meaning the write reached the server, not that the entry is visible to family (that
   is `publish.confirmShared`/`makeShared`, a separate audience decision). Never a blocking error
   for being offline.
+
+### Reach changes
+
+Some changes alter what a person may read without moving any row's `rev` (a Grant revoked, an
+`AudienceMember` or default-audience change).
+
+- Those changes stamp `person.resync_rev`. A client that opts in with `resync_ok` and whose cursor
+  predates the marker gets an empty `resync: true` page and restarts from cursor 0, echoing the
+  last `resync_rev` it saw as `resync_seen` so the restart sweep is not resynced again. The engine
+  restarts at most once per drain (`engine.ts::drainPull`).
+- Every pull carries `journal_ids` (all journals the caller can reach). The client prunes mirror
+  rows from journals that left it (`#lib/sync/reach.ts::pruneUnreachable`, inside `applyPull`'s
+  transaction), except rows with a pending outbox op (an unsynced draft is never lost; its push is
+  refused with the usual kind copy) and the person's own asks. The server cannot tombstone those
+  rows itself without leaking ids from a journal the person no longer has a relationship with.
+- Entries are **not** re-stamped on an audience change: that would be a rev-storm of hundreds of
+  entries per edit, and an unreachable journal plus `base_rev` conflict copies already protect the
+  data.
 
 ## PWA shell
 

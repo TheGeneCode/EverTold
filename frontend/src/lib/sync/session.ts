@@ -1,8 +1,6 @@
 import type { AuthStatus } from '#lib/api/auth.ts';
-import type { EvertoldDb } from '#lib/sync/db.ts';
+import { AUTH_KEY, type EvertoldDb } from '#lib/sync/db.ts';
 import { wipeMirror } from '#lib/sync/mirror.ts';
-
-const AUTH_KEY = 'auth';
 
 export interface CachedAuth {
 	status: AuthStatus;

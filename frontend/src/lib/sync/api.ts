@@ -24,8 +24,13 @@ export interface OpResult {
 	detail: string | null;
 }
 
-export function syncPull(cursor: number, limit = 200): Promise<PullResponse> {
-	return request<PullResponse>('/sync/pull', { method: 'POST', body: { cursor, limit } });
+export function syncPull(cursor: number, resyncSeen = 0, limit = 200): Promise<PullResponse> {
+	// `resync_ok`: this client can restart from cursor 0, see `engine.ts::drainPull`.
+	// `resync_seen`: the last marker we were told about, so a restart sweep is not resynced again.
+	return request<PullResponse>('/sync/pull', {
+		method: 'POST',
+		body: { cursor, limit, resync_ok: true, resync_seen: resyncSeen }
+	});
 }
 
 export function syncPush(ops: OutboxOp[]): Promise<{ results: OpResult[] }> {

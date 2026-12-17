@@ -20,6 +20,7 @@ import {
 	toMirrorReaction
 } from '#lib/sync/db.ts';
 import { pendingEntityIds } from '#lib/sync/outbox.ts';
+import { pruneUnreachable, recordResyncSeen } from '#lib/sync/reach.ts';
 
 export interface PullResponse {
 	entries: Entry[];
@@ -32,6 +33,12 @@ export interface PullResponse {
 	reaction_tombstones: { id: string; rev: number }[];
 	new_cursor: number;
 	has_more: boolean;
+	/** Every journal the caller can reach at pull time; absent only in hand-built test pages. */
+	journal_ids?: string[];
+	/** The server asks the client to restart from cursor 0. */
+	resync?: boolean;
+	/** The person's resync marker (0 when `resync_ok` was false); echoed as `resync_seen`. */
+	resync_rev?: number;
 }
 
 export async function readCursor(db: EvertoldDb): Promise<number> {
@@ -93,6 +100,12 @@ export async function applyPull(db: EvertoldDb, page: PullResponse): Promise<voi
 				page.reaction_tombstones,
 				toMirrorReaction
 			);
+			// The stale-page early return above also skips this prune and the marker write, which
+			// is intended: a stale page's `journal_ids` and `resync_rev` are stale too.
+			if (page.journal_ids !== undefined) await pruneUnreachable(db, page.journal_ids);
+			if (typeof page.resync_rev === 'number') {
+				await recordResyncSeen(db, page.resync_rev, { monotonic: true });
+			}
 			await db.meta.put({ key: CURSOR_KEY, value: page.new_cursor });
 		}
 	);

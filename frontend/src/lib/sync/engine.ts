@@ -13,6 +13,7 @@ import {
 	readCursor
 } from '#lib/sync/mirror.ts';
 import { ack, claim, pendingCount, pendingEntityIds, recordFailure } from '#lib/sync/outbox.ts';
+import { readResyncSeen, recordResyncSeen, resetCursor } from '#lib/sync/reach.ts';
 import { drainUploads, pendingUploadCount } from '#lib/sync/uploads.ts';
 
 export type SyncState = 'idle' | 'syncing' | 'offline';
@@ -199,8 +200,25 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 	}
 
 	async function drainPull(): Promise<void> {
+		// One restart per drain: a server that kept answering `resync` must not spin this loop.
+		let restarted = false;
 		for (;;) {
-			const page = await syncPull(await readCursor(db));
+			// `resync_seen` is re-read every page: a sweep's later pages must echo the marker its
+			// first page stored, or the server would ask for a resync again on each of them.
+			const page = await syncPull(await readCursor(db), await readResyncSeen(db));
+			if (page.resync === true) {
+				if (restarted) return;
+				restarted = true;
+				// What this person may read changed without any row moving (a group edit, a new
+				// grant). Restart from 0: the server re-sends what they can now read and
+				// tombstones what they no longer may. Parked rows in deferredPulls stay valid.
+				// The marker is stored before the cursor reset so the restarted pull echoes it.
+				if (typeof page.resync_rev === 'number') {
+					await recordResyncSeen(db, page.resync_rev, { monotonic: false });
+				}
+				await resetCursor(db);
+				continue;
+			}
 			await applyPull(db, page);
 			if (!page.has_more) return;
 		}
