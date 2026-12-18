@@ -34,7 +34,7 @@ services:
       # not a caller's. Wins over env_file — prod is correct whatever .env says (BACKLOG #40).
       - EVERTOLD_TRUSTED_PROXY=cloudflare
       # Forced, not defaulted: `environment:` outranks env_file, so a .env copied from a dev
-      # box (or a stranger's guess) cannot weaken production (docs/ops/SECURITY.md).
+      # box (or a stranger's guess) cannot weaken production (docs/ops/HARDENING.md).
       - EVERTOLD_COOKIE_SECURE=1
       - EVERTOLD_CSP_REPORT_ONLY=0
       - EVERTOLD_DEV_SEED=0

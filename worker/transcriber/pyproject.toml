@@ -2,6 +2,7 @@
 name = "evertold-transcriber"
 version = "0.1.0"
 description = "Evertold voice-transcription pull worker (speaks the documented /api/transcriber HTTP contract)"
+license = "AGPL-3.0-or-later"
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28",
@@ -22,7 +23,7 @@ evertold-transcriber = "evertold_transcriber.__main__:main"
 dev = ["pytest", "ruff"]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

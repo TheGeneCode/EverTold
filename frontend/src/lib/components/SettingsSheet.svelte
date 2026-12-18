@@ -356,6 +356,18 @@
 			{/if}
 		</section>
 
+		<section class="mt-6">
+			<h3 class="text-lg font-semibold">{strings.about.heading}</h3>
+			<p class="mt-1 text-neutral-600">{strings.about.settingsExplain}</p>
+			<a
+				class="mt-2 inline-flex min-h-touch items-center underline"
+				href={resolve('/about-evertold')}
+				data-testid="settings-about-evertold-link"
+			>
+				{strings.about.openLink}
+			</a>
+		</section>
+
 		{#if hasOwnJournal}
 			<section class="mt-6">
 				<a

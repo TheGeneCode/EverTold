@@ -11,7 +11,7 @@ A link minted *for email* (`emailable=True`) is derived rather than random: its 
 an HMAC of its own id under the data-volume link secret (`auth/link_secret.py`). The outbox
 job then carries only the id, and the URL is re-derived at send time by
 `deliverable_link_url` — so the raw token is never written anywhere, not even into a queued
-email. Links shown on screen stay random. Threat model: docs/ops/SECURITY.md § Emailed links.
+email. Links shown on screen stay random. Threat model: docs/ops/HARDENING.md § Emailed links.
 """
 
 import base64

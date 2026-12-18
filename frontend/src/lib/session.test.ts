@@ -161,6 +161,10 @@ describe('decideBootRoute — phase 7: a signed-out deep link has somewhere kind
 		});
 	});
 
+	it('signed-out /about-evertold stays (AGPL source offer)', () => {
+		expect(decideBootRoute(status(true, false), '/about-evertold')).toEqual({ kind: 'stay' });
+	});
+
 	it('signed-out /needs-link stays', () => {
 		expect(decideBootRoute(status(true, false), '/needs-link')).toEqual({ kind: 'stay' });
 	});

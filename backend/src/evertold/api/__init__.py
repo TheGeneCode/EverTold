@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from evertold.api.about import router as about_router
 from evertold.api.admin import router as admin_router
 from evertold.api.attachments import router as attachments_router
 from evertold.api.auth import router as auth_router
@@ -21,6 +22,7 @@ from evertold.api.viewer import router as viewer_router
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(health_router)
+api_router.include_router(about_router)
 api_router.include_router(auth_router)
 api_router.include_router(me_router)
 api_router.include_router(features_router)

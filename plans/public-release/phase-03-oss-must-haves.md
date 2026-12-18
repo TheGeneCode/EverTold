@@ -1,5 +1,5 @@
 ## Notes for future plans (from phase 2)
-- Entry points: `docs/ops/SECURITY.md` § Threat model (the repo-root SECURITY.md should link there, not restate it) and § Deployment shapes (phase 5 consumes that table for non-Cloudflare runbooks).
+- Entry points: `docs/ops/HARDENING.md` § Threat model (the repo-root SECURITY.md should link there, not restate it) and § Deployment shapes (phase 5 consumes that table for non-Cloudflare runbooks).
 - The About screen will show the version; § What a stranger can learn without signing in already accounts for it. Any new public route must be added to that section.
 - New unsafe `/api` routes are covered by the cross-site guard automatically.
 
@@ -43,7 +43,7 @@ Requirements:
 - **`SECURITY.md` (root).** Supported versions (latest release only), report via GitHub private
   vulnerability reporting (no personal email address), what to include, response expectations
   phrased as best-effort (single maintainer, hobby project), scope pointer to the threat model in
-  `docs/ops/SECURITY.md`. Make clear the root file is the policy and `docs/ops/SECURITY.md` is
+  `docs/ops/HARDENING.md`. Make clear the root file is the policy and `docs/ops/HARDENING.md` is
   the engineering record — consider renaming the latter to `docs/ops/HARDENING.md` to avoid two
   files named SECURITY; if renamed, update every link (grep).
 - **`CONTRIBUTING.md`.** Who the project is for and what contributions fit (point to

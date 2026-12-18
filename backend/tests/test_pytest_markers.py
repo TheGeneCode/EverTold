@@ -33,6 +33,9 @@ _NOT_OPS_BY_DESIGN = {
         "subject is scripts/privacy_scan.py, imported as Python; the only subprocess is native "
         "git (no bash/powershell/docker), fast enough for check-fast"
     ),
+    "test_repo_policy_docs.py": (
+        "subject is repo policy files; the only subprocess is native git ls-files, fast"
+    ),
     "test_schemas_package.py": (
         "subject is Python (__all__, import cycles, OpenAPI), not an ops artefact"
     ),

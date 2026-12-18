@@ -7,7 +7,7 @@ bootstrap. Browsers enforce every policy they are given as an *intersection*, so
 `default-src 'self'` in this header would block that inline script no matter what the meta
 policy allows — the SPA would render a blank page. So this header carries only the
 directives `<meta>` cannot express (`frame-ancestors`) plus ones that cannot conflict.
-Change one without the other and the app breaks: see docs/ops/SECURITY.md.
+Change one without the other and the app breaks: see docs/ops/HARDENING.md.
 """
 
 import logging
@@ -57,7 +57,7 @@ _STATIC_HEADERS = {
 
 # `X-Frame-Options` is deliberately NOT set. `frame-ancestors 'none'` above supersedes it
 # in every browser that can run the SvelteKit ES2020 bundle this app ships, so adding it
-# would only create a second place to keep in sync. See docs/ops/SECURITY.md.
+# would only create a second place to keep in sync. See docs/ops/HARDENING.md.
 
 #: Set on API responses only. An authenticated JSON body must never sit in a shared proxy
 #: cache or a browser's back/forward cache — `no-store` is the only directive that forbids

@@ -1,3 +1,10 @@
+## Notes for future plans (from phase 3)
+- `CONTRIBUTING.md` § Development setup is canonical; the README links it instead of duplicating.
+- the old security record was renamed to `docs/ops/HARDENING.md`; the root `SECURITY.md` is the policy.
+- `EVERTOLD_SOURCE_URL` must stay in the README env table.
+- The About screen is `/about-evertold` (screenshot candidate).
+- The version source is `backend/src/evertold/__init__.py`.
+
 # Phase 4 — README rewrite and docs restructure
 
 Builds on Phase 3 (README links LICENSE, CONTRIBUTING, SECURITY). Findings F10, F12.

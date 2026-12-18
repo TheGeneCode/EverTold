@@ -8,7 +8,7 @@ would buy nothing. Counters live in a module-level dict guarded by a lock and re
 the process restarts — accepted and documented, not an oversight.
 
 Which address a request is bucketed under depends on `EVERTOLD_TRUSTED_PROXY`; see
-`client_ip` and docs/ops/SECURITY.md § The `EVERTOLD_TRUSTED_PROXY` contract.
+`client_ip` and docs/ops/HARDENING.md § The `EVERTOLD_TRUSTED_PROXY` contract.
 """
 
 import ipaddress

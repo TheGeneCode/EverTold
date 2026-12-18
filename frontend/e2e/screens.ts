@@ -77,6 +77,13 @@ export const SCREENS: readonly Screen[] = [
 		elderFacing: true
 	},
 	{
+		id: 'about-evertold',
+		path: '/about-evertold',
+		persona: 'public',
+		ready: 'about-source-link',
+		elderFacing: true
+	},
+	{
 		id: 'unsubscribe',
 		path: '/unsubscribe',
 		persona: 'public',

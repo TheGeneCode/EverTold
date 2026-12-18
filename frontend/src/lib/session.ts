@@ -20,7 +20,9 @@ const PUBLIC_PATHS = [
 	'/needs-link',
 	'/login',
 	'/forgot-password',
-	'/reset-password'
+	'/reset-password',
+	// AGPL §13: a signed-out visitor is a network user too, so the source offer must be reachable.
+	'/about-evertold'
 ] as const;
 
 export type LandingRoute = '/admin' | '/home' | '/feed' | '/';

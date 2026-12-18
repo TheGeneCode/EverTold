@@ -92,6 +92,16 @@ describe('the settings sheet — notification preferences', () => {
 		expect(screen.queryByTestId('settings-notify-asked')).not.toBeInTheDocument();
 	});
 
+	it('links About Evertold for a pure Viewer with no journal — the AGPL source offer reaches every role', async () => {
+		await seedAuth(null);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+
+		const link = await screen.findByTestId('settings-about-evertold-link');
+		expect(link).toHaveAttribute('href', '/about-evertold');
+	});
+
 	it('settings sheet toggles the asked preference', async () => {
 		await seedAuth('j-1');
 		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com', asked: true }));

@@ -7,7 +7,7 @@
 # Phase 2 — App security pass for strangers' deployments
 
 Builds on Phase 1. Can swap with Phase 3. Existing work to build on, not redo:
-`docs/ops/SECURITY.md` (headers/CSP, trusted proxy, body ceilings, rate limits, setup code,
+`docs/ops/HARDENING.md` (headers/CSP, trusted proxy, body ceilings, rate limits, setup code,
 logging, unprivileged container, accepted advisories), `plans/complete/security-review-*`,
 `plans/complete/22 - backend-hardening-log-hygiene`, `.github/workflows/audit.yml`.
 Paste into `/plan-feature`:
@@ -36,7 +36,7 @@ Requirements:
   SVG/HTML served inline, path handling, `Content-Disposition`); import of export zips (zip-slip,
   zip bombs / ratio caps, symlinks, oversized JSON, FK forgery into another journal); email
   links (host-header injection in generated URLs); rate limits on every unauthenticated route;
-  SSRF via any URL setting (healthcheck ping, SMTP); transcriber token (`docs/ops/SECURITY.md`
+  SSRF via any URL setting (healthcheck ping, SMTP); transcriber token (`docs/ops/HARDENING.md`
   §Transcriber token). Use the `/security-review` skill's method as the checklist backbone.
 - **Supply chain.** `uv` lock + `npm` lock audits are in `audit.yml` — confirm they fail the
   build on high/critical, add `osv-scanner` over both lockfiles if it adds coverage; confirm all
@@ -50,7 +50,7 @@ Requirements:
   cache poisoning from fork PRs (`actions/cache` keys) considered; e2e workflow does not upload
   artifacts containing seeded tokens/cookies.
 - **Threat model doc.** Add a short "Threat model" section at the top of
-  `docs/ops/SECURITY.md`: assets (memories, tokens, Steward email), actors (internet stranger,
+  `docs/ops/HARDENING.md`: assets (memories, tokens, Steward email), actors (internet stranger,
   curious Viewer, revoked device, malicious import file, compromised dependency), trust
   boundaries, and what is explicitly out of scope (host compromise, malicious Steward).
 - **GitHub settings checklist** (written into phase 6's checklist, not applied now — the repo
@@ -62,7 +62,7 @@ Requirements:
 Triage rule: fix Critical/High in this phase (split into extra phases if they exceed one
 session); Medium/Low that fit in ~50 lines each get fixed too; the rest become numbered issues in
 `docs/BACKLOG.md` (next number is in that file) with mechanism + file. Anything "accepted"
-goes into `docs/ops/SECURITY.md` §Accepted advisories / §What is deliberately not done with a reason.
+goes into `docs/ops/HARDENING.md` §Accepted advisories / §What is deliberately not done with a reason.
 
 Tests: one regression test per fixed finding at the right layer (pure function or Pydantic model
 for boundary cells; one endpoint test per branch — see CLAUDE.md Test layering). Import hardening

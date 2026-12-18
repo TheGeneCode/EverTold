@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { signInAsNewJournaler } from './journaler';
 import { aFamily } from './viewer';
@@ -56,4 +57,49 @@ test('a signed-in Journaler with no grants who navigates to /feed is redirected 
 	} finally {
 		await journaler.dispose();
 	}
+});
+
+// AGPL-3.0 §13: the About screen (source offer) is reachable from every role and signed out.
+async function expectAboutScreen(page: Page): Promise<void> {
+	await expect(page).toHaveURL(/\/about-evertold$/);
+	await expect(page.getByTestId('about-version')).toContainText('Version');
+	await expect(page.getByTestId('about-source-link')).toHaveAttribute('href', /^https:\/\//);
+}
+
+test('a Steward reaches About Evertold from the admin header', async ({ page }) => {
+	await signInAsSteward(page);
+	await page.getByTestId('nav-about-evertold').click();
+
+	await expectAboutScreen(page);
+});
+
+test('a Journaler reaches About Evertold from Settings', async ({ browser, page }) => {
+	const journaler = await signInAsNewJournaler(browser, page, 'ShellAJ');
+	try {
+		await journaler.page.getByTestId('settings-open').click();
+		await journaler.page.getByTestId('settings-about-evertold-link').click();
+
+		await expectAboutScreen(journaler.page);
+	} finally {
+		await journaler.dispose();
+	}
+});
+
+test('a Viewer reaches About Evertold from Settings', async ({ browser, page }) => {
+	const family = await aFamily(browser, page, 'ShellAV');
+	try {
+		await family.viewer.page.getByTestId('settings-open').click();
+		await family.viewer.page.getByTestId('settings-about-evertold-link').click();
+
+		await expectAboutScreen(family.viewer.page);
+	} finally {
+		await family.dispose();
+	}
+});
+
+test('a signed-out visitor reaches About Evertold from the login screen', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByTestId('login-about-evertold-link').click();
+
+	await expectAboutScreen(page);
 });

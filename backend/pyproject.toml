@@ -1,7 +1,8 @@
 [project]
 name = "evertold-backend"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Evertold backend: JSON API + static SPA server"
+license = "AGPL-3.0-or-later"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115",
@@ -37,8 +38,11 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/evertold/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/evertold"]

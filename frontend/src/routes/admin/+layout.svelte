@@ -90,6 +90,13 @@
 			>
 				{strings.admin.navBackups}
 			</a>
+			<a
+				class="flex min-h-touch items-center underline"
+				href={resolve('/about-evertold')}
+				data-testid="nav-about-evertold"
+			>
+				{strings.about.openLink}
+			</a>
 		</nav>
 	</header>
 

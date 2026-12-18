@@ -8,6 +8,7 @@ export const strings = {
 	// order, leaving every screen called "Evertold".
 	titles: {
 		app: 'Evertold',
+		aboutEvertold: 'About Evertold — Evertold',
 		setup: 'Welcome — Evertold',
 		login: 'Sign in — Evertold',
 		join: 'Your invitation — Evertold',
@@ -902,6 +903,17 @@ export const strings = {
 		notifyAsked: 'When someone asks me a question',
 		notifyNeedsEmail: "Add an email above and we'll be able to send these.",
 		notifySaved: 'Saved'
+	},
+	about: {
+		heading: 'About Evertold',
+		intro: 'Evertold is free software. You can see and copy the code that runs it.',
+		version: (version: string) => `Version ${version}`,
+		versionUnknown: 'We could not check the version just now.',
+		licence: 'It is shared under the GNU Affero General Public License, version 3 or later.',
+		sourceLink: 'See the source code',
+		back: 'Back',
+		openLink: 'About Evertold',
+		settingsExplain: 'Version, licence and where the code lives.'
 	},
 	voice: {
 		record: 'Record your answer',

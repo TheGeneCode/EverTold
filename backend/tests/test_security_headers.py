@@ -1,6 +1,6 @@
 """Edge security: response headers, the split CSP, tunnel-aware client IP, and body caps.
 
-See docs/ops/SECURITY.md for the reasoning behind the CSP split and the trusted-proxy
+See docs/ops/HARDENING.md for the reasoning behind the CSP split and the trusted-proxy
 contract this module pins in tests.
 """
 
@@ -197,7 +197,7 @@ def test_security_headers_recognize_a_differently_cased_handler_header() -> None
 def test_security_headers_do_not_override_a_handler_set_header() -> None:
     """`setdefault` means a route or exception handler that sets one of these headers
     itself silently wins over the middleware's value. This pins that as the documented
-    behavior (docs/ops/SECURITY.md's ownership table) rather than an accident, so a future
+    behavior (docs/ops/HARDENING.md's ownership table) rather than an accident, so a future
     edit to `[]=` (unconditional overwrite) fails a test instead of silently changing who
     wins."""
     get_settings.cache_clear()

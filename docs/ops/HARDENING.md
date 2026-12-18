@@ -1,4 +1,7 @@
-# Security: threat model, edge, and trust boundaries
+# Hardening: threat model, edge, and trust boundaries
+
+The vulnerability-reporting policy is the root [SECURITY.md](../../SECURITY.md); this file is
+the engineering record behind it.
 
 This is the reference for anyone exposing an Evertold instance, whether through a Cloudflare
 Tunnel (`docs/ops/DEPLOY.md`), their own reverse proxy, a VPN, or a LAN. It states what the app
@@ -225,7 +228,8 @@ automatically.
 ## What a stranger can learn without signing in
 
 - `/api/health`: status, version and schema revision. The version is public via the About
-  screen anyway.
+  screen anyway (`/api/about`, below).
+- `/api/about`: name, version, licence and the configured source URL — the AGPL source offer, public on purpose.
 - `/api/auth/status`: whether setup is complete.
 - `/api/auth/help-contact`: the Steward's name, plus the phone only for a browser that has
   held a session here.

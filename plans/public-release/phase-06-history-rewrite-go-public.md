@@ -1,3 +1,6 @@
+## Notes for future plans (from phase 3)
+- If the public repo is not named `TheGeneCode/EverTold`, update the `source_url` default in `config.py`, `UPSTREAM_SOURCE_URL` in `frontend/src/lib/about.ts`, `.env.example`, and the URLs in `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/config.yml` and `CHANGELOG.md`. Date the 1.0.0 CHANGELOG entry when tagging.
+
 # Phase 6 — History rewrite, new public repo, go live
 
 Builds on Phases 1–5, all green and committed. Strictly last: the rewrite replays every commit,

@@ -24,7 +24,7 @@ def normalise_setup_code(code: str) -> str:
 
 
 class ProxyTrust(StrEnum):
-    """Which upstream header, if any, names the real client (docs/ops/SECURITY.md)."""
+    """Which upstream header, if any, names the real client (docs/ops/HARDENING.md)."""
 
     off = "off"
     cloudflare = "cloudflare"
@@ -115,6 +115,11 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     # Absolute origin used to build claim URLs the Steward copies or renders as a QR.
     public_base_url: str = "http://localhost:8000"
+    # Where this instance's source code lives — the About screen's "Source code" link, which is
+    # how a network user is offered the source under AGPL-3.0 §13. Running a modified copy? Point
+    # this at *your* modified source. Must be an absolute http(s) URL; blank is refused at boot so
+    # the offer can never silently disappear.
+    source_url: str = "https://github.com/TheGeneCode/EverTold"
     login_attempts_per_hour: int = Field(default=10, ge=1, le=1000)
     # Wrong passwords for one Steward name, from any address; correct passwords never count.
     login_failures_per_account_per_hour: int = Field(default=20, ge=1, le=1000)
@@ -349,14 +354,14 @@ class Settings(BaseSettings):
             return _PROXY_TRUST_ALIASES.get(cleaned, cleaned)
         return value
 
-    @field_validator("public_base_url")
+    @field_validator("public_base_url", "source_url")
     @classmethod
-    def _public_base_url_is_absolute_http(cls, value: str) -> str:
-        """Claim links are built from this, so it must be an absolute http(s) origin."""
+    def _url_is_absolute_http(cls, value: str, info: ValidationInfo) -> str:
+        """Claim links are built from `public_base_url`; the About screen links `source_url`."""
         parts = urlsplit(value)
         if parts.scheme not in ("http", "https") or not parts.netloc:
             raise ValueError(
-                "EVERTOLD_PUBLIC_BASE_URL must be an absolute http(s) URL, "
+                f"EVERTOLD_{(info.field_name or '').upper()} must be an absolute http(s) URL, "
                 "e.g. https://evertold.example.org."
             )
         return value

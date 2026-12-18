@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to Evertold are recorded here. The format follows
+[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - unreleased
+
+<!-- dated and tagged in public-release phase 6 -->
+
+### Added
+
+- Journalers answer a daily **Prompt** and write **Entries** in a large-type, bottom-tab-bar
+  interface built for elders, with autosave everywhere and no unsaved-changes dialogs.
+- A **Steward** sets up and administers everything: people, journals, invitations and settings,
+  so elders never touch account management.
+- Claim and invite links (single-use, revocable) bring a Journaler, Viewer or Steward onto a
+  device without passwords for elders; each browser gets its own device session.
+- A person can hold several roles and switch between them from one shell.
+- A **Prompt** reservoir with life-facts personalisation, so questions use the family's own
+  names, places and details.
+- Viewers read the Entries shared with them, react to them, and ask follow-up questions.
+- Questions can be public or private, can be edited or withdrawn before they are answered, and
+  can be put on hold ("waiting") until the Journaler is ready.
+- Journal grants control exactly who can read which journal; a Steward can remove people and
+  revoke access.
+- Photos on Entries, with captions, capture from the device camera and date suggestions.
+- Voice capture with local transcription by a separate worker container.
+- Offline-first PWA: write without a connection and sync later; conflicting versions of an
+  Entry become flagged conflict copies and a local unsynced draft is never silently lost.
+- Full-text search across Entries, questions and photo captions.
+- Email notifications and a gentle cadence for reminders, with one-click unsubscribe.
+- Steward password reset for people who lose access.
+- Soft delete with a 30-day trash: nothing is hard-deleted in v1.
+- Complete export of a family's archive, and import back into a fresh instance.
+- Scheduled backups and a one-container-plus-tunnel deployment that runs on a home NAS or a VPS.
+- A demo seed to try the app with sample content.
+- An **About Evertold** screen showing the version, the AGPL-3.0 licence and a link to the
+  source code, also served at `/api/about`.
+
+### Security
+
+- Public-release hardening pass: security headers and CSP, trusted-proxy modes, rate limits,
+  redacted logs, hashed tokens and a cross-site request guard. See
+  [docs/ops/HARDENING.md](docs/ops/HARDENING.md).
+
+[Unreleased]: https://github.com/TheGeneCode/EverTold/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/TheGeneCode/EverTold/releases/tag/v1.0.0

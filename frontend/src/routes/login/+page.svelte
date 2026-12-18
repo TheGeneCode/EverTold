@@ -116,4 +116,11 @@
 	>
 		{strings.login.forgotLink}
 	</a>
+	<a
+		class="flex min-h-touch items-center justify-center text-neutral-700 underline"
+		href={resolve('/about-evertold')}
+		data-testid="login-about-evertold-link"
+	>
+		{strings.about.openLink}
+	</a>
 </main>

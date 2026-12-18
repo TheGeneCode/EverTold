@@ -296,8 +296,9 @@ def test_openapi_component_schema_count_and_names_are_stable(client):
     121 after voice-capture phase 2 added the worker API (`TranscriberJobOut`,
     `TranscriberResultIn`, `TranscriberFailIn`), the feature switches (`FeaturesOut`,
     `AdminFeaturesOut`, `AdminFeaturesPatch`), `AttachmentTranscriptIn`, and the
-    `TranscriptStatus` / `TranscriptSource` enum schemas.
+    `TranscriptStatus` / `TranscriptSource` enum schemas; 122 after oss-must-haves phase 1's
+    public `GET /api/about` added `AboutReport`.
     """
     schemas = client.app.openapi()["components"]["schemas"]
-    assert len(schemas) == 121
+    assert len(schemas) == 122
     assert len(schemas) == len(set(schemas))

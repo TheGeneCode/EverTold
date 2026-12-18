@@ -613,7 +613,7 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
   scheduler), `cloudflared` (tunnel-only ingress), `litestream` (continuous replication to a
   second NAS volume), `backup` sidecar (nightly restic snapshot to an off-site repository +
   the uptime dead-man's-switch ping). The app process runs as uid 10001, not root
-  (`docs/ops/SECURITY.md` § The app runs unprivileged). `data/` volume holds SQLite + attachment blobs
+  (`docs/ops/HARDENING.md` § The app runs unprivileged). `data/` volume holds SQLite + attachment blobs
   (`data/attachments/`, covered by restic, not Litestream — see `docs/ops/BACKUPS.md`).
 - Optional `transcriber` service (compose profile `transcribe`, no ports, no data volume): the
   voice-transcription worker, `docs/ops/TRANSCRIPTION.md`.
