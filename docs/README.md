@@ -28,6 +28,7 @@ Start with the [project README](../README.md) for what Evertold is and a quick w
 - [UX-PRINCIPLES.md](UX-PRINCIPLES.md) — design rules for older users; binding for UI work.
 - [../GLOSSARY.md](../GLOSSARY.md) — the project's vocabulary.
 - [ops/CHECKPOINTS.md](ops/CHECKPOINTS.md) — test-state snapshots, for developers.
+- [ops/OPS-CHECKS.md](ops/OPS-CHECKS.md) — checks to run when changing the deploy and backup files.
 - [../CHANGELOG.md](../CHANGELOG.md) — what changed in each release.
 
 ## Internal design records (not user docs)

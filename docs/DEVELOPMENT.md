@@ -249,7 +249,7 @@ engine to agree with the other.
 ## Production build locally
 
 In production FastAPI serves the built SPA itself (see
-[ops/DEPLOY.md](ops/DEPLOY.md#how-the-container-serves-the-app)). To run that shape locally:
+[ops/DEPLOY.md](ARCHITECTURE.md#deployment--ops)). To run that shape locally:
 
 ```sh
 just serve-prod     # builds the SPA, then serves everything from http://localhost:8000

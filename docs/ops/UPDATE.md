@@ -110,7 +110,7 @@ this host accepts their settings, runs the compose smoke test, and runs a full r
 drill. It needs `just` and Docker on the server, and it is slow (it is destructive only to its
 own scratch data, never to `./data`). Run it once after a release changes
 `docker-compose.prod.yml`, since hosts differ in which container settings their kernel
-supports.
+supports. What each check covers: [OPS-CHECKS.md](OPS-CHECKS.md).
 
 ## Automatic updates (optional)
 

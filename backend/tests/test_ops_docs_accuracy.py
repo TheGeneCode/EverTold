@@ -177,6 +177,7 @@ RUNBOOKS: list[Path] = [
             "BACKUPS.md",
             "RESTORE-DRILL.md",
             "CHECKPOINTS.md",
+            "OPS-CHECKS.md",
             "TRANSCRIPTION.md",
             "VPS-MIGRATION.md",
         )

@@ -634,11 +634,18 @@ whole journal. `backend/tests/test_large_journal_perf.py` is the guard on that c
   the uptime dead-man's-switch ping). The app process runs as uid 10001, not root
   (`docs/ops/HARDENING.md` § The app runs unprivileged). `data/` volume holds SQLite + attachment blobs
   (`data/attachments/`, covered by restic, not Litestream — see `docs/ops/BACKUPS.md`).
+- **One container serves everything.** FastAPI serves the built SPA from
+  `EVERTOLD_STATIC_DIR` with an `index.html` fallback for client-side routes; `/api/*`
+  always wins, so unknown API paths stay JSON 404s. The multi-stage `Dockerfile` builds
+  the SPA on Node and the backend venv in a builder stage (the only stage with `git`, for
+  git-sourced dependencies), then copies both into a `uv`-managed Python image. The
+  entrypoint runs the gated migration, then uvicorn.
 - Optional `transcriber` service (compose profile `transcribe`, no ports, no data volume): the
   voice-transcription worker, `docs/ops/TRANSCRIPTION.md`.
 - Domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
-  family-facing paths (double-login would break elder UX); consider Access for `/admin`
-  only.
+  family-facing paths: a second login on an elder's rarely touched device breaks the
+  no-session-expiry rule (`docs/UX-PRINCIPLES.md` §15). Access on `/admin` only stays an
+  option, because the Steward already types a password there.
 - Health endpoint + uptime ping (`ops/backup/uptime-ping.sh`, an external monitor pages if it
   goes quiet); `scripts/restore-drill.sh` proves backups actually restore, run quarterly and
   after every litestream image bump — see `docs/ops/RESTORE-DRILL.md` for the drill log.

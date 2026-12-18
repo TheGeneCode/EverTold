@@ -10,7 +10,7 @@ Tried it on your own computer first? That is [QUICKSTART.md](../QUICKSTART.md). 
 
 ## 1. What you're building
 
-Evertold runs as a single `app` container plus a `cloudflared` sidecar on your server.
+Evertold runs as a small set of containers on your server, with `app` at the centre.
 Production is **tunnel-only**: the app never publishes a port to the LAN or the internet.
 The only path in is the Cloudflare Tunnel.
 
@@ -21,46 +21,14 @@ browser → Cloudflare edge → tunnel → cloudflared container → app:8000
 `cloudflared` holds an outbound connection to Cloudflare's edge — there is nothing to port-
 forward on your router, and no inbound firewall rule to open.
 
-### How the container serves the app
+The production stack runs four containers, started together by Docker Compose (the tool
+that reads the `docker-compose*.yml` files): `app` (Evertold itself), `cloudflared`
+(the tunnel), `litestream` (keeps a live copy of the database on a second disk) and
+`backup` (a nightly encrypted copy somewhere else). Voice transcription is optional:
+[TRANSCRIPTION.md](TRANSCRIPTION.md). Every setting is in
+[CONFIGURATION.md](../CONFIGURATION.md#deploy-and-compose).
 
-In production there is no Vite: FastAPI serves the built SPA itself. Point
-`EVERTOLD_STATIC_DIR` at `frontend/build` and a catch-all route serves matching files,
-falling back to `index.html` so client-side deep links work. `/api/*` always wins over the
-fallback, so unknown API paths stay JSON 404s rather than returning the app shell.
-
-One container serves everything. The multi-stage [`Dockerfile`](../../Dockerfile) builds the SPA on
-Node and the backend venv in a builder stage (which alone has `git`, for git-sourced deps
-like `genekit`), then copies both into a `uv`-managed Python image that serves the API and those
-static files; [`docker-compose.yml`](../../docker-compose.yml) mounts `./data` for the SQLite
-database and, under it, `data/attachments/` for uploaded photos and voice recordings — no
-separate volume, so it rides the same restic snapshot with no extra ops step (Litestream does
-not cover it; see [`BACKUPS.md`](BACKUPS.md)). On boot the entrypoint
-applies Alembic migrations, then starts uvicorn.
-
-For quick local testing (dev-shaped, publishes port `8081`, no tunnel):
-
-```sh
-cp .env.example .env      # then edit if the defaults don't suit
-docker compose up -d --build
-curl http://localhost:8081/api/health
-```
-
-`bash scripts/compose-smoke.sh` (or `just smoke`) does that end to end — build, start, poll
-until healthy, assert `"journal_mode":"wal"`, tear down — and is the acceptance check for a
-deploy.
-
-**Production** (your always-on server) is a separate, tunnel-only compose
-profile: `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d` (or
-`just prod-up`) adds `cloudflared` (the sole ingress — no port is published), `litestream`
-(continuous SQLite replication to a second disk), and `backup` (nightly encrypted restic
-snapshots to somewhere other than this server). Full first-time setup is the rest of this
-guide. The two backup sidecars — what they protect against, the one-time desktop `rest-server`
-setup, retention policy, and the status-JSON contract the Steward screen reads — are in
-[`BACKUPS.md`](BACKUPS.md). The optional voice-transcription worker
-(`COMPOSE_PROFILES=transcribe`, or a desktop GPU run) is covered in
-[`docs/ops/TRANSCRIPTION.md`](TRANSCRIPTION.md).
-
-Every deploy variable is documented in [docs/CONFIGURATION.md](../CONFIGURATION.md#deploy-and-compose).
+> **Curious how it fits together?** [ARCHITECTURE.md § Deployment & ops](../ARCHITECTURE.md#deployment--ops).
 
 ## 2. Pick a home for it: `$EVERTOLD_HOME`
 
@@ -121,10 +89,10 @@ Still in the tunnel you just created, open the **Public Hostname** tab and add a
 - **Service type**: `HTTP`.
 - **URL**: `app:8000`.
 
-**Why `app:8000` and not `localhost:8000`**: `cloudflared` and `app` share the Docker
-Compose network, so `app` is the service's DNS name on that network. `localhost` inside the
-`cloudflared` container refers to `cloudflared` itself, which has nothing listening on
-port 8000 — this is the single most common way a fresh tunnel setup breaks.
+> **Why `app:8000`, not `localhost:8000`:** `cloudflared` and `app` share the Docker
+> Compose network, so `app` is the service's DNS name on that network. `localhost` inside the
+> `cloudflared` container refers to `cloudflared` itself, which has nothing listening on
+> port 8000 — this is the single most common way a fresh tunnel setup breaks.
 
 ## 6. Fill in `.env`
 
@@ -231,9 +199,20 @@ this stack is already taking are unverified artifacts, not a safety net.
 Updating is [UPDATE.md](UPDATE.md): by hand in about ten minutes, or on an optional schedule
 so a push to `main` lands on its own.
 
-## 11. Other ways in: your own reverse proxy, or Tailscale
+## 11. Troubleshooting
 
-If you would rather not use Cloudflare, you can put Caddy, nginx or Traefik with TLS in front of
+| Symptom | Likely cause |
+|---|---|
+| Hostname returns 502 | `app` container unhealthy, or the Public Hostname service URL is wrong (should be `app:8000`) |
+| Tunnel shows "Down" in the Zero Trust dashboard | `CLOUDFLARE_TUNNEL_TOKEN` is missing, wrong, or was rotated |
+| DNS resolves but the connection times out | Hostname exists in DNS but isn't routed to this tunnel — recheck step 5 |
+| Claim links / QR codes point at `localhost` | `EVERTOLD_PUBLIC_BASE_URL` is unset or still the `.env.example` default |
+| First boot fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN`, `LITESTREAM_REPLICA_PATH` or `RESTIC_PASSWORD_FILE` error | Expected — `docker-compose.prod.yml` refuses to start without them rather than run without ingress or backups. Set them in `.env` (steps 4 and 6) |
+| `permission denied … /var/run/docker.sock` | The account running the command cannot reach the Docker socket. Add it to the `docker` group (then log out and back in), or run with `sudo` |
+
+## If you'd rather not use Cloudflare
+
+You can put Caddy, nginx or Traefik with TLS in front of
 the app, or use Tailscale (tailnet-only, or Serve/Funnel). Each needs its own values for
 `EVERTOLD_COOKIE_SECURE`, `EVERTOLD_TRUSTED_PROXY` and `EVERTOLD_TRUSTED_PROXY_HOPS`, listed in
 [HARDENING.md § Deployment shapes](HARDENING.md#deployment-shapes). The app's port must be
@@ -247,30 +226,6 @@ Plainly: `docker-compose.prod.yml` is built for the tunnel. It forces
 the backups. Going without the tunnel today means writing your own compose override and running
 the backups yourself. A ready-made compose file for these setups is noted as possible future
 work.
-
-## 12. Troubleshooting
-
-| Symptom | Likely cause |
-|---|---|
-| Hostname returns 502 | `app` container unhealthy, or the Public Hostname service URL is wrong (should be `app:8000`) |
-| Tunnel shows "Down" in the Zero Trust dashboard | `CLOUDFLARE_TUNNEL_TOKEN` is missing, wrong, or was rotated |
-| DNS resolves but the connection times out | Hostname exists in DNS but isn't routed to this tunnel — recheck step 5 |
-| Claim links / QR codes point at `localhost` | `EVERTOLD_PUBLIC_BASE_URL` is unset or still the `.env.example` default |
-| First boot fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN`, `LITESTREAM_REPLICA_PATH` or `RESTIC_PASSWORD_FILE` error | Expected — `docker-compose.prod.yml` refuses to start without them rather than run without ingress or backups. Set them in `.env` (steps 4 and 6) |
-| `permission denied … /var/run/docker.sock` | The account running the command cannot reach the Docker socket. Add it to the `docker` group (then log out and back in), or run with `sudo` |
-
-## 13. Deliberately not doing: Cloudflare Access on family paths
-
-Cloudflare Access (an extra login screen at the edge, before the app) was considered and
-rejected for the family-facing routes. A Journaler or Viewer is often an elder on a device
-they rarely touch; a second login on top of Evertold's own session breaks the "no session
-expiry, no unexpected auth prompts" invariant in `docs/UX-PRINCIPLES.md` §15. Requiring
-Access here would mean an elder locked out of their own memories by an unfamiliar login
-page they can't complete alone.
-
-Access on `/admin` only remains an option worth revisiting: the Steward is tech-comfortable
-by definition and already types a password to reach that screen, so a second gate there
-doesn't create the same failure mode.
 
 ## On a Synology NAS
 
