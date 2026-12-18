@@ -2,7 +2,7 @@
 set -e
 
 # Starts as root only to repair /data ownership, then re-execs itself as the unprivileged
-# app user (BACKLOG #43). Invariants:
+# app user. Invariants:
 #   - The uid is the contract. Changing it means a one-time chown of every deployed ./data,
 #     which the next start does automatically.
 #   - Nothing writes to /data before the chown. Litestream, the backup sidecar, host-side

@@ -16,7 +16,7 @@ A non-owner archive is exactly what that Viewer can already read: entries under
 `attachments/service.py::readable_attachment`), only their own grant, audience memberships
 and the audiences they belong to, only entry shares naming them or one of their audiences,
 and people as names only (the writer withholds contact details). Otherwise a Viewer's export
-leaks removed photos, the family's contact details and the sharing graph (BACKLOG #32).
+leaks removed photos, the family's contact details and the sharing graph.
 """
 
 import logging

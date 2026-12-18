@@ -1579,8 +1579,7 @@ def test_import_drops_one_tampered_attachment_but_keeps_its_sibling(
 def test_import_stores_sniffed_mime_not_declared(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The archive's `mime`/`kind` are labels: the stored row carries what the bytes are
-    (BACKLOG #28)."""
+    """The archive's `mime`/`kind` are labels: the stored row carries what the bytes are."""
     with _fresh_instance(tmp_path, monkeypatch, "source") as source:
         journaler = make_person(source, name="journaler")
         journal = make_journal(source, journaler)

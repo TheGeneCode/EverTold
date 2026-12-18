@@ -140,7 +140,7 @@ def set_own_question_withdrawn(
     same-action ops in place (the reaction `set` precedent): a tap-untap-tap must arrive as one
     op whose payload is the state the asker last chose, not a sequence that can misorder.
 
-    Ownership rule (BACKLOG #36): only the person who trashed a question can bring it back. A
+    Ownership rule: only the person who trashed a question can bring it back. A
     question the Journaler (or a Steward on their behalf) retired stays retired, and so does a
     row trashed before `deleted_by_person_id` existed (NULL fails closed).
     """

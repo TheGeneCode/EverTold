@@ -221,7 +221,7 @@ def _apply_audience_members(
     """Create the new audience memberships; returns `(dropped, withheld)`.
 
     A membership is reading access, so it needs the same per-person consent as a grant: one
-    whose person is not in `grant_restores` is withheld (BACKLOG #29).
+    whose person is not in `grant_restores` is withheld.
     """
     rows: list[dict[str, Any]] = []
     dropped = 0
@@ -464,7 +464,7 @@ def _attachment_row(record: dict[str, Any], media: MediaType) -> dict[str, Any]:
     """One archive attachment as an `Attachment` kwargs dict.
 
     The archive's `mime`/`kind` are labels, never trusted: both come from `media`, the type
-    sniffed from the blob's own bytes (BACKLOG #28).
+    sniffed from the blob's own bytes.
     """
     return {
         "id": record["id"],
@@ -539,7 +539,7 @@ def _apply_attachments(
                 )
                 continue
 
-            # The archive's declared mime is a label; the bytes decide (BACKLOG #28).
+            # The archive's declared mime is a label; the bytes decide.
             try:
                 media, stream = sniff_stream(_stream_member(zf, f"media/{sha256}"))
             except UnsupportedMediaError:

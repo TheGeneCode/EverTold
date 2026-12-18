@@ -24,7 +24,7 @@ from evertold.models.base import new_id
 SPA_SHELL = "<html><body>spa-shell</body></html>"
 SPA_ASSET = "console.log(1)"
 # The dev-seed session cookie for tests that boot with EVERTOLD_DEV_SEED=1. Settings refuses the
-# flag without a private token (BACKLOG #46), so tests must supply one.
+# flag without a private token, so tests must supply one.
 DEV_TOKEN = "test-only-dev-session-token"
 
 
@@ -69,7 +69,7 @@ def _disable_email_worker(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _fixed_setup_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    """First-run bootstrap needs a setup code (BACKLOG #38); pin it so tests never mint one
+    """First-run bootstrap needs a setup code; pin it so tests never mint one
     into a data dir or have to read the log."""
     monkeypatch.setenv("EVERTOLD_SETUP_CODE", SETUP_CODE)
 

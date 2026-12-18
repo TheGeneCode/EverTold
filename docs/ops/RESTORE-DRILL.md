@@ -147,9 +147,9 @@ drill itself — run them after any change to `scripts/restore-drill.sh`, the co
       same script. No success ping; if the monitor supports `/fail` it records a failure ping
       instead, and either way the real monitor pages after its grace period elapses.
 
-## 7. Drill log (the maintainer's Synology instance)
+## 7. Tested runs
 
-Your own drills go in your own copy of this table.
+Keep your own drill dates somewhere you will find them (a note beside your backup password works).
 
 | Date | `--from` | Result | Notes |
 |---|---|---|---|

@@ -35,7 +35,7 @@ export const CLAIM_TIMEOUT_MS = 60_000;
  * is told "Your family can read this", and the next screen arrives as a full page load —
  * used to leave its `publish` op marked in-flight, and the *new* page would then decline to
  * push it for the rest of `CLAIM_TIMEOUT_MS`. A confirmed memory sat invisible to every
- * Viewer for up to a minute (docs/BACKLOG.md #19).
+ * Viewer for up to a minute.
  *
  * Recording the owner makes that case exact rather than a race against a clock: nobody but
  * this runtime can settle this runtime's pushes, so a claim stamped with any other id has no

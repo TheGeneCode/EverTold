@@ -322,8 +322,8 @@ def patch_person_contact(
     the whole claim-link design), so this is the only path by which a Journaler gets one.
 
     A *Steward's* email is refused here (409), the caller's own row included: `/forgot` mails
-    the reset link to it, so it changes only through `PATCH /api/auth/me` with their password
-    (BACKLOG #34b). Re-sending the unchanged address and the mail toggles still work.
+    the reset link to it, so it changes only through `PATCH /api/auth/me` with their password.
+    Re-sending the unchanged address and the mail toggles still work.
     """
     person = service.get_person(db, person_id)
     if "email" in payload.model_fields_set and person.is_steward and payload.email != person.email:

@@ -11,17 +11,13 @@ One page. Numbered. Boring on purpose — an update is not the moment for clever
 Not what you're after if you're looking to snapshot and revert local test state for a testing
 session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS.md) instead.
 
-> **First deploy after the non-root change:** the app's entrypoint `chown`s `./data` to uid
-> 10001 on start. That can take a few seconds on a large attachment store and needs no manual
-> step.
-
 ## The ways an update happens
 
 | Route | How | When |
 |---|---|---|
 | By hand (the default) | [the numbered steps below](#by-hand) | Any time, and always for troubleshooting or a rollback. |
 | Scheduled (optional) | [`scripts/nas-update.sh` on a timer](#automatic-updates-optional) | You want a push to `main` to land on its own within the interval. |
-| Push-button from your own computer (optional) | [helper scripts](#optional-push-to-nas-helper-scripts) | The maintainer's Windows-to-Synology setup. Not needed to run Evertold. |
+| From a Windows PC, one command (optional) | [helper scripts](#optional-helper-scripts-for-a-windows-pc) | Helper scripts for managing your server from a Windows PC. Not needed to run Evertold. |
 
 ## By hand
 
@@ -31,61 +27,90 @@ session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS
 2. **Pull** — `cd "$EVERTOLD_HOME/repo" && git pull --ff-only`.
 3. **Update** — `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
    (shorthand: `just prod-rebuild`). Migrations run automatically inside the container and are
-   gated. Periodically (not every update — it's slow and destructive to its own scratch data,
-   never to `./data`) run `just check-ops` on the Docker host (needs `just` and Docker on the
-   server): it validates both compose profiles, creates the production containers to prove this
-   host accepts their settings, runs the compose smoke test, and runs a full restic restore
-   drill, so drift in `ops/` gets caught before it matters. Run it on the server itself at least
-   once after any change to `docker-compose.prod.yml` — hosts differ in which container settings
-   their kernel supports, and only a create on that host can prove it.
+   gated.
 4. **Watch it come up** —
    `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f --tail 100`
    (shorthand: `just prod-logs`). Expect `Pre-migration backup written to …`, then
    `Migration complete`, then uvicorn's startup line.
-5. **Verify health** — `curl -fsS https://<hostname>/api/health` shows `"journal_mode":"wal"`
-   and a `schema_revision` matching `cd backend && uv run alembic heads`.
+5. **Verify health** — `curl -fsS https://<hostname>/api/health` shows `"journal_mode":"wal"`.
+
+   > **Checking the schema revision (needs a dev checkout):** the `schema_revision` in that
+   > response should match `cd backend && uv run alembic heads`.
 6. **Verify the app** — sign in as Steward, open one journal, open one entry, run one search.
    Sixty seconds, and it catches what a health check cannot.
-7. **If the container will not start** — the troubleshooting table:
 
-   | Symptom | Exit code in the log | What it means | What to do |
-   |---|---|---|---|
-   | `REFUSING TO MIGRATE: no verified pre-migration backup` | 2 | Disk full, or `data/pre-migration` is not writable | Free space or fix permissions, then restart. **Do not** bypass the gate. |
-   | `REFUSING TO MIGRATE: the live database is damaged` | 3 | `integrity_check`/`foreign_key_check` failed on the live file | Stop. Restore per `docs/ops/RESTORE-DRILL.md`. A copy is preserved in `data/pre-migration/`. |
-   | Alembic error after the backup line | 1 | The migration itself failed | The pre-migration copy is intact; restore it over `data/evertold.db` with the app stopped, then report the migration bug. |
-   | `deploy-status.json` says `"failed"` with `"health check never passed"` | — | The image built but the app never answered `/api/health` | Read the app logs (step 4) — this is almost always a migration gate (rows 1–3 above) or a bad `.env`. The updater also logs `last probe output:` right after this line; if that shows the probe itself failing (e.g. a binary the image does not ship) rather than an HTTP error, the app may well be fine and the gate is what is broken. The stamp was not advanced, so fixing the cause and re-running the updater completes the deploy. |
+That's it. The sections below are for when something goes wrong, or for occasional
+maintenance.
 
-8. **Rolling back** — `git checkout <previous-tag>` and rebuild as in step 3, and if the schema
-   moved, stop the app and copy the matching file out of `data/pre-migration/` back to
-   `data/evertold.db` (with its `-wal`/`-shm` siblings removed). Downgrade migrations are not
-   exercised in production — the pre-migration backup file is the supported rollback path, not
-   `alembic downgrade`.
-9. **Bumping the pinned images** — `cloudflared` and `litestream` are pinned in
-   `docker-compose.prod.yml` on purpose. Bump one at a time, and re-run
-   `scripts/restore-drill.sh` after a litestream bump specifically, since its on-disk format
-   is what the drill depends on.
-10. **Checking whether the last automatic update worked** —
-    `cat "$EVERTOLD_HOME/deploy-status.json"` gives `result`, `detail`,
-    `deployed_commit` and `finished_at` in one line. `result: "failed"` means the stack is
-    still serving `deployed_commit`, and the next scheduled run will retry the build — the
-    stamp is deliberately not advanced on failure. `tail -50 "$EVERTOLD_HOME/update.log"`
-    has the detail.
-11. **Forcing a rebuild** — `rm "$EVERTOLD_HOME/.deployed_commit"` and run
-    `scripts/nas-update.sh`. With no stamp it always rebuilds. Never edit the stamp to a
-    commit that was not actually built.
-12. **A run appears stuck, or every run logs "another auto-update run is already in
-    progress"** — `nas-update.sh` takes a lock directory
-    (`$EVERTOLD_HOME/.nas-update.lock`) so two overlapping runs never build
-    concurrently. If the server was rebooted or the process was killed mid-run, that directory
-    can be left behind and block every future run. Confirm no `nas-update.sh` process is
-    actually running (`ps | grep nas-update`), then `rmdir "$EVERTOLD_HOME/.nas-update.lock"`
-    and re-run.
-13. **Disk cleanup** — after each successful deploy, `nas-update.sh` removes dangling images
-    and build cache unused for 7 days, and logs the space reclaimed (`pruned …` lines in
-    `update.log`). Both cover the whole Docker host, not only Evertold. No-op and failed runs
-    prune nothing, and neither does a manual rebuild. A machine that never runs the updater
-    (a development PC) needs cleaning by hand:
-    `docker image prune -f` then `docker builder prune -f --filter until=168h`.
+## If something goes wrong
+
+### The container will not start
+
+| Symptom | Exit code in the log | What it means | What to do |
+|---|---|---|---|
+| `REFUSING TO MIGRATE: no verified pre-migration backup` | 2 | Disk full, or `data/pre-migration` is not writable | Free space or fix permissions, then restart. **Do not** bypass the gate. |
+| `REFUSING TO MIGRATE: the live database is damaged` | 3 | `integrity_check`/`foreign_key_check` failed on the live file | Stop. Restore per `docs/ops/RESTORE-DRILL.md`. A copy is preserved in `data/pre-migration/`. |
+| Alembic error after the backup line | 1 | The migration itself failed | The pre-migration copy is intact; restore it over `data/evertold.db` with the app stopped, then report the migration bug. |
+| `deploy-status.json` says `"failed"` with `"health check never passed"` | — | The image built but the app never answered `/api/health` | Read the app logs (step 4) — this is almost always a migration gate (rows 1–3 above) or a bad `.env`. The updater also logs `last probe output:` right after this line; if that shows the probe itself failing (e.g. a binary the image does not ship) rather than an HTTP error, the app may well be fine and the gate is what is broken. The stamp was not advanced, so fixing the cause and re-running the updater completes the deploy. |
+
+### Rolling back
+
+`git checkout <previous-tag>` and rebuild as in step 3, and if the schema
+moved, stop the app and copy the matching file out of `data/pre-migration/` back to
+`data/evertold.db` (with its `-wal`/`-shm` siblings removed). Downgrade migrations are not
+exercised in production — the pre-migration backup file is the supported rollback path, not
+`alembic downgrade`.
+
+### Did the last automatic update work?
+
+`cat "$EVERTOLD_HOME/deploy-status.json"` gives `result`, `detail`,
+`deployed_commit` and `finished_at` in one line. `result: "failed"` means the stack is
+still serving `deployed_commit`, and the next scheduled run will retry the build — the
+stamp is deliberately not advanced on failure. `tail -50 "$EVERTOLD_HOME/update.log"`
+has the detail.
+
+### Forcing a rebuild
+
+`rm "$EVERTOLD_HOME/.deployed_commit"` and run
+`scripts/nas-update.sh`. With no stamp it always rebuilds. Never edit the stamp to a
+commit that was not actually built.
+
+### An update seems stuck
+
+If a run appears stuck, or every run logs "another auto-update run is already in
+progress": `nas-update.sh` takes a lock directory
+(`$EVERTOLD_HOME/.nas-update.lock`) so two overlapping runs never build
+concurrently. If the server was rebooted or the process was killed mid-run, that directory
+can be left behind and block every future run. Confirm no `nas-update.sh` process is
+actually running (`ps | grep nas-update`), then `rmdir "$EVERTOLD_HOME/.nas-update.lock"`
+and re-run.
+
+## Occasional maintenance
+
+### Bumping the pinned images
+
+`cloudflared` and `litestream` are pinned in
+`docker-compose.prod.yml` on purpose. Bump one at a time, and re-run
+`scripts/restore-drill.sh` after a litestream bump specifically, since its on-disk format
+is what the drill depends on.
+
+### Disk cleanup
+
+After each successful deploy, `nas-update.sh` removes dangling images
+and build cache unused for 7 days, and logs the space reclaimed (`pruned …` lines in
+`update.log`). Both cover the whole Docker host, not only Evertold. No-op and failed runs
+prune nothing, and neither does a manual rebuild. A machine that never runs the updater
+(a development PC) needs cleaning by hand:
+`docker image prune -f` then `docker builder prune -f --filter until=168h`.
+
+### A full ops check on your server
+
+`just check-ops` validates both compose profiles, creates the production containers to prove
+this host accepts their settings, runs the compose smoke test, and runs a full restic restore
+drill. It needs `just` and Docker on the server, and it is slow (it is destructive only to its
+own scratch data, never to `./data`). Run it once after a release changes
+`docker-compose.prod.yml`, since hosts differ in which container settings their kernel
+supports.
 
 ## Automatic updates (optional)
 
@@ -122,34 +147,36 @@ Every default can be overridden from the environment: `REPO_DIR`, `EVERTOLD_HOME
 ### Synology DSM
 
 - DSM's root-only docker socket is why the schedule should run as root, or the account needs the
-  sudoers rule in [the helper-scripts section](#optional-push-to-nas-helper-scripts).
+  sudoers rule in [the helper-scripts section](#optional-helper-scripts-for-a-windows-pc).
 - `sudo sh scripts/nas-install-schedule.sh` installs the block and restarts DSM's crond.
 - A DSM major-version upgrade can rewrite `/etc/crontab` and silently drop the block. If updates
   stop, re-run the installer, or use **Control Panel → Task Scheduler → Create → Scheduled Task →
   User-defined script**, run as root, with the path to `nas-update.sh` as the command — it
   survives DSM upgrades.
 
-## Optional: push-to-NAS helper scripts
+## Optional: helper scripts for a Windows PC
 
-Not needed to run Evertold. The maintainer deploys from a Windows PC to a Synology NAS with
-these; they need PowerShell, ssh and the `EVERTOLD_NAS_*` settings
-([docs/CONFIGURATION.md](../CONFIGURATION.md)). Checkpoint recipes (`ckpt-nas-*`) are in
+Not needed to run Evertold. If you manage your server from a Windows PC, these
+scripts copy `.env`, deploy and tail logs with one command each. They need
+PowerShell, ssh and the `EVERTOLD_NAS_*` settings
+([docs/CONFIGURATION.md](../CONFIGURATION.md)). The names say NAS, but they work
+with any Linux server you can reach with ssh. Checkpoint recipes (`ckpt-nas-*`) are in
 [CHECKPOINTS.md](CHECKPOINTS.md).
 
-One-time setup, on the NAS:
+One-time setup:
 
 1. Generate a dedicated key on the dev box (do this once):
    `ssh-keygen -t ed25519 -f ~/.ssh/nas_ed25519 -C "evertold-nas-deploy"` (empty passphrase —
    this key only ever runs non-interactively from `nas-deploy.ps1`).
-2. Append the **public** half (`nas_ed25519.pub`) to `~/.ssh/authorized_keys` on the NAS
+2. Append the **public** half (`nas_ed25519.pub`) to `~/.ssh/authorized_keys` on the server
    for the account `EVERTOLD_NAS_USER` names.
-3. `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys` on the NAS — DSM silently falls
+3. `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys` on the server — DSM silently falls
    back to a password prompt on loose permissions instead of refusing outright, so this is
    easy to miss.
-4. **Grant passwordless sudo for the docker binary.** DSM's `/var/run/docker.sock` is
+4. **Grant passwordless sudo for the docker binary.** On a Synology NAS, DSM's `/var/run/docker.sock` is
    `srw-rw---- root root` and DSM ships no `docker` group to join, so only root can talk to
    the daemon. Without this rule every deploy dies with
-   `permission denied … /var/run/docker.sock`. On the NAS:
+   `permission denied … /var/run/docker.sock`. On the server:
 
    ```bash
    sudo sh -c '
@@ -204,7 +231,7 @@ Then, from the repo root on the dev box:
 | `just nas-logs` | Tail the stack's logs directly, skipping sync and deploy. |
 
 `nas-deploy` warns (but does not block) if your local `HEAD` differs from `origin/main` or
-the working tree is dirty — the NAS always deploys `origin/main`, never your working tree.
+the working tree is dirty — the server always deploys `origin/main`, never your working tree.
 
 If a run stops with `Passwordless sudo for docker is not working`, step 4 above has not been
 done (or the sudoers rule does not match this `EVERTOLD_NAS_USER` / `EVERTOLD_NAS_REPO` /

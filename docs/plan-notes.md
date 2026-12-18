@@ -136,8 +136,7 @@
   `PRAGMA foreign_key_check` (`_assert_no_fk_violations`, raises on any orphan). Do **not**
   add a per-migration `bind.execute(sa.text("PRAGMA foreign_keys=OFF/ON"))` bracket — an
   inner `finally: ... ON` would re-enable enforcement mid-run for every migration that
-  follows it in the same invocation and silently defeat the global guard. (BACKLOG #8,
-  closed 2026-08-25.)
+  follows it in the same invocation and silently defeat the global guard.
 - **`alembic upgrade head --sql` (offline script generation) does not work for the full
   migration chain.** `819bec268b5c_add_prompt_reservoir_prompt_id.py` is the first of several
   migrations to call `batch_alter_table` without `copy_from`, and Alembic's offline mode

@@ -870,7 +870,7 @@ def test_push_conflict_on_an_already_conflicted_copy_chains_to_a_new_copy(
 def test_pull_viewer_gets_no_tombstone_for_conflict_copy(
     client: TestClient, app_db: Session, owned: Fixture
 ) -> None:
-    """BACKLOG #37: a conflict copy is a draft, so it never sat in a Viewer's mirror and its
+    """A conflict copy is a draft, so it never sat in a Viewer's mirror and its
     id must not surface even as a tombstone. The cursor still moves past it."""
     viewer = make_person(app_db, name="viewer")
     make_grant(app_db, owned.journal, viewer)

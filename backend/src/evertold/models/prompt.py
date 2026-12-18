@@ -57,7 +57,7 @@ class Prompt(SyncMixin, Base):
     journal_id: Mapped[str] = mapped_column(ForeignKey("journal.id"), nullable=False, index=True)
     author_person_id: Mapped[str | None] = mapped_column(ForeignKey("person.id"))
     # Who moved this prompt to the trash: the asker (withdraw) or the journal's writer (retire,
-    # including a Steward's retire on their behalf). Decides who may bring it back — BACKLOG #36.
+    # including a Steward's retire on their behalf). Decides who may bring it back.
     # Null while live, and on rows trashed before this column existed (nobody may restore those
     # through the asker's withdraw toggle).
     deleted_by_person_id: Mapped[str | None] = mapped_column(ForeignKey("person.id"))

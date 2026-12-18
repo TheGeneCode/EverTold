@@ -31,7 +31,7 @@ services:
     # NAS is busy the app outranks the backup job, which outranks the two sidecars.
     environment:
       # The tunnel is this stack's only ingress, so CF-Connecting-IP is the edge's word,
-      # not a caller's. Wins over env_file — prod is correct whatever .env says (BACKLOG #40).
+      # not a caller's. Wins over env_file — prod is correct whatever .env says.
       - EVERTOLD_TRUSTED_PROXY=cloudflare
       # Forced, not defaulted: `environment:` outranks env_file, so a .env copied from a dev
       # box (or a stranger's guess) cannot weaken production (docs/ops/HARDENING.md).
@@ -129,7 +129,7 @@ services:
       dockerfile: ops/Dockerfile.backup
     labels:
       # Built locally, never pulled -- watchtower's registry check for this image is a
-      # guaranteed 401 every cycle. Silences the log noise (docs/ENGINEERING-IMPROVEMENTS.md #16).
+      # guaranteed 401 every cycle. Silences the log noise.
       com.centurylinklabs.watchtower.enable: 'false'
     environment:
       - TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}

@@ -37,6 +37,9 @@ _NOT_OPS_BY_DESIGN = {
         "subject is scripts/check_links.py, imported as Python; the subprocess mentions are "
         "native git (init / ls-files) and a monkeypatched stub, fast enough for check-fast"
     ),
+    "test_docs_structure.py": (
+        "subject is the public docs; the only subprocess is native git ls-files, fast"
+    ),
     "test_repo_policy_docs.py": (
         "subject is repo policy files; the only subprocess is native git ls-files, fast"
     ),
@@ -46,7 +49,7 @@ _NOT_OPS_BY_DESIGN = {
     "test_checkpoint_cli.py": "subject is evertold.checkpoint, a Python CLI module",
     "test_justfile_quiet_wrapper.py": (
         "subject is the justfile's `_q` gate wrapper, whose exit status check-fast itself relies "
-        "on (BACKLOG #47), so check-fast must keep running it; ~1s per test"
+        "on, so check-fast must keep running it; ~1s per test"
     ),
 }
 _SUBPROCESS_THRESHOLD = 1

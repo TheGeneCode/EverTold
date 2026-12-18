@@ -54,7 +54,7 @@
 
 /* The shell header, while `#lib/shell/stickyHeader.ts` has measured room to keep it on screen.
    Search and Settings live here rather than in the tab bar, so this is what stops them scrolling
-   away inside a long journal (BACKLOG.md #7). Set as an attribute by the action so the styling
+   away inside a long journal. Set as an attribute by the action so the styling
    stays here, beside the rest of the shell's chrome, rather than inline from TypeScript.
 
    An opaque background is not decoration: a transparent sticky header lets the entry text

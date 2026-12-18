@@ -63,7 +63,7 @@ describe('the ask screen', () => {
 
 		expect(await screen.findByLabelText(strings.viewer.askLabel('Alan'))).toBeInTheDocument();
 		// The one "Whose journal?" control is the shell's, and this screen never grows a second
-		// one: two identically labelled pickers could name different people (BACKLOG.md #21).
+		// one: two identically labelled pickers could name different people.
 		expect(screen.queryByTestId('ask-journal')).toBeNull();
 		expect(screen.queryByLabelText(strings.viewer.switcherLabel)).toBeNull();
 	});

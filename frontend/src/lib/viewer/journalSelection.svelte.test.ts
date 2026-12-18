@@ -20,7 +20,7 @@ import { selectedJournal } from '#lib/viewer/selectedJournal.svelte.ts';
  * The shell's header switcher and the Ask screen are separate components with no props between
  * them, so this is the only place the answer can be held to a single value. The invariant is
  * that there is exactly one such answer — a header naming Alan above a composer addressed to
- * Mary sends a grandchild's question to the wrong grandparent (BACKLOG.md #21).
+ * Mary sends a grandchild's question to the wrong grandparent.
  */
 
 vi.mock('$app/state', () => ({

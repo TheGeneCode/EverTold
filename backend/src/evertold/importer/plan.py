@@ -18,7 +18,7 @@ Per-collection disposition rules:
 
 - Before anything is classified, every record — its claimed journal, each parent reference
   it carries, and any local row of the same id — must be bound to the archive's own journal
-  (`importer/binding.py`, BACKLOG #29); one that is not refuses the whole archive.
+  (`importer/binding.py`); one that is not refuses the whole archive.
 - `entries`, `prompts`, `life_facts` (the three `SyncMixin` tables): equal (ignoring
   `rev`/`updated_at`) -> `identical`. Otherwise the newer-wins test decides `updated` vs
   `conflict` — by `rev` when the archive shares this instance's lineage, by `updated_at`
@@ -126,7 +126,7 @@ class ImportPlan:
     people: list[PersonCandidate]
     max_archive_rev: int
     #: Archive person id -> sorted names of the audiences they would newly join. Applied only
-    #: for people whose restore box is ticked (BACKLOG #29).
+    #: for people whose restore box is ticked.
     new_memberships: dict[str, list[str]] = field(default_factory=dict)
 
     def counts(self) -> dict[str, dict[str, int]]:

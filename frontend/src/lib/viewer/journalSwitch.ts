@@ -8,8 +8,8 @@
  *
  * This lives here, as a table over every Viewer route, rather than as a condition inside the
  * shell, because the shell's condition was a whitelist wearing a rule's clothes: it tested
- * `pathname.startsWith('/journals/')`, which covered exactly the one route BACKLOG.md #6 named
- * and silently omitted `/read/[id]` (BACKLOG.md #20). Widening that test would only move the
+ * `pathname.startsWith('/journals/')`, which covered the journal's own screen
+ * and silently omitted `/read/[id]`. Widening that test would only move the
  * next omission. A table has to be *edited* to add a route, and `journalSwitch.test.ts` fails
  * when a new `(viewer)` page is not in it, so the classification cannot be skipped.
  */
@@ -30,7 +30,7 @@ type ViewerRoute = {
 const ROUTES: readonly ViewerRoute[] = [
 	{
 		// Scoped to one journal and able to show another: navigate to the same screen for the
-		// newly chosen one. This is the case BACKLOG.md #6 settled.
+		// newly chosen one.
 		id: '/(viewer)/journals/[id]',
 		matches: (pathname) => pathname.startsWith('/journals/'),
 		destination: JOURNAL_LIST
@@ -45,7 +45,7 @@ const ROUTES: readonly ViewerRoute[] = [
 	},
 	{
 		// Scoped to one journal and refreshes itself: the composer, the question and the family
-		// list all read `selectedJournal` reactively (BACKLOG.md #21), so a navigation here would
+		// list all read `selectedJournal` reactively, so a navigation here would
 		// only throw away what the reader has already typed.
 		id: '/(viewer)/ask',
 		matches: (pathname) => pathname === '/ask',

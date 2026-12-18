@@ -208,7 +208,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 });
 
 /**
- * The additive store `mirror.ts::applyPull` parks unacked pulls into (docs/BACKLOG.md #18).
+ * The additive store `mirror.ts::applyPull` parks unacked pulls into.
  * No upgrade function to test -- same reasoning as the version(2)-(4) precedents above -- just
  * that the store exists and is queryable.
  */

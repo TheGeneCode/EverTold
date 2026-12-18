@@ -1121,7 +1121,7 @@ def _upload_jpeg(client: TestClient, entry_id: str) -> tuple[str, str]:
 
 
 def test_blob_response_carries_sandbox_csp(client: TestClient, app_db: Session) -> None:
-    """The blob route sets its own enforced, sandboxed CSP (BACKLOG #28)."""
+    """The blob route sets its own enforced, sandboxed CSP."""
     fam = _family(app_db)
     login_as(client, app_db, fam.mary)
     attachment_id, _ = _upload_jpeg(client, fam.entry_id)

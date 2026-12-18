@@ -391,7 +391,7 @@ def test_retire_soft_deletes_and_stays_queryable(client: TestClient, app_db: Ses
 
 
 def test_retire_stamps_the_journaler_not_the_steward(client: TestClient, app_db: Session) -> None:
-    """BACKLOG #36: a Steward's retire counts as the writer's, so the asker cannot undo it."""
+    """A Steward's retire counts as the writer's, so the asker cannot undo it."""
     steward_client(client)
     journaler, journal = _journaler_with_journal(app_db)
     prompt = make_prompt(app_db, journal)

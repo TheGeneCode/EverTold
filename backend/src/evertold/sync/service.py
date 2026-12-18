@@ -143,7 +143,7 @@ def pull(
     partitioned by `visible_entry_filter`, unchanged from the entry-only pull. A row that fails
     the filter is tombstoned only if this caller could ever have mirrored it: it sits in a
     journal they write, or it is `published`. Anything else (another person's draft or conflict
-    copy) is dropped from the page silently (BACKLOG #37). It still advances `new_cursor`,
+    copy) is dropped from the page silently. It still advances `new_cursor`,
     because the cursor comes from the whole page, so the row is never fetched again.
 
     Prompts pull **Journaler, author, or public**: a Journaler mirrors every prompt in journals
@@ -334,7 +334,7 @@ def pull(
 
     live_entries = [row for row in page_entries if row.id in visible_ids]
     own = journals_written_by(session, person_id)
-    # A row this caller could never have mirrored gets no tombstone (BACKLOG #37): its id,
+    # A row this caller could never have mirrored gets no tombstone: its id,
     # count and edit timing are themselves information. Only two kinds can ever have been
     # visible to someone: anything in a journal they write, and a published entry (drafts —
     # conflict copies included — never pass `visible_entry_filter` for anyone but their

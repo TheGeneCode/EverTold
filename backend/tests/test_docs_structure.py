@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import posixpath
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,6 +45,47 @@ PRIVATE_DOCS = (
     "docs/FUTURE-IDEAS.md",
     "docs/archive",
 )
+# Naming a private tracking doc is fine only where it describes the maintainer's local
+# workflow or drops those files from history. Anywhere else the reader meets a pointer
+# they cannot follow (the docs are gitignored and absent from the public history).
+_PRIVATE_DOC_NAME = re.compile(r"\b(?:BACKLOG|ENGINEERING-IMPROVEMENTS|FUTURE-IDEAS)\b")
+_MENTION_ALLOWED = frozenset(
+    {
+        ".gitignore",
+        "CLAUDE.md",
+        "backend/tests/test_docs_structure.py",
+        "scripts/publish_rewrite.sh",
+    }
+)
+_MENTION_ALLOWED_PREFIXES = ("plans/", ".claude/")
+
+
+def private_doc_mentions(rel: str, text: str) -> list[str]:
+    """`rel:line` per line of `text` naming a private tracking doc; [] when `rel` is allowed.
+
+    >>> private_doc_mentions("docs/x.md", "see docs/BACKLOG.md\\nfine")
+    ['docs/x.md:1']
+    """
+    if rel in _MENTION_ALLOWED or rel.startswith(_MENTION_ALLOWED_PREFIXES):
+        return []
+    return [
+        f"{rel}:{number}"
+        for number, line in enumerate(text.splitlines(), start=1)
+        if _PRIVATE_DOC_NAME.search(line)
+    ]
+
+
+def _published_files() -> list[str]:
+    """Repo-relative paths a clone would carry: tracked + untracked, never gitignored."""
+    out = subprocess.run(
+        [
+            *("git", "-C", str(REPO_ROOT), "ls-files", "-z"),
+            *("--cached", "--others", "--exclude-standard"),
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8")
+    return sorted(rel for rel in out.split("\0") if rel and (REPO_ROOT / rel).is_file())
 
 
 def _pngs() -> list[Path]:
@@ -111,6 +154,38 @@ def test_private_docs_are_ignored_and_unlinked() -> None:
         if (hits := sorted(t for t in _targets(p) if t.startswith(PRIVATE_DOCS)))
     }
     assert linking == {}, f"public docs link to private tracking docs: {linking}"
+
+
+def test_no_public_file_names_a_private_tracking_doc() -> None:
+    hits: list[str] = []
+    for rel in _published_files():
+        try:
+            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue  # binary (images, fonts)
+        hits.extend(private_doc_mentions(rel, text))
+    assert hits == [], f"name a private tracking doc (drop the pointer, keep the reasoning): {hits}"
+
+
+@pytest.mark.parametrize("name", ["BACKLOG", "ENGINEERING-IMPROVEMENTS", "FUTURE-IDEAS"])
+def test_private_doc_mentions_flags_each_name(name: str) -> None:
+    assert private_doc_mentions("src/a.py", f"x\n# see {name} #3\n") == ["src/a.py:2"]
+
+
+def test_private_doc_mentions_ignores_lowercase_word() -> None:
+    assert private_doc_mentions("docs/a.md", "the backlog of work") == []
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [".gitignore", "CLAUDE.md", "plans/x.md", ".claude/CLAUDE.md", "scripts/publish_rewrite.sh"],
+)
+def test_private_doc_mentions_allows_workflow_paths(rel: str) -> None:
+    assert private_doc_mentions(rel, "docs/BACKLOG.md") == []
+
+
+def test_private_doc_mentions_needs_word_boundary() -> None:
+    assert private_doc_mentions("a.md", "XBACKLOGS") == []
 
 
 def test_doc_images_fit_budget() -> None:

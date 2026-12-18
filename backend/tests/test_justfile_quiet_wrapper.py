@@ -1,7 +1,7 @@
 """Behaviour of the justfile's `_q` output wrapper, run through the real `just` binary.
 
 `_q` prefixes every gate command (`lint-api`, `lint-web`, `test-*`), so its exit status *is* the
-gate's exit status locally and in CI. BACKLOG #47: it used to expand to `run() {…}; run`, and in
+gate's exit status locally and in CI. It used to expand to `run() {…}; run`, and in
 `{{_q}} A && {{_q}} B` the second expansion's `;` split the `&&` list, so a failing `A` (ruff,
 Prettier) was ignored whenever `B` passed. A regex over the justfile cannot see that; only running
 the expansion in a shell can. So these tests copy the *real* `_q` definition (and the shell

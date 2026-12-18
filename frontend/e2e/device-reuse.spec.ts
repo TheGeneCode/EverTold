@@ -20,8 +20,8 @@ test('signing out and back in reuses the same device row', async ({ page }) => {
 	await expect(page.getByTestId('device-renamed')).toBeVisible();
 	const personUrl = page.url();
 
-	// Sign out and straight back in, on the same browser context — the exact motion from
-	// BACKLOG item 8.
+	// Sign out and straight back in, on the same browser context — the exact motion that
+	// used to create phantom devices.
 	await page.getByTestId('admin-sign-out').click();
 	await expect(page).toHaveURL(/\/login$/);
 	await signInAsSteward(page);

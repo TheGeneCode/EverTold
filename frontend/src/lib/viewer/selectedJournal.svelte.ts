@@ -14,7 +14,7 @@ import {
  * neither ever read the other again. Storage was a write-only sink, so the two copies diverged
  * the moment either control was used, and `/ask` ended up showing two identically labelled
  * "Whose journal?" pickers that could name different people — a follow-up question addressed to
- * the wrong grandparent (BACKLOG.md #21). Same defect shape as the one `authState.svelte.ts`
+ * the wrong grandparent. Same defect shape as the one `authState.svelte.ts`
  * exists to cure: state copied out once in `onMount` and never looked at again.
  *
  * So this module is the single answer, and `selection.ts` stays what it was — the pure rules

@@ -1,6 +1,6 @@
 """Latency budgets for a journal that outgrew its first year.
 
-`docs/ENGINEERING-IMPROVEMENTS.md` item 5: every REST list used to be "the whole journal in one
+Every REST list used to be "the whole journal in one
 JSON response". Now that they page, this module is what keeps that true — it seeds a
 multi-thousand-entry journal and gates the three reads whose cost scales with journal size:
 the entry list, search, and the sync pull.
@@ -230,7 +230,7 @@ def test_search_stays_within_budget(db_session: Session) -> None:
 def test_gated_search_stays_within_budget(
     db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The literal pass past its body-scan gate (`ENGINEERING-IMPROVEMENTS.md` item 11).
+    """The literal pass past its body-scan gate.
 
     The gate is lowered rather than seeding past it: 5,000+ entries would double this module's
     seeding cost to measure a path whose shape does not depend on where the threshold sits.

@@ -1,4 +1,4 @@
-"""The first-run setup code (BACKLOG #38).
+"""The first-run setup code.
 
 `/api/auth/bootstrap` is reachable over the public tunnel before anyone has set up the
 instance, so creating the first Steward needs a code only someone with access to the box

@@ -175,9 +175,9 @@ Only §-number prose refs need fixing; `backend/tests/test_ops_compose.py:841` s
   > Not needed to run Evertold. If you manage your server from a Windows PC, these
   > scripts copy `.env`, deploy and tail logs with one command each. They need
   > PowerShell, ssh and the `EVERTOLD_NAS_*` settings
-  > ([docs/CONFIGURATION.md](../CONFIGURATION.md)). The names say NAS, but they work
+  > (`[docs/CONFIGURATION.md](../CONFIGURATION.md)`). The names say NAS, but they work
   > with any Linux server you can reach with ssh. Checkpoint recipes (`ckpt-nas-*`) are in
-  > [CHECKPOINTS.md](CHECKPOINTS.md).
+  > `[CHECKPOINTS.md](CHECKPOINTS.md)`.
 
   In its steps, "on the NAS" → "on the server", and "One-time setup, on the NAS:" →
   "One-time setup:". Leave the sudoers block **byte-identical** (an ops test compares it

@@ -720,7 +720,7 @@ def test_pre_migration_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> Non
     assert settings.pre_migration_dirname == "pre-migration"
 
 
-# --- BACKLOG #46: dev-only surfaces refused on https deployments ---------------------------
+# --- Dev-only surfaces refused on https deployments ----------------------------------------
 
 
 @pytest.mark.parametrize("flag", ["dev_seed", "dev_mailbox_api", "dev_seed_api"])

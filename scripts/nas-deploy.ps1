@@ -168,7 +168,7 @@ $(Format-SudoersInstall @("/usr/local/bin/docker", "/var/packages/ContainerManag
 If this account already has this rule for another project on the same NAS, it already covers
 evertold too -- the rule names the docker binary, not a repo. If this account can already
 reach /var/run/docker.sock directly, re-run with -NoSudo (or set EVERTOLD_NAS_SUDO=0). See
-docs/ops/UPDATE.md, "Push-button from the dev box".
+docs/ops/UPDATE.md, "Optional: helper scripts for a Windows PC".
 "@
     }
 }

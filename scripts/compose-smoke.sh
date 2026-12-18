@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/evertold-smoke.XXXXXX")"
 # The cookie EVERTOLD_DEV_SEED wires up a live Steward session for (see .env.example);
 # admin calls below authenticate with it directly rather than logging in. Fresh per run: the
-# app refuses to seed without a private token (BACKLOG #46). `od -N` reads exactly 16 bytes,
+# app refuses to seed without a private token. `od -N` reads exactly 16 bytes,
 # so nothing upstream of `tr` is killed by SIGPIPE under pipefail.
 DEV_TOKEN="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 DEV_STEWARD_COOKIE="evertold_session=${DEV_TOKEN}"

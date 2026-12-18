@@ -48,7 +48,7 @@ MAX_SEED_NAMES = 10
 #: full recall is cheap enough to keep. Gating does not make the pass flat. The title scan
 #: still walks the table, and SQLite stores each title in the same row as its body. But
 #: past the gate it costs a third to a fifth as much. Measurements:
-#: `docs/ENGINEERING-IMPROVEMENTS.md` item 11.
+#: `backend/tests/test_large_journal_perf.py`.
 LITERAL_BODY_SCAN_MAX_ENTRIES = 5000
 
 #: The escape character for LIKE patterns. A person searching for "100%" or "a_b" is typing

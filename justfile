@@ -11,8 +11,8 @@ set positional-arguments := true
 # Underscore-prefixed so test_ci_workflow.py's recipe regex does not read it as a recipe.
 # It must expand to ONE simple command (`sh -c '…' _q CMD…`), so `{{_q}} A && {{_q}} B` chains
 # like plain commands. A `run() {…}; run` expansion put a `;` mid-chain and the recipe's exit
-# status became B's alone: lint failures passed silently (BACKLOG #47,
-# tests/test_justfile_quiet_wrapper.py). `'''` is a raw string, so the body reads verbatim.
+# status became B's alone: lint failures passed silently
+# (tests/test_justfile_quiet_wrapper.py). `'''` is a raw string, so the body reads verbatim.
 _q := '''sh -c 'out=$("$@" 2>&1) || { rc=$?; printf "%s\n" "$out"; exit $rc; }; printf "%s\n" "$out" | tail -n 3' _q'''
 
 # List available recipes
@@ -95,7 +95,7 @@ lint-docs:
 
 # Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
 # autogenerate, so they drift like any other source file — and one had already slipped
-# through while the scope was `src tests` alone. Then basedpyright (BACKLOG #27; config and
+# through while the scope was `src tests` alone. Then basedpyright (config and
 # baseline policy in backend/pyproject.toml): only errors absent from
 # backend/.basedpyright/baseline.json fail. Ruff ~1s, basedpyright ~19s (2026-11-28, dev box).
 lint-api:

@@ -2,7 +2,7 @@
 
 Adds `prompt.deleted_by_person_id`, the person who moved a prompt to the trash (the asker on
 withdraw, the journal's writer on retire). Only that person may restore it through the asker's
-withdraw toggle (BACKLOG #36). No backfill: rows trashed before this column are NULL, so their
+withdraw toggle. No backfill: rows trashed before this column are NULL, so their
 asker cannot restore them (fail closed). Server-only metadata; never exported.
 
 Reversible: the downgrade drops the FK and the column.

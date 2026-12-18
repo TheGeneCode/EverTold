@@ -9,7 +9,7 @@ import { strings } from '#lib/strings.ts';
 import { journal, person } from './helpers';
 
 describe('relationshipLabels', () => {
-	it('names the specific journal a Viewer reads, not a generic "the journal" (BACKLOG: main admin page)', () => {
+	it('names the specific journal a Viewer reads, not a generic "the journal"', () => {
 		const viewer = person({
 			role: 'viewer',
 			roles: ['viewer'],

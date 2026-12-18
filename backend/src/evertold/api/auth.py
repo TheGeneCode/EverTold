@@ -245,7 +245,7 @@ def patch_me(
     explicit null clears it, which is how "actually, don't email me" works. The Steward's
     help-line phone follows the same set-only rule.
 
-    A Steward *changing* their email must re-enter their password (BACKLOG #34b): `/forgot`
+    A Steward *changing* their email must re-enter their password: `/forgot`
     mails a reset link to that address, so a stolen session that could rewrite it could take
     the account over. Re-sending the unchanged address (the autosave fires on blur) and phone
     edits need no password; non-Stewards have none, so `current_password` is ignored for them.
@@ -337,7 +337,7 @@ def reset_password(
     for this Steward, and sign this browser in — the same shape `claim()` returns.
 
     A reset is the recovery path after a suspected compromise, so every unused
-    claim/invite/reset link for this person dies with it (BACKLOG #34).
+    claim/invite/reset link for this person dies with it.
 
     Every rejection (unknown/used/expired token, a token of the wrong purpose, or a person
     who is no longer a live Steward) answers the same `400` with `_RESET_UNUSABLE` — nothing
@@ -469,7 +469,7 @@ def claim(
 
     if token.purpose not in (LinkPurpose.claim, LinkPurpose.invite):
         # A reset link redeemed here would sign the Steward in without ever changing the
-        # password — the reset's revocations would never run (BACKLOG #33). Same kind 400 as
+        # password — the reset's revocations would never run. Same kind 400 as
         # any unusable link. `get_session` closes without committing, so the `used_at` stamp
         # rolls back with the request (as it does for the removed-person branch above) and
         # the reset link stays usable on `/reset` for its real owner.
@@ -515,7 +515,8 @@ def claim(
     # signed in before device keys existed, or one whose keyed row a Steward revoked (and so
     # could not be adopted). Its old row is about to become unreachable when the cookie below
     # is overwritten, and elder sessions never expire, so leaving it live would grow the
-    # Steward's device list a phantom — the thing `BACKLOG.md` item 8 is about.
+    # Steward's device list a phantom — the phantom-device bug (one `device_session` row per
+    # sign-in, not per device).
     #
     # `_session.id` is the load-bearing half of the condition: without it, a claim on a
     # browser whose row was just adopted would revoke the very row it is about to hand back,

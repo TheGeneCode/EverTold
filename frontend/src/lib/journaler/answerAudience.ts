@@ -22,7 +22,7 @@ export interface AnswerAudience {
 	 * Lets `VisibilityOverride.svelte` pre-tick the asker the first time its picker opens on a
 	 * freshly narrowed answer, since the entry API has no general share list to read that back
 	 * from (VisibilityOverride.svelte's own `customMode` comment) — see
-	 * `docs/FUTURE-IDEAS.md` item 22.
+	 * a possible future share-list endpoint.
 	 */
 	sharePersonId: string | null;
 }

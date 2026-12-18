@@ -31,7 +31,7 @@
 
 	/**
 	 * Gates the whole shell — a stale bookmark, browser back/forward, or a pasted URL must
-	 * never show a Journaler-with-no-grants the Viewer's feed and tab bar (BACKLOG.md #1, the
+	 * never show a Journaler-with-no-grants the Viewer's feed and tab bar (the
 	 * same gap `admin/+layout.svelte` closed first). Allowed whenever the signed-in person
 	 * holds a grant on somebody else's journal, even if they also write one of their own — the
 	 * header's `ShellSwitch` assumes exactly that combination is legitimate.
@@ -53,7 +53,7 @@
 	/**
 	 * Whose journal the reader is pointed at lives in `selectedJournal`, not in a field here.
 	 * The header switcher is the shell's only control for it, and `/ask` renders the same answer
-	 * — two copies of it is exactly the divergence BACKLOG.md #21 was.
+	 * — two copies of it is exactly the divergence that once sent a question to the wrong grandparent.
 	 */
 	const selectedId = $derived(selectedJournal.id);
 	const selected = $derived(journals.find((journal) => journal.id === selectedId) ?? null);
@@ -105,7 +105,7 @@
 		// nothing of this state change and keeps rendering the journal the reader just left.
 		// Which routes those are is `journalSwitch.ts`'s table rather than a condition here —
 		// a prefix test in this spot is what left `/read/[id]` out for a whole release
-		// (BACKLOG.md #20).
+		//.
 		const destination = journalSwitchDestination(page.url.pathname);
 		if (destination !== null) void goto(resolve(destination, { id: journalId }));
 	}
@@ -122,7 +122,7 @@
 	 every control on screen.
 
 	 `use:stickyHeader`: these controls are the header's whole reason to exist, and a doorway that
-	 scrolls off the top of a long journal is one an elder pays for repeatedly (BACKLOG.md #7).
+	 scrolls off the top of a long journal is one an elder pays for repeatedly.
 	 The action pins the header only while it and the bottom bar leave half the viewport for
 	 content — at 200% font scale on a 390px phone they do not, and it stays in flow. -->
 	<header

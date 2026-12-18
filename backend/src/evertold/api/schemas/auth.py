@@ -49,7 +49,7 @@ class MePatch(BaseModel):
     """Self-service edits: the optional email on the claim page, and the Steward's
     help-line phone number.
 
-    `current_password` is required only when a Steward changes `email` (BACKLOG #34b): the
+    `current_password` is required only when a Steward changes `email`: the
     reset path mails that address, so a stolen session must not be able to redirect it.
     Checked, never stored; ignored for everyone else and for a phone-only edit.
     """

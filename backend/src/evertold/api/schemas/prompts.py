@@ -64,7 +64,7 @@ class PromptOut(BaseModel):
         `rendered_text`/`render_context` are rendered from the Journaler's confirmed life facts,
         which are Journaler-only (`api/facts.py`). Anyone else gets the words as typed
         (`template_text`) and no provenance — a Viewer typing `{name}` must not read facts
-        back out of the response (BACKLOG #35).
+        back out of the response.
         """
         out = cls.model_validate(prompt)
         if sees_facts:
@@ -143,7 +143,7 @@ class AskOut(BaseModel):
             journal_id=ask.prompt.journal_id,
             journal_title=ask.journal_title,
             journaler_display_name=ask.journaler_display_name,
-            # The asker's own words, never a fact-rendered version (BACKLOG #35).
+            # The asker's own words, never a fact-rendered version.
             rendered_text=ask.prompt.template_text,
             source=ask.prompt.source,
             state=ask.prompt.state,

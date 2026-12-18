@@ -116,7 +116,7 @@ def run_migrations_online() -> None:
             # parent before its still-present child raises "FOREIGN KEY constraint failed" and
             # aborts the migration. The guard lives here, once, rather than in each migration:
             # any future `batch_alter_table` on a self-referencing or FK-parent table is
-            # covered without its author having to remember (BACKLOG #8).
+            # covered without its author having to remember.
             #
             # Placement is load-bearing. SQLite: "foreign key constraint enforcement may only
             # be enabled or disabled when there is no pending BEGIN" -- inside a transaction

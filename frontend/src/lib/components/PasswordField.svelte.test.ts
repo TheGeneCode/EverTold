@@ -4,7 +4,7 @@ import PasswordField from '#lib/components/PasswordField.svelte';
 import { strings } from '#lib/strings.ts';
 
 /**
- * BACKLOG.md #10: a password could only be typed blind, with no way to check what landed in
+ * A password could only be typed blind, with no way to check what landed in
  * the field before submitting — worst at `/setup`, where a typo sets the instance password to
  * a string nobody knows. This is the shared toggle both `/login` and `/setup` render.
  */

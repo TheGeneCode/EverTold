@@ -68,7 +68,7 @@ that page, and a second one would drift.
 ```
 Phase 4 appends the backup-engine and restore-drill checklists. Do not add placeholder
 headings for them. In `docs/ops/UPDATE.md` § A full ops check on your server (from phase 2),
-add one sentence: "What each check covers: [OPS-CHECKS.md](OPS-CHECKS.md)." Add the new
+add one sentence: "What each check covers: `[OPS-CHECKS.md](OPS-CHECKS.md)`." Add the new
 file to:
 - `docs/README.md` under **Contributing**, after `ops/CHECKPOINTS.md`:
   `- [ops/OPS-CHECKS.md](ops/OPS-CHECKS.md) — checks to run when changing the deploy and backup files.`
@@ -104,8 +104,8 @@ New section order and content:
      > The production stack runs four containers: `app` (Evertold itself), `cloudflared`
      > (the tunnel), `litestream` (keeps a live copy of the database on a second disk) and
      > `backup` (a nightly encrypted copy somewhere else). Voice transcription is optional:
-     > [TRANSCRIPTION.md](TRANSCRIPTION.md). Every setting is in
-     > [CONFIGURATION.md](../CONFIGURATION.md#deploy-and-compose).
+     > `[TRANSCRIPTION.md](TRANSCRIPTION.md)`. Every setting is in
+     > `[CONFIGURATION.md](../CONFIGURATION.md#deploy-and-compose)`.
    - Add one breakout:
      `> **Curious how it fits together?** [ARCHITECTURE.md § Deployment & ops](../ARCHITECTURE.md#deployment--ops).`
 3. §2–§4: unchanged.

@@ -433,7 +433,7 @@ def test_rename_device_to_its_current_label_succeeds_unchanged(
 
 def test_device_count_ignores_a_revoked_device(client: TestClient, app_db: Session) -> None:
     """`device_count` used to be `len(list_devices(...))`, which counts revoked rows too —
-    `BACKLOG.md` item 8: a Steward reading "2 devices" for a person holding one working phone."""
+    The phantom-device bug: a Steward reading "2 devices" for a person holding one working phone."""
     steward_client(client)
     grandma = _create_grandma(client)
     person_id = grandma["person"]["id"]

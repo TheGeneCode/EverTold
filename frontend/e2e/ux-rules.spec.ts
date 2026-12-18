@@ -202,7 +202,7 @@ async function assertTabsFitHere(page: Page, scope: string): Promise<void> {
 }
 
 /**
- * UX-PRINCIPLES §10 and §19, and BACKLOG.md #7. Search and Settings deliberately live in the
+ * UX-PRINCIPLES §10 and §19. Search and Settings deliberately live in the
  * header rather than the tab bar — a sixth tab does not fit at 200% font scale, per
  * `(journaler)/+layout.svelte`'s own comment — which makes the header their only doorway. A
  * doorway that scrolls off the top is one an elder pays for again on every long journal, and

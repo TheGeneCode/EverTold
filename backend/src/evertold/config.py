@@ -10,8 +10,8 @@ from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Dev-session token values that shipped as defaults (config, `.env.example`, docs/API.md curl
-# examples). A developer `.env` copied before BACKLOG #46 still carries one, so it is refused
-# by value rather than only by absence.
+# examples). A developer `.env` copied before dev-only surfaces were refused in production
+# still carries one, so it is refused by value rather than only by absence.
 _PUBLIC_DEV_TOKENS = frozenset({"dev-steward-token"})
 
 
@@ -69,13 +69,13 @@ class Settings(BaseSettings):
     # tree `ops/backup/restic-backup.sh` already snapshots. Litestream replicates the
     # database file ONLY and will never carry these; see docs/ops/BACKUPS.md.
     attachments_dir: Path | None = None
-    # The first-run setup code `/api/auth/bootstrap` demands (BACKLOG #38). Unset (or blank)
+    # The first-run setup code `/api/auth/bootstrap` demands. Unset (or blank)
     # means one is minted into data_dir and printed in the app log until a Steward exists.
     setup_code: str | None = None
     session_cookie_name: str = "evertold_session"
     # The browser's persistent device key lives here, in its own cookie, so that signing out
     # (which clears only the session cookie) still leaves the browser recognisable when it
-    # signs back in — `BACKLOG.md` item 8. Deliberately NOT cleared by logout.
+    # signs back in. Deliberately NOT cleared by logout.
     device_cookie_name: str = "evertold_device"
     # The only hard-delete path for entries. Off in v1; nothing schedules it.
     purge_enabled: bool = False
@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     # timedelta. The ceiling is 100 years — far past any real retention policy.
     purge_retention_days: int = Field(default=30, ge=1, le=36_500)
     # Dev convenience only: real session and link-token creation is MVP phase 3. Both are
-    # policed by `_dev_surfaces_refused_in_production` below (BACKLOG #46): no default token,
+    # policed by `_dev_surfaces_refused_in_production` below: no default token,
     # because any default is a credential published in this source file.
     dev_seed: bool = False
     dev_session_token: str | None = None
@@ -143,7 +143,7 @@ class Settings(BaseSettings):
     # Cloudflare Tunnel, which docker-compose.prod.yml forces) or `forwarded` (trust the
     # Nth-from-right X-Forwarded-For hop, for your own reverse proxy). Trusting a header on a
     # directly-reachable app lets any caller forge an address and walk past the login and
-    # claim rate limits (BACKLOG #40). Legacy `1`/`0` still work: `1` meant `cloudflare`.
+    # claim rate limits. Legacy `1`/`0` still work: `1` meant `cloudflare`.
     trusted_proxy: ProxyTrust = ProxyTrust.off
     # Proxies YOU run between the internet and the app, counted from the right of
     # X-Forwarded-For. Used only in `forwarded` mode.
@@ -434,7 +434,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _dev_surfaces_refused_in_production(self) -> Self:
-        """Refuse to boot with a dev-only surface where it would be reachable (BACKLOG #46).
+        """Refuse to boot with a dev-only surface where it would be reachable.
 
         `cookie_secure` is the production signal: it is on in every https deployment and
         only ever turned off for plain-http local work. Each dev flag below either mints a

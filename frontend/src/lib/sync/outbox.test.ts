@@ -347,7 +347,7 @@ describe('claim', () => {
 		// navigation tore the document down mid-push, so neither `ack` nor `recordFailure` ever
 		// ran. Nothing is in flight any more, so the new page must be free to push it now —
 		// waiting out CLAIM_TIMEOUT_MS strands a memory the app already told the elder was sent
-		// (docs/BACKLOG.md #19).
+		//.
 		const op = await enqueue(db, { entity_id: 'entry-a', action: 'publish', payload: {} });
 		await claim(db);
 		await db.outbox.update(op.seq as number, { claimed_by: 'a-page-that-is-gone' });
@@ -361,7 +361,7 @@ describe('claim', () => {
 		// A row written before this fix has `claimed_at` set and no `claimed_by` field at all --
 		// it never went through `claim()`'s `bulkPut`, which is the only place that stamps it.
 		// `undefined !== RUNTIME_ID` must reclaim it immediately, exactly like a page that is
-		// gone, rather than stranding it for the rest of CLAIM_TIMEOUT_MS (docs/BACKLOG.md #19).
+		// gone, rather than stranding it for the rest of CLAIM_TIMEOUT_MS.
 		const op = await enqueue(db, { entity_id: 'entry-a', action: 'update', payload: {} });
 		await db.outbox.update(op.seq as number, { claimed_at: Date.now() });
 

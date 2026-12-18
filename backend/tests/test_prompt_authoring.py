@@ -303,7 +303,7 @@ def test_edit_refuses_a_concurrent_withdraw(db_session: Session, cast: Cast) -> 
 
 
 def test_asker_cannot_restore_journaler_retired_question(db_session: Session, cast: Cast) -> None:
-    """BACKLOG #36: only whoever trashed a question can bring it back."""
+    """Only whoever trashed a question can bring it back."""
     prompt = make_prompt(db_session, cast.journal, author_person_id=cast.viewer.id)
     retire_prompt(db_session, cast.journaler.id, cast.journal.id, prompt.id)
 

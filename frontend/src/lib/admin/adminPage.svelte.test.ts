@@ -113,7 +113,7 @@ describe('the main people list and the removed split', () => {
 		expect(rows[0]).toHaveTextContent('Alan');
 	});
 
-	it('names whose journal a Viewer reads instead of the generic "Reads the journal" (BACKLOG: main admin page)', async () => {
+	it('names whose journal a Viewer reads instead of the generic "Reads the journal"', async () => {
 		// `roleLabel` used to be the row's only source of this text, and `strings.admin.roleViewer`
 		// is the static "Reads the journal" — accurate only back when a family had exactly one
 		// journal. `personSummary` reads the same `journals` array the person detail page already

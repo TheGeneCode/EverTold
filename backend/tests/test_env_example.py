@@ -16,7 +16,7 @@ def _assignments() -> list[tuple[str, str]]:
 
 
 def test_env_example_has_no_duplicate_keys() -> None:
-    """A repeated key lets the last definition silently win (BACKLOG #40)."""
+    """A repeated key lets the last definition silently win."""
     dupes = [k for k, n in Counter(k for k, _ in _assignments()).items() if n > 1]
     assert dupes == []
 

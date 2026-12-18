@@ -89,7 +89,7 @@ class RevokeReason(StrEnum):
     the row it left behind, but only when that row was revoked by something the person
     themself did. `steward` and `person_removed` are the Steward's deliberate acts and are
     never resurrected — the device list has to keep saying what the Steward actually did
-    (user decision, 2026-09-04; `BACKLOG.md` item 8).
+    (user decision, 2026-09-04).
     """
 
     signed_out = "signed_out"  # the person used Sign out

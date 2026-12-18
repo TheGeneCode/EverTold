@@ -46,7 +46,7 @@ def downgrade() -> None:
     # `DROP TABLE prompt`. Under `PRAGMA foreign_keys=ON` SQLite answers that DROP with an
     # implicit row-by-row `DELETE FROM prompt`, which raises "FOREIGN KEY constraint failed"
     # once a real fan-out child exists. `alembic/env.py` disables the pragma for the whole
-    # migration run, which is what makes this downgrade reversible (BACKLOG #8).
+    # migration run, which is what makes this downgrade reversible.
     with op.batch_alter_table("prompt") as batch:
         batch.drop_constraint("fk_prompt_reservoir_prompt_id", type_="foreignkey")
     op.drop_index(op.f("ix_prompt_reservoir_prompt_id"), table_name="prompt")

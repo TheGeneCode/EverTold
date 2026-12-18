@@ -19,7 +19,7 @@ withFreshDb((fresh) => (db = fresh));
 /**
  * A pull landing between a local write and its push ack must never overwrite that write with
  * the server's pre-push snapshot (CLAUDE.md: "a local unsynced draft must never be silently
- * lost"; docs/BACKLOG.md #18). These pin `applyPull`'s parking behaviour and
+ * lost"). These pin `applyPull`'s parking behaviour and
  * `flushDeferredPulls`'s promotion of a parked row once the local op settles.
  */
 describe('applyPull with a pending local write', () => {

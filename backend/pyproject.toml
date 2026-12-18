@@ -69,7 +69,7 @@ inline-quotes = "double"
 quote-style = "double"
 
 # basedpyright over pyright: it ships node as a wheel (no npm in the backend toolchain) and has
-# a native baseline. Errors present when it was adopted (BACKLOG #27) live in
+# a native baseline. Errors present when it was adopted live in
 # .basedpyright/baseline.json; only new ones fail `just lint-api`. After fixing some, shrink
 # the file with `uv run basedpyright --writebaseline`. "basic" is the floor, not the goal —
 # tighten to "standard" once the baseline is empty.

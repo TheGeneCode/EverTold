@@ -686,7 +686,7 @@ def test_other_viewer_cannot_withdraw(client: TestClient, app_db: Session, share
 def test_sync_push_withdraw_result_is_redacted(
     client: TestClient, app_db: Session, shared: Shared
 ) -> None:
-    """BACKLOG #35: the op echo carries the typed words, not the fact-rendered ones."""
+    """The op echo carries the typed words, not the fact-rendered ones."""
     make_life_fact(app_db, shared.journal, role="self", name="Mary")
     login_as(client, app_db, shared.viewer)
     ask = _ask_op(shared.journal.id, "Tell me about {name}")
@@ -704,7 +704,7 @@ def test_sync_push_withdraw_result_is_redacted(
 def test_sync_withdraw_restore_of_retired_question_is_rejected(
     client: TestClient, app_db: Session, shared: Shared
 ) -> None:
-    """BACKLOG #36: the asker cannot undo the Journaler's retirement through the outbox."""
+    """The asker cannot undo the Journaler's retirement through the outbox."""
     login_as(client, app_db, shared.viewer)
     ask = _ask_op(shared.journal.id, "What was the move like?")
     assert _push(client, ask)[0]["status"] == "applied"

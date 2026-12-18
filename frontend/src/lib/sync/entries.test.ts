@@ -180,7 +180,7 @@ describe('mirror-first entry facade', () => {
 });
 
 /**
- * Regression coverage for BACKLOG.md #18's mirror-level half: nothing used to serialize a
+ * Regression coverage for the local half of the publish/visibility ordering race: nothing used to serialize a
  * visibility change against a publish tapped moments later. `VisibilityOverride.apply()` is
  * fired fire-and-forget (`void apply(...)`) from the toggle handler, and SaveBar's Save button
  * had no dependency on it -- so a writer who tapped the privacy toggle and then Save, before
@@ -194,9 +194,9 @@ describe('mirror-first entry facade', () => {
  * `fake-indexeddb` does not, so the delay has to be injected) and asserts the ops now land in
  * call order regardless.
  *
- * This closes the *local* half of #18. The pull-vs-local half — a `syncPull` response landing
+ * This covers the *local* half. The pull-vs-local half — a `syncPull` response landing
  * mid-sequence via `mirror.ts`'s `applyPull`, which writes to the same row outside this lock —
- * is still open; see BACKLOG.md #18.
+ * is closed by `applyPull` parking unacked pulls (`mirror/deferred.test.ts`).
  */
 describe('visibility-change vs. publish ordering', () => {
 	beforeEach(async () => {

@@ -902,7 +902,7 @@ def _insert_fanout_pair(engine: sa.Engine, journal_id: str) -> tuple[str, str]:
 def test_downgrade_past_reservoir_fk_survives_fanout_self_reference(
     migrated_engine: sa.Engine,
 ) -> None:
-    """BACKLOG #8. `819bec268b5c`'s downgrade rebuilds `prompt` under batch mode, ending in a
+    """`819bec268b5c`'s downgrade rebuilds `prompt` under batch mode, ending in a
     bare `DROP TABLE prompt`. `prompt` is a foreign-key parent of itself
     (`parent_prompt_id -> prompt.id`), and every connection runs with `PRAGMA foreign_keys=ON`
     (`db.py::_set_sqlite_pragmas`), so SQLite used to answer that DROP with an implicit
@@ -1359,7 +1359,7 @@ def test_device_session_migration_round_trip_preserves_sync_op_fk(
 
 
 def test_scrub_link_job_urls_migration(migrated_engine: sa.Engine) -> None:
-    """`b4e8d2a61c95` strips the stored raw-token URL from link jobs (BACKLOG #31) and
+    """`b4e8d2a61c95` strips the stored raw-token URL from link jobs and
     touches nothing else."""
     cfg = _alembic_config()
     db.reset_engine()

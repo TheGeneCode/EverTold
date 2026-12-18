@@ -1,6 +1,6 @@
 """add reaction
 
-One emoji, from one person, on one entry — `docs/FUTURE-IDEAS.md` item 6, reactions half.
+One emoji, from one person, on one entry.
 
 A whole new table rather than a column, and a *syncable* one: it carries the `SyncMixin`
 columns so it can ride the same rev cursor entries, prompts and facts already ride.

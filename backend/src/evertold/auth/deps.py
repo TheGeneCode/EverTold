@@ -49,7 +49,7 @@ def is_recognised_browser(request: Request, db: Session) -> bool:
     Gates what a stranger may learn from public routes. Revoked and expired rows count on
     purpose: `/needs-link` is reached by exactly those browsers, and it is where the help
     number matters most. Two cookies are checked because logout clears only the session
-    cookie; the device cookie survives it (BACKLOG item 8).
+    cookie; the device cookie survives it.
     """
     settings = get_settings()
     session_raw = request.cookies.get(settings.session_cookie_name)

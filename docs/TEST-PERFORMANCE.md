@@ -1,8 +1,7 @@
 # Test performance — the gate is outgrowing the workflow
 
 Things that make the **verification loop** slow or unrunnable, not things that are wrong with
-the product. Product defects live in `docs/BACKLOG.md`; new capability lives in
-`docs/FUTURE-IDEAS.md`.
+the product. Product defects and new capability are tracked as issues.
 
 Ordered by severity, and severity here means *what it costs a working session* — wall-clock
 per phase, and whether the step can complete at all inside `/implement-plan` — not what it
@@ -17,8 +16,7 @@ with a re-diagnosis.
 
 **Next issue number: T7**
 
-`T`-prefixed IDs are a separate namespace from `BACKLOG.md`'s numbers — the two documents
-number independently and will not collide. Issue numbers are permanent IDs. Do not reuse a
+`T`-prefixed IDs are local to this document. Issue numbers are permanent IDs. Do not reuse a
 number when an issue is closed or removed. When adding an issue, use the number shown above,
 then increment it immediately.
 
@@ -39,7 +37,7 @@ Windows dev box: 16 cores, Git Bash, `pytest -n auto` therefore 16 xdist workers
 | `lint-web` | 1m13s | prettier+eslint 58s, svelte-check 15s |
 | `test-web` | 36s | 1935 tests across 123 files |
 | `build-web` | ~20s | shared dependency of both Playwright recipes |
-| `test-e2e` | ~~15m18s~~ → **5.1–5.3m** | 290 tests, was 2 workers/1 failed, now 6 workers isolated per T3; 3 runs 2026-09-05: 265p/2f, 264p/3f, 264p/3f — real failures, see `docs/BACKLOG.md` #18, #19 |
+| `test-e2e` | ~~15m18s~~ → **5.1–5.3m** | 290 tests, was 2 workers/1 failed, now 6 workers isolated per T3; 3 runs 2026-09-05: 265p/2f, 264p/3f, 264p/3f — real failures, the outbox-claim-timeout race and the pull-vs-local `applyPull` race |
 | `test-matrix` | ~~8m12s~~ → **3.4m** | 195 tests, 5 device profiles, green (was green at the old figure too) |
 | `test-matrix-fast` | **1.9m** (124s incl. `build-web`) | 78 tests on the 2 × 200% font-scale profiles, 72 passed / 6 skipped, green — measured 2026-09-08 (T5) |
 | `audit` | ~45s | **estimated, not measured** — network-bound |
@@ -320,8 +318,8 @@ template must be keyed on the head revision, not cached across runs.
 > passed, 3 failed, 23 skipped, 5.3m; run 3 — 264 passed, 3 failed, 23 skipped, 5.3m.** All three
 > failures are real, not the contention class this fix targeted: `search.spec.ts:52` and `:78`
 > (mobile-iphone) failed because of an outbox-claim lifetime bug unrelated to search
-> (`docs/BACKLOG.md` #19), and `prompt-loop.spec.ts:116` (desktop-chromium, 2/3 runs) is the same
-> unguarded-`applyPull` shape as `docs/BACKLOG.md` #18, now with a reproduction on `db.prompts`
+> (the outbox-claim-timeout race), and `prompt-loop.spec.ts:116` (desktop-chromium, 2/3 runs) is the same
+> unguarded-`applyPull` shape as the pull-vs-local race, now with a reproduction on `db.prompts`
 > instead of `db.entries`. Item 18's own ~1-in-16 flake did not reproduce in these three runs —
 > consistent with, but not proof of, the old serialization having been its trigger; item 18
 > stays open. No assertion, timeout, or product line was changed to obtain these results.
@@ -359,7 +357,7 @@ that "8 and 4 workers both took 4.8m … 2 workers finishes in 7.5m" is stale by
 The cap does not even buy stability. The measured run failed
 `reactions.spec.ts:141` on `getByTestId('join-greeting')` at `e2e/viewer.ts:120` — a shared
 helper, i.e. a spec dying in setup for a reason unrelated to what it asserts, which is exactly
-the signature the config comment describes. `BACKLOG.md` item 18 independently documents the
+the signature the config comment describes. The product-side pull-vs-local race independently documents the
 same class from the product side (a pull-vs-local race, "flakes under parallel-worker load —
 roughly 1 run in 16"), and lists three `ux-rules.spec.ts` failures that pass in isolation. So
 some of this is genuine product raciness worth keeping, and some is pure infrastructure
@@ -375,7 +373,7 @@ exactly this; the backend is already fully parameterised by `EVERTOLD_DATA_DIR`,
 `EVERTOLD_PUBLIC_BASE_URL` and a port, and `global-setup.ts` already knows how to bootstrap an
 instance. With per-worker isolation the worker count can rise to 8, which should take
 `test-e2e` from ~15m to roughly 4–5m *and* remove the contention class of failure — leaving
-`BACKLOG.md` #18's genuine race visible instead of buried in noise.
+the genuine pull-vs-local race visible instead of buried in noise.
 
 **Tradeoff:** this is the most implementation work in this document. `globalSetup` currently
 bootstraps one Steward once, and its "the instance has spent its one bootstrap" assumption is
@@ -396,8 +394,8 @@ runs this suite in the first place.
 >
 > The cap does not deliver stability either: that measured run failed `reactions.spec.ts:141`
 > waiting on `getByTestId('join-greeting')` at `e2e/viewer.ts:120` — a shared helper failing in
-> setup, the same contention signature the config comment describes. `docs/BACKLOG.md` item 18
-> documents a genuine product-side race with the same symptom, so a goal of this work is to make
+> setup, the same contention signature the config comment describes. The pull-vs-local `applyPull` race
+> is a genuine product-side race with the same symptom, so a goal of this work is to make
 > infrastructure contention stop masquerading as product raciness.
 >
 > Use `TEST_PARALLEL_INDEX` / `test.info().parallelIndex` to give each worker its own port and
@@ -412,7 +410,7 @@ runs this suite in the first place.
 > Verify by running `just test-e2e` at the new worker count at least three times and reporting
 > pass/fail and wall-clock for each; a single green run is not evidence on a suite with a known
 > ~1-in-16 flake. Do not weaken any assertion or raise any timeout to make this pass — if a spec
-> still fails with isolated backends, that is a real finding and belongs in `docs/BACKLOG.md`.
+> still fails with isolated backends, that is a real finding and belongs in an issue.
 
 ---
 
@@ -693,7 +691,7 @@ explicit anti-pattern rather than as a bare preference.
 > per-test constant is much lower and the argument rests on the ratio rather than the absolute
 > numbers — re-measure before writing the rule.
 >
-> Do not touch `docs/BACKLOG.md` item 18 or any test that exists to reproduce a known race.
+> Do not touch any test that exists to reproduce a known race.
 
 ---
 

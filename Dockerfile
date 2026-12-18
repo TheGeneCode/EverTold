@@ -36,7 +36,7 @@ RUN uv sync --frozen --no-dev
 FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim@sha256:531f855bda2c73cd6ef67d56b733b357cea384185b3022bd09f05e002cd144ca
 WORKDIR /app
 
-# The app never runs as root (BACKLOG #43). Fixed ids so ownership on the bind-mounted
+# The app never runs as root. Fixed ids so ownership on the bind-mounted
 # ./data is stable across rebuilds; entrypoint.sh repairs drift (restores and sidecars
 # write as root) and then drops to this user before anything else runs.
 RUN groupadd --system --gid 10001 evertold  && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home     --shell /usr/sbin/nologin evertold

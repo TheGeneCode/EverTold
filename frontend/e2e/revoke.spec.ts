@@ -25,7 +25,7 @@ test('revoking a device locks that device out immediately', async ({ page, brows
 	await page.getByTestId('device-revoke').first().click();
 
 	// The revoked row leaves the live list and lands in the signed-out disclosure
-	// (BACKLOG item 8): the Steward's list shows devices they can act on, history is folded.
+	//: the Steward's list shows devices they can act on, history is folded.
 	await expect(page.getByTestId('device-row')).toHaveCount(0);
 	await page.getByTestId('device-previous-disclose').click();
 	await expect(page.getByTestId('device-revoked').first()).toBeVisible();

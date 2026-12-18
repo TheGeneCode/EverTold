@@ -1,4 +1,4 @@
-"""What pages and what does not, and why — `ENGINEERING-IMPROVEMENTS.md` item 5's audit.
+"""What pages and what does not, and why — the list-bounds audit.
 
 A future session reading one of these list functions should not have to re-derive whether it
 was overlooked or cleared. These tests fail if a paged list quietly loses its bound, and they

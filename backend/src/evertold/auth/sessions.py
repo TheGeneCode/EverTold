@@ -32,8 +32,7 @@ DEVICE_KEY_BYTES = 32  # 256 bits, same as the session token
 # Which revoked rows a returning browser may take back. Everything here is something the
 # PERSON did; `RevokeReason.steward` and `RevokeReason.person_removed` are the Steward's
 # deliberate acts and are deliberately absent — a device the Steward signed out must not come
-# back to life just because somebody knew the password (user decision, 2026-09-04;
-# `BACKLOG.md` item 8).
+# back to life just because somebody knew the password (user decision, 2026-09-04).
 ADOPTABLE_REASONS: frozenset[RevokeReason] = frozenset(
     {RevokeReason.signed_out, RevokeReason.password_reset, RevokeReason.claim_replaced}
 )
@@ -133,7 +132,7 @@ def adopt_or_create_session(
 ) -> tuple[DeviceSession, str, str]:
     """This browser's session for `person`: its row, a RAW session token, a RAW device key.
 
-    The fix for `BACKLOG.md` item 8. A `device_session` row used to record one *sign-in*, so
+    The fix for phantom devices. A `device_session` row used to record one *sign-in*, so
     a Steward signing out and back in grew the list by one every time and nothing could ever
     remove the dead row (`sync_op.device_session_id` is a non-null FK). Now one browser owns
     one row and signs back into it.
@@ -142,7 +141,7 @@ def adopt_or_create_session(
     `revoked_reason` cleared, `last_seen_at` moved to now. Three things it deliberately does
     NOT touch:
 
-    * `label` — a Steward's rename (`BACKLOG.md` item 11) must survive a sign-out cycle, and
+    * `label` — a Steward's rename must survive a sign-out cycle, and
       re-deriving it from the user agent would silently undo one.
     * `id` — `sync_op.device_session_id` points at it, and the sync/search rate-limit buckets
       are keyed on it. A stable id is what makes reuse cheaper than replacement.

@@ -293,7 +293,7 @@ def give_journal(session: Session, *, person_id: str, journal_title: str | None 
     """The admin action: a journal for somebody who already exists. Commits.
 
     Refuses a second journal (`AlreadyWritesError`). One person writing two journals is
-    `docs/FUTURE-IDEAS.md` item 13 (multi-journaler collaboration) and nothing downstream is built
+    multi-journaler collaboration, a possible future feature, and nothing downstream is built
     for it: `list_journals` would return two, `ownJournal.ts` picks one, and
     `CachedAuth.journal_id` is a single id.
     """
@@ -752,7 +752,7 @@ def live_device_count(session: Session, person_id: str) -> int:
 
     The single source for every "how many devices" answer: `has_live_device`,
     `removal_impact`'s `device_count`, and `api/admin/people.py::admin_person_out`'s. They used to
-    be three expressions and the third counted revoked rows too, which is `BACKLOG.md` item 8
+    be three expressions and the third counted revoked rows too, which is the phantom-device count
     on the people list — a Steward with one phone reading "7 devices".
     """
     return session.execute(

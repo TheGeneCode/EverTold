@@ -54,7 +54,7 @@ export interface MirrorReaction extends Reaction {
 /**
  * A pulled row or tombstone parked instead of applied, because `entity_id` had an unacked
  * local outbox op when the page arrived — applying it would have overwritten that write with
- * stale server state (docs/BACKLOG.md #18). `mirror.ts::flushDeferredPulls` promotes it into
+ * stale server state. `mirror.ts::flushDeferredPulls` promotes it into
  * the live mirror once the local op settles and no fresher local write has taken its place.
  */
 export interface DeferredPull {
@@ -117,7 +117,7 @@ export interface OutboxOp {
 	 * durable in IndexedDB, while the code that would release it (`recordFailure`) is not. A
 	 * claim carrying somebody else's id is therefore abandoned by definition — no response
 	 * can ever settle it — and `claim()` hands that op straight back out instead of waiting
-	 * out `CLAIM_TIMEOUT_MS` (docs/BACKLOG.md #19). Not indexed and needs no Dexie version
+	 * out `CLAIM_TIMEOUT_MS`. Not indexed and needs no Dexie version
 	 * bump: `claim()` reads rows through a filter, never through an index on this field.
 	 */
 	claimed_by?: string | null;
@@ -260,7 +260,7 @@ export class EvertoldDb extends Dexie {
 		this.version(8).stores({
 			deferredPulls: 'key, entity_id'
 		});
-		// Additive indexes only (docs/ENGINEERING-IMPROVEMENTS.md item 10): no upgrade function,
+		// Additive indexes only: no upgrade function,
 		// earlier versions untouched, every existing index carried forward because `.stores()`
 		// replaces a table's whole list. Dexie re-indexes existing rows on open.
 		//

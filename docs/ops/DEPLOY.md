@@ -85,7 +85,7 @@ $EVERTOLD_HOME/
 ```
 
 Docker must be installed first: <https://docs.docker.com/engine/install/>. On a Synology NAS,
-see [Example: Synology DSM](#example-synology-dsm).
+see [On a Synology NAS](#on-a-synology-nas).
 
 ## 3. Put the domain on Cloudflare DNS
 
@@ -272,15 +272,15 @@ Access on `/admin` only remains an option worth revisiting: the Steward is tech-
 by definition and already types a password to reach that screen, so a second gate there
 doesn't create the same failure mode.
 
-## Example: Synology DSM
+## On a Synology NAS
 
-The maintainer runs this on a Synology NAS. Everything above applies; these are the differences.
+Everything above applies on a Synology NAS. These are the differences.
 
 - Use `EVERTOLD_HOME=/volume1/docker/evertold`. Container Manager (from Package Center)
   provides Docker.
 - DSM's `/var/run/docker.sock` is root-only and DSM ships no `docker` group, so run the compose
   commands with `sudo`, or add the sudoers rule in
-  [UPDATE.md](UPDATE.md#optional-push-to-nas-helper-scripts).
+  [UPDATE.md](UPDATE.md#optional-helper-scripts-for-a-windows-pc).
 - `/volume1/docker` is readable by other accounts on the NAS, so the `chmod 600 .env` in step 6
   matters.
 - Point `LITESTREAM_REPLICA_PATH` at a second volume, for example `/volume2/backup/evertold`.
@@ -289,6 +289,6 @@ The maintainer runs this on a Synology NAS. Everything above applies; these are 
 
 | Symptom | Likely cause |
 |---|---|
-| `permission denied … /var/run/docker.sock`, or `cannot reach the Docker daemon as <user>` in `update.log` | The account running `nas-update.sh` cannot reach DSM's root-only docker socket — run it as root or add the docker sudoers rule in [UPDATE.md](UPDATE.md#optional-push-to-nas-helper-scripts) |
+| `permission denied … /var/run/docker.sock`, or `cannot reach the Docker daemon as <user>` in `update.log` | The account running `nas-update.sh` cannot reach DSM's root-only docker socket — run it as root or add the docker sudoers rule in [UPDATE.md](UPDATE.md#optional-helper-scripts-for-a-windows-pc) |
 | `Error response from daemon: NanoCPUs can not be set…` | A CPU *quota* (`cpus:`) has come back into `docker-compose.prod.yml`. DSM's kernel has no CFS bandwidth control, so any container carrying one fails to create. Use `cpu_shares` weights; `just prod-profile-check` catches this before a deploy |
-| Hostname fails while every container shows "Up … (healthy)"; `cloudflared` logs `lookup app on 127.0.0.11:53: no such host` | Docker's embedded DNS lost the stack's service names. Seen 2026-10-06: `"live-restore": true` had been added to `/var/packages/ContainerManager/etc/dockerd.json`, dockerd restarted, and the containers survived it without their DNS records (Docker 24.0.2). The app's healthcheck probes `127.0.0.1`, so it stays healthy and `restart: always` never fires. Restore with `docker compose -f docker-compose.yml -f docker-compose.prod.yml restart`; keep `live-restore` **off** so a daemon restart stops the containers and `restart: always` brings them back with fresh DNS (backup of the bad config: `dockerd.json.bak-liverestore-20261008`) |
+| Hostname fails while every container shows "Up … (healthy)"; `cloudflared` logs `lookup app on 127.0.0.11:53: no such host` | Docker's embedded DNS lost the stack's service names. If `"live-restore": true` is set in `/var/packages/ContainerManager/etc/dockerd.json`, a dockerd restart can leave containers running without their DNS records. The app's healthcheck probes `127.0.0.1`, so it stays healthy and `restart: always` never fires. Restore with `docker compose -f docker-compose.yml -f docker-compose.prod.yml restart`; keep `live-restore` **off** so a daemon restart stops the containers and `restart: always` brings them back with fresh DNS |

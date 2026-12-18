@@ -27,8 +27,8 @@ Day-to-day you run two terminals: `just dev-api` (FastAPI on :8000) and `just de
 `core.hooksPath` (re-run `just install-hooks` on a fresh clone). The pre-commit hook has three
 stages: it auto-formats staged files with `fix-api`/`fix-web` (CI's lint jobs run
 `ruff format --check` / `prettier --check` ahead of tests, so formatting drift fails the whole
-run in seconds), scans the staged diff with gitleaks, and, for the maintainer only, scans
-against an untracked `.publish-denylist`. The commit-msg hook runs the same denylist scan on the
+run in seconds), scans the staged diff with gitleaks, and, when an untracked `.publish-denylist` exists, scans
+against it. The commit-msg hook runs the same denylist scan on the
 message. Installing [gitleaks](https://github.com/gitleaks/gitleaks)
 (`winget install Gitleaks.Gitleaks`) is recommended but optional: without it the hook only
 warns, and CI's `secrets` job scans the full history anyway.
@@ -85,7 +85,7 @@ Optional; see [ops/UPDATE.md](ops/UPDATE.md).
 | Recipe | What it does |
 |---|---|
 | `just prod-up` / `just prod-rebuild` / `just prod-down` / `just prod-logs` | Bring up / rebuild / stop / tail the production (tunnel-only) stack |
-| `just nas-env` | Copy the local `.env` to the NAS checkout and chmod it 600. See [`docs/ops/UPDATE.md`](ops/UPDATE.md#optional-push-to-nas-helper-scripts). |
+| `just nas-env` | Copy the local `.env` to the NAS checkout and chmod it 600. See [`docs/ops/UPDATE.md`](ops/UPDATE.md#optional-helper-scripts-for-a-windows-pc). |
 | `just nas-deploy` | Push-button deploy: sync `.env`, run the NAS updater over ssh, wait for health, report the real outcome |
 | `just nas-logs` | Tail the NAS stack's logs from the dev box, without ssh'ing in by hand |
 

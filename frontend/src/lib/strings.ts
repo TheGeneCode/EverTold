@@ -559,7 +559,7 @@ export const strings = {
 		// The family's questions, on a story and on the Ask screen. §18: the headings say what
 		// the list is for, and the empty states teach rather than reporting emptiness. There is
 		// deliberately no reply control anywhere near these — a question is something the family
-		// can see, not a thread (`docs/FUTURE-IDEAS.md` item 4).
+		// can see, not a thread (a possible future feature).
 		familyQuestionsOnStory: 'What your family has asked about this',
 		familyQuestionsWaiting: (name: string) => `Questions your family has already asked ${name}`,
 		// Named rather than "Someone" wherever a name reached us; this is the fallback for a

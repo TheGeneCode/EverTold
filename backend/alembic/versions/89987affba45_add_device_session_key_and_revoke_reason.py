@@ -1,6 +1,6 @@
 """add device session key and revoke reason
 
-Two additive, nullable columns on `device_session`, both for `BACKLOG.md` item 8 — one
+Two additive, nullable columns on `device_session`, both for the phantom-device fix — one
 browser must produce one row, not one row per sign-in.
 
 `device_key_hash` is the SHA-256 of the persistent device-key cookie

@@ -7,17 +7,16 @@
 #   -f docker-compose.yml -f docker-compose.prod.yml
 # which suppresses the override entirely.
 #
-# `name:` pins the compose project regardless of the checkout directory's basename — the
-# NAS runs several apps' deploy clones side by side, and Compose otherwise falls back to
-# that basename, which collides when two clones share a directory name (see docs/BACKLOG.md
-# item 22).
+# `name:` pins the compose project regardless of the checkout directory's basename —
+# a server may run several apps' deploy clones side by side, and Compose otherwise falls back to
+# that basename, which collides when two clones share a directory name.
 name: evertold
 services:
   app:
     build: .
     labels:
       # Built locally, never pulled -- watchtower's registry check for this image is a
-      # guaranteed 401 every cycle. Silences the log noise (docs/ENGINEERING-IMPROVEMENTS.md #16).
+      # guaranteed 401 every cycle. Silences the log noise.
       com.centurylinklabs.watchtower.enable: 'false'
     volumes:
       # Must stay in sync with EVERTOLD_DATA_DIR: anything the app writes outside

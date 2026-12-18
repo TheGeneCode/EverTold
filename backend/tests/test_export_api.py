@@ -246,7 +246,7 @@ def test_viewer_export_is_scoped(client: TestClient, app_db: Session) -> None:
 
 
 def test_viewer_export_people_have_no_contact_details(client: TestClient, app_db: Session) -> None:
-    """BACKLOG #32 wiring: the route's serializer choice and the live-only attachment scope,
+    """Wiring: the route's serializer choice and the live-only attachment scope,
     seen from the zip a Viewer actually downloads."""
     from evertold.attachments.service import add_attachment, trash_attachment
 

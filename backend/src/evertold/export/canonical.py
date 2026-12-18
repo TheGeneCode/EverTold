@@ -86,8 +86,8 @@ def person_record(person: Person) -> Record:
 
 def person_public_record(person: Person) -> Record:
     """`person_record` as a non-owner archive carries it: same keys, contact details withheld
-    (null). A Viewer's export must not hand them the family's emails and phone numbers
-    (BACKLOG #32); importers already ignore these fields (`importer/apply.py::_apply_people`)."""
+    (null). A Viewer's export must not hand them the family's emails and phone numbers;
+    importers already ignore these fields (`importer/apply.py::_apply_people`)."""
     return {**person_record(person), "email": None, "email_verified_at": None, "phone": None}
 
 

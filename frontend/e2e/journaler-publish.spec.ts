@@ -78,7 +78,7 @@ test('the override is reachable before the first save, so an entry can start pri
 		await writeBody(app, `Private from the first save — ${uniqueName('presave')}`);
 
 		// The toggle must be live on the still-drafting entry, with no Save tap required to
-		// reach it (BACKLOG.md #2) — otherwise the only route to privacy is publish-then-fix.
+		// reach it — otherwise the only route to privacy is publish-then-fix.
 		const toggle = app.getByTestId('visibility-toggle');
 		await expect(toggle).toHaveText(strings.publish.keepPrivate);
 		await toggle.click();
@@ -114,7 +114,7 @@ test('the custom-audience picker is usable before the first save', async ({ brow
 		await writeBody(app, `Picking before saving — ${uniqueName('custom')}`);
 
 		// The full picker, one level deeper than the single toggle (§22), must be reachable
-		// pre-save too -- not only the one-tap toggle (BACKLOG.md #2).
+		// pre-save too -- not only the one-tap toggle.
 		await app.getByTestId('visibility-choose').click();
 		await expect(app.getByTestId('visibility-dialog')).toBeVisible();
 		await app.getByTestId('visibility-option-custom').check();
@@ -151,7 +151,7 @@ test('tapping Save immediately after the pre-save toggle still ends up private',
 
 		// Deliberately no wait between these two: `VisibilityOverride.apply()` is fired
 		// fire-and-forget from the toggle handler, and nothing in SaveBar disables Save while
-		// it is in flight. `sync/entries.ts`'s `serialized()` (BACKLOG.md #18) is what makes the
+		// it is in flight. `sync/entries.ts`'s `serialized()` is what makes the
 		// outbox ordering between `set_visibility` and `publish` actually guaranteed now, rather
 		// than a race — this pins the outcome a real elder needs to be able to rely on: tap
 		// toggle, tap Save, end up private, not shared.

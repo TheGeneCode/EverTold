@@ -1,4 +1,4 @@
-"""`importer/binding.py`: an archive may only touch the journal it names (BACKLOG #29).
+"""`importer/binding.py`: an archive may only touch the journal it names.
 
 Driven through `build_plan` (which runs the guard first) against an archive exported from one
 journal and then hand-edited to reach into a second journal on the same instance.

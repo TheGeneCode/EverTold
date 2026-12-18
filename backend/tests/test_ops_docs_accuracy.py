@@ -256,3 +256,39 @@ def test_synology_guard_flags_each_token(token: str) -> None:
 def test_synology_guard_ignores_anchor_link_text_only() -> None:
     assert synology_offenders("x.md", "## A\n[Example: Synology DSM](#example)\n") == []
     assert len(synology_offenders("x.md", "## A\n[see](#a) then /volume1/x\n")) == 1
+
+
+# Runbooks are for any Steward: no first-person maintainer setup in public instructions.
+_MAINTAINER_VOICE = re.compile(r"\bthe maintainer\b|\bmaintainer's\b", re.I)
+VOICE_DOCS: list[Path] = [*RUNBOOKS, REPO_ROOT / "docs" / "CONFIGURATION.md"]
+
+
+def maintainer_voice_offenders(rel: str, markdown: str) -> list[str]:
+    """`rel:line: text` for each line that frames instructions as the maintainer's own setup."""
+    return [
+        f"{rel}:{number}: {line.strip()[:80]}"
+        for number, line in enumerate(markdown.splitlines(), start=1)
+        if _MAINTAINER_VOICE.search(line)
+    ]
+
+
+def test_runbooks_are_written_for_any_reader() -> None:
+    offenders = [
+        o
+        for doc in VOICE_DOCS
+        for o in maintainer_voice_offenders(_rel(doc), doc.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "s", ["The maintainer runs this", "the maintainer's setup", "THE MAINTAINER"]
+)
+def test_maintainer_voice_flags_phrase(s: str) -> None:
+    found = maintainer_voice_offenders("d.md", f"ok\n{s}\n")
+    assert len(found) == 1
+    assert found[0].startswith("d.md:2:")
+
+
+def test_maintainer_voice_ignores_other_words() -> None:
+    assert maintainer_voice_offenders("d.md", "maintainers of forks\nmaintenance window\n") == []

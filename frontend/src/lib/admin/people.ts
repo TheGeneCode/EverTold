@@ -98,7 +98,7 @@ export interface PartitionedDevices {
  * Split the device list into live devices and signed-out history.
  *
  * A revoked row can never come back and cannot be renamed or revoked again, so it belongs
- * behind a disclosure rather than inline — `BACKLOG.md` item 8. The server keeps returning
+ * behind a disclosure rather than inline. The server keeps returning
  * every row (it is the audit view, and `sync_op.device_session_id` means none of them can
  * ever be deleted); this is a presentation split and nothing more.
  *

@@ -230,7 +230,7 @@ def get_attachment_blob(
 
     media = media_for_mime(attachment.mime)
     if media is None:
-        # A row imported before the importer re-sniffed (BACKLOG #28), or hand-edited. Never
+        # A row imported before the importer re-sniffed, or hand-edited. Never
         # render a stored type that is not on the allowlist: download it as opaque bytes.
         logger.warning(
             "Attachment %s has non-allowlisted mime %r; serving as a download",

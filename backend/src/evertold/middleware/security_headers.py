@@ -33,7 +33,7 @@ _CSP_DIRECTIVES = (
 #: over the middleware's `setdefault`, so this must restate `_CSP_DIRECTIVES` itself.
 #: `sandbox` + `default-src 'none'` mean that even a mislabelled document opened by top-level
 #: navigation cannot run script or reach the origin; img/media/style allowances let a photo
-#: or recording opened directly still display. BACKLOG #28.
+#: or recording opened directly still display.
 ATTACHMENT_CSP = "; ".join(
     (
         *_CSP_DIRECTIVES,

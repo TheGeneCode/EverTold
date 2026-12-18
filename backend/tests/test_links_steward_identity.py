@@ -1,4 +1,4 @@
-"""Link purpose and Steward identity hardening (BACKLOG #33, #34).
+"""Link purpose and Steward identity hardening.
 
 `/claim` redeems only claim/invite links, a password reset burns every unused link, and a
 Steward's email changes only with their password.

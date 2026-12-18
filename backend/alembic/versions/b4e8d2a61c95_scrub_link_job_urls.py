@@ -1,6 +1,6 @@
 """scrub stored claim/invite/reset URLs from link email jobs
 
-One-way data scrub for `BACKLOG.md` item 31: `email_job.payload` used to carry the raw-token
+One-way data scrub: `email_job.payload` used to carry the raw-token
 URL of every emailed link, indefinitely. Emailed links are now derived at send time
 (`auth/links.py::deliverable_link_url`) and the payload keeps only `link_token_id`.
 

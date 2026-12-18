@@ -39,7 +39,7 @@
 	/**
 	 * Read, never held. The shell's header switcher is the only "Whose journal?" control a
 	 * Viewer ever meets, on this screen as on every other; a second copy here is what let the
-	 * header name one grandparent while the composer addressed another (BACKLOG.md #21).
+	 * header name one grandparent while the composer addressed another.
 	 */
 	const journalId = $derived(selectedJournal.id);
 	let aboutEntry = $state<MirrorEntry | null>(null);

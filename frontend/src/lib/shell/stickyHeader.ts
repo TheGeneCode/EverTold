@@ -7,7 +7,7 @@
  * 200% font scale (see `(journaler)/+layout.svelte`'s own comment). Persistence simply was not
  * carried across with it, so Search and Settings — the header's only two doorways — scroll off
  * the top of any journal longer than a screen, and an elder deep in a long journal pays a full
- * scroll back to the top for either of them (BACKLOG.md #7, UX-PRINCIPLES §19).
+ * scroll back to the top for either of them (UX-PRINCIPLES §19).
  *
  * Pinning it unconditionally would trade that friction for something worse. At 200% OS font
  * scale on a 390x664 phone the bottom bar alone already takes about half the viewport
@@ -15,7 +15,7 @@
  * leaves almost nothing between the two — the same "little to no visible content" that finding
  * is about. So stickiness is conditional on measured room, and the fallback when there is none
  * is exactly today's behaviour: friction, never a stranded elder. The header/nav density
- * redesign ticketed in `docs/FUTURE-IDEAS.md` is what actually reclaims that combination.
+ * redesign, a possible future change, is what actually reclaims that combination.
  *
  * Measured rather than guessed at with a media query, for the same reason `bottomBar.ts` exists:
  * both regions are sized in rem, so their heights move with the OS font scale and with the XL

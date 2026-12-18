@@ -1,5 +1,5 @@
-"""`export/scope.py::resolve` for a non-owner: a Viewer's archive is what that Viewer can read
-(BACKLOG #32). Cells live on `resolve` and the serializer; no `client` fixture."""
+"""`export/scope.py::resolve` for a non-owner: a Viewer's archive is what that Viewer can read.
+Cells live on `resolve` and the serializer; no `client` fixture."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime

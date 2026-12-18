@@ -16,8 +16,8 @@ chose and why. Sources at the bottom.
   Evertold v1 is exactly this loop, self-hosted.
 - Every competitor leads with prompts, not blank-page journaling. The Reservoir + custom
   prompt pile is the right center of gravity.
-- Their premium hooks — voice capture, printed books, phone-call capture — are the top of
-  `docs/FUTURE-IDEAS.md`, not v1.
+- Their premium hooks — voice capture, printed books, phone-call capture — are deferred
+  past v1.
 - None of them do structured personalization (age-in-year math, per-sibling fan-out) or
   self-hosting — those are Evertold's differentiators.
 
@@ -118,7 +118,7 @@ The single biggest dropout risk is elder account friction. Design (full flows in
 - Viewers may optionally add an email later for notifications/digests — never required to join.
 - Threat model, family phase: claim links are bearer tokens moving over family channels —
   acceptable (short expiry, single-use, hashed at rest, revocable). Public phase requires
-  upgrading to verified email + passkeys before strangers arrive (`docs/FUTURE-IDEAS.md`).
+  upgrading to verified email + passkeys before strangers arrive.
 
 ## Sources
 

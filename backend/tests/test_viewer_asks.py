@@ -226,7 +226,7 @@ def test_ask_lands_at_the_bottom_of_the_custom_pile(client: TestClient, app_db: 
 
 
 def test_viewer_ask_response_does_not_render_facts(client: TestClient, app_db: Session) -> None:
-    """BACKLOG #35: a Viewer typing `{name}` must not read the Journaler's facts back."""
+    """A Viewer typing `{name}` must not read the Journaler's facts back."""
     fam = _family(app_db)
     make_life_fact(app_db, _journal(app_db, fam.journal_id), role="self", name="Mary")
     login_as(client, app_db, fam.ruth)

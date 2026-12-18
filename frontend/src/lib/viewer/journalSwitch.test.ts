@@ -10,11 +10,11 @@ import { classifiedViewerRoutes, journalSwitchDestination } from '#lib/viewer/jo
  */
 
 describe('where a journal switch sends the reader', () => {
-	it("refreshes a journal's own screen into the newly chosen journal (BACKLOG #6)", () => {
+	it("refreshes a journal's own screen into the newly chosen journal", () => {
 		expect(journalSwitchDestination('/journals/j-mary')).toBe('/(viewer)/journals/[id]');
 	});
 
-	it("sends a reader on one journal's entry to the new journal's list (BACKLOG #20)", () => {
+	it("sends a reader on one journal's entry to the new journal's list", () => {
 		// The defect this closes: the reader stayed on Mary's memory, under an "Ask Mary" button,
 		// while the header and the Journal tab both already read Alan.
 		expect(journalSwitchDestination('/read/e1')).toBe('/(viewer)/journals/[id]');
@@ -37,7 +37,7 @@ describe('where a journal switch sends the reader', () => {
 	});
 
 	it('classifies every Viewer route there is', () => {
-		// The whole of BACKLOG #20 was a route nobody remembered to add to the shell's condition.
+		// An earlier bug was exactly this: a route nobody remembered to add to the shell's condition.
 		// A table can be forgotten the same way, so the routes tree itself is the assertion: add
 		// a `(viewer)` page without classifying it and this fails, naming the page.
 		// Globbed over all routes and filtered afterwards, not with `(viewer)` in the pattern:

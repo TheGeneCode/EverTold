@@ -2,8 +2,8 @@
 
 Two jobs, one module, because they are the same question asked twice.
 
-`is_emoji` is a *boundary*, not a convenience: `docs/FUTURE-IDEAS.md` keeps comments deferred
-on purpose, and a reaction field that accepts "lovely story Nan" is a comment box that nobody
+`is_emoji` is a *boundary*, not a convenience: comments are deliberately deferred,
+and a reaction field that accepts "lovely story Nan" is a comment box that nobody
 decided to build. Anything with a letter, a space or a full stop in it is refused.
 
 `describe` exists because an 80-year-old should never be shown a symbol nobody has named for

@@ -163,7 +163,7 @@ class LinkOut(BaseModel):
 
 
 class LinkReissueIn(BaseModel):
-    # Only `/forgot` mints `password_reset` links (BACKLOG #33), so an admin re-issue cannot.
+    # Only `/forgot` mints `password_reset` links, so an admin re-issue cannot.
     purpose: Literal["claim", "invite"] = "claim"
 
 

@@ -1,4 +1,4 @@
-"""Is every record an archive carries bound to the archive's own journal? (BACKLOG #29.)
+"""Is every record an archive carries bound to the archive's own journal?
 
 An archive names one journal (`archive.journal_id`), but nothing in its format stops a record
 inside it from claiming — or pointing at, or sharing an id with — a row of some *other* journal
@@ -170,7 +170,7 @@ def _check_references(session: Session, archive: Archive) -> None:
 def assert_bound_to_journal(session: Session, archive: Archive) -> None:
     """Refuse an archive any of whose records — directly, through a parent reference, or
     through the local row of the same id it would overwrite — belongs to a journal other
-    than `archive.journal_id`. BACKLOG #29. Logs (WARNING) the member, key and the
+    than `archive.journal_id`. Logs (WARNING) the member, key and the
     offending journal id before raising; the raised message is the fixed `_MISMATCH`."""
     _check_claimed(archive)
     _check_local_rows(session, archive)

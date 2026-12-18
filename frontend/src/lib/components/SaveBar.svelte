@@ -62,7 +62,7 @@
 
 	// The entry the visibility control operates on: whatever was last confirmed published, or
 	// else the still-drafting entry, so the toggle is live from the first autosave — not only
-	// after Save is tapped (BACKLOG.md #2).
+	// after Save is tapped.
 	const overridable = $derived(saved ?? entry);
 
 	function onVisibilityChange(updated: Entry): void {
@@ -117,7 +117,7 @@
 	{/if}
 
 	{#if overridable}
-		<!-- Live from the first autosave, not just after publish (BACKLOG.md #2): the writer
+		<!-- Live from the first autosave, not just after publish: the writer
 			 can flip to private before ever tapping Save. -->
 		<VisibilityOverride
 			entry={overridable}

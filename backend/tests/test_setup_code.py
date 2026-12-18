@@ -1,4 +1,4 @@
-"""The first-run setup code (BACKLOG #38): minting, override, matching, boot announcement."""
+"""The first-run setup code: minting, override, matching, boot announcement."""
 
 import logging
 import re

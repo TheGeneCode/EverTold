@@ -10,7 +10,7 @@ import { readAuth } from '#lib/sync/session.ts';
  * Confirms the signed-in person actually belongs on the calling shell, redirecting them to
  * where they do belong otherwise. Shared by all three shells (`admin`, `(journaler)`,
  * `(viewer)`) — a stale bookmark, browser back/forward, or a pasted URL must never let a
- * mismatched person see another's shell, even for a frame (BACKLOG.md #1, originally fixed
+ * mismatched person see another's shell, even for a frame (originally fixed
  * only for `/admin`).
  *
  * `belongsHere` is checked against facts, not against `landingRouteFor`'s single primary

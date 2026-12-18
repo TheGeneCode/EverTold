@@ -24,7 +24,7 @@
 	/**
 	 * Gates the whole shell — a stale bookmark, browser back/forward, or a pasted URL must
 	 * never show somebody the Journaler's write button and tab bar when they write nothing
-	 * (BACKLOG.md #1, the same gap `admin/+layout.svelte` closed first). Allowed whenever the
+	 * (the same gap `admin/+layout.svelte` closed first). Allowed whenever the
 	 * signed-in person writes a journal of their own, whatever else they also are — including
 	 * a Steward, who may write their own journal (`plans/complete/15 - multi-role-people/`)
 	 * and previously could not reach this shell by any route at all.
@@ -121,7 +121,7 @@
 	 control on screen.
 
 	 `use:stickyHeader`: these controls are the header's whole reason to exist, and a doorway that
-	 scrolls off the top of a long journal is one an elder pays for repeatedly (BACKLOG.md #7).
+	 scrolls off the top of a long journal is one an elder pays for repeatedly.
 	 The action pins the header only while it and the bottom bar leave half the viewport for
 	 content — at 200% font scale on a 390px phone they do not, and it stays in flow. -->
 	<header

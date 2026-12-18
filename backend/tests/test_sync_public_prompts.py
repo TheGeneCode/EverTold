@@ -776,7 +776,7 @@ def _public_name_question(client: TestClient, app_db: Session, shared: Shared) -
 def test_sync_pull_redacts_public_viewer_question_for_other_viewer(
     client: TestClient, app_db: Session, shared: Shared
 ) -> None:
-    """BACKLOG #35: another Viewer receives the typed words and no fact provenance."""
+    """Another Viewer receives the typed words and no fact provenance."""
     prompt_id = _public_name_question(client, app_db, shared)
 
     login_as(client, app_db, shared.viewer_b)

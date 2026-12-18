@@ -4,7 +4,7 @@ import { signInAsNewJournaler } from './journaler';
 import { aFamily } from './viewer';
 import { signInAsSteward } from './steward';
 
-// BACKLOG.md #1: the admin guard fixed in admin-guard.spec.ts closed only that one shell.
+// The admin guard fixed in admin-guard.spec.ts closed only that one shell.
 // routes/(journaler)/+layout.svelte and routes/(viewer)/+layout.svelte render their shells just
 // as unconditionally, so the same stale-bookmark / back-forward / pasted-URL gap strands a
 // mismatched person on the wrong shell instead of routing them via landingRouteFor.

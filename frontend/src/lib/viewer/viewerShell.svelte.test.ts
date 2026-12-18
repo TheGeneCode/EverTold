@@ -133,7 +133,7 @@ describe('the viewer shell', () => {
 		expect(select).toHaveTextContent('Alan');
 	});
 
-	it('navigates to the newly chosen journal when already reading one (BACKLOG #6)', async () => {
+	it('navigates to the newly chosen journal when already reading one', async () => {
 		// A reader already sitting on a journal-scoped route, not just the tab bar's href, is the
 		// case that used to leave the old journal on screen — switching from anywhere else never
 		// needs a navigation, since the tab's href already points at the right place.
@@ -151,7 +151,7 @@ describe('the viewer shell', () => {
 		expect(goto).toHaveBeenCalledWith('/journals/j-alan');
 	});
 
-	it("sends a reader on one journal's entry to the journal they just chose (BACKLOG #20)", async () => {
+	it("sends a reader on one journal's entry to the journal they just chose", async () => {
 		// A single entry has no counterpart in another journal to refresh into, so the screen under
 		// the dropdown becomes the new journal's list — the same not-a-dead-end call item 6 settled
 		// one route over. Leaving the reader put is the defect: the header said Alan while the page
@@ -201,7 +201,7 @@ describe('the viewer shell', () => {
 	it('does not navigate away from a screen that already reads every journal', async () => {
 		// page.url stays at /feed (the module default). Home is not scoped to one journal, so there
 		// is nothing under the dropdown to refresh — the switch retargets the Journal tab and that
-		// is the whole of its effect (BACKLOG #20, user decision 2026-09-08).
+		// is the whole of its effect (user decision 2026-09-08).
 		await putJournals(db, [
 			makeJournal({ id: 'j-mary', journaler_person_id: 'mary', journaler_display_name: 'Mary' }),
 			makeJournal({ id: 'j-alan', journaler_person_id: 'alan', journaler_display_name: 'Alan' })

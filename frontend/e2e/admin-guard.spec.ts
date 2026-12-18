@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 import { signInAsNewJournaler } from './journaler';
 import { aFamily } from './viewer';
 
-// BACKLOG.md #3: nothing under routes/admin/ guards against a signed-in non-Steward. A stale
+// Regression: nothing under routes/admin/ used to guard against a signed-in non-Steward. A stale
 // bookmark, browser back/forward, or a mistyped/pasted URL lands a Journaler or Viewer on the
 // Steward's admin shell — steward-only nav links and a "Sign out" button that sends them to
 // /login, the one screen an elder must never see (UX-PRINCIPLES §15).

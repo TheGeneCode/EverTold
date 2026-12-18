@@ -397,8 +397,8 @@ def test_project_name_is_pinned_regardless_of_checkout_directory_name(
     incident this regression-protects) silently share one compose project. `docker compose
     down --remove-orphans` on either stack then deletes the other's live containers. Copying
     just `docker-compose.yml` into a directory named `repo` reproduces that basename fallback
-    directly, so this test fails the way it failed before `name:` was pinned (see
-    docs/BACKLOG.md item 22) rather than merely asserting the YAML contains the key."""
+    directly, so this test fails the way it failed before `name:` was pinned,
+    rather than merely asserting the YAML contains the key."""
     colliding_dir = tmp_path / "repo"
     colliding_dir.mkdir()
     shutil.copyfile(REPO_ROOT / "docker-compose.yml", colliding_dir / "docker-compose.yml")
@@ -838,7 +838,7 @@ def test_compose_mounts_data_volume_only(empty_env_file: Path) -> None:
 def test_restic_excludes_checkpoints() -> None:
     """Test-state checkpoints (`nas-testing-checkpoints` phase 4) live under `/data/checkpoints`
     and must never ride into off-site backup storage -- they are a testing tool, disposable and
-    locally-reproducible, not a memory. See `docs/ops/CHECKPOINTS.md` §6."""
+    locally-reproducible, not a memory. See `docs/ops/CHECKPOINTS.md` § Schema drift."""
     content = (REPO_ROOT / "ops" / "backup" / "restic-backup.sh").read_text(encoding="utf-8")
     assert "--exclude '/data/checkpoints'" in content
 

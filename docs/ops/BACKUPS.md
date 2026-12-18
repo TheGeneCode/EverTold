@@ -128,9 +128,9 @@ On the machine that will host the restic repository (`<backup-host>` below):
    the server's address only (private network, never the public internet).
 6. Continue at [the repository password](#the-repository-password-and-restic_repository-both-routes).
 
-### Example: a Windows PC
+### If the backup machine is a Windows PC
 
-The same route A, as the maintainer set it up on a Windows desktop.
+Route A, step by step, for a Windows PC.
 
 1. **Download `rest-server`.** It's a single Go binary — grab the latest Windows release
    from the [restic/rest-server releases page](https://github.com/restic/rest-server/releases)
@@ -338,10 +338,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup \
     restic snapshots --tag evertold              # the snapshot landed off-site
 ```
 
-## Example: Synology DSM
+## On a Synology NAS
 
-How the maintainer's family instance lays this out on a Synology NAS (DSM). Nothing here is
-required elsewhere; substitute your own paths.
+One way to lay this out on a Synology NAS. Substitute your own paths.
 
 - **Second disk for the Litestream replica.** The live data sits on volume 1 under the
   deploy folder; the replica goes on a different volume so one dead disk does not take both:
