@@ -2,21 +2,12 @@
 
 from __future__ import annotations
 
-import importlib.util
 import subprocess
-import sys
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-_PATH = REPO_ROOT / "scripts" / "check_links.py"
-_spec = importlib.util.spec_from_file_location("check_links", _PATH)
-assert _spec is not None and _spec.loader is not None
-check_links = importlib.util.module_from_spec(_spec)
-sys.modules["check_links"] = check_links  # dataclasses resolve cls.__module__ via sys.modules
-_spec.loader.exec_module(check_links)
+from repo_docs import REPO_ROOT, check_links
 
 
 def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -164,6 +155,49 @@ def test_excluded_prefix_not_scanned(tmp_path: Path) -> None:
     names = [p.relative_to(root).as_posix() for p in check_links.markdown_files(root)]
     assert names == ["ok.md"]
     assert check_links.check_repo(root) == []
+
+
+def _git_repo(tmp_path: Path, files: dict[str, str], ignore: str) -> Path:
+    root = _repo(tmp_path, {**files, ".gitignore": ignore})
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    return root
+
+
+def test_link_to_gitignored_file_is_broken(tmp_path: Path) -> None:
+    root = _git_repo(tmp_path, {"a.md": "[x](secret.md)\n", "secret.md": "# S\n"}, "secret.md\n")
+    assert [p.message for p in check_links.check_repo(root)] == ["broken link: secret.md"]
+
+
+def test_link_to_untracked_unignored_file_resolves(tmp_path: Path) -> None:
+    root = _git_repo(tmp_path, {"a.md": "[x](new.md)\n", "new.md": "# N\n"}, "")
+    assert check_links.check_repo(root) == []
+
+
+def test_directory_link_needs_a_published_file_inside(tmp_path: Path) -> None:
+    files = {
+        "a.md": "[ok](pub/) [bad](priv/)\n",
+        "pub/x.md": "# X\n",
+        "priv/y.md": "# Y\n",
+    }
+    root = _git_repo(tmp_path, files, "priv/y.md\n")
+    assert [p.message for p in check_links.check_repo(root)] == ["broken link: priv/"]
+
+
+def test_index_link_with_wrong_case_is_broken(tmp_path: Path) -> None:
+    root = _git_repo(tmp_path, {"a.md": "[x](Docs/x.md)\n", "docs/x.md": "# X\n"}, "")
+    assert [p.message for p in check_links.check_repo(root)] == ["broken link: Docs/x.md"]
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        (["a/b/c.md"], {"a/b/c.md", "a/b", "a"}),
+        (["top.md"], {"top.md"}),
+        ([], set()),
+    ],
+)
+def test_clone_paths_adds_ancestors_without_dot(files: list[str], expected: set[str]) -> None:
+    assert check_links.clone_paths(files) == expected
 
 
 def test_markdown_files_fallback_without_git(

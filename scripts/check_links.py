@@ -64,34 +64,50 @@ class Problem:
         return f"{self.path}:{self.line}: {self.message}"
 
 
-def markdown_files(root: Path) -> list[Path]:
-    """Tracked + untracked (non-ignored) *.md files, minus EXCLUDED_PREFIXES."""
+def published_files(root: Path) -> list[str] | None:
+    """Repo-relative files a clean clone carries: tracked + untracked, never gitignored.
+
+    None when git is missing or `root` is not a work tree. Links are resolved against this,
+    not the working tree: a gitignored file (runtime data, build output) exists on a dev
+    machine but not in a CI checkout, so a disk check passes locally and fails in CI.
+    """
     try:
         out = subprocess.run(
             [
-                "git",
-                "-C",
-                str(root),
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "--",
-                "*.md",
+                *("git", "-C", str(root), "ls-files", "-z"),
+                *("--cached", "--others", "--exclude-standard"),
             ],
             check=True,
             capture_output=True,
         ).stdout.decode("utf-8")
-        rels = [p for p in out.split("\0") if p]
     except (FileNotFoundError, subprocess.CalledProcessError):
+        return None
+    return sorted(rel for rel in out.split("\0") if rel and (root / rel).is_file())
+
+
+def clone_paths(files: Sequence[str]) -> frozenset[str]:
+    """`files` plus every directory above one, so a link to a directory resolves too."""
+    return frozenset(
+        {*files, *(str(d) for f in files for d in PurePosixPath(f).parents if str(d) != ".")}
+    )
+
+
+def _select_markdown(root: Path, published: Sequence[str] | None) -> list[Path]:
+    if published is None:
         rels = [
             p.relative_to(root).as_posix()
             for p in root.rglob("*.md")
             if not _FALLBACK_SKIP_DIRS.intersection(p.relative_to(root).parts)
         ]
+    else:
+        rels = [r for r in published if r.endswith(".md")]
     kept = [r for r in rels if not r.startswith(EXCLUDED_PREFIXES) and (root / r).is_file()]
     return sorted(root / r for r in set(kept))
+
+
+def markdown_files(root: Path) -> list[Path]:
+    """Published *.md files (see `published_files`), minus EXCLUDED_PREFIXES."""
+    return _select_markdown(root, published_files(root))
 
 
 def _blank(match: re.Match[str]) -> str:
@@ -172,13 +188,21 @@ def links(markdown: str) -> list[Link]:
     return sorted(found, key=lambda link: link.line)
 
 
+def _inside_root(rel: PurePosixPath) -> str | None:
+    """`rel` normalised, or None if it climbs out of the repo root."""
+    norm = posixpath.normpath(str(rel))
+    if norm == ".." or norm.startswith("../") or norm.startswith("/"):
+        return None
+    return norm
+
+
 def exists_exact_case(root: Path, rel: PurePosixPath) -> bool:
     """True if `rel` exists under `root` with every component matching case exactly."""
-    norm = posixpath.normpath(str(rel))
+    norm = _inside_root(rel)
+    if norm is None:
+        return False
     if norm == ".":
         return True
-    if norm == ".." or norm.startswith("../") or norm.startswith("/"):
-        return False
     cur = root
     for part in norm.split("/"):
         try:
@@ -190,13 +214,27 @@ def exists_exact_case(root: Path, rel: PurePosixPath) -> bool:
     return True
 
 
+def _resolves(root: Path, rel: PurePosixPath, published: frozenset[str] | None) -> bool:
+    """Against the clone's paths when known (exact case for free), else the disk."""
+    if published is None:
+        return exists_exact_case(root, rel)
+    norm = _inside_root(rel)
+    return norm is not None and (norm == "." or norm in published)
+
+
 def _anchors_of(path: Path, cache: dict[Path, set[str]]) -> set[str]:
     if path not in cache:
         cache[path] = anchors(path.read_text(encoding="utf-8"))
     return cache[path]
 
 
-def check_file(root: Path, path: Path, cache: dict[Path, set[str]]) -> list[Problem]:
+def check_file(
+    root: Path,
+    path: Path,
+    cache: dict[Path, set[str]],
+    published: frozenset[str] | None = None,
+) -> list[Problem]:
+    """Problems in `path`. `published` is `clone_paths(...)`; None checks targets on disk."""
     rel_self = path.relative_to(root).as_posix()
     problems: list[Problem] = []
     for link in links(path.read_text(encoding="utf-8")):
@@ -215,7 +253,7 @@ def check_file(root: Path, path: Path, cache: dict[Path, set[str]]) -> list[Prob
                 if file_part.startswith("/")
                 else PurePosixPath(posixpath.dirname(rel_self)) / file_part
             )
-            if not exists_exact_case(root, base):
+            if not _resolves(root, base, published):
                 problems.append(Problem(rel_self, link.line, f"broken link: {target}"))
                 dest = None
             else:
@@ -234,7 +272,9 @@ def check_file(root: Path, path: Path, cache: dict[Path, set[str]]) -> list[Prob
 
 def check_repo(root: Path) -> list[Problem]:
     cache: dict[Path, set[str]] = {}
-    return [p for f in markdown_files(root) for p in check_file(root, f, cache)]
+    files = published_files(root)
+    index = None if files is None else clone_paths(files)
+    return [p for f in _select_markdown(root, files) for p in check_file(root, f, cache, index)]
 
 
 def main(argv: Sequence[str] | None = None) -> int:

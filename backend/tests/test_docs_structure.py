@@ -2,23 +2,14 @@
 
 from __future__ import annotations
 
-import importlib.util
 import posixpath
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from repo_docs import check_links, published_files
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location(
-    "check_links", REPO_ROOT / "scripts" / "check_links.py"
-)
-assert _spec is not None and _spec.loader is not None
-check_links = importlib.util.module_from_spec(_spec)
-sys.modules.setdefault("check_links", check_links)  # dataclasses resolve cls.__module__
-_spec.loader.exec_module(check_links)
 
 README = REPO_ROOT / "README.md"
 DOCS_INDEX = REPO_ROOT / "docs" / "README.md"
@@ -73,19 +64,6 @@ def private_doc_mentions(rel: str, text: str) -> list[str]:
         for number, line in enumerate(text.splitlines(), start=1)
         if _PRIVATE_DOC_NAME.search(line)
     ]
-
-
-def _published_files() -> list[str]:
-    """Repo-relative paths a clone would carry: tracked + untracked, never gitignored."""
-    out = subprocess.run(
-        [
-            *("git", "-C", str(REPO_ROOT), "ls-files", "-z"),
-            *("--cached", "--others", "--exclude-standard"),
-        ],
-        capture_output=True,
-        check=True,
-    ).stdout.decode("utf-8")
-    return sorted(rel for rel in out.split("\0") if rel and (REPO_ROOT / rel).is_file())
 
 
 def _pngs() -> list[Path]:
@@ -158,7 +136,7 @@ def test_private_docs_are_ignored_and_unlinked() -> None:
 
 def test_no_public_file_names_a_private_tracking_doc() -> None:
     hits: list[str] = []
-    for rel in _published_files():
+    for rel in published_files():
         try:
             text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         except UnicodeDecodeError:

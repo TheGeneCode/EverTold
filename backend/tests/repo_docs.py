@@ -2,13 +2,33 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JUSTFILE = REPO_ROOT / "justfile"
 CONFIG_DOC = REPO_ROOT / "docs" / "CONFIGURATION.md"
+
+
+def _load_check_links() -> ModuleType:
+    """scripts/check_links.py as a module (scripts/ is not a package), loaded once."""
+    if "check_links" in sys.modules:
+        return sys.modules["check_links"]
+    spec = importlib.util.spec_from_file_location(
+        "check_links", REPO_ROOT / "scripts" / "check_links.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["check_links"] = module  # dataclasses resolve cls.__module__ via sys.modules
+    spec.loader.exec_module(module)
+    return module
+
+
+check_links = _load_check_links()
 
 # Recipe declarations sit at column 0: a name, optional parameters, then a colon. `set`
 # lines (`set positional-arguments := true`) match the same shape, so they are excluded by
@@ -27,6 +47,21 @@ def justfile_recipes() -> set[str]:
     """Every recipe name declared in the repo-root `justfile`."""
     text = JUSTFILE.read_text(encoding="utf-8")
     return {match["name"] for match in RECIPE.finditer(text)} - {"set"}
+
+
+def published_files() -> list[str]:
+    """Repo-relative files a clone carries; see `check_links.published_files`.
+
+    Docs guards check names against this, not the working tree, for the reason given there.
+    """
+    files = check_links.published_files(REPO_ROOT)
+    assert files is not None, "docs guards need git and a work tree"
+    return files
+
+
+def clone_paths() -> frozenset[str]:
+    """Every file a clone carries, plus every directory above one."""
+    return check_links.clone_paths(published_files())
 
 
 def documented_list() -> list[str]:

@@ -15,6 +15,7 @@ import pytest
 from repo_docs import (
     REPO_ROOT,
     CodeSpan,
+    clone_paths,
     code_spans,
     documented,
     headings_at,
@@ -48,6 +49,11 @@ _SCRIPT_SOURCES = ("scripts/*.sh", "ops/backup/*")
 # add only when a doc legitimately names a third-party variable with one of the prefixes above.
 _EXTERNAL: dict[str, str] = {}
 
+# Repo paths that exist only at runtime (gitignored), each with the reason a doc names it.
+_RUNTIME_PATHS: dict[str, str] = {
+    "backend/data/checkpoints": "dev-checkout location of <EVERTOLD_DATA_DIR>/checkpoints",
+}
+
 
 def script_defaults() -> set[str]:
     """Variables scripts read as `NAME="${NAME:-default}"`; documented in script headers."""
@@ -79,7 +85,15 @@ def test_every_just_recipe_named_in_docs_exists() -> None:
     assert offenders == []
 
 
+def test_runtime_path_allowlist_holds_only_untracked_paths() -> None:
+    # An entry that a clone does carry is stale and would mask that path going missing later.
+    assert sorted(_RUNTIME_PATHS.keys() & clone_paths()) == []
+
+
 def test_every_repo_path_named_in_docs_exists() -> None:
+    # Checked against what a clone carries, not the working tree: a gitignored path that exists
+    # on a dev machine would pass here and fail on a clean CI checkout.
+    present = clone_paths()
     offenders: list[str] = []
     for doc in SCANNED:
         for span in _spans(doc):
@@ -88,7 +102,7 @@ def test_every_repo_path_named_in_docs_exists() -> None:
                 if any(ch in token for ch in "*<{$"):
                     continue
                 token = token.rstrip(".:")
-                if not (REPO_ROOT / token).exists():
+                if token not in present and token not in _RUNTIME_PATHS:
                     offenders.append(f"{_rel(doc)}:{span.line}: {token}")
     assert offenders == []
 
