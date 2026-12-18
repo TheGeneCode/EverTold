@@ -27,8 +27,8 @@ rewrite.
 | Paths dropped from HEAD by phase 1 | `plans/complete/privacy-scrub-tree/strategy-privacy-scrub-tree.md` § Dropped from HEAD |
 | Private tracking docs (untracked + gitignored, must also leave history) | `.gitignore` block "Maintainer's private tracking docs"; guard `test_private_docs_are_ignored_and_unlinked` in `backend/tests/test_docs_structure.py` |
 | NAS updater: hard-resets onto origin, alerts on divergence, rebuilds when stamp ≠ HEAD | `scripts/nas-update.sh` (fetch/reset block, `STAMP_FILE`) |
-| Update verify steps (logs, health, sixty-second app check), stamp rule | `docs/ops/UPDATE.md` § By hand steps 1, 4–6, 11 |
-| Backup freshness | `docs/ops/BACKUPS.md` § 7 Reading the status files |
+| Update verify steps (logs, health, sixty-second app check), stamp rule | `docs/ops/UPDATE.md` § By hand steps 1, 4–6, and § If something goes wrong → Forcing a rebuild |
+| Backup freshness | `docs/ops/BACKUPS.md` § Reading the status files |
 | GitHub settings list | phase 6 prompt § Notes from phase 2 (items 1–5) |
 | Untracked inputs already ignored | `.gitignore` line `.publish-*` |
 
@@ -328,7 +328,7 @@ Placeholders used throughout: `$EVERTOLD_HOME` (NAS), and `NOREPLY` =
 
 **Gate 1 — Back up and freeze the family instance**
 1. On the NAS: `/admin/backups` shows both targets green. Check the status files per
-   `docs/ops/BACKUPS.md` § 7 (Litestream and restic both fresh), then take one extra
+   `docs/ops/BACKUPS.md` § Reading the status files (Litestream and restic both fresh), then take one extra
    on-demand restic snapshot as that doc describes.
 2. Note the running commit: `cat "$EVERTOLD_HOME/deploy-status.json"`.
 3. Pause the scheduled updater (DSM Task Scheduler entry or crontab line from
@@ -440,7 +440,7 @@ Apply phase 2's list (phase 6 prompt § Notes from phase 2):
      `data/` alone. **Never run `git clean` here.**
    - The stamp no longer matches, so it rebuilds once. The tree is byte-identical, so this
      is the only rebuild.
-   - Do not hand-edit `.deployed_commit` (UPDATE.md step 11).
+   - Do not hand-edit `.deployed_commit` (UPDATE.md § If something goes wrong → Forcing a rebuild).
 4. Verify per `docs/ops/UPDATE.md` § By hand steps 4–6: logs, `/api/health` (`wal`,
    `schema_revision` matches), Steward sign-in, open a journal and an entry, run one search.
 5. Re-enable the scheduled updater.
