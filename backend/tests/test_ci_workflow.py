@@ -326,7 +326,7 @@ def test_node_pin_is_a_single_major() -> None:
 
     pin = nvmrc.read_text(encoding="utf-8").strip()
     assert pin.isdigit(), f".nvmrc should hold a bare major version, got {pin!r}"
-    assert int(pin) >= 24, f"README documents Node 24+, .nvmrc pins {pin}"
+    assert int(pin) >= 24, f"CONTRIBUTING documents the .nvmrc Node pin; it pins {pin}"
 
     for workflow in _workflow_files():
         text = workflow.read_text(encoding="utf-8")
@@ -490,7 +490,7 @@ def test_verification_tiers_exist() -> None:
 
 
 def test_check_is_an_alias_for_check_full() -> None:
-    """`check` must keep meaning exactly `check-full` — README.md, docs/UX-AUDIT.md and
+    """`check` must keep meaning exactly `check-full` — docs/DEVELOPMENT.md, docs/UX-AUDIT.md and
     completed plans under plans/complete/ all say `just check` and rely on that meaning."""
     assert _recipe_deps()["check"] == ["check-full"]
 

@@ -33,6 +33,10 @@ _NOT_OPS_BY_DESIGN = {
         "subject is scripts/privacy_scan.py, imported as Python; the only subprocess is native "
         "git (no bash/powershell/docker), fast enough for check-fast"
     ),
+    "test_check_links.py": (
+        "subject is scripts/check_links.py, imported as Python; the subprocess mentions are "
+        "native git (init / ls-files) and a monkeypatched stub, fast enough for check-fast"
+    ),
     "test_repo_policy_docs.py": (
         "subject is repo policy files; the only subprocess is native git ls-files, fast"
     ),

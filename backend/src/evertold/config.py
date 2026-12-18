@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Dev-session token values that shipped as defaults (config, `.env.example`, README curl
+# Dev-session token values that shipped as defaults (config, `.env.example`, docs/API.md curl
 # examples). A developer `.env` copied before BACKLOG #46 still carries one, so it is refused
 # by value rather than only by absence.
 _PUBLIC_DEV_TOKENS = frozenset({"dev-steward-token"})

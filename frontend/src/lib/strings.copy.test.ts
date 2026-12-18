@@ -287,7 +287,7 @@ describe('strings copy audit', () => {
 	});
 
 	// BACKLOG.md #2: purge_enabled defaults False (config.py:18) and nothing schedules
-	// purge_expired_trash in v1 (README.md:148), so trash retention is permanent — no
+	// purge_expired_trash in v1 (docs/CONFIGURATION.md, `EVERTOLD_PURGE_ENABLED`), so trash retention is permanent — no
 	// string may promise a deletion date the backend never honours.
 	it('no trash string promises a numbered-day deletion the backend never runs', () => {
 		const leaves = walkStrings(strings);

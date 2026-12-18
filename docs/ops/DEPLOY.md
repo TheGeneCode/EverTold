@@ -16,6 +16,47 @@ browser → Cloudflare edge → tunnel → cloudflared container → app:8000
 `cloudflared` holds an outbound connection to Cloudflare's edge — there is nothing to port-
 forward on your router, and no inbound firewall rule to open.
 
+### How the container serves the app
+
+In production there is no Vite: FastAPI serves the built SPA itself. Point
+`EVERTOLD_STATIC_DIR` at `frontend/build` and a catch-all route serves matching files,
+falling back to `index.html` so client-side deep links work. `/api/*` always wins over the
+fallback, so unknown API paths stay JSON 404s rather than returning the app shell.
+
+One container serves everything. The multi-stage [`Dockerfile`](../../Dockerfile) builds the SPA on
+Node and the backend venv in a builder stage (which alone has `git`, for git-sourced deps
+like `genekit`), then copies both into a `uv`-managed Python image that serves the API and those
+static files; [`docker-compose.yml`](../../docker-compose.yml) mounts `./data` for the SQLite
+database and, under it, `data/attachments/` for uploaded photos and voice recordings — no
+separate volume, so it rides the same restic snapshot with no extra ops step (Litestream does
+not cover it; see [`BACKUPS.md`](BACKUPS.md)). On boot the entrypoint
+applies Alembic migrations, then starts uvicorn.
+
+For quick local testing (dev-shaped, publishes port `8081`, no tunnel):
+
+```sh
+cp .env.example .env      # then edit if the defaults don't suit
+docker compose up -d --build
+curl http://localhost:8081/api/health
+```
+
+`bash scripts/compose-smoke.sh` (or `just smoke`) does that end to end — build, start, poll
+until healthy, assert `"journal_mode":"wal"`, tear down — and is the acceptance check for a
+deploy.
+
+**Production** (the family NAS, or a VPS unchanged) is a separate, tunnel-only compose
+profile: `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d` (or
+`just prod-up`) adds `cloudflared` (the sole ingress — no port is published), `litestream`
+(continuous SQLite replication to a second volume), and `backup` (nightly encrypted restic
+snapshots off the NAS). Full first-time setup is the rest of this guide. The two backup sidecars — what they protect
+against, the one-time desktop `rest-server` setup, retention policy, and the status-JSON
+contract phase 5's Steward screen reads — are in
+[`BACKUPS.md`](BACKUPS.md). The optional voice-transcription worker
+(`COMPOSE_PROFILES=transcribe`, or a desktop GPU run) is covered in
+[`docs/ops/TRANSCRIPTION.md`](TRANSCRIPTION.md).
+
+Every deploy variable is documented in [docs/CONFIGURATION.md](../CONFIGURATION.md#deploy-and-compose).
+
 ## 2. Prerequisites
 
 - A domain you control (any registrar).

@@ -12,7 +12,7 @@ import { claimViewerOn, reloadUntil } from './viewer';
 import { strings } from '../src/lib/strings';
 
 /**
- * Phase 5: `plans/mvp/README.md`'s "Definition of done (overall)" run end to end as one timed
+ * Phase 5: `plans/complete/mvp/README.md`'s "Definition of done (overall)" run end to end as one timed
  * sequence — fresh instance → Steward bootstrap → create a Journaler and two Viewers → all three
  * claim on separate devices → Grandma answers her first question → her family sees it.
  *

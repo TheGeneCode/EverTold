@@ -8,8 +8,8 @@ docs, and commit messages.
 
 # Project status
 
-Greenfield. The build proceeds through the phased prompts in `plans/mvp/` (run each with
-`/plan-feature`, then `/implement-plan`). Architecture and product decisions are recorded in
+v1 is feature-complete; `plans/complete/` holds the build history. New work is planned with
+`/plan-feature` into `plans/`. Architecture and product decisions are recorded in
 `docs/ARCHITECTURE.md` and `README.md`; consult them before proposing deviations, and update
 them when a decision genuinely changes.
 

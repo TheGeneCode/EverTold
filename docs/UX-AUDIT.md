@@ -89,7 +89,7 @@ is not mechanically reachable at all; see its own row below.
 
 ### Onboarding drill (phase 5)
 
-`plans/mvp/README.md`'s "Definition of done (overall)" run end to end as one timed sequence for
+`plans/complete/mvp/README.md`'s "Definition of done (overall)" run end to end as one timed sequence for
 the first time: a genuinely fresh instance (its own config, `playwright.drill.config.ts`, with no
 `globalSetup` — the bootstrap itself is the first assertion) → Steward bootstrap → a Journaler and
 two Viewers created → all three claim on separate devices → Grandma answers her first question →

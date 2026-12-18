@@ -87,6 +87,12 @@ privacy-scan *args:
 secret-scan:
     gitleaks git --config .gitleaks.toml --redact --no-banner .
 
+# Relative links, #anchors and image alt text in every tracked/untracked *.md outside
+# plans/complete/ (scripts/check_links.py, stdlib only). check-fast and CI already run it via
+# backend/tests/test_check_links.py; this recipe just prints the readable report.
+lint-docs:
+    cd backend && uv run python ../scripts/check_links.py ..
+
 # Backend lint + format check. `alembic` is in scope too: migrations are hand-edited after
 # autogenerate, so they drift like any other source file — and one had already slipped
 # through while the scope was `src tests` alone. Then basedpyright (BACKLOG #27; config and
@@ -359,6 +365,14 @@ drill-onboarding: build-web
     cd frontend && rm -rf test-results/drill-data
     cd frontend && npx playwright test --config playwright.drill.config.ts --project=desktop-chromium
 
+# Regenerate docs/images/*.png from the fictional demo family (demo_seed) — iPhone 13 at
+# DPR 2 and desktop 1280x800 — via playwright.screenshots.config.ts. Re-run after a UI change
+# that touches a pictured screen; commit the PNGs. backend/tests/test_docs_structure.py caps
+# each at 200 KB.
+screenshots: build-web
+    cd frontend && rm -rf test-results/shots-data
+    cd frontend && npx playwright test --config playwright.screenshots.config.ts
+
 # Compose smoke test (requires Docker; runs on the NAS, not the Windows dev box)
 smoke:
     bash scripts/compose-smoke.sh
@@ -525,7 +539,7 @@ check-e2e-smoke +specs: build-web
 # The human's pre-push gate: check-fast + both Playwright halves + audit (~25 min)
 check-full: lint-api test-api lint-web test-web lint-worker test-worker test-e2e test-matrix-fast audit
 
-# The historical name, kept as an alias: README.md, docs/UX-AUDIT.md and several completed plans
+# The historical name, kept as an alias: docs/DEVELOPMENT.md, docs/UX-AUDIT.md and several completed plans
 # say `just check`, and backend/tests/test_ci_workflow.py pins the name. An alias keeps all of
 # them true without changing a single assertion or one minute of coverage.
 check: check-full

@@ -57,7 +57,7 @@ export const strings = {
 		loading: 'Loading…'
 	},
 	// Shared with both password screens below — only a Steward ever types a password
-	// (README.md § Auth), so this is Steward-facing copy same as `setup`/`login`.
+	// (docs/API.md § Accounts and sessions), so this is Steward-facing copy same as `setup`/`login`.
 	passwordField: {
 		show: 'Show password',
 		hide: 'Hide password'
@@ -95,7 +95,7 @@ export const strings = {
 			"If that name belongs to a helper account with an email on file, a reset link is on its way. It works once, so open it on the device you'll use. Emails can take up to 5 minutes to send.",
 		noEmailTitle: "No email on file, or can't get email right now?",
 		noEmailBody:
-			"Ask whoever manages this Evertold to run the password reset command from the server — it's in the README under Auth.",
+			"Ask whoever manages this Evertold to run the password reset command from the server — it's in the Evertold user guide (docs/USER-GUIDE.md), in the section on being locked out.",
 		backToLogin: 'Back to sign in'
 	},
 	resetPassword: {

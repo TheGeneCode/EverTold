@@ -25,12 +25,15 @@ just dev-web        # Vite on :5173, proxying /api to the backend
 ```
 
 Open http://localhost:5173. On Windows the recipes run through Git Bash. `just --list` shows every
-recipe; the README has the full recipe table.
+recipe; the full recipe table and the demo environment are in
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Before you open a PR
 
 - `just check-fast`: lint at 0 warnings plus unit tests for backend, frontend and worker.
 - For UI changes also `just check-e2e-smoke <spec>` (Playwright against the named specs).
+- Docs: `just lint-docs` checks every relative link and anchor (also part of `check-fast`).
+- Changing a setting? Update `docs/CONFIGURATION.md` — `test_config_docs.py` fails otherwise.
 - `just check-full` is the full pre-push gate (about 25 minutes). It is optional for contributors.
 
 CI runs `Backend (lint + tests)`, `Frontend (lint + typecheck + unit + build)` and a gitleaks

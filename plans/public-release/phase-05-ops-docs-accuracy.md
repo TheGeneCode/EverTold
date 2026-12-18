@@ -1,3 +1,12 @@
+## Notes for future plans (from phase 4)
+- `just lint-docs` / `test_check_links.py` check links, anchors and alt text in every `*.md` outside `plans/complete/`.
+- `test_config_docs.py` makes `docs/CONFIGURATION.md` list every Settings field, `.env.example` key, worker `env.get` name and compose `${VAR}` exactly once.
+- `test_docs_structure.py` requires every `docs/**/*.md` (except `archive/`) to be linked from `docs/README.md` (add a new QUICKSTART there), caps the README at 14 000 bytes, and caps images at 200 KB.
+- The README's inline Quickstart (clone, `.env` edit incl. `EVERTOLD_COOKIE_SECURE=0` and `EVERTOLD_PUBLIC_BASE_URL`, compose up, grep setup code) must match whatever the proven quickstart says.
+- DEPLOY.md §1 gained "How the container serves the app"; its numbering still skips §10.
+- The User Guide's Docker-form password-reset command (`docker compose exec app python -c ...`) has not been run against a real container; prove it in the clean-clone run.
+- `just screenshots` regenerates `docs/images/`.
+
 # Phase 5 — Ops docs for any host, and a quickstart proven on a clean machine
 
 Builds on Phase 4 (docs layout, `docs/CONFIGURATION.md`, link checker). Finding F11, F3.

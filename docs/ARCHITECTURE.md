@@ -3,6 +3,25 @@
 System design for the v1 build. `GLOSSARY.md` terms used throughout. This document is the
 reference the phase plans build against; change it deliberately, not incidentally.
 
+## Product decisions (v1)
+
+| Area | Decision |
+|---|---|
+| Form factor | Installable PWA (one web app for iPhone/iPad, Android, desktop — devices are mixed/unknown) |
+| Entry input | Typed text, plus voice answers with private on-host transcription — **optional**: the Steward can switch recording and transcription off separately (both on by default), and a host that cannot run Whisper just leaves the transcriber unconfigured. Photos too: shrunk on the device before upload, with an optional caption that search finds. |
+| Elder login | **Steward + claim link** — a tech-comfortable family member sets everything up; the elder taps one link/QR and their device is signed in permanently. No elder-facing passwords, ever. |
+| Privacy | Standing default audience per journal + one-tap per-entry override (private / specific people) |
+| Viewer interaction | Follow-up questions (attach to an entry, feed the prompt pile), plus one-tap emoji reactions — read back to the Journaler as a plain-English sentence, never a bare emoji. Free-text comments remain deferred. |
+| Life facts & personalization | Structured facts about the Journaler (birth year, hometown, spouse, siblings, children) fill question templates through a pure, deterministic engine — **no LLM anywhere**. `{each sibling}` fans one template out into one question per person, previewed by name before anything is queued, and a queued question keeps its frozen text when a fact changes later. Facts are entered by the elder at `/about` or by the Steward; a Viewer may only *suggest* one. |
+| Language | English only |
+| Hosting | Any always-on machine with Docker Compose (a home NAS is the reference install); Cloudflare Tunnel as the documented ingress. The identical compose moves to a VPS if it ever goes public. |
+| Offline | Server-authoritative sync with a client outbox + local mirror. Journaler can read + write everything offline; syncs when back online. |
+| Backend | FastAPI + SQLite (WAL) + SQLAlchemy/Alembic — Python, boring, backup-friendly |
+| Frontend | SvelteKit static SPA + TypeScript + Dexie (IndexedDB) + Workbox service worker |
+| Data safety | Memories are sacred: soft-delete + trash only, backups + off-site copy, export always available |
+
+Full rationale with sources: [RESEARCH.md](RESEARCH.md).
+
 ## System overview
 
 ```mermaid
@@ -628,12 +647,10 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
 
 ## Milestones
 
-- **Usable MVP after phase 8 — reached.** Steward sets up, grandma answers "Today's question"
-  (offline-tolerant), family reads and asks follow-ups. Proven end to end across real browser
-  contexts by `frontend/e2e/viewer-family-loop.spec.ts`, with the two negative cases
-  (an answer the asker may not see, and revoked access) in `frontend/e2e/viewer-no-leak.spec.ts`.
-- **Phase 11: email & notifications — delivered.** Nudge, digest, and answered-notice emails
-  land in inboxes and on `/unsubscribe` landing pages; elders claim email links without a password
-  and land on `/needs-link` on session loss. Proven end to end by `frontend/e2e/email-digest.spec.ts`.
-- Phases 9–13 make it complete (search, export, import, ops, elder-UX audit) before wider
-  family rollout.
+- **v1 is feature-complete.** The MVP loop shipped, and so did phases 9–13 (search,
+  export/import, email, ops/backups, elder-UX audit). Since then: photos, voice capture and
+  transcription, reactions, multi-role people, removing people, public/private questions and
+  Steward password reset.
+- The family loop is proven end to end by `frontend/e2e/viewer-family-loop.spec.ts`, with the
+  two negative cases (an answer the asker may not see, and revoked access) in
+  `frontend/e2e/viewer-no-leak.spec.ts`. Build history: [plans/complete/](../plans/complete/).

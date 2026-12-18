@@ -277,6 +277,6 @@ standing the stack up or after any change to `ops/`:
       stack up.
 
 See `Verification` in
-[phase 4's plan](../../plans/ops-backups-deploy/ops-backups-deploy-phase-04.md) for the
+[phase 4's plan](../../plans/complete/mvp/12%20-%20ops-backups-deploy/ops-backups-deploy-phase-04.md) for the
 exact commands, including bringing the full stack up and forcing an out-of-schedule restic
 run.
