@@ -79,7 +79,7 @@ bucket in the cloud, route B in section 3, removes it.)
 
 Three mitigations ship with it:
 
-1. **The Steward's screen** (phase 5) shows a loud warning when the backup machine hasn't
+1. **The Steward's backups screen** (`/admin/backups`) shows a loud warning when the backup machine hasn't
    contacted the repository recently — a sleeping or unplugged machine is caught within a
    day, not discovered during an actual disaster.
 2. **A quarterly cold-copy step** (below, and in the restore-drill checklist): every few
@@ -247,8 +247,8 @@ it) until you've confirmed the B2 repository has enough history to trust.
 ## 7. Reading the status files
 
 Both engines write a status JSON under `data/backup-status/`, which lives inside the app's
-data volume so it travels with the thing it describes. Phase 5's API reads these with an
-ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them too.
+data volume so it travels with the thing it describes. The app's backups API reads these
+with an ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them too.
 
 `data/backup-status/restic.json` (written by `ops/backup/restic-backup.sh`, every run):
 
@@ -278,7 +278,7 @@ ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them too.
 
 ## 8. What is NOT backed up and why
 
-- **`data/logs`** — churn, and phase 3 already rotates these locally; not worth the
+- **`data/logs`** — churn, and the app already rotates these locally; not worth the
   deduplicator's time.
 - **`data/dev-mail`** — dev-only artifact, never present in production.
 - **`data/backup-status`** — backing up the record of the backup is circular.
@@ -325,10 +325,18 @@ standing the stack up or after any change to `ops/`:
 - [ ] `GET /api/admin/attachments/integrity` reports `missing_count: 0` after standing the
       stack up.
 
-See `Verification` in
-[phase 4's plan](../../plans/complete/mvp/12%20-%20ops-backups-deploy/ops-backups-deploy-phase-04.md) for the
-exact commands, including bringing the full stack up and forcing an out-of-schedule restic
-run.
+To bring the full stack up and force a restic run instead of waiting for the 03:15 schedule:
+
+```bash
+just prod-up
+ls -la data/backup-status/                       # litestream.json appears within 15 min
+ls -la "$LITESTREAM_REPLICA_PATH/evertold"       # Litestream is writing
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup \
+    /opt/backup/restic-backup.sh
+cat data/backup-status/restic.json               # ok: true, non-null snapshot_id
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup \
+    restic snapshots --tag evertold              # the snapshot landed off-site
+```
 
 ## Example: Synology DSM
 

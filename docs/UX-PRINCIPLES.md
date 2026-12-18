@@ -1,6 +1,6 @@
 # Elder-first UX principles (binding)
 
-These rules bind all UI work; phase 13 audits against them. Research basis in
+These rules bind all UI work; `docs/UX-AUDIT.md` audits the app against them. Research basis in
 `docs/RESEARCH.md` §6. When developer convenience conflicts with any rule here, the rule wins.
 
 ## Type & vision

@@ -826,9 +826,10 @@ def test_nas_update_supports_force() -> None:
 
 
 def test_nas_checkpoint_execs_as_app_user() -> None:
-    """The app runs as uid 10001 (BACKLOG #43). Every in-container checkpoint invocation must
-    pass `-u evertold`, or the CLI creates root-owned files in /data that the unprivileged app
-    can no longer write. Bare `python` is the venv's: the image puts /app/.venv/bin on PATH."""
+    """The app runs as uid 10001 (`docs/ops/HARDENING.md` § The app runs unprivileged). Every
+    in-container checkpoint invocation must pass `-u evertold`, or the CLI creates root-owned
+    files in /data that the unprivileged app can no longer write. Bare `python` is the venv's:
+    the image puts /app/.venv/bin on PATH."""
     content = _NAS_CHECKPOINT_PATH.read_text(encoding="utf-8")
     module_lines = [
         line

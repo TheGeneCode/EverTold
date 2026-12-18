@@ -54,7 +54,7 @@ from scratch. Follow these steps in order.
 6. **Verify.**
    - `curl -fsS https://<hostname>/api/health` over the public hostname.
    - Sign in as Steward and open one entry, to confirm the data volume came across intact.
-   - Check `/admin/backups` (phase 5) and re-point the backup targets: the backup
+   - Check `/admin/backups` and re-point the backup targets: the backup
      machine's `rest-server` (`<backup-host>`) was reachable over the LAN from the home server, but the VPS reaches it over the
      internet instead, so `RESTIC_REPOSITORY` must change or the off-site backup leg
      silently stops running.

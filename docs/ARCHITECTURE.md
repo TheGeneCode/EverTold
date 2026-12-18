@@ -141,7 +141,7 @@ re-resolves the referenced entry through `visible_entry_filter`** and simply sto
 rows that no longer pass. That is why there is no cleanup pass and no cache to invalidate: an
 answer published privately is never announced, one whose grant is revoked stops being
 announced, and one that becomes readable later starts. Anything that reads these rows
-(phase 11's email delivery included) must compose the predicate the same way.
+(email delivery included) must compose the predicate the same way.
 
 **Email composition re-applies the predicate at send time.** A queued `email_job` carries ids,
 never prose: `mail/context.py` re-reads the referenced rows when the worker picks the job up
@@ -255,8 +255,8 @@ sequenceDiagram
   stored only as `hash_token(...)` in `device_session.device_key_hash` and never cleared by
   logout. On a successful sign-in `auth/sessions.py::adopt_or_create_session` rotates the row
   that key already names — new token, revocation cleared, label kept — instead of minting a
-  fresh one, which is what stops the Steward's device list growing by one per sign-in
-  (`BACKLOG.md` item 8). Reuse is scoped to the same person (the shared-tablet rule) and to
+  fresh one, which is what stops the Steward's device list growing by one per sign-in.
+  Reuse is scoped to the same person (the shared-tablet rule) and to
   rows the *person* revoked; a Steward's deliberate "Sign this device out"
   (`revoked_reason = steward`) is never resurrected. The device key is **not** a credential:
   `auth/deps.py::resolve_current_person` never reads it, and it only names which row a login
@@ -283,8 +283,8 @@ sequenceDiagram
   fetched with its own `rev`-ordered, `limit`-bounded query and the results are **tagged,
   merged, and re-sorted by `rev`** before trimming to `limit` — one query per table rather
   than one query total, but still exactly one merge pass, so the cursor can never skew
-  between kinds and skip a row (phase 4 merges entries + prompts this way; facts/audiences
-  join the same merge in a later phase). Tombstone lists are **split per entity**
+  between kinds and skip a row (entries, prompts, facts and reactions all merge this way).
+  Tombstone lists are **split per entity**
   (`entry_tombstones`, `prompt_tombstones`, …) rather than one tagged list — a plain
   iteration on each side of the client's mirror-apply pass, not a filter.
   A **tombstone means "drop this id from your mirror"** — i.e. it is a *hard delete on the
@@ -483,7 +483,7 @@ case-insensitive pass seeded from `life_fact.name`, because stemming is unreliab
 the thing families search for most. Past `LITERAL_BODY_SCAN_MAX_ENTRIES` (5,000 rows in
 `entry`) the literal pass still scans every title but reads only the bodies FTS already
 returned. The one match it gives up is a body-only fragment from the middle of a word.
-ENGINEERING-IMPROVEMENTS item 11 has the measurements. A single `visible_entry_filter` query then decides which
+`backend/tests/test_large_journal_perf.py` measures both sides of that gate. A single `visible_entry_filter` query then decides which
 of those ids become results, so a pass written later cannot leak by forgetting to check.
 Drafts are kept (their writer is who is hunting for them); **trash is withheld from
 everybody, the Journaler included** — offering back a memory somebody put away is the app
@@ -564,7 +564,7 @@ following a cursor, so an entry that syncs in mid-read lands in its place.
 
 Entry storage itself leans on the composite index `ix_entry_journal_created`
 (`journal_id, created_at, id`, migration `a4f21c7b9e03`) so a paginated fetch does not scan the
-whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard on that claim.
+whole journal. `backend/tests/test_large_journal_perf.py` is the guard on that claim.
 
 ## Export / import
 
@@ -615,7 +615,7 @@ whole journal. `backend/tests/test_large_journal_perf.py` (phase 4) is the guard
 - **Import:** same zip into a fresh or existing instance; ids preserved, collisions
   resolved by `rev`/timestamp with a dry-run report first. This doubles as
   disaster-recovery and the "leave the platform" guarantee. Three rules harden it against a
-  hand-edited archive (BACKLOG #29): **journal binding** — `importer/binding.py` refuses the
+  hand-edited archive: **journal binding** — `importer/binding.py` refuses the
   whole archive if any record, parent reference, or same-id local row belongs to another
   journal; **membership consent** — audience memberships are reading access, so they land only
   for people whose "restore access" box is ticked (same set as grants); **overwrite snapshot** —

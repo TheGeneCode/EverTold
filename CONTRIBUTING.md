@@ -7,10 +7,9 @@ Thank you for helping. Please also read the [Code of Conduct](CODE_OF_CONDUCT.md
 Evertold is a self-hosted app for families recording an elder's memories. The elder-first rules in
 [docs/UX-PRINCIPLES.md](docs/UX-PRINCIPLES.md) beat developer convenience.
 
-Good fits: bug fixes, accessibility, docs, self-hosting improvements, and items in
-[docs/BACKLOG.md](docs/BACKLOG.md). For a new feature, read
-[docs/FUTURE-IDEAS.md](docs/FUTURE-IDEAS.md) first (your idea may be there, with reasoning), then
-open a feature-request issue before writing code.
+Good fits: bug fixes, accessibility, docs, self-hosting improvements, and open issues. For a new
+feature, search existing issues first (your idea may already be there), then open a
+feature-request issue before writing code.
 
 ## Development setup
 

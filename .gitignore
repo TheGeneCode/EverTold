@@ -55,3 +55,9 @@ Thumbs.db
 QUEUE-BLOCKED.md
 .claude
 .qodo
+# Maintainer's private tracking docs: kept locally, never published (dropped from history by
+# scripts/publish_rewrite.sh DROP_PATHS). Public contributors use GitHub issues.
+/docs/BACKLOG.md
+/docs/ENGINEERING-IMPROVEMENTS.md
+/docs/FUTURE-IDEAS.md
+/docs/archive/

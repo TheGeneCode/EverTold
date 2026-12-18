@@ -305,7 +305,8 @@ while offline rather than failing after the tap.
 
 **Handing over a link.** Create the person on `/admin`; the next screen shows their claim
 URL and a QR code **once**. Copy it, or let them scan it. There is no way to see it again —
-if it is lost, re-issue, which invalidates the previous one. Until MVP phase 11 adds email,
+if it is lost, re-issue, which invalidates the previous one. With email configured
+([CONFIGURATION.md § Email](CONFIGURATION.md#email)) the link can also be emailed; without it,
 links are delivered by hand (text, chat, or a phone held up to a QR code).
 
 **Revoking a device.** Open `/admin/people/[id]`, find the device row, and revoke it. The

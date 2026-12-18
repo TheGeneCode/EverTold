@@ -25,7 +25,7 @@ hosts two unrelated families.
 | Actor | Can | Stopped by |
 |---|---|---|
 | Internet stranger who knows every route from the public source | Reach the unauthenticated routes | Setup code ([First-run setup](#first-run-setup)), [rate limits](#rate-limits) keyed by proxy mode, one-outcome errors, help-contact gating ([What a stranger can learn](#what-a-stranger-can-learn-without-signing-in)), the [cross-site guard](#cross-site-requests), no dev routes in the prod profile ([Boot-time warnings](#boot-time-warnings-and-the-production-profile)) |
-| Curious Viewer with a valid session | Read what is shared with them | The single visibility predicate, export scope and prompt redaction ([Re-audit](#re-audit-for-public-release-2026-12)) |
+| Curious Viewer with a valid session | Read what is shared with them | The single visibility predicate, export scope and prompt redaction ([Checked and left alone](#checked-and-left-alone)) |
 | Revoked or lost device | Replay an old session | Session revocation at the chokepoint, sync reach-change resync |
 | Malicious import file | Escape or exhaust the importer | The reader's size, member and symlink rules, journal binding, re-sniffing |
 | Sibling site on the same domain | Send same-site requests with the cookie | The `Sec-Fetch-Site` guard ([Cross-site requests](#cross-site-requests)) |
@@ -54,7 +54,7 @@ service beyond the in-process rate limits; side channels on shared hardware.
 | `Content-Security-Policy` (`default-src`, `script-src`, `style-src`, `img-src`, `font-src`, `connect-src`, `worker-src`, `manifest-src`) | see below, with per-build `sha256-` hashes | SvelteKit, via a `<meta http-equiv="Content-Security-Policy">` tag baked into `index.html` at build time |
 | `Content-Security-Policy` (sandbox, `default-src 'none'`) on `/api/attachments/*/blob` | `ATTACHMENT_CSP`, enforced even in report-only mode | Backend (the blob route itself; wins over the middleware's `setdefault`) |
 
-## Why the CSP is split, and why the split must stay disjoint
+## Split CSP: why header and meta directives must not overlap
 
 Browsers enforce every `Content-Security-Policy` a page receives — one from the response
 header, one from the `<meta>` tag — as an **intersection**, not a replacement. A directive
@@ -172,8 +172,8 @@ without breaking, since a hashed *random* token could never be re-emitted and th
 to keep working in an email opened weeks later. Instead it is **derived**:
 `HMAC-SHA256(<data-volume secret>, person.id)` (`mail/prefs.py::derive_unsubscribe_token`,
 key in `mail/secret.py`), so the same raw token is reproducible forever from the id alone —
-and only `sha256(raw)` (`Person.unsubscribe_token_hash`) is ever stored, closing the one gap
-the stored-hashed invariant used to have. The raw token rides in the URL **fragment**
+and only `sha256(raw)` (`Person.unsubscribe_token_hash`) is ever stored, like every other
+token. The raw token rides in the URL **fragment**
 (`mail/links.py::unsubscribe_url`), so it never reaches an access log, a proxy log, or a
 `Referer` header. Even a full database leak hands over no usable credential, and even the
 token itself can only ever set one of `Person`'s four notification booleans to `False` — a
@@ -205,8 +205,6 @@ sending a dead URL. Links shown on screen (re-issue, demo seed) stay random.
 - **A copy of the whole data volume** (database plus `link_secret`) can derive any *unused*
   emailed link — the same exposure the unsubscribe key accepts. restic snapshots are
   encrypted client-side.
-- WAL history written before this release may still hold old URLs until it ages out with the
-  Litestream retention; migration `b4e8d2a61c95` scrubs the live database.
 
 **SMTP certificate verification.** `mail/transport.py` verifies the relay's certificate chain
 and hostname against the system CA store on both STARTTLS and implicit TLS. The relay must
@@ -306,11 +304,19 @@ fails at boot rather than silently disabling logging).
 ## The app runs unprivileged
 
 The `app` container's process runs as uid/gid 10001 (`evertold`), never root, so a
-code-execution bug in the app is not root over the family's database and attachments
-(BACKLOG #43). `scripts/entrypoint.sh` starts as root only to `chown` anything in `/data`
+code-execution bug in the app is not root over the family's database and attachments.
+The `evertold` user is created inside the image (`Dockerfile`); the host needs no matching
+account. `scripts/entrypoint.sh` starts as root only to `chown` anything in `/data`
 not already owned by 10001 (a cheap scan on a normal boot), then drops privileges with
 `setpriv --no-new-privs` before migrations or uvicorn run. The uid is the contract: changing
 it means a one-time chown of every deployed `./data`, which the next start does by itself.
+
+**On the host, `./data` is owned by uid 10001**, which usually maps to no host user (`ls -l`
+shows the bare number; a NAS file browser may show an unknown owner). Your own login may then
+be unable to read or delete it without `sudo`, which is intended: back up with the restic
+sidecar (`docs/ops/BACKUPS.md`), not by copying files as your user. If a host account already
+has uid 10001, that account owns the data files; pick a host where it does not, or restrict
+that account.
 
 The Litestream and backup sidecars stay root. Root can read and write 10001's files, and
 SQLite running as root gives any `-wal`/`-shm` it creates the database file's owner. The
@@ -321,10 +327,11 @@ evertold app python -m ...`). A bare `exec` runs as root and creates root-owned 
 `/data`. The read-only health probes are exempt. `test_no_root_exec_of_app_python_in_scripts`
 pins this for `scripts/` and `docs/ops/`.
 
-## Re-audit for public release (2026-12)
+## Checked and left alone
 
-One pass over every route and workflow with a stranger's deployment in mind. Fixed items are
-described in their own sections; these were checked and left alone, so start from here.
+Every route and workflow was reviewed with a stranger's deployment in mind (last full review
+2026-12). Controls that needed changes are described in their own sections; these were checked
+and found sound, so a future review can start from here.
 
 - **Tokens.** Session, claim, invite and reset tokens are stored as `sha256` only
   (`auth/tokens.py`). Claim and invite are single-use; re-issue burns the old token; a reset

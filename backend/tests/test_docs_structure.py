@@ -34,15 +34,29 @@ IMAGES = REPO_ROOT / "docs" / "images"
 MAX_IMAGE_BYTES = 200 * 1024
 EXPECTED_SHOTS = {"journaler-today", "journaler-write", "viewer-reading", "steward-people"}
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+# The maintainer's tracking docs are gitignored and never published (see .gitignore). They
+# exist on the maintainer's disk, so a public link to one passes locally and breaks for
+# everyone else.
+PRIVATE_DOCS = (
+    "docs/BACKLOG.md",
+    "docs/ENGINEERING-IMPROVEMENTS.md",
+    "docs/FUTURE-IDEAS.md",
+    "docs/archive",
+)
 
 
 def _pngs() -> list[Path]:
     return sorted(IMAGES.glob("*.png"))
 
 
+def _public_docs() -> list[Path]:
+    """Published docs/*.md: tracked or addable, never gitignored private files."""
+    docs = REPO_ROOT / "docs"
+    return [p for p in check_links.markdown_files(REPO_ROOT) if p.is_relative_to(docs)]
+
+
 def _markdown_text() -> str:
-    files = [REPO_ROOT / "README.md", REPO_ROOT / "CONTRIBUTING.md"]
-    files += sorted((REPO_ROOT / "docs").rglob("*.md"))
+    files = [REPO_ROOT / "README.md", REPO_ROOT / "CONTRIBUTING.md", *_public_docs()]
     return "\n".join(f.read_text(encoding="utf-8") for f in files if f.is_file())
 
 
@@ -79,15 +93,24 @@ def test_readme_names_source_url_setting() -> None:
 
 def test_docs_index_lists_every_doc() -> None:
     listed = _targets(DOCS_INDEX)
-    docs = REPO_ROOT / "docs"
     unlisted = [
         rel
-        for p in sorted(docs.rglob("*.md"))
-        if p != DOCS_INDEX
-        and "archive" not in p.relative_to(docs).parts
-        and (rel := p.relative_to(REPO_ROOT).as_posix()) not in listed
+        for p in _public_docs()
+        if p != DOCS_INDEX and (rel := p.relative_to(REPO_ROOT).as_posix()) not in listed
     ]
     assert unlisted == [], f"not linked from docs/README.md: {unlisted}"
+
+
+def test_private_docs_are_ignored_and_unlinked() -> None:
+    published = check_links.markdown_files(REPO_ROOT)
+    leaked = [p for p in published if p.relative_to(REPO_ROOT).as_posix().startswith(PRIVATE_DOCS)]
+    assert leaked == [], f"private docs not gitignored: {leaked}"
+    linking = {
+        p.relative_to(REPO_ROOT).as_posix(): hits
+        for p in published
+        if (hits := sorted(t for t in _targets(p) if t.startswith(PRIVATE_DOCS)))
+    }
+    assert linking == {}, f"public docs link to private tracking docs: {linking}"
 
 
 def test_doc_images_fit_budget() -> None:

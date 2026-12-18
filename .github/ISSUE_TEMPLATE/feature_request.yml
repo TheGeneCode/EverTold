@@ -4,13 +4,13 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: Please read docs/FUTURE-IDEAS.md first — your idea may already be there, with reasoning.
+      value: Please search existing issues first — your idea may already be there.
   - type: checkboxes
     id: checked
     attributes:
       label: Checks
       options:
-        - label: I checked FUTURE-IDEAS.md
+        - label: I searched existing issues
           required: true
   - type: textarea
     id: problem

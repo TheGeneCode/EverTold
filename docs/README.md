@@ -16,7 +16,7 @@ Start with the [project README](../README.md) for what Evertold is and a quick w
 - [ops/RESTORE-DRILL.md](ops/RESTORE-DRILL.md) — how to prove a backup restores, plus the drill log.
 - [ops/TRANSCRIPTION.md](ops/TRANSCRIPTION.md) — optional private voice transcription on your server.
 - [ops/VPS-MIGRATION.md](ops/VPS-MIGRATION.md) — moving from a home machine to a rented server.
-- [ops/HARDENING.md](ops/HARDENING.md) — the security record: threat model and audit results.
+- [ops/HARDENING.md](ops/HARDENING.md) — the security record: threat model, trust boundaries and what was reviewed.
 - [../SECURITY.md](../SECURITY.md) — how to report a vulnerability privately.
 
 ## Contributing
@@ -27,9 +27,6 @@ Start with the [project README](../README.md) for what Evertold is and a quick w
 - [ARCHITECTURE.md](ARCHITECTURE.md) — product decisions and system design.
 - [UX-PRINCIPLES.md](UX-PRINCIPLES.md) — design rules for older users; binding for UI work.
 - [../GLOSSARY.md](../GLOSSARY.md) — the project's vocabulary.
-- [BACKLOG.md](BACKLOG.md) — open defects and follow-ups.
-- [ENGINEERING-IMPROVEMENTS.md](ENGINEERING-IMPROVEMENTS.md) — open engineering work.
-- [FUTURE-IDEAS.md](FUTURE-IDEAS.md) — ideas not yet planned.
 - [ops/CHECKPOINTS.md](ops/CHECKPOINTS.md) — test-state snapshots, for developers.
 - [../CHANGELOG.md](../CHANGELOG.md) — what changed in each release.
 
@@ -41,5 +38,4 @@ Kept for history and rationale. They describe how decisions were reached, may be
 - [UX-AUDIT.md](UX-AUDIT.md) — the elder-usability audit.
 - [TEST-PERFORMANCE.md](TEST-PERFORMANCE.md) — measurements behind the test tiers.
 - [plan-notes.md](plan-notes.md) — notes carried between build plans.
-- [archive/](archive/) — closed backlog and engineering items.
 - [../plans/](../plans/) — build plans; `../plans/complete/` is finished work.

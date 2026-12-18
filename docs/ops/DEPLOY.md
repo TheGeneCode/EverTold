@@ -234,8 +234,7 @@ so a push to `main` lands on its own.
 ## 11. Other ways in: your own reverse proxy, or Tailscale
 
 If you would rather not use Cloudflare, you can put Caddy, nginx or Traefik with TLS in front of
-the app, or use Tailscale (tailnet-only, or Serve/Funnel; see
-[FUTURE-IDEAS.md](../FUTURE-IDEAS.md) item 21). Each needs its own values for
+the app, or use Tailscale (tailnet-only, or Serve/Funnel). Each needs its own values for
 `EVERTOLD_COOKIE_SECURE`, `EVERTOLD_TRUSTED_PROXY` and `EVERTOLD_TRUSTED_PROXY_HOPS`, listed in
 [HARDENING.md § Deployment shapes](HARDENING.md#deployment-shapes). The app's port must be
 reachable **only from the proxy**: a trusting mode on an open port lets anyone forge their
@@ -246,8 +245,8 @@ mismatch).
 Plainly: `docker-compose.prod.yml` is built for the tunnel. It forces
 `EVERTOLD_TRUSTED_PROXY=cloudflare`, requires the tunnel token, and is also the file that runs
 the backups. Going without the tunnel today means writing your own compose override and running
-the backups yourself. A ready-made file for that is a [FUTURE-IDEAS.md](../FUTURE-IDEAS.md)
-item (Tailscale Funnel is item 21).
+the backups yourself. A ready-made compose file for these setups is noted as possible future
+work.
 
 ## 12. Troubleshooting
 
