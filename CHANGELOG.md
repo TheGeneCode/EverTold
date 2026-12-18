@@ -36,6 +36,8 @@ All notable changes to Evertold are recorded here. The format follows
 - Soft delete with a 30-day trash: nothing is hard-deleted in v1.
 - Complete export of a family's archive, and import back into a fresh instance.
 - Scheduled backups and a one-container-plus-tunnel deployment that runs on a home NAS or a VPS.
+- Optional scheduled updates that follow the branch the server has checked out, so changes can
+  wait on a separate branch until you promote them.
 - A demo seed to try the app with sample content.
 - An **About Evertold** screen showing the version, the AGPL-3.0 licence and a link to the
   source code, also served at `/api/about`.

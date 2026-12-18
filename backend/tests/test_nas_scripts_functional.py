@@ -403,6 +403,129 @@ def test_diverged_history_hard_resets_and_alerts(
     assert _read_status(tmp_path)["result"] == "ok"
 
 
+# --- nas-update.sh: deploy-branch resolution ------------------------------------------------
+
+
+def _publish_stable_branch(
+    origin: Path, tmp_path: Path, git_env: dict[str, str], repo: Path
+) -> tuple[str, str]:
+    """Create `stable` on origin at the seed commit, then advance origin's `main` one commit
+    past it, and check the deploy clone out onto `stable`. Returns (stable_sha, main_sha) --
+    two distinct commits, so a silent fallback to main is observable."""
+    stable_sha = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    _git(["push", "-q", "origin", "HEAD:refs/heads/stable"], cwd=repo, env=git_env)
+    main_sha = _push_new_commit(origin, tmp_path, git_env, "unpromoted main")
+    _git(["fetch", "-q", "origin"], cwd=repo, env=git_env)
+    _git(["switch", "-q", "-c", "stable", "origin/stable"], cwd=repo, env=git_env)
+    assert stable_sha != main_sha
+    return stable_sha, main_sha
+
+
+def _assert_aborted_before_build(
+    tmp_path: Path,
+    repo: Path,
+    git_env: dict[str, str],
+    result: subprocess.CompletedProcess[str],
+    head_before: str,
+    reason_fragment: str,
+) -> None:
+    assert result.returncode == 1
+    status = _read_status(tmp_path)
+    assert status["result"] == "failed"
+    assert reason_fragment in status["detail"]
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert f"!!! {status['detail']}" in log
+    docker_log = tmp_path / "docker.log"
+    assert not docker_log.exists() or "compose" not in docker_log.read_text(encoding="utf-8")
+    assert not (tmp_path / "stamp").exists()
+    assert _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip() == head_before
+    assert not (tmp_path / "update.lock").exists(), "abort must release the lock"
+    assert f"Evertold auto-update stopped: {status['detail']}" in (tmp_path / "curl.log").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_unset_deploy_branch_follows_checked_out_non_main_branch(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Risk: a silent fallback to `main` would ship unpromoted commits. With the clone on
+    `stable` and DEPLOY_BRANCH unset, the deploy target is origin/stable, not origin/main."""
+    origin, repo = origin_and_clone
+    stable_sha, main_sha = _publish_stable_branch(origin, tmp_path, git_env, repo)
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    assert "deploy branch: stable" in (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert _read_status(tmp_path)["target_commit"] == stable_sha
+    assert (tmp_path / "stamp").read_text(encoding="utf-8").strip() == stable_sha
+    assert stable_sha != main_sha
+
+
+def test_explicit_deploy_branch_overrides_checked_out_branch(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Branch: DEPLOY_BRANCH set wins over the checkout (clone on `stable`, env says main)."""
+    origin, repo = origin_and_clone
+    _, main_sha = _publish_stable_branch(origin, tmp_path, git_env, repo)
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo, DEPLOY_BRANCH="main")
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    assert "deploy branch: main" in (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert _read_status(tmp_path)["target_commit"] == main_sha
+
+
+def test_detached_head_without_deploy_branch_aborts_before_build(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Risk: a rollback's `git checkout <sha>` must stop the run, not be reset onto main."""
+    origin, repo = origin_and_clone
+    _push_new_commit(origin, tmp_path, git_env, "newer main")
+    head = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    _git(["checkout", "-q", "--detach"], cwd=repo, env=git_env)
+    env = _nas_update_env(
+        tmp_path, bash_env_stubs, git_env, repo, DEPLOY_ALERT_URL="http://alert.example/hook"
+    )
+
+    result = _run_nas_update(env)
+
+    _assert_aborted_before_build(tmp_path, repo, git_env, result, head, "detached HEAD")
+
+
+def test_missing_origin_branch_aborts_before_build(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Risk: the clone sits on a local-only branch (or DEPLOY_BRANCH names a typo). Must abort
+    naming the branch, not reset onto anything else or build."""
+    origin, repo = origin_and_clone
+    _git(["switch", "-q", "-c", "local-only"], cwd=repo, env=git_env)
+    head = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    env = _nas_update_env(
+        tmp_path, bash_env_stubs, git_env, repo, DEPLOY_ALERT_URL="http://alert.example/hook"
+    )
+
+    result = _run_nas_update(env)
+
+    _assert_aborted_before_build(
+        tmp_path, repo, git_env, result, head, "origin has no 'local-only' branch to deploy"
+    )
+
+
 # --- nas-update.sh: build / health-gate failure boundaries --------------------------------
 
 

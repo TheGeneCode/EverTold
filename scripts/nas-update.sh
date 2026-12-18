@@ -32,7 +32,9 @@ STATUS_FILE="${STATUS_FILE:-$EVERTOLD_HOME/deploy-status.json}"
 # Tradeoff: a `kill -9` (e.g. a NAS reboot mid-build) can strand this directory, blocking
 # future runs until it is removed by hand (`rmdir $LOCK_DIR`) — see docs/ops/UPDATE.md.
 LOCK_DIR="${LOCK_DIR:-$EVERTOLD_HOME/.nas-update.lock}"
-DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
+# Branch to deploy. Unset (the normal case) means "whatever branch the clone has checked out",
+# resolved after the `cd` below -- see the comment there.
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-}"
 # 127.0.0.1, not localhost: "localhost" resolves ::1 first, and with no IPv6 address in the
 # container urllib re-raises the *first* address's error, so every probe failure reads as
 # "Errno 99 Cannot assign requested address" instead of naming the real one.
@@ -100,6 +102,19 @@ alert() {
     curl -fsS --max-time 10 --data-urlencode "msg=$1" "$DEPLOY_ALERT_URL" >/dev/null 2>&1 || true
 }
 
+# Stop a run before anything is built: log the reason (plus any follow-up hint lines), mark
+# the status failed and alert. The running stack is untouched and the stamp is not advanced.
+abort_run() {
+    local reason="$1"
+    shift
+    log "!!! $reason"
+    local line
+    for line in "$@"; do log "    $line"; done
+    write_status failed "$reason"
+    alert "Evertold auto-update stopped: $reason"
+    exit 1
+}
+
 DEPLOYED=""
 TARGET=""
 on_error() {
@@ -130,18 +145,28 @@ if ! $DOCKER info >/dev/null 2>&1; then
     else
         REASON="cannot reach the Docker daemon as $(id -un) -- /var/run/docker.sock is root-only on DSM and passwordless sudo for docker is not set up"
     fi
-    log "!!! $REASON"
-    log "    fix: add a sudoers rule for the docker binary (docs/ops/UPDATE.md), or run this"
-    log "    script as root: sudo sh $REPO_DIR/scripts/nas-update.sh"
-    write_status failed "$REASON"
-    alert "Evertold auto-update could not reach the Docker daemon: $REASON"
-    exit 1
+    abort_run "$REASON" \
+        "fix: add a sudoers rule for the docker binary (docs/ops/UPDATE.md), or run this" \
+        "script as root: sudo sh $REPO_DIR/scripts/nas-update.sh"
 fi
 
 cd "$REPO_DIR"
 
 log "marking repo as safe directory..."
 git config --global --add safe.directory "$REPO_DIR" 2>&1 | tee -a "$LOG_FILE"
+
+# Following the checkout means one `git switch <branch>` on the server re-points every route
+# in -- the schedule, a Task Scheduler entry and `just nas-deploy` -- with no per-route env
+# var to keep in sync (the family instance tracks a promoted branch, not `main`). Resolved
+# only now: run as root on a clone owned by another account, git refuses with "dubious
+# ownership" until the line above, and any silent fallback to `main` would ship unpromoted
+# commits. A detached HEAD (a rollback's `git checkout <tag>`) stops the run loudly instead
+# of being reset away by the next tick.
+if [ -z "$DEPLOY_BRANCH" ] && ! DEPLOY_BRANCH=$(git symbolic-ref --short -q HEAD); then
+    abort_run "the deploy clone is on a detached HEAD, so there is no branch to follow" \
+        "fix: git -C $REPO_DIR switch <branch> (or set DEPLOY_BRANCH) -- docs/ops/UPDATE.md"
+fi
+log "deploy branch: $DEPLOY_BRANCH"
 
 # This clone is a deploy artifact, never a source of truth, so it always hard-resets onto
 # origin rather than `git merge --ff-only`. Two independent failure modes both stranded a
@@ -153,6 +178,11 @@ git config --global --add safe.directory "$REPO_DIR" 2>&1 | tee -a "$LOG_FILE"
 # nothing in this clone is ever meant to survive past the commit it was built from anyway.
 log "git fetch origin..."
 git fetch origin 2>&1 | tee -a "$LOG_FILE"
+
+if ! git rev-parse --verify -q "origin/$DEPLOY_BRANCH" >/dev/null; then
+    abort_run "origin has no '$DEPLOY_BRANCH' branch to deploy" \
+        "fix: push that branch, or git -C $REPO_DIR switch to one that exists"
+fi
 
 if ! git merge-base --is-ancestor HEAD "origin/$DEPLOY_BRANCH"; then
     log "HEAD $(git rev-parse --short HEAD) is not an ancestor of origin/$DEPLOY_BRANCH — history diverged"

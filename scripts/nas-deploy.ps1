@@ -26,7 +26,8 @@
 
 .EXAMPLE
     .\scripts\nas-deploy.ps1
-        Sync .env, deploy origin/main, wait for health, report the outcome.
+        Sync .env, deploy the branch the NAS clone has checked out, wait for health,
+        report the outcome.
 
 .EXAMPLE
     .\scripts\nas-deploy.ps1 -Force -Logs
@@ -49,13 +50,15 @@ param(
     # It is also what a sudoers rule can match exactly.
     [string]$DockerBin = $(if ($env:EVERTOLD_NAS_DOCKER) { $env:EVERTOLD_NAS_DOCKER } else { "/usr/local/bin/docker" }),
     [switch]$SkipEnv,      # do not sync .env first
-    [switch]$Force,        # rebuild even when origin/$Branch is already the deployed commit
+    [switch]$Force,        # rebuild even when the deploy branch is already the deployed commit
     [switch]$Logs,         # tail the stack's logs after a successful deploy
     [switch]$SkipDeploy,   # sync .env and stop (what `just nas-env` runs)
     [switch]$LogsOnly,     # skip sync and update, go straight to the log tail
     [switch]$DryRun,       # forwarded to sync-env-to-nas.ps1; only meaningful with -SkipDeploy
     [switch]$NoSudo,       # run the remote docker/updater commands directly, without `sudo -n`
-    [string]$Branch = "main"
+    # Only the comparison target for the local "HEAD differs" warning. What the NAS deploys
+    # is whichever branch its own clone has checked out (scripts/nas-update.sh).
+    [string]$Branch = $env:EVERTOLD_NAS_BRANCH
 )
 
 if ($SkipDeploy -and $LogsOnly) {
@@ -71,6 +74,7 @@ $dotenv  = Read-DotenvFile (Join-Path $RepoRoot ".env")
 $NasHost = Resolve-NasSetting -Current $NasHost -Key "EVERTOLD_NAS_HOST" -Dotenv $dotenv -Required
 $User    = Resolve-NasSetting -Current $User    -Key "EVERTOLD_NAS_USER" -Dotenv $dotenv -Required
 $Port    = [int](Resolve-NasSetting -Current $Port -Key "EVERTOLD_NAS_PORT" -Dotenv $dotenv -Default "22")
+$Branch  = Resolve-NasSetting -Current $Branch -Key "EVERTOLD_NAS_BRANCH" -Dotenv $dotenv -Default "main"
 
 $authOpts = @()
 if (Test-Path $KeyPath) {
@@ -183,9 +187,10 @@ if ($LogsOnly) {
     return
 }
 
-# The NAS deploys origin/$Branch, never the working tree -- deploying a commit that was
-# never pushed is the second most common mistake after a stale PUBLIC_BASE_URL. Warn only;
-# never block, since a deliberate dirty-tree test is a valid reason to run this anyway.
+# The NAS deploys its checked-out branch from origin, never the working tree -- deploying a
+# commit that was never pushed (or never promoted) is the second most common mistake after a
+# stale PUBLIC_BASE_URL. Warn only; never block, since a deliberate dirty-tree test is a
+# valid reason to run this anyway. No origin/$Branch locally skips the comparison.
 $localSha = (git rev-parse HEAD).Trim()
 $remoteSha = ""
 try { $remoteSha = (git rev-parse "origin/$Branch" 2>$null).Trim() } catch { }

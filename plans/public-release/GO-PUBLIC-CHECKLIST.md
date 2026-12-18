@@ -19,15 +19,36 @@ Placeholders used throughout: `$EVERTOLD_HOME` (NAS), and `NOREPLY` =
    prints nothing.
 2. Install the tools: `uv tool install git-filter-repo`. Then `git filter-repo --version` and
    `gitleaks version` both print.
-3. Write `.publish-mailmap` (untracked; `.gitignore` covers `.publish-*`):
-   - List identities: `git log --all --format='%an <%ae>%n%cn <%ce>' | sort -u`.
-   - For every non-bot identity add a line:
-     `TheGeneCode <NOREPLY> <that-email>` (maps name and email).
-     `TheGeneCode <NOREPLY>` (normalises the name on commits that already use NOREPLY).
-   - Leave `dependabot[bot]` and `noreply@github.com` (GitHub web-flow) alone.
-4. Choose replacements: `just privacy-scan --history | sed 's/(.*)//' | grep -o 'entry #[0-9]*' | sort | uniq -c`
-   lists the entries with history hits (counts only). For each one, append `==>REPLACEMENT`
-   in `.publish-denylist`. Use the neutral value phase 1 put in HEAD (for example the NAS host
+3. Write `.publish-mailmap` at the repo root. It is untracked: `.gitignore` covers
+   `.publish-*`. The file tells the rewrite which name and email to put on old commits.
+   - See what history holds: `git log --all --format='%an <%ae>%n%cn <%ce>' | sort | uniq -c`.
+   - Each line reads `Wanted Name <wanted@email> <email-in-old-commits>`. The last
+     `<…>` is optional. Without it, the line only fixes the name on commits that already
+     use the wanted email.
+   - Write the noreply address out in full. `NOREPLY` is a placeholder in this checklist,
+     never literal file content. The file needs one name line, plus one line per other
+     email of yours:
+     ```
+     TheGeneCode <1274287+TheGeneCode@users.noreply.github.com>
+     TheGeneCode <1274287+TheGeneCode@users.noreply.github.com> <your-old-email>
+     ```
+     The first line renames every noreply commit (e.g. old `Gene` ones) to `TheGeneCode`.
+     The second swaps that old email for noreply. Add a second-style line for each
+     non-noreply email the listing shows.
+   - Leave out `dependabot[bot]` and `GitHub <noreply@github.com>` (web-flow commits). They
+     are already public-safe.
+   - Nothing else goes in this file. Replacement values belong in `.publish-denylist`
+     (step 4).
+   - Check: `git -c mailmap.file=.publish-mailmap log --all --use-mailmap --format='%aN <%aE>%n%cN <%cE>' | sort | uniq -c`
+     shows only `TheGeneCode <NOREPLY>`, `GitHub <noreply@github.com>` and `dependabot[bot]`.
+4. Choose replacements:
+   `just privacy-scan --history 2>/dev/null | grep -oE 'entry #[0-9]+ \([^()]*\)$' | grep -oE 'entry #[0-9]+' | sort | uniq -c`
+   lists the entries with history hits (counts only). Hits exit 1, so `just` reports
+   `recipe privacy-scan failed`. That is expected here. The counts should add up to the
+   `N hit(s)` total that `just privacy-scan --history | tail -1` prints. The match is
+   anchored at the line end because route-group paths like `(app)` contain parentheses.
+   `#N` is the entry's 1-based line number in `.publish-denylist`. For each one, append
+   `==>REPLACEMENT` on that line. Use the neutral value phase 1 put in HEAD (for example the NAS host
    became `nas.local`) so old commits read naturally. Entries left without `==>` become
    `***REMOVED***`. Lines apply in file order: put a longer entry before a shorter one it
    contains.
@@ -156,30 +177,45 @@ from phase 2):
 
 **Verify:** both green.
 
-## Gate 8 — Re-point the family NAS
+## Gate 8 — Re-point the family NAS at `stable`
+
+From here on the family instance tracks a `stable` branch, not `main`. Work lands on `main`
+and reaches the family only when promoted with `git push origin main:stable`. Background and
+the day-to-day promote flow: `docs/ops/UPDATE.md` § Holding updates until you promote them.
+The NAS clone follows whatever branch it has checked out (`scripts/nas-update.sh`), so the
+switch in step 4 re-points the schedule, `just nas-deploy` and by-hand pulls all at once.
 
 1. If the NAS uses ssh: remove its deploy key from `EverTold-private` and add the same public
    half, read-only, to `EverTold` (GitHub allows one repo per deploy key).
-2. `cd "$EVERTOLD_HOME/repo" && git remote set-url origin <EverTold URL, same form> && git fetch origin`.
-3. Run the updater once by hand (`sudo sh "$EVERTOLD_HOME/repo/scripts/nas-update.sh"`, or as
+2. From the new working clone (Gate 7): `git push origin main:refs/heads/stable`. Then
+   `git ls-remote origin refs/heads/stable` prints the same SHA as `main`.
+3. `cd "$EVERTOLD_HOME/repo" && git remote set-url origin <EverTold URL, same form> && git fetch origin`.
+4. `git switch stable`. This creates a local `stable` that tracks `origin/stable`. The tree is
+   byte-identical to what is running, so no file changes. The NAS's old local `main` stays as
+   the rollback point until step 8.
+5. Run the updater once by hand (`sudo sh "$EVERTOLD_HOME/repo/scripts/nas-update.sh"`, or as
    set up per `docs/ops/UPDATE.md`). What to expect:
-   - It logs "history diverged" and sends that alert (expected).
-   - It hard-resets to the new `main`. `reset --hard` leaves the untracked `.env` and `data/`
-     alone. **Never run `git clean` here.**
-   - The stamp no longer matches, so it rebuilds once. The tree is byte-identical, so this is
-     the only rebuild.
+   - `update.log` shows `deploy branch: stable`.
+   - No "history diverged" alert: the switch already put HEAD on the new history.
+   - `reset --hard` leaves the untracked `.env` and `data/` alone. **Never run `git clean`
+     here.**
+   - The stamp holds an old-history SHA, so it rebuilds once. The tree is byte-identical, so
+     this is the only rebuild.
    - Do not hand-edit `.deployed_commit` (UPDATE.md § If something goes wrong → Forcing a
      rebuild).
-4. Verify per `docs/ops/UPDATE.md` § By hand steps 4–6: logs, `/api/health` (`wal`,
+6. Verify per `docs/ops/UPDATE.md` § By hand steps 4–6: logs, `/api/health` (`wal`,
    `schema_revision` matches), Steward sign-in, open a journal and an entry, run one search.
-5. Re-enable the scheduled updater.
-6. Optional: `git reflog expire --expire=now --all && git gc --prune=now` in the NAS clone to
-   drop old objects.
+7. Re-enable the scheduled updater. On the dev box, set `EVERTOLD_NAS_BRANCH=stable` in `.env`
+   so `just nas-deploy`'s "HEAD differs" warning compares against `stable`.
+8. Optional, once the instance has run cleanly on `stable` for a while: in the NAS clone,
+   `git branch -D main && git reflog expire --expire=now --all && git gc --prune=now` to drop
+   the old history.
 
-**Rollback:** set-url back to `EverTold-private`, move the deploy key back, re-run the
-updater.
+**Rollback (before step 8):** move the deploy key back, set-url back to `EverTold-private`,
+`git switch main`, re-run the updater.
 
 **Verify:** `deploy-status.json` shows `result` ok and the new SHA;
+`git -C "$EVERTOLD_HOME/repo" symbolic-ref --short HEAD` prints `stable`;
 `git -C "$EVERTOLD_HOME/repo" rev-parse 'HEAD^{tree}'` equals the scratch clone's.
 
 ## Gate 9 — Go public
@@ -193,6 +229,9 @@ updater.
      `Frontend (lint + typecheck + unit + build)`,
      `Secret scan (gitleaks, full history)` and
      `Compose smoke (quickstart + claim round-trip)`.
+   - Ruleset on `stable`: block force pushes and block deletion. No required checks, since
+     every commit reaches it from `main` already green. This makes `git push origin main:stable`
+     the only way in, and it refuses anything that is not a fast-forward.
 3. Anonymous check from a temp dir:
    `git clone https://github.com/TheGeneCode/EverTold.git pubcheck`, then
    `just privacy-scan --repo <abs path>/pubcheck --history` from the working clone → 0.
@@ -220,6 +259,8 @@ updater.
      `plans/`.
    - Then `just check-fast`, open the PR, wait for green, merge.
 2. On the merged `main`: `git tag -a v1.0.0 -m "Evertold 1.0.0" && git push origin v1.0.0`.
+   Then `git push origin main:stable` so the family instance runs exactly v1.0.0. It is the
+   first real promotion.
 3. Release notes:
    `awk '/^## \[1\.0\.0\]/{f=1;next} /^## \[/{f=0} /^\[[^]]*\]: /{next} f' CHANGELOG.md > ../release-notes.md`,
    then

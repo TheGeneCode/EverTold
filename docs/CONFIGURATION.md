@@ -178,6 +178,7 @@ Optional push-to-NAS helper scripts (Windows/PowerShell; `docs/ops/UPDATE.md`) â
 | `EVERTOLD_NAS_REPO` | optional | `/volume1/docker/evertold/repo` | Where the deploy clone lives on the server (Synology layout shown; any absolute path works). |
 | `EVERTOLD_NAS_DOCKER` | optional | `/usr/local/bin/docker` | Absolute path to the docker binary on the server. A non-login ssh shell has no `/usr/local/bin` on its PATH. |
 | `EVERTOLD_NAS_SUDO` | optional | `1` | Set `0` only where the ssh account can reach the docker socket directly. |
+| `EVERTOLD_NAS_BRANCH` | optional | `main` | Branch the server's clone has checked out. `just nas-deploy` warns when your local `HEAD` differs from it; the server deploys its own checkout regardless. |
 | `EVERTOLD_NAS_HEALTH_ATTEMPTS` | optional | `24` | How many times a restore waits for `/api/health` after restarting the app. |
 | `EVERTOLD_NAS_HEALTH_DELAY` | optional | `5` | Seconds between those attempts (24 Ã— 5 is two minutes). |
 

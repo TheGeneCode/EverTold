@@ -16,7 +16,7 @@ session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS
 | Route | How | When |
 |---|---|---|
 | By hand (the default) | [the numbered steps below](#by-hand) | Any time, and always for troubleshooting or a rollback. |
-| Scheduled (optional) | [`scripts/nas-update.sh` on a timer](#automatic-updates-optional) | You want a push to `main` to land on its own within the interval. |
+| Scheduled (optional) | [`scripts/nas-update.sh` on a timer](#automatic-updates-optional) | You want a push to `main` (or to a [branch you promote to](#holding-updates-until-you-promote-them-optional)) to land on its own within the interval. |
 | From a Windows PC, one command (optional) | [helper scripts](#optional-helper-scripts-for-a-windows-pc) | Helper scripts for managing your server from a Windows PC. Not needed to run Evertold. |
 
 ## By hand
@@ -60,6 +60,10 @@ moved, stop the app and copy the matching file out of `data/pre-migration/` back
 `data/evertold.db` (with its `-wal`/`-shm` siblings removed). Downgrade migrations are not
 exercised in production — the pre-migration backup file is the supported rollback path, not
 `alembic downgrade`.
+
+The checkout leaves the clone on no branch, so a scheduled updater stops (and alerts) rather
+than redeploying the bad commit. Once a fix is out, `git switch <your deploy branch>` turns
+it back on.
 
 ### Did the last automatic update work?
 
@@ -115,8 +119,9 @@ supports. What each check covers: [OPS-CHECKS.md](OPS-CHECKS.md).
 ## Automatic updates (optional)
 
 `scripts/nas-update.sh` is named for the NAS it first ran on, but it works on any Linux Docker
-host. Each run fetches `origin/main`, and if that commit differs from the one the running images
-were built from, rebuilds, waits for `/api/health`, and records the outcome in
+host. Each run fetches origin and moves to the tip of the branch the clone has checked out
+(`main` after a fresh clone). If that commit differs from the one the running images were
+built from, it rebuilds, waits for `/api/health`, and records the outcome in
 `deploy-status.json`. It finds its own paths: with the clone at `$EVERTOLD_HOME/repo` it writes
 `update.log`, `.deployed_commit`, `deploy-status.json` and the lock directory under
 `$EVERTOLD_HOME`.
@@ -143,6 +148,28 @@ were built from, rebuilds, waits for `/api/health`, and records the outcome in
 Every default can be overridden from the environment: `REPO_DIR`, `EVERTOLD_HOME`, `LOG_FILE`,
 `STAMP_FILE`, `STATUS_FILE`, `LOCK_DIR`, `DEPLOY_BRANCH`, `HEALTH_URL`, `DEPLOY_ALERT_URL` and
 `DOCKER_BIN` (see the header of the script).
+
+### Holding updates until you promote them (optional)
+
+Tracking `main` means every push reaches your family within one interval. To try changes
+first, have the server follow a separate branch that you move forward by hand:
+
+1. Create the branch from what the server runs now:
+   `git push origin <deployed commit>:refs/heads/stable`. The deployed commit is in
+   `deploy-status.json`.
+2. On the server: `git -C "$EVERTOLD_HOME/repo" fetch origin && git -C "$EVERTOLD_HOME/repo" switch stable`.
+   From then on every route follows that checkout: the schedule, a Task Scheduler entry,
+   `just nas-deploy` and the by-hand `git pull`. If you use the Windows helper scripts, also set
+   `EVERTOLD_NAS_BRANCH=stable` in your dev-box `.env` so their "HEAD differs" warning compares
+   against the right branch.
+3. Work and test on `main` somewhere other than the family's server: a dev machine, or a
+   second copy of the stack with its own data.
+4. Promote when ready: `git push origin main:stable`. Git refuses this if `stable` has a commit
+   `main` lacks, which is what you want. The next run deploys it.
+
+> **Rollback with a promoted branch:** the [rolling back](#rolling-back) steps apply as they
+> are. Do not force-push `stable` back to an older commit as a rollback: the updater would
+> redeploy it, but the database migrations would not go backwards.
 
 ### Synology DSM
 
@@ -213,7 +240,7 @@ One-time setup:
    paths are listed because `/usr/local/bin/docker` is a symlink DSM recreates on Container
    Manager updates. Only the docker binary is elevated — `nas-update.sh` itself runs as your
    normal account and sudo's its own docker calls, so nothing grants root to a script inside
-   a git clone that hard-resets from `origin/main`. `nas-deploy.ps1` checks this rule before
+   a git clone that hard-resets from origin. `nas-deploy.ps1` checks this rule before
    deploying and prints the block above if it is missing; `-NoSudo` (or `EVERTOLD_NAS_SUDO=0`)
    skips sudo entirely for a host where the ssh account can reach the socket directly.
 5. Fill in the `EVERTOLD_NAS_*` block in your dev-box `.env` (see `.env.example`) if the
@@ -226,12 +253,14 @@ Then, from the repo root on the dev box:
 | `just nas-env` | Copy `.env` to the NAS checkout and chmod it 600. Run after changing any secret. |
 | `just nas-env -DryRun` | Show what `nas-env` would copy, without touching the NAS. |
 | `just nas-deploy` | Sync `.env`, run `nas-update.sh` over ssh, wait for `/api/health`, and report the outcome from `deploy-status.json`. Exits non-zero on a failed deploy. |
-| `just nas-deploy -Force` | Same, but rebuilds even when `origin/main` is already the deployed commit. |
+| `just nas-deploy -Force` | Same, but rebuilds even when the server's branch tip is already the deployed commit. |
 | `just nas-deploy -Logs` | Same, then tails the stack's logs afterward (Ctrl-C to stop). |
 | `just nas-logs` | Tail the stack's logs directly, skipping sync and deploy. |
 
-`nas-deploy` warns (but does not block) if your local `HEAD` differs from `origin/main` or
-the working tree is dirty — the server always deploys `origin/main`, never your working tree.
+`nas-deploy` warns (but does not block) if your local `HEAD` differs from the server's branch
+on origin (`EVERTOLD_NAS_BRANCH`, default `main`) or the working tree is dirty. The server
+always deploys the branch its own clone has checked out, from origin, never your working
+tree.
 
 If a run stops with `Passwordless sudo for docker is not working`, step 4 above has not been
 done (or the sudoers rule does not match this `EVERTOLD_NAS_USER` / `EVERTOLD_NAS_REPO` /
