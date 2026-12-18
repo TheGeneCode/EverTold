@@ -36,7 +36,7 @@ Isolation notes:
   path bash's own filesystem layer understands; MSYS does not auto-translate arbitrary
   env vars the way it translates `PATH`/`HOME`.
 - `subprocess.run(["bash", ...])` is avoided in favor of an explicitly resolved git-bash path
-  (`BASH`/`_resolve_bash()`): a bare `"bash"` resolves via Windows' own `CreateProcess` search
+  (`BASH` from `script_support`): a bare `"bash"` resolves via Windows' own `CreateProcess` search
   order, which checks `System32` (containing the WSL launcher stub) *before* consulting `PATH`
   — so it can silently launch WSL's bash instead of git-bash even when git-bash appears earlier
   in the `PATH` string. WSL uses `/mnt/c/...`, not `/c/...`, so every POSIX path this file
@@ -52,6 +52,7 @@ import time
 from pathlib import Path
 
 import pytest
+from script_support import BASH
 
 # Every test in this module drives a PowerShell script through a subprocess; the subject
 # is `scripts/*.ps1`, not importable Python. See pyproject.toml's `ops` marker.
@@ -61,22 +62,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 NAS_UPDATE = REPO_ROOT / "scripts" / "nas-update.sh"
 NAS_INSTALL_SCHEDULE = REPO_ROOT / "scripts" / "nas-install-schedule.sh"
 
-
-def _resolve_bash() -> str:
-    """Find a real MSYS/git-bash executable, not Windows' `System32\\bash.exe` (the WSL
-    launcher stub). See the module docstring's last isolation note for why."""
-    for guess in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe"):
-        if Path(guess).exists():
-            return guess
-    import shutil
-
-    found = shutil.which("bash")
-    if found and "system32" not in found.lower():
-        return found
-    return found or "bash"
-
-
-BASH = _resolve_bash()
 
 _BASH_ENV_FUNCTIONS = """
 # Records every invocation and fakes docker compose's three shapes nas-update.sh uses:

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
-import os
-import subprocess
+import re
 import sys
 from pathlib import Path
 
 import pytest
+from script_support import commit, git, init_repo
 
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "privacy_scan.py"
 _spec = importlib.util.spec_from_file_location("privacy_scan", _PATH)
@@ -90,38 +90,9 @@ def test_hit_text_never_contains_value() -> None:
 # ---------------------------------------------------------------- git fixtures
 
 
-def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> None:
-    subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=True,
-        capture_output=True,
-        env={**os.environ, **(env or {})},
-    )
-
-
-def commit(
-    repo: Path, files: dict[str, str], message: str, env: dict[str, str] | None = None
-) -> None:
-    for name, body in files.items():
-        target = repo / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(body, encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "--allow-empty", "-m", message, env=env)
-
-
-def _init(path: Path) -> Path:
-    path.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
-    _git(path, "config", "user.name", "Fixture")
-    _git(path, "config", "user.email", "fixture@example.test")
-    _git(path, "config", "commit.gpgsign", "false")
-    return path
-
-
 @pytest.fixture
 def git_repo(tmp_path: Path) -> Path:
-    return _init(tmp_path / "repo")
+    return init_repo(tmp_path / "repo")
 
 
 def _denylist(tmp_path: Path, *lines: str) -> Path:
@@ -172,8 +143,8 @@ def test_history_finds_deleted_blob_head_does_not(
 ) -> None:
     deny = _denylist(tmp_path, IP, SIBLING)
     commit(git_repo, {f"{SIBLING}.txt": f"ip {IP}\n"}, "add")
-    _git(git_repo, "rm", "-q", f"{SIBLING}.txt")
-    _git(git_repo, "commit", "-q", "-m", "remove")
+    git(git_repo, "rm", "-q", f"{SIBLING}.txt")
+    git(git_repo, "commit", "-q", "-m", "remove")
     code, _, _ = _run(git_repo, deny, capsys=capsys)
     assert code == 0
     code, out, _ = _run(git_repo, deny, "--history", capsys=capsys)
@@ -214,10 +185,10 @@ def test_staged_scans_index_not_worktree(
     deny = _denylist(tmp_path, IP)
     commit(git_repo, {"a.txt": "base\n"}, "base")
     (git_repo / "b.txt").write_text("clean\n", encoding="utf-8")
-    _git(git_repo, "add", "b.txt")
+    git(git_repo, "add", "b.txt")
     (git_repo / "b.txt").write_text(f"ip {IP}\n", encoding="utf-8")
     assert _run(git_repo, deny, "--staged", capsys=capsys)[0] == 0
-    _git(git_repo, "add", "b.txt")
+    git(git_repo, "add", "b.txt")
     code, out, _ = _run(git_repo, deny, "--staged", capsys=capsys)
     assert code == 1
     assert IP not in out
@@ -257,7 +228,7 @@ def test_bad_denylist_exits_2(
 def test_repo_and_denylist_flags_target_another_clone(
     git_repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    other = _init(tmp_path / "other")
+    other = init_repo(tmp_path / "other")
     commit(other, {"a.txt": f"ip {IP}\n"}, "add")
     deny = _denylist(tmp_path, IP)
     assert _run(git_repo, deny, capsys=capsys)[0] == 0
@@ -306,7 +277,7 @@ def test_history_finds_annotated_tag_message_and_tagger(
     git_repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     commit(git_repo, {"a.txt": "clean\n"}, "add")
-    _git(
+    git(
         git_repo,
         "tag",
         "-a",
@@ -328,7 +299,7 @@ def test_history_finds_ref_name(
     git_repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     commit(git_repo, {"a.txt": "clean\n"}, "add")
-    _git(git_repo, "branch", f"feature/{SIBLING}")
+    git(git_repo, "branch", f"feature/{SIBLING}")
     deny = _denylist(tmp_path, SIBLING)
     assert _run(git_repo, deny, capsys=capsys)[0] == 0
     code, out, _ = _run(git_repo, deny, "--history", capsys=capsys)
@@ -342,7 +313,7 @@ def test_staged_ignores_unchanged_tracked_file_with_hit(
 ) -> None:
     commit(git_repo, {"old.txt": f"ip {IP}\n"}, "base")
     (git_repo / "new.txt").write_text("clean\n", encoding="utf-8")
-    _git(git_repo, "add", "new.txt")
+    git(git_repo, "add", "new.txt")
     code, out, _ = _run(git_repo, _denylist(tmp_path, IP), "--staged", capsys=capsys)
     assert code == 0
     assert "1 sources" in out or "2 sources" in out
@@ -371,3 +342,87 @@ def test_non_repo_exits_2_without_leaking_value(
     assert code == 2
     assert "ERROR" in err
     assert SIBLING not in out + err
+
+
+# ---------------------------------------------------------------- --emit-replace-text
+
+
+def test_replace_text_literal_becomes_case_insensitive_regex() -> None:
+    assert privacy_scan.to_replace_text("198.51.100.7\n") == "regex:(?i)198\\.51\\.100\\.7\n"
+
+
+def test_replace_text_keeps_and_escapes_literal_replacement() -> None:
+    (line,) = privacy_scan.to_replace_text("literal:a\\b==>x\\y\n").splitlines()
+    body, repl = line.rsplit("==>", 1)
+    assert repl == "x\\\\y"
+    assert body == "regex:(?i)a\\\\b"
+
+
+def test_replace_text_passes_regex_entry_through() -> None:
+    assert (
+        privacy_scan.to_replace_text("regex:host-\\d+==>host-N\n") == "regex:host-\\d+==>host-N\n"
+    )
+
+
+def test_replace_text_drops_comments_and_blanks() -> None:
+    out = privacy_scan.to_replace_text(f"# c\n\n  {SIBLING}  \n")
+    assert out == f"regex:(?i){re.escape(SIBLING)}\n"
+    assert len(out.splitlines()) == 1
+
+
+def test_replace_text_rejects_invalid_entry_by_line_number() -> None:
+    with pytest.raises(privacy_scan.DenylistError) as exc:
+        privacy_scan.to_replace_text(f"{IP}\nab\n")
+    assert "#2" in str(exc.value)
+    assert "ab" not in str(exc.value).replace("#2", "").replace("entry", "").replace("line", "")
+
+
+def test_replace_text_removes_everything_the_scanner_finds() -> None:
+    noreply = "1+F@users.noreply.github.com"
+    denylist = f"{IP}\nliteral:{EMAIL}==>{noreply}\nregex:host-\\d+\n"
+    sample = f"see {IP}, {EMAIL.upper()} and host-12".encode()
+    for line in privacy_scan.to_replace_text(denylist).splitlines():
+        pattern, sep, repl = line.rpartition("==>") if "==>" in line else (line, "", "")
+        pattern = pattern.removeprefix("regex:")
+        replacement = repl.encode() if sep else b"***REMOVED***"
+        sample = re.compile(pattern.encode()).sub(replacement, sample)
+    text = sample.decode()
+    entries = privacy_scan.parse_denylist(denylist)
+    assert privacy_scan.scan_source(privacy_scan.Source("content", "x", text), entries) == []
+    assert noreply in text
+
+
+def test_emit_replace_text_writes_lf_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out.txt"
+    code = privacy_scan.main(
+        [
+            "--denylist",
+            str(_denylist(tmp_path, IP, f"{SIBLING}==>x")),
+            "--emit-replace-text",
+            str(out),
+        ]
+    )
+    stdout = capsys.readouterr().out
+    assert code == 0
+    assert b"\r" not in out.read_bytes()
+    assert "2 expression" in stdout
+    assert IP not in stdout and SIBLING not in stdout
+
+
+def test_emit_replace_text_without_denylist_is_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out.txt"
+    code = privacy_scan.main(
+        ["--denylist", str(tmp_path / "missing"), "--emit-replace-text", str(out)]
+    )
+    assert code == 2
+    assert "ERROR" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_emit_replace_text_excludes_other_modes(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        privacy_scan.main(["--history", "--emit-replace-text", str(tmp_path / "x")])

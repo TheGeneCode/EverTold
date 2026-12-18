@@ -23,13 +23,20 @@ Denylist format (one entry per line):
   that matches the empty string raises ``DenylistError``. The error names the entry by its
   1-based line number only, never by its text.
 
-Source sets (mutually exclusive; default is tracked):
+Modes (mutually exclusive; default is tracked):
 
 - tracked: every path in the index and its index blob content.
 - ``--staged``: added/copied/modified/renamed paths in the index and their staged content.
 - ``--message-file PATH``: a commit message file (git ``#`` comment lines removed).
 - ``--history``: every blob, path, commit message, author/committer ident, ref name and
   annotated tag (tagger ident and message) reachable from ``--all``.
+- ``--emit-replace-text PATH``: translate the denylist into a ``git filter-repo --replace-text``
+  / ``--replace-message`` file at PATH (LF line endings). Plain and ``literal:`` entries become
+  ``regex:(?i)<re.escape(literal)>`` because filter-repo matches literals case-sensitively and
+  applies them before all regexes. This keeps "the rewrite removes what the scan finds" true and
+  makes lines apply in file order. Put a longer entry before a shorter one it contains. A
+  missing or empty denylist is exit 2 here, not SKIPPED: an empty replace file would make the
+  rewrite a silent no-op.
 
 Exit codes:
 
@@ -109,6 +116,25 @@ def parse_denylist(text: str) -> list[Entry]:
     return entries
 
 
+def to_replace_text(text: str) -> str:
+    """Denylist text -> filter-repo expressions file content (see module docstring)."""
+    parse_denylist(text)  # same validation and line-numbered errors as the scanner
+    out: list[str] = []
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        body, sep, replacement = line.rpartition("==>") if "==>" in line else (line, "", "")
+        body, replacement = body.strip(), replacement.strip()
+        if body.startswith("regex:"):
+            out.append(body + (f"==>{replacement}" if sep else ""))  # same re semantics both sides
+            continue
+        literal = body.removeprefix("literal:")
+        suffix = f"==>{replacement.replace(chr(92), chr(92) * 2)}" if sep else ""  # re.sub template
+        out.append(f"regex:(?i){re.escape(literal)}{suffix}")
+    return "".join(f"{line}\n" for line in out)
+
+
 def _compile_entry(line: str, line_no: int) -> re.Pattern[str]:
     """Compile one stripped denylist entry; errors name ``line_no`` only."""
     if line.startswith("regex:"):
@@ -124,7 +150,7 @@ def _compile_entry(line: str, line_no: int) -> re.Pattern[str]:
         return pattern
     if line.startswith("glob:"):
         raise DenylistError(f"denylist entry #{line_no}: glob: entries are not supported")
-    literal = line[len("literal:") :] if line.startswith("literal:") else line
+    literal = line.removeprefix("literal:")
     if len(literal) < _MIN_LITERAL_LEN:
         raise DenylistError(
             f"denylist entry #{line_no}: literal shorter than {_MIN_LITERAL_LEN} characters"
@@ -211,7 +237,15 @@ def _git(repo: Path, *args: str, stdin: bytes | None = None) -> bytes:
 
 def _git_base(repo: Path) -> list[str]:
     # Config that could inject extra lines into machine-parsed output is pinned off.
-    return ["git", "-C", str(repo), "-c", "color.ui=false", "-c", "log.showSignature=false"]
+    return [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "color.ui=false",
+        "-c",
+        "log.showSignature=false",
+    ]
 
 
 def _feed(stream: IO[bytes], shas: Iterable[str]) -> None:
@@ -247,7 +281,9 @@ def _read_blobs(repo: Path, shas: Sequence[str]) -> Iterator[tuple[str, bytes]]:
                 fields = header.decode("ascii", errors="replace").split()
                 if len(fields) != 3 or fields[0] != expected:
                     raise subprocess.CalledProcessError(
-                        proc.poll() or 1, cmd, stderr=b"cat-file: missing or unreadable object"
+                        proc.poll() or 1,
+                        cmd,
+                        stderr=b"cat-file: missing or unreadable object",
                     )
                 size = int(fields[2])
                 data = proc.stdout.read(size)
@@ -395,7 +431,9 @@ def _history_refs(repo: Path) -> Iterator[Source]:
 
 def _toplevel(cwd: Path) -> Path:
     out = subprocess.run(
-        ["git", "-C", str(cwd), "rev-parse", "--show-toplevel"], capture_output=True, check=True
+        ["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        check=True,
     ).stdout
     return Path(_decode(out).strip())
 
@@ -417,6 +455,12 @@ def _build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--history", action="store_true", help="scan everything reachable")
     mode.add_argument("--staged", action="store_true", help="scan staged paths and content")
     mode.add_argument("--message-file", type=Path, help="scan a commit message file")
+    mode.add_argument(
+        "--emit-replace-text",
+        type=Path,
+        metavar="PATH",
+        help="write a filter-repo replace-text file",
+    )
     return parser
 
 
@@ -429,13 +473,25 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Returns 0 (clean or skipped), 1 (hits) or 2 (error)."""
     args = _build_parser().parse_args(argv)
     entries: list[Entry] = []
+    text = ""
     try:
         # The repo is resolved lazily: --message-file with --denylist needs no repository.
         denylist: Path = (
             args.denylist if args.denylist is not None else _repo(args) / ".publish-denylist"
         )
         if denylist.is_file():
-            entries = parse_denylist(denylist.read_text(encoding="utf-8-sig", errors="replace"))
+            text = denylist.read_text(encoding="utf-8-sig", errors="replace")
+            entries = parse_denylist(text)
+        if args.emit_replace_text is not None:
+            if not entries:
+                return _error(
+                    f"no denylist entries at {denylist}: "
+                    "refusing to emit an empty replace-text file",
+                    entries,
+                )
+            args.emit_replace_text.write_text(to_replace_text(text), encoding="utf-8", newline="\n")
+            print(f"privacy-scan: wrote {len(entries)} expression(s)")
+            return 0
         if not entries:
             print(
                 f"privacy-scan: SKIPPED - no denylist entries at {denylist} "

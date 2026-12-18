@@ -23,6 +23,7 @@ _OPS_MODULES = frozenset(
         "test_ops_deploy_scripts.py",
         "test_nas_checkpoint_script.py",
         "test_git_hooks.py",
+        "test_publish_rewrite.py",
     }
 )
 
