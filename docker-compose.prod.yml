@@ -70,7 +70,7 @@ services:
           memory: 1536m
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never
     # swap the ingress out from under a working tunnel. Bump deliberately, see
     # docs/ops/UPDATE.md.
@@ -96,7 +96,7 @@ services:
           memory: 128m
 
   litestream:
-    image: litestream/litestream:0.5.18@sha256:513bff62a88fc0c86c73d27333c41c54c89fe890a7c32a551600adff9309b11b
+    image: litestream/litestream:0.5.20@sha256:476fc859510fdf28362ba41919ac43e74d3a60ece4adba7db188d0e1f534587e
     command: replicate -config /etc/litestream.yml
     volumes:
       - ./ops/litestream.yml:/etc/litestream.yml:ro
