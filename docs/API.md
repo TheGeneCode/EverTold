@@ -40,7 +40,7 @@ names the applied schema revision:
 ```sh
 just dev-api
 curl http://localhost:8000/api/health
-# {"status":"ok","version":"0.1.0","database":{"connected":true,"journal_mode":"wal",
+# {"status":"ok","version":"1.0.0","database":{"connected":true,"journal_mode":"wal",
 #  "schema_revision":"1312f37a0f4b"}}
 ```
 

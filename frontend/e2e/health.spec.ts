@@ -1,5 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures';
 import { signInAsSteward } from './steward';
+
+// The release version has one source, `evertold.__version__`; test_release_metadata.py pins
+// package.json to it. Reading it here keeps a version bump from failing this spec.
+const RELEASE_VERSION: string = JSON.parse(
+	readFileSync(new URL('../package.json', import.meta.url), 'utf-8')
+).version;
 
 test.describe.configure({ mode: 'serial' });
 
@@ -13,7 +20,7 @@ test('the API reports live health', async ({ request }) => {
 	expect(response.ok()).toBe(true);
 	const report = await response.json();
 	expect(report.status).toBe('ok');
-	expect(report.version).toBe('0.1.0');
+	expect(report.version).toBe(RELEASE_VERSION);
 	expect(report.database.connected).toBe(true);
 	// WAL is not a detail: without it the family's journal loses its concurrency guarantees.
 	expect(report.database.journal_mode).toBe('wal');

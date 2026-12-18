@@ -8,6 +8,7 @@ Start with the [project README](../README.md) for what Evertold is and a quick w
 
 ## Running it
 
+- [QUICKSTART.md](QUICKSTART.md) — try it on your own computer in 15 minutes.
 - [ops/DEPLOY.md](ops/DEPLOY.md) — anyone installing it for a family: a first install on your server, a domain and a tunnel.
 - [CONFIGURATION.md](CONFIGURATION.md) — every setting and what it does.
 - [ops/BACKUPS.md](ops/BACKUPS.md) — how your family's memories are backed up, and how to check.

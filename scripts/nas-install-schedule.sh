@@ -1,6 +1,7 @@
 #!/bin/sh
-# Installs (or removes) a managed block in DSM's system crontab (/etc/crontab) that runs
-# scripts/nas-update.sh on a schedule. Run on the NAS as root:
+# Installs (or removes) a managed block in the system crontab (/etc/crontab, which has a user
+# column; present on DSM and most Linux distributions) that runs scripts/nas-update.sh on a
+# schedule. Paths derive from this script's own location. Run on the server as root:
 #   sudo sh scripts/nas-install-schedule.sh [--interval "*/15 * * * *"] [--remove] [--dry-run]
 #
 # DSM major-version upgrades can rewrite /etc/crontab and silently drop the managed block —
@@ -9,8 +10,9 @@
 set -eu
 
 INTERVAL="${INTERVAL:-*/15 * * * *}"
-SCRIPT="/volume1/docker/evertold/repo/scripts/nas-update.sh"
-LOG="/volume1/docker/evertold/update.log"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$SCRIPT_DIR/nas-update.sh"
+LOG="$(dirname "$(dirname "$SCRIPT_DIR")")/update.log"
 CRONTAB="/etc/crontab"
 
 REMOVE=0
@@ -44,7 +46,7 @@ done
 BEGIN_MARKER="#== evertold-auto-update BEGIN (managed by scripts/nas-install-schedule.sh) =="
 END_MARKER="#== evertold-auto-update END =="
 
-# DSM's system crontab has a user column: min hour dom mon dow user command. Real tabs, not
+# The system crontab has a user column: min hour dom mon dow user command. Real tabs, not
 # spaces — DSM silently drops a space-separated line.
 CRON_LINE=$(printf '%s\troot\t%s >> %s 2>&1' "$INTERVAL" "$SCRIPT" "$LOG")
 
@@ -76,7 +78,7 @@ if [ ! -x "$SCRIPT" ]; then
 fi
 
 if [ ! -f "$CRONTAB" ]; then
-    echo "$CRONTAB does not exist — this does not look like a DSM system crontab" >&2
+    echo "$CRONTAB does not exist — this does not look like a system crontab (with a user column)" >&2
     exit 1
 fi
 

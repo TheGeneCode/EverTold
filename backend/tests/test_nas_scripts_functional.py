@@ -12,11 +12,10 @@ script (no-op / deploy / diverged-history hard-reset / failed build / failed hea
 for real, unmodified, with real exit codes and real file contents to assert on — not just static
 text matching like `test_ops_compose.py`'s existing script tests.
 
-`nas-install-schedule.sh` is a harder case: `SCRIPT` and `CRONTAB` are hardcoded (unlike
-`nas-update.sh`'s `${VAR:-default}` pattern) rather than reading `${SCRIPT:-...}` /
-`${CRONTAB:-...}`, so nothing that mutates the real crontab can be exercised safely off a real
-DSM box. `--dry-run` and argument parsing never touch either path, though, and are fully
-covered here.
+`nas-install-schedule.sh` is a harder case: `CRONTAB` is hardcoded (unlike `nas-update.sh`'s
+`${VAR:-default}` pattern) and `SCRIPT`/`LOG` derive from the script's own location, so nothing
+that mutates the real crontab can be exercised safely off a real server. `--dry-run` and
+argument parsing never touch the crontab, though, and are fully covered here.
 
 Isolation notes:
 - `GIT_CONFIG_GLOBAL` points every git invocation at a throwaway config file so nothing here
@@ -722,6 +721,64 @@ def test_concurrent_invocations_second_run_skips_via_lock(
     assert "another auto-update run is already in progress — skipping this run" in log_text
 
 
+# --- nas-update.sh: self-locating defaults ---------------------------------------------------
+
+
+def _self_located_update(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin: Path,
+    **overrides: str,
+) -> tuple[Path, subprocess.CompletedProcess[str]]:
+    """Run a copy of nas-update.sh from `tmp/home/repo/scripts/` with no path variables set."""
+    home = tmp_path / "home"
+    repo = home / "repo"
+    _git(["clone", "-q", "-b", "main", str(origin), str(repo)], cwd=tmp_path, env=git_env)
+    scripts = repo / "scripts"
+    scripts.mkdir()
+    copy = scripts / "nas-update.sh"
+    copy.write_bytes(NAS_UPDATE.read_bytes())
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+    for key in ("REPO_DIR", "LOG_FILE", "STAMP_FILE", "STATUS_FILE", "LOCK_DIR"):
+        env.pop(key, None)
+    env.update(overrides)
+    return home, _run([BASH, _posix(copy)], env=env, timeout=60)
+
+
+def test_nas_update_defaults_follow_the_script_location(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    origin, _ = origin_and_clone
+    home, result = _self_located_update(tmp_path, bash_env_stubs, git_env, origin)
+
+    assert result.returncode == 0, result.stderr
+    assert (home / "update.log").is_file()
+    assert (home / ".deployed_commit").is_file()
+    assert json.loads((home / "deploy-status.json").read_text(encoding="utf-8"))["result"] == "ok"
+    assert not (home / ".nas-update.lock").exists(), "lock released after the run"
+
+
+def test_nas_update_env_overrides_still_win(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    origin, _ = origin_and_clone
+    other = tmp_path / "other.log"
+    home, result = _self_located_update(
+        tmp_path, bash_env_stubs, git_env, origin, LOG_FILE=_posix(other)
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert other.is_file()
+    assert not (home / "update.log").exists()
+
+
 # --- nas-install-schedule.sh: argument parsing + --dry-run ----------------------------------
 
 
@@ -824,3 +881,18 @@ def test_not_root_refuses_before_touching_crontab_or_script_checks(tmp_path: Pat
 
     assert result.returncode == 1
     assert "must be run as root" in result.stderr
+
+
+def test_install_schedule_dry_run_names_its_own_location(tmp_path: Path) -> None:
+    """The cron line must point at the checkout the installer was run from, not a fixed path."""
+    scripts = tmp_path / "home" / "repo" / "scripts"
+    scripts.mkdir(parents=True)
+    copy = scripts / "nas-install-schedule.sh"
+    copy.write_bytes(NAS_INSTALL_SCHEDULE.read_bytes())
+
+    result = _run([BASH, _posix(copy), "--dry-run"], env=dict(os.environ), timeout=15)
+
+    assert result.returncode == 0, result.stderr
+    home = _posix(tmp_path / "home")
+    assert f"{home}/repo/scripts/nas-update.sh >> {home}/update.log" in result.stdout
+    assert "/volume1" not in result.stdout

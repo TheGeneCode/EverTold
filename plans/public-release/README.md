@@ -70,7 +70,7 @@ gotchas) so each planning session starts oriented.
 | 2 | `phase-02-app-security-pass.md` | 1 | safe-by-default config for strangers; security review of auth/tokens/uploads/import; dependency audit; threat-model section; GitHub security settings checklist ✓ |
 | 3 | `phase-03-oss-must-haves.md` | 1 | LICENSE + manifests, SECURITY/CONTRIBUTING/CoC, templates, in-app About + source link (AGPL §13), version + CHANGELOG |
 | 4 | `phase-04-readme-docs-restructure.md` | 3 | README rewritten for strangers (≤ ~12 KB); reference material moved into `docs/`; screenshots; docs index; no stale/broken links ✓ |
-| 5 | `phase-05-ops-docs-accuracy.md` | 4 | ops runbooks generalised beyond one NAS; quickstart proven on a clean machine; link + env-var accuracy guards |
+| 5 | `phase-05-ops-docs-accuracy.md` | 4 | ops runbooks generalised beyond one NAS; quickstart proven on a clean machine; link + env-var accuracy guards ✓ |
 | 6 | `phase-06-history-rewrite-go-public.md` | 1–5 | rewritten history verified clean; new public repo; GitHub settings on; NAS re-pointed; v1.0.0 tagged. **Go-public milestone** |
 
 Phases 2 and 3 both build only on 1 and can swap. Phase 6 is strictly last.

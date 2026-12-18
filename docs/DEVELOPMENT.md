@@ -85,7 +85,7 @@ Optional; see [ops/UPDATE.md](ops/UPDATE.md).
 | Recipe | What it does |
 |---|---|
 | `just prod-up` / `just prod-rebuild` / `just prod-down` / `just prod-logs` | Bring up / rebuild / stop / tail the production (tunnel-only) stack |
-| `just nas-env` | Copy the local `.env` to the NAS checkout and chmod it 600. See [`docs/ops/UPDATE.md`](ops/UPDATE.md#push-button-from-the-dev-box). |
+| `just nas-env` | Copy the local `.env` to the NAS checkout and chmod it 600. See [`docs/ops/UPDATE.md`](ops/UPDATE.md#optional-push-to-nas-helper-scripts). |
 | `just nas-deploy` | Push-button deploy: sync `.env`, run the NAS updater over ssh, wait for health, report the real outcome |
 | `just nas-logs` | Tail the NAS stack's logs from the dev box, without ssh'ing in by hand |
 

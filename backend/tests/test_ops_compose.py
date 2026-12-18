@@ -581,8 +581,8 @@ def test_restic_repository_label_empty_string_falls_back_to_default(tmp_path: Pa
 
 def test_restic_repository_label_override_is_used_verbatim(tmp_path: Path) -> None:
     """Companion to the default-fallback tests: a real label must pass through unchanged,
-    including embedded spaces (the `.env.example` example value is `desktop PC
-    (rest-server)`, which has both)."""
+    including embedded spaces (an example label such as `backup machine
+    (rest-server)` has both)."""
     env_file = tmp_path / "custom-label.env"
     env_file.write_text(
         "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"

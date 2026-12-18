@@ -1,5 +1,11 @@
 # Voice transcription (optional)
 
+**Who this is for:** families who want voice notes typed out for them.
+
+**You need:** a server with at least 2 CPU cores and about 1 GB RAM free, and optionally a desktop with an NVIDIA GPU for batch runs.
+
+**Time:** about 15 minutes.
+
 Journalers can record an answer by voice. A separate **worker** turns each recording into words
 that the Journaler reviews and keeps — the server never writes `Entry.body` itself.
 
@@ -24,13 +30,13 @@ engine loads (`engine.disable_vendor_telemetry`), and a packet capture of the co
 shows no outbound traffic. Re-check with a capture when bumping onnxruntime. Using any other engine (a cloud API, another machine) is a deliberate family decision —
 name it here when it is made.
 
-## Turning it on (NAS)
+## Turning it on (your server)
 
 1. Generate a token (>= 32 characters):
    `python -c "import secrets; print(secrets.token_urlsafe(32))"`
 2. In `.env` set `EVERTOLD_TRANSCRIBER_TOKEN=<token>` and `COMPOSE_PROFILES=transcribe`
    (optionally `WHISPER_MODEL`, `WHISPER_CPU_THREADS`).
-3. `docker compose up -d --build transcriber` (on the NAS add
+3. `docker compose up -d --build transcriber` (on a production server add
    `-f docker-compose.yml -f docker-compose.prod.yml`). Recreate `app` too so it sees the token.
 
 The service has no ports and no volume onto `./data`. In prod it gets `cpu_shares: 256` (the
@@ -38,7 +44,7 @@ family's reading wins) and a 1536 MB memory limit (`small`/int8 measured 883 MB 
 4 min 20 s clip, 2026-12-09). The image is ~1.75 GB (about 0.46 GB of it the baked `small`
 model); a source-only rebuild reuses the dependency and model layers, so it downloads nothing.
 
-Expected speed on NAS CPU: roughly real time or slower with `small`. Measure and record it here.
+Expected speed on a small server CPU: roughly real time or slower with `small`. Measure and record it here.
 
 ## Desktop GPU run (batch a backlog)
 

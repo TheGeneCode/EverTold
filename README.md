@@ -61,7 +61,16 @@ You need Git and Docker with Compose.
 ```sh
 git clone https://github.com/TheGeneCode/EverTold.git evertold && cd evertold
 cp .env.example .env
-# Edit .env: set EVERTOLD_COOKIE_SECURE=0 and EVERTOLD_PUBLIC_BASE_URL=http://localhost:8081
+```
+
+Open `.env` and change these two lines:
+
+```env
+EVERTOLD_COOKIE_SECURE=0
+EVERTOLD_PUBLIC_BASE_URL=http://localhost:8081
+```
+
+```sh
 docker compose up -d --build
 docker compose logs app | grep -i "setup code"
 ```
@@ -74,6 +83,8 @@ Why the edit: this trial uses plain `http`, and browsers drop sign-in cookies ma
 on a plain-http address, so you would not stay signed in. `EVERTOLD_PUBLIC_BASE_URL` makes
 the sign-in links you hand out point at this computer. Never use `EVERTOLD_COOKIE_SECURE=0`
 on a server reached over the internet.
+
+Step-by-step, including a phone and what does not work: [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 Running it for your family (domain, tunnel, backups): [docs/ops/DEPLOY.md](docs/ops/DEPLOY.md).
 

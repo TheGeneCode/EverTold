@@ -1,5 +1,11 @@
 # Test-state checkpoints
 
+**Who this is for:** testers and maintainers. Not needed to run Evertold for a family.
+
+**You need:** a dev checkout, or the helper scripts below for a remote server.
+
+**Time:** seconds per checkpoint.
+
 ## 1. What a checkpoint is, and what it is not
 
 A checkpoint is a **verified snapshot of one whole instance** — every table, including
@@ -32,13 +38,13 @@ the claim links the first `just demo` printed are spent and are not needed.
 **"I changed the fixture and want to keep it"**: `just ckpt-save alpha-1 --overwrite`. The old
 copy is renamed aside, not deleted — see §5.
 
-## 3. Checkpoints on the NAS
+## 3. Checkpoints on a remote server (optional helper scripts)
 
-The same tool, run against the NAS instance where alpha/beta testers are actually using the
+The same tool, run against the remote (NAS) instance where alpha/beta testers are actually using the
 app -- `scripts/nas-checkpoint.ps1` drives it over ssh, the same connection parameters
 (`EVERTOLD_NAS_*`) as `scripts/nas-deploy.ps1`. Checkpoint *operations* run inside the app
-container (that is where the package lives; DSM has no `uv`); checkpoint *files* are copied
-from the NAS host's `<repo>/data/checkpoints/`, the bind-mounted path, not out of the
+container (that is where the package lives; the host has no `uv`); checkpoint *files* are copied
+from the server's `<repo>/data/checkpoints/`, the bind-mounted path, not out of the
 container.
 
 **The alpha/beta loop, as a sequence:**

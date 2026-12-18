@@ -1,3 +1,9 @@
+## Notes for future plans (from phase 5)
+- The clone URL appears in `README.md` and `docs/QUICKSTART.md`; `test_quickstart_docs.py` requires them identical — change both when the new public repo's URL is known; also `EVERTOLD_SOURCE_URL` in `.env.example`.
+- `Compose smoke` (`.github/workflows/compose-smoke.yml`) should be a required check in branch protection alongside `CI`; it is listed in `dependabot-auto-merge.yml`.
+- `docs/QUICKSTART.md` § Tested runs: add a CI row and a run from the fresh public clone.
+- `/volume1` remains in the tree only under Synology-labelled headings (guarded by `test_synology_specifics_live_only_in_labelled_sections`) and in `scripts/nas-*` helper defaults derived at runtime — re-check the denylist scan after the rewrite.
+
 ## Notes for future plans (from phase 3)
 - If the public repo is not named `TheGeneCode/EverTold`, update the `source_url` default in `config.py`, `UPSTREAM_SOURCE_URL` in `frontend/src/lib/about.ts`, `.env.example`, and the URLs in `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/config.yml` and `CHANGELOG.md`. Date the 1.0.0 CHANGELOG entry when tagging.
 

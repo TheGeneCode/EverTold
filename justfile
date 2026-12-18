@@ -373,9 +373,14 @@ screenshots: build-web
     cd frontend && rm -rf test-results/shots-data
     cd frontend && npx playwright test --config playwright.screenshots.config.ts
 
-# Compose smoke test (requires Docker; runs on the NAS, not the Windows dev box)
+# Compose smoke test (requires Docker; runs on any Docker host)
 smoke:
     bash scripts/compose-smoke.sh
+
+# The README/docs/QUICKSTART.md trial, followed literally from a clean copy of the working
+# tree (no .env, no data/). Needs Docker and port 8081 free. CI: .github/workflows/compose-smoke.yml.
+quickstart-smoke:
+    bash scripts/quickstart-smoke.sh
 
 # Restore drill: prove the backups actually restore. Quarterly; see docs/ops/RESTORE-DRILL.md.
 # Runs in an isolated compose project against a scratch directory — it cannot touch ./data.
@@ -384,7 +389,7 @@ drill target="restic":
 
 # The Docker-host half of the gate: compose profiles, the compose smoke test, and a restore
 # drill. Not part of `check`, which must stay runnable on a machine without Docker.
-check-ops: compose-check prod-profile-check smoke
+check-ops: compose-check prod-profile-check smoke quickstart-smoke
     bash scripts/restore-drill.sh --from restic
 
 # Bring up the production stack (app + cloudflared, tunnel-only). The explicit -f pair

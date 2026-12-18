@@ -25,16 +25,12 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from repo_docs import JUSTFILE, REPO_ROOT
+from repo_docs import RECIPE as _RECIPE
+from repo_docs import justfile_recipes as _justfile_recipes
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
-JUSTFILE = REPO_ROOT / "justfile"
 UV_LOCK = REPO_ROOT / "backend" / "uv.lock"
-
-# Recipe declarations sit at column 0: a name, optional parameters, then a colon. `set`
-# lines (`set positional-arguments := true`) match the same shape, so they are excluded by
-# name rather than by a more fragile pattern.
-_RECIPE = re.compile(r"^(?P<name>[a-z][a-z0-9-]*)(?:\s+[^:\n]*)?:", re.MULTILINE)
 
 # `just <recipe>` as it appears in a workflow `run:` line.
 _JUST_CALL = re.compile(r"\bjust\s+(?P<name>[a-z][a-z0-9-]*)")
@@ -78,12 +74,6 @@ _RECIPE_LINE = re.compile(
 # bottom bar is meant to be able to name it in its `## Verification` block. It is still not
 # reachable from `check-fast` — only `check-full` depends on it, and that is in this set.
 _OVER_CEILING = frozenset({"test-e2e", "test-matrix", "check", "check-full", "drill-onboarding"})
-
-
-def _justfile_recipes() -> set[str]:
-    """Every recipe name declared in the repo-root `justfile`."""
-    text = JUSTFILE.read_text(encoding="utf-8")
-    return {match["name"] for match in _RECIPE.finditer(text)} - {"set"}
 
 
 def _workflow_files() -> list[Path]:
@@ -221,6 +211,16 @@ def test_worker_image_workflow_runs_the_smoke_recipe_on_worker_changes() -> None
     assert _invoked_recipes(text) == {"smoke-worker"}
     for path in ("worker/transcriber/**", ".github/workflows/worker-image.yml"):
         assert text.count(f"- '{path}'") == 2, f"`{path}` must filter both push and pull_request"
+
+
+def test_compose_smoke_workflow_runs_both_smoke_recipes() -> None:
+    """The only CI job that builds the app image and follows the quickstart; both recipes must
+    run, and on pull requests (it is unfiltered on purpose)."""
+    path = WORKFLOW_DIR / "compose-smoke.yml"
+    assert path.exists()
+    text = path.read_text(encoding="utf-8")
+    assert {"smoke", "quickstart-smoke"} <= _invoked_recipes(text)
+    assert re.search(r"^\s*pull_request:", text, re.MULTILINE)
 
 
 def test_dependabot_auto_merge_waits_on_every_pull_request_workflow() -> None:
@@ -480,7 +480,7 @@ def test_recipe_dependencies_parse() -> None:
         "_RECIPE_LINE and _RECIPE disagree on which names are recipes: "
         f"{set(deps) ^ _justfile_recipes()}"
     )
-    assert deps["check-ops"] == ["compose-check", "prod-profile-check", "smoke"]
+    assert deps["check-ops"] == ["compose-check", "prod-profile-check", "smoke", "quickstart-smoke"]
     assert deps["test-e2e"] == ["build-web"]
 
 

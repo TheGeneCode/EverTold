@@ -9,22 +9,29 @@ set -euo pipefail
 # doesn't exist on this DSM version — bash just skips it during lookup.
 export PATH="/usr/local/bin:/var/packages/ContainerManager/target/usr/bin:/var/packages/Docker/target/usr/local/bin:$PATH"
 
-REPO_DIR="${REPO_DIR:-/volume1/docker/evertold/repo}"
-LOG_FILE="${LOG_FILE:-/volume1/docker/evertold/update.log}"
+# Defaults derive from where this script lives: <EVERTOLD_HOME>/repo/scripts/nas-update.sh.
+# On the maintainer's Synology NAS that is /volume1/docker/evertold, as before; anywhere else
+# it is wherever the clone is. Every value can still be overridden from the environment.
+# (Relies on $0 being the script path -- true for `sh /path/nas-update.sh` as nas-deploy.ps1
+# runs it and for cron. Computed before any `cd`.)
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_DIR="${REPO_DIR:-$(dirname "$SCRIPT_DIR")}"
+EVERTOLD_HOME="${EVERTOLD_HOME:-$(dirname "$REPO_DIR")}"
+LOG_FILE="${LOG_FILE:-$EVERTOLD_HOME/update.log}"
 # Commit whose images are actually built and running. Written ONLY after a fully successful
 # deploy, so a failed build is retried on the next run. Keying the rebuild off `git pull`
 # output instead strands the deployment forever: the pull moves HEAD before the build runs,
 # so once a build fails every later run sees "Already up to date", skips --build, and the
 # stale image keeps serving. (personal-agents sat six nights on a stale commit this way.)
-STAMP_FILE="${STAMP_FILE:-/volume1/docker/evertold/.deployed_commit}"
-STATUS_FILE="${STATUS_FILE:-/volume1/docker/evertold/deploy-status.json}"
+STAMP_FILE="${STAMP_FILE:-$EVERTOLD_HOME/.deployed_commit}"
+STATUS_FILE="${STATUS_FILE:-$EVERTOLD_HOME/deploy-status.json}"
 # A build can run past the next scheduled tick; without a lock two overlapping runs would
 # both read the stamp before either writes it and both fire `docker compose up -d --build`.
 # `mkdir` is used rather than `flock` — it needs no external binary and is atomic on every
 # POSIX filesystem, so it works whether or not DSM's userland ships util-linux's flock(1).
 # Tradeoff: a `kill -9` (e.g. a NAS reboot mid-build) can strand this directory, blocking
 # future runs until it is removed by hand (`rmdir $LOCK_DIR`) — see docs/ops/UPDATE.md.
-LOCK_DIR="${LOCK_DIR:-/volume1/docker/evertold/.nas-update.lock}"
+LOCK_DIR="${LOCK_DIR:-$EVERTOLD_HOME/.nas-update.lock}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 # 127.0.0.1, not localhost: "localhost" resolves ::1 first, and with no IPv6 address in the
 # container urllib re-raises the *first* address's error, so every probe failure reads as

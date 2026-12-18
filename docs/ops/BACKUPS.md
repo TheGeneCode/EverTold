@@ -1,8 +1,15 @@
 # Backing up Evertold
 
-There are no backups without this document having been followed once. `data/evertold.db`
-on the NAS is the only copy of every memory the family has written until the one-time
-desktop setup in section 3 is done and `RESTIC_REPOSITORY` points at a real repository.
+**Who this is for:** whoever runs the server.
+
+**You need:** [DEPLOY.md](DEPLOY.md) done, a second physical disk, and a second machine or a B2/S3 account.
+
+**Time:** about an hour, once.
+
+Every memory your family writes lives in one SQLite file, `$EVERTOLD_HOME/repo/data/evertold.db`,
+plus the `attachments` folder beside it. Until this page has been followed once, that is the
+only copy. The one-time setup in section 3 must be done and `RESTIC_REPOSITORY` must point at
+a real repository before there is any backup.
 
 This document *produces* backups. It does not prove they restore — that's
 [the restore drill](RESTORE-DRILL.md). Until that drill has run green at least once, treat
@@ -16,12 +23,12 @@ is the one misunderstanding that could get a family's data overwritten.
 
 | Layer | Survives | Does NOT survive |
 |---|---|---|
-| Live `data/` on NAS volume 1 | Nothing — it's the only copy | Anything |
-| Litestream replica on NAS volume 2 | A bad migration, a corrupted database file, an accidental delete of volume 1's copy | A dead NAS, fire, or theft (both volumes are the same physical box) |
-| restic on the desktop PC | A dead NAS | A house fire or theft (desktop and NAS are in the same building) |
+| Live `data/` on the server's first disk | Nothing — it's the only copy | Anything |
+| Litestream replica on a second physical disk | A bad migration, a corrupted database file, an accidental delete of the live copy | A dead server, fire, or theft (both disks are in the same box) |
+| restic on another machine you own | A dead server | A house fire or theft (both machines are in the same building) |
 
 Litestream is the *fast-recovery* layer: worst case, seconds of loss, and a restore is a
-file copy. restic is the *off-site* layer: it survives losing the NAS entirely, at the cost
+file copy. restic is the *off-site* layer: it survives losing the server entirely, at the cost
 of restoring from whatever the last nightly snapshot caught (worst case, just under 24h of
 loss).
 
@@ -65,38 +72,77 @@ pre-emptively.
 
 ## 2. The accepted risk, stated plainly
 
-The desktop PC and the NAS are in the same building. A house fire, flood, or burglary takes
-out both the live data and the "off-site" restic repository at once. This is a deliberate,
-accepted risk for a family-scale, zero-cost setup — not an oversight.
+If the backup machine sits in the same building as the server, a house fire, flood, or
+burglary takes out both the live data and the "off-site" restic repository at once. This is
+a deliberate, accepted risk for a family-scale, zero-cost setup — not an oversight. (A
+bucket in the cloud, route B in section 3, removes it.)
 
 Three mitigations ship with it:
 
-1. **The Steward's screen** (phase 5) shows a loud warning when the desktop hasn't
-   contacted the repository recently — a sleeping or unplugged desktop is caught within a
+1. **The Steward's screen** (phase 5) shows a loud warning when the backup machine hasn't
+   contacted the repository recently — a sleeping or unplugged machine is caught within a
    day, not discovered during an actual disaster.
 2. **A quarterly cold-copy step** (below, and in the restore-drill checklist): every few
    months, copy the restic repository to an external drive and store it somewhere else —
-   a relative's house, a safe-deposit box, anywhere not the NAS's building.
+   a relative's house, a safe-deposit box, anywhere not the server's building.
 3. **The B2 swap** (section 6) removes the same-building risk entirely, for about the cost
    of a coffee a year, whenever it's worth doing.
 
-## 3. One-time desktop setup
+## 3. One-time setup of the off-site target
 
-Do this once, on the Windows desktop PC that will host the restic repository.
+Do this once. Pick a route:
+
+- **Route A — a `rest-server` on another machine you own** (a PC, a mini-PC, a second
+  server). Free, but it is in your building unless you put it at a relative's house.
+- **Route B — a Backblaze B2 or S3 bucket.** About the cost of a coffee a year; off-site by
+  default. Skip to [section 6](#6-the-b2-swap), then come back to
+  [the repository password](#the-repository-password-and-restic_repository-both-routes).
+
+### Route A: rest-server on another machine
+
+On the machine that will host the restic repository (`<backup-host>` below):
+
+1. **Download `rest-server`.** It's a single Go binary — grab the latest release for that
+   machine's OS from the [restic/rest-server releases page](https://github.com/restic/rest-server/releases)
+   and put it somewhere durable.
+2. **Create a data directory** for the repositories, on a disk with room to grow.
+3. **Create the password file.** rest-server authenticates with an htpasswd file. Generate a
+   bcrypt entry for the user `evertold` without installing Apache, using Docker (pick a long
+   random password; do not reuse the restic repository password):
+   ```
+   docker run --rm httpd:2.4-alpine htpasswd -nbB evertold <password>
+   ```
+   Save the single output line as the `.htpasswd` file beside the binary.
+4. **Run it by hand** to confirm it starts, with `--private-repos` so the `evertold` user is
+   confined to `/evertold/`:
+   ```
+   rest-server --path <data directory> --listen :8000 --htpasswd-file <path to .htpasswd> --private-repos
+   ```
+   Append-only mode is **not** used: the nightly `restic forget --prune`
+   (`ops/backup/restic-backup.sh`) needs delete rights, and restic itself does not enforce
+   append-only; only the server can. The credential is what keeps other LAN devices from
+   deleting the only off-site copy. Residual risk: credentials cross the LAN in plain HTTP.
+   Snapshot contents stay encrypted client-side, so a sniffer could delete but not read.
+5. **Keep it running as a service** (systemd, launchd, Task Scheduler — whatever that
+   machine uses) so it survives reboots without anyone logged in, and allow TCP 8000 from
+   the server's address only (private network, never the public internet).
+6. Continue at [the repository password](#the-repository-password-and-restic_repository-both-routes).
+
+### Example: a Windows PC
+
+The same route A, as the maintainer set it up on a Windows desktop.
 
 1. **Download `rest-server`.** It's a single Go binary — grab the latest Windows release
    from the [restic/rest-server releases page](https://github.com/restic/rest-server/releases)
    and place it somewhere durable, e.g. `C:\rest-server\rest-server.exe`.
 2. **Create the data directory**: `C:\restic-repos`.
-3. **Create the password file.** rest-server authenticates with an htpasswd file. Generate a
-   bcrypt entry for the user `evertold` without installing Apache, using the Docker Desktop
-   already on that PC (pick a long random password; do not reuse the restic repository
-   password):
+3. **Create the password file.** Generate the bcrypt entry with the Docker Desktop already
+   on that PC (pick a long random password; do not reuse the restic repository password):
    ```
    docker run --rm httpd:2.4-alpine htpasswd -nbB evertold <a long random password>
    ```
    Save the single output line as `C:\rest-server\.htpasswd`. Store the password with the
-   restic password backup (step 7); it also goes into `RESTIC_REPOSITORY` (step 8).
+   restic password backup; it also goes into `RESTIC_REPOSITORY`.
 4. **Run it once by hand** to confirm it starts:
    ```
    C:\rest-server\rest-server.exe --path C:\restic-repos --listen :8000 --htpasswd-file C:\rest-server\.htpasswd --private-repos
@@ -105,7 +151,7 @@ Do this once, on the Windows desktop PC that will host the restic repository.
    (`C:\restic-repos\evertold`) already has that name, so nothing moves. Append-only mode is
    **not** used: the nightly `restic forget --prune` (`ops/backup/restic-backup.sh`) needs
    delete rights, and restic itself does not enforce append-only; only the server can. The
-   credential is what keeps other LAN devices from deleting the only off-NAS copy. Residual
+   credential is what keeps other LAN devices from deleting the only off-site copy. Residual
    risk: credentials cross the LAN in plain HTTP. Snapshot contents stay encrypted
    client-side, so a sniffer could delete but not read. Stop it with Ctrl+C once you've
    confirmed it listens.
@@ -123,28 +169,31 @@ Do this once, on the Windows desktop PC that will host the restic repository.
    Firewall → Advanced Settings → Inbound Rules → New Rule → Port → TCP 8000 → Allow the
    connection → check **Private** only (leave **Domain** and **Public** unchecked) → name
    it `restic rest-server`.
-7. **Generate the repository password.** Anything long and random — a password manager's
-   generator is fine. Save it to a file on the NAS at the path
+### The repository password and RESTIC_REPOSITORY (both routes)
+
+1. **Generate the repository password.** Anything long and random — a password manager's
+   generator is fine. Save it to a file on the server at the path
    `RESTIC_PASSWORD_FILE` points at (see `.env.example`), and **also** write it down or
-   store it somewhere off the NAS: a password manager, a printed copy in a drawer,
-   anywhere that isn't only "on the NAS" or only "on the desktop."
+   store it somewhere off the server: a password manager, a printed copy in a drawer,
+   anywhere that isn't only "on the server" or only "on the backup machine."
 
    **This password is not recoverable.** restic repositories are encrypted client-side;
    there is no reset, no support ticket, no admin override. Lose the password and every
    snapshot — the entire backup history — becomes permanently unreadable. Treat it with
    the same care as the family's actual memories, because losing it is equivalent to never
    having backed them up.
-8. Set `RESTIC_REPOSITORY=rest:http://evertold:<the htpasswd password>@desktop.lan:8000/evertold/`
-   in the NAS's `.env` (swap `desktop.lan` for the desktop's actual LAN hostname or static
+2. Route A: set `RESTIC_REPOSITORY=rest:http://evertold:<htpasswd password>@<backup-host>:8000/evertold/`
+   in the server's `.env` (`<backup-host>` is the backup machine's LAN hostname or static
    IP; use letters and digits in the password, or percent-encode URL-special characters).
-   The user and password must match `.htpasswd`.
+   The user and password must match `.htpasswd`. Route B: the `b2:` value from section 6.
 
-### Migrating an existing desktop
+### Migrating an existing rest-server
 
-Already running rest-server with `--no-auth`? In order: stop the `restic rest-server` task;
-create `.htpasswd` (step 3); change the task's arguments (step 5) and start it; update
-`RESTIC_REPOSITORY` in the NAS's `.env` (step 8); run `just nas-env`; check the next
-nightly status on the backup screen is green.
+Already running rest-server with `--no-auth`? In order: stop the rest-server service;
+create `.htpasswd` (route A, step 3); change the service's arguments and start it; update
+`RESTIC_REPOSITORY` in the server's `.env`; restart the stack (`docker compose up -d`; the
+push-to-NAS helper is `just nas-env`); check the next nightly status on the backup screen
+is green.
 
 The `backup` sidecar's first run will call `restic init` automatically the first time it
 finds no existing repository at that path — no manual `restic init` step is needed.
@@ -172,8 +221,8 @@ marked unreachable, so the repository's size tracks the kept set, not the nightl
 
 | Target | Setup | Recurring | Notes |
 |---|---|---|---|
-| Litestream → NAS volume 2 | $0 | $0 | Uses existing disk |
-| restic → desktop PC | $0 | $0 (power) | Chosen. Same building as the NAS. |
+| Litestream → second disk | $0 | $0 | Uses existing disk |
+| restic → another machine you own | $0 | $0 (power) | Same building as the server unless you place it elsewhere. |
 | restic → Backblaze B2 | $0 | ~$0.006/GB/mo (≈$0.01–0.10/mo at family scale); egress free up to 3× stored | The swap, if the same-building risk ever bites |
 | Quarterly external drive | ~$60 one-off | $0 | The third leg; manual, in the restore-drill checklist |
 
@@ -184,15 +233,15 @@ is a two-line `.env` change — no script changes, because the repository locati
 only thing that differs to restic:
 
 ```
-RESTIC_REPOSITORY=b2:evertold-backups:/
+RESTIC_REPOSITORY=b2:<your-bucket-name>:/
 RESTIC_REPOSITORY_LABEL=Backblaze B2
 ```
 
 Plus the two B2 application key environment variables restic expects
 (`B2_ACCOUNT_ID` / `B2_ACCOUNT_KEY`), added the same way as any other secret in `.env`.
 The first run against the new repository calls `restic init` automatically, same as the
-desktop setup — but note this starts a **new, empty** repository; it does not migrate
-existing snapshots from the desktop repo. Keep the desktop repository around (or cold-copy
+rest-server setup — but note this starts a **new, empty** repository; it does not migrate
+existing snapshots from the old one. Keep the old repository around (or cold-copy
 it) until you've confirmed the B2 repository has enough history to trust.
 
 ## 7. Reading the status files
@@ -243,7 +292,7 @@ ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them too.
 
 ## Verifying the engines
 
-These run on the Docker host (the NAS or a machine with Docker), not in pytest — pytest
+These run on the Docker host (your server), not in pytest — pytest
 covers *parsing* these status files (`backend/tests/test_backup_status.py`), and the true
 end-to-end proof is [the restore drill](RESTORE-DRILL.md). Run through this checklist after
 standing the stack up or after any change to `ops/`:
@@ -280,3 +329,18 @@ See `Verification` in
 [phase 4's plan](../../plans/complete/mvp/12%20-%20ops-backups-deploy/ops-backups-deploy-phase-04.md) for the
 exact commands, including bringing the full stack up and forcing an out-of-schedule restic
 run.
+
+## Example: Synology DSM
+
+How the maintainer's family instance lays this out on a Synology NAS (DSM). Nothing here is
+required elsewhere; substitute your own paths.
+
+- **Second disk for the Litestream replica.** The live data sits on volume 1 under the
+  deploy folder; the replica goes on a different volume so one dead disk does not take both:
+  `LITESTREAM_REPLICA_PATH=/volume2/backup/evertold` (create the folder first in File Station
+  or over SSH).
+- **restic password file.** `RESTIC_PASSWORD_FILE` points at
+  `/volume1/docker/evertold/secrets/restic-password`, readable only by the account that runs
+  Container Manager's compose project.
+- **Same box.** Both volumes are one physical NAS, so the "same building" risk in section 2
+  applies in full; the rest-server machine or the B2 bucket is what covers a dead NAS.
