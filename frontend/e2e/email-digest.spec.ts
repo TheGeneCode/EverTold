@@ -23,18 +23,17 @@ interface MailboxMessage {
 }
 
 /**
- * `run_digest_tick`'s window ends at `EVERTOLD_DIGEST_WEEKDAY`/`_HOUR` (today, 23:00 — see
- * `playwright.config.ts`), and that boundary has to land *after* whatever this spec published
- * moments ago but *before* "now" or the sweep skips with "not yet". A fixed hour can't do both
- * at once for a suite that might run at any time of day, so this overrides the tick's own
- * clock to the end of today instead — still within the same UTC day (and so the same
- * configured weekday) as everything the spec just did, and always safely past it.
+ * The sweep's `now`: exactly the digest moment the e2e servers are configured with (UTC
+ * midnight two days after the run started — see `EVERTOLD_E2E_DIGEST_AT` in
+ * `playwright.config.ts`). Sweeping *at* the moment means the tick never skips with "not yet",
+ * and the seven-day window ending there covers every entry this run publishes, whatever the
+ * time of day and even across UTC midnight. Do not derive it from the wall clock here: the
+ * server's configured weekday was fixed when the run started, not when this test runs.
  */
 function digestSafeNow(): string {
-	const now = new Date();
-	return new Date(
-		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59)
-	).toISOString();
+	const at = process.env.EVERTOLD_E2E_DIGEST_AT;
+	expect(at, 'EVERTOLD_E2E_DIGEST_AT is set by playwright.config.ts').toBeTruthy();
+	return at as string;
 }
 
 /** One synchronous sweep of the digest queue and the email worker — see `api/dev.py::run_jobs`.

@@ -1,16 +1,24 @@
 import { defineConfig, devices } from '@playwright/test';
 import { INSTANCES, ORIGINS, WORKERS, backendCommand, backendEnv } from './e2e/instances';
 
-// `run_digest_tick`'s window ends at `EVERTOLD_DIGEST_WEEKDAY`/`_HOUR` (instance timezone,
-// which defaults to UTC — see `config.py`), today or the most recent match. That upper bound
-// has to sit between "whenever email-digest.spec.ts publishes an entry" and "whenever it then
-// calls the sweep" — both of which are today, at whatever real time the suite happens to run —
-// so a fixed early hour (e.g. midnight) would put the window's end *before* an entry published
-// later that same day and silently exclude it. Computed here instead of hardcoded: today's
-// weekday plus the latest hour (23) covers virtually all of today, in the same UTC terms
-// `window_for` uses (`Date.UTC` day: Sun=0…Sat=6 → Python's Mon=0…Sun=6).
+// `run_digest_tick`'s window is the seven days ending at `EVERTOLD_DIGEST_WEEKDAY`/`_HOUR`
+// (instance timezone, UTC by default — see `config.py`), this week's or the most recent match
+// before the `now` it is given. email-digest.spec.ts publishes an entry at whatever real time
+// the suite runs, then sweeps with `now` = this moment, so the moment must be *after* every
+// publish of the run. Anchoring it to "today, 23:00" (the previous scheme) silently dropped
+// any entry published 23:00–24:00 UTC and failed the spec deterministically for that hour.
+//
+// Instead: UTC midnight two days out. The window is then [5 days ago, 2 days ahead), which
+// covers the whole run even when it crosses UTC midnight. The moment is fixed once in the
+// runner process: Playwright workers inherit the runner's `process.env`, and `??=` stops a
+// worker that re-evaluates this file (including one restarted after a failure, possibly on
+// the next day) from computing a different one. The spec reads it back as its sweep `now`.
 const utcNow = new Date();
-const digestWeekday = (utcNow.getUTCDay() + 6) % 7;
+process.env.EVERTOLD_E2E_DIGEST_AT ??= new Date(
+	Date.UTC(utcNow.getUTCFullYear(), utcNow.getUTCMonth(), utcNow.getUTCDate() + 2)
+).toISOString();
+// `Date.UTC` day Sun=0…Sat=6 → Python's Mon=0…Sun=6, the convention `window_for` uses.
+const digestWeekday = (new Date(process.env.EVERTOLD_E2E_DIGEST_AT).getUTCDay() + 6) % 7;
 
 // The device-matrix projects run the audit specs only. Running the full ~35-spec suite on
 // all seven projects puts `just check` into tens of minutes, and a gate that slow gets
@@ -195,11 +203,11 @@ export default defineConfig<{ fontScale: number }, { instanceOrigins: string[] }
 			EVERTOLD_DEV_SEED_API: '1',
 			EVERTOLD_CADENCE_ENABLED: '0',
 			EVERTOLD_DIGEST_ENABLED: '0',
-			// See `digestWeekday` above: today, 23:00, so the window's upper bound is both
-			// already past (the sweep never returns early with "not yet") and late enough to
-			// still cover an entry the spec publishes earlier the same day.
+			// See `EVERTOLD_E2E_DIGEST_AT` above: the digest moment is that instant, so the
+			// spec's sweep (run with `now` = the same instant) is never "not yet", and its
+			// window covers every entry published during the run.
 			EVERTOLD_DIGEST_WEEKDAY: String(digestWeekday),
-			EVERTOLD_DIGEST_HOUR: '23'
+			EVERTOLD_DIGEST_HOUR: '0'
 		}
 	}))
 });
