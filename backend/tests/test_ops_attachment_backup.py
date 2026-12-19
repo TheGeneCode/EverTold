@@ -16,7 +16,8 @@ def test_restic_snapshot_does_not_exclude_attachments() -> None:
     all, because Litestream does not carry files — it only replicates the database."""
     content = (REPO_ROOT / "ops" / "backup" / "restic-backup.sh").read_text(encoding="utf-8")
 
-    assert "restic backup /data" in content
+    # The script wraps restic in `run_restic "<what failed>" backup ...`.
+    assert "backup /data /backup/litestream" in content
     exclude_lines = [line for line in content.splitlines() if line.strip().startswith("--exclude")]
     assert exclude_lines, "expected at least one --exclude line in the backup command"
     assert not any("attachments" in line for line in exclude_lines), (

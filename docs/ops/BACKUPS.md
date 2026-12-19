@@ -48,7 +48,8 @@ On the machine that will host the restic repository (`<backup-host>` below):
 2. **Create a data directory** for the repositories, on a disk with room to grow.
 3. **Create the password file.** rest-server authenticates with an htpasswd file. Generate a
    bcrypt entry for the user `evertold` without installing Apache, using Docker (pick a long
-   random password; do not reuse the restic repository password):
+   random password of letters and numbers only, since it goes inside a URL; do not reuse
+   the restic repository password):
    ```
    docker run --rm httpd:2.4-alpine htpasswd -nbB evertold <password>
    ```
@@ -66,7 +67,8 @@ On the machine that will host the restic repository (`<backup-host>` below):
 5. **Keep it running as a service** (systemd, launchd, Task Scheduler — whatever that
    machine uses) so it survives reboots without anyone logged in, and allow TCP 8000 from
    the server's address only (private network, never the public internet).
-6. Continue at [the repository password](#the-repository-password-and-restic_repository-both-routes).
+6. Continue at [the repository password](#the-repository-password-and-restic_repository-both-routes),
+   then [what to put in `.env`](#what-to-put-in-env-both-routes) on the server.
 
 ### If the backup machine is a Windows PC
 
@@ -77,7 +79,8 @@ Route A, step by step, for a Windows PC.
    and place it somewhere durable, e.g. `C:\rest-server\rest-server.exe`.
 2. **Create the data directory**: `C:\restic-repos`.
 3. **Create the password file.** Generate the bcrypt entry with the Docker Desktop already
-   on that PC (pick a long random password; do not reuse the restic repository password):
+   on that PC (pick a long random password of letters and numbers only, since it goes
+   inside a URL; do not reuse the restic repository password):
    ```
    docker run --rm httpd:2.4-alpine htpasswd -nbB evertold <a long random password>
    ```
@@ -104,6 +107,8 @@ Route A, step by step, for a Windows PC.
    Firewall → Advanced Settings → Inbound Rules → New Rule → Port → TCP 8000 → Allow the
    connection → check **Private** only (leave **Domain** and **Public** unchecked) → name
    it `restic rest-server`.
+7. Continue at [the repository password](#the-repository-password-and-restic_repository-both-routes),
+   then [what to put in `.env`](#what-to-put-in-env-both-routes) on the server.
 
 ### Route B: a cloud bucket
 
@@ -125,14 +130,16 @@ starts a **new, empty** repository.
 > old repository. Keep the old repository around (or cold-copy it) until you've confirmed
 > the B2 repository has enough history to trust.
 
-Then continue at [the repository password](#the-repository-password-and-restic_repository-both-routes).
+Then continue at [the repository password](#the-repository-password-and-restic_repository-both-routes),
+then [what to put in `.env`](#what-to-put-in-env-both-routes).
 
 ### When the backup runs
 
 - The sidecar tries at :15 past every hour (in the container's `TZ`).
 - Once a snapshot succeeds, it skips until about 20 hours have passed.
 - If a `rest:` host is off, it logs one line and tries again the next hour, without marking
-  the backup failed.
+  the backup failed. A host name the server can't resolve looks the same as "off", so a
+  typo there shows up only as the 36-hour warning below; a manual run reports it.
 - The backup machine therefore only needs to be on for some hour of the day, not at a fixed
   time.
 - The Steward screen warns after 36 hours without a success
@@ -161,24 +168,66 @@ Then continue at [the repository password](#the-repository-password-and-restic_r
 The `backup` sidecar's first run calls `restic init` automatically when it finds no
 repository at that path — no manual `restic init` step is needed.
 
+### What to put in `.env` (both routes)
+
+Open the server's `.env` (copy from `.env.example` if you have none) and set these four
+keys. Everything else in the backup block has a working default.
+
+| Key | Set it to |
+|---|---|
+| `RESTIC_REPOSITORY` | Route A: `rest:http://evertold:<htpasswd password>@<backup-host>:8000/evertold/`. Route B: `b2:<your-bucket-name>:/`. |
+| `RESTIC_REPOSITORY_LABEL` | Free text shown on the Steward's backups screen, e.g. `backup machine (rest-server)`. |
+| `RESTIC_PASSWORD_FILE` | Path to the file holding the repository password you generated above. Create the file first. |
+| `LITESTREAM_REPLICA_PATH` | A folder on a **different physical disk** from `data/`. Create it first. |
+
+Route B also needs `B2_ACCOUNT_ID` and `B2_ACCOUNT_KEY` (see [Route B](#route-b-a-cloud-bucket)).
+
+Two passwords are in play on Route A, and they are different: the **htpasswd password**
+goes inside `RESTIC_REPOSITORY`; the **repository password** goes in the file
+`RESTIC_PASSWORD_FILE` points at. If you changed the port from 8000, change it here too.
+
+> **If the server reaches the backup machine over Tailscale:** put the backup machine's
+> Tailscale IP (`100.x.y.z`, from `tailscale status`) in `RESTIC_REPOSITORY`, not its
+> `*.ts.net` name. On some hosts (Synology's Tailscale package, for one) the server's own
+> DNS never resolves MagicDNS names, so the backup can't find the host. The IP stays the
+> same wherever the backup machine is.
+
+Then restart the stack so the `backup` container picks the values up.
+
 ## 3. Check it is working
 
 `/admin/backups` on the Steward screen shows both copies green once each has run. Litestream
 reports within 15 minutes; restic reports after its first run.
 
-To force a first off-site copy instead of waiting for the next hourly attempt, bring the full
-stack up and force a restic run:
+To force a first off-site copy instead of waiting for the next hourly attempt, run this **on
+the server, from the deploy folder** (the one holding `.env` and `data/`). The steps are the
+same for Route A and Route B; only the repository in `.env` differs.
+
+The stack starts against that folder's own `./data`, so what gets backed up is whatever is in
+`data/` there. It also needs `CLOUDFLARE_TUNNEL_TOKEN` set in `.env`. If the stack is already
+running, skip the first command. `just prod-up` is only shorthand for it; a server without
+`just` (a Synology NAS, for one) runs the `docker compose` line directly. Over SSH,
+prefix `docker` with `sudo` if your account isn't allowed to run it.
 
 ```bash
-just prod-up
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ls -la data/backup-status/                       # litestream.json appears within 15 min
-ls -la "$LITESTREAM_REPLICA_PATH/evertold"       # Litestream is writing
+ls -la <LITESTREAM_REPLICA_PATH>/evertold        # Litestream is writing (the path from .env)
 docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup \
     /opt/backup/restic-backup.sh
 cat data/backup-status/restic.json               # ok: true, non-null snapshot_id
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup \
-    restic snapshots --tag evertold              # the snapshot landed off-site
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec \
+    -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password backup \
+    restic snapshots --tag evertold              # the snapshot landed in the repository
 ```
+
+(The last command sets `RESTIC_PASSWORD_FILE` itself because only the backup script sets it;
+a bare `restic` in the container has no password.)
+
+**Rehearsing on a PC that is not the server:** that works, but it backs up that PC's
+`data/` (test data), not the family's. Point `RESTIC_REPOSITORY` at a throwaway repository
+for the rehearsal, never at the real one, so test snapshots don't mix into the family's
+history.
 
 Finally, `GET /api/admin/attachments/integrity` should report `missing_count: 0`.
 
@@ -246,7 +295,7 @@ with an ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them to
 | `duration_seconds` | number | Wall-clock run time |
 | `repository` | string | `RESTIC_REPOSITORY_LABEL`, for a human-readable "where does this go" |
 | `snapshot_id` | string or `null` | The restic short snapshot ID on success; `null` on failure |
-| `error` | string or `null` | The failure reason on failure; `null` on success |
+| `error` | string or `null` | On failure, the step that failed plus restic's own reason (its `Fatal:` line, URL passwords masked), e.g. `could not open the repository: Fatal: wrong password or no key found`; `null` on success |
 
 `data/backup-status/litestream.json` (written by `ops/backup/litestream-status.sh`, every
 15 minutes):

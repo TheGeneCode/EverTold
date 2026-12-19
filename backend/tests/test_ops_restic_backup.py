@@ -32,7 +32,20 @@ _BASH_ENV = """\
 restic() {
     echo "restic $*" >> "$RESTIC_LOG"
     case "$1" in
-        backup) return "${FAKE_RESTIC_BACKUP_EXIT:-0}" ;;
+        cat) rc="${FAKE_RESTIC_CAT_EXIT:-0}" ;;
+        init) rc="${FAKE_RESTIC_INIT_EXIT:-0}" ;;
+        backup) rc="${FAKE_RESTIC_BACKUP_EXIT:-0}" ;;
+        *) rc=0 ;;
+    esac
+    case "$1" in
+        cat|init|backup)
+            # %b expands \\t \\r \\n from the env var; text only appears on failure.
+            if [ "$rc" != 0 ] && [ -n "${FAKE_RESTIC_STDERR:-}" ]; then
+                printf '%b' "$FAKE_RESTIC_STDERR" >&2
+            fi
+            return "$rc" ;;
+    esac
+    case "$1" in
         snapshots)
             case "$*" in *--json*) echo '[{"short_id":"abc12345"}]' ;; esac
             return 0 ;;
@@ -223,6 +236,85 @@ def test_if_due_gives_way_to_a_running_backup(ctx: Ctx) -> None:
     finally:
         holder.terminate()
         holder.wait(timeout=10)
+
+
+def _restic_verbs(ctx: Ctx) -> list[str]:
+    return [line.split()[1] for line in ctx.restic_log.read_text().splitlines()]
+
+
+def test_missing_repository_exit_10_runs_init_then_backs_up(ctx: Ctx) -> None:
+    result = ctx.run([], env={"FAKE_RESTIC_CAT_EXIT": "10"})
+    assert result.returncode == 0, result.stderr
+    verbs = _restic_verbs(ctx)
+    assert verbs[:2] == ["cat", "init"]
+    assert "backup" in verbs
+    assert json.loads(ctx.status_file.read_text())["ok"] is True
+
+
+@pytest.mark.parametrize("cat_exit", ["1", "12"])
+def test_open_failure_other_than_10_never_inits_and_reports_restic_reason(
+    ctx: Ctx, cat_exit: str
+) -> None:
+    stderr = r"repository setup\nFatal: wrong password or no key found\ntrailing noise\n"
+    result = ctx.run([], env={"FAKE_RESTIC_CAT_EXIT": cat_exit, "FAKE_RESTIC_STDERR": stderr})
+    assert result.returncode == 1
+    assert _restic_verbs(ctx) == ["cat"]
+    status = json.loads(ctx.status_file.read_text())
+    assert status["ok"] is False
+    assert status["error"] == (
+        "could not open the repository: Fatal: wrong password or no key found"
+    )
+
+
+def test_status_stays_valid_json_when_restic_stderr_has_awkward_characters(ctx: Ctx) -> None:
+    # quotes, a literal backslash, a tab and CRLF line endings, no Fatal line: the last
+    # non-empty line wins.
+    stderr = r'first line\r\nsecond "quoted" C:\\data\ttabbed\r\n\r\n'
+    result = ctx.run([], env={"FAKE_RESTIC_BACKUP_EXIT": "1", "FAKE_RESTIC_STDERR": stderr})
+    assert result.returncode == 1
+    status = json.loads(ctx.status_file.read_text())
+    assert status["ok"] is False
+    assert status["error"] == 'restic backup failed: second "quoted" C:\\data tabbed'
+
+
+def test_restic_error_never_carries_repository_credentials(ctx: Ctx) -> None:
+    stderr = (
+        r'Fatal: unable to open config file: Get "http://evertold:secretpw@backup-host.lan:8000/'
+        r'evertold/config": dial tcp: lookup failed\n'
+    )
+    ctx.run([], env={"FAKE_RESTIC_BACKUP_EXIT": "1", "FAKE_RESTIC_STDERR": stderr})
+    raw = ctx.status_file.read_text()
+    assert "secretpw" not in raw
+    assert "evertold:" not in json.loads(raw)["error"]
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "rest:http://evertold:p@ss@backup-host.lan:8000/evertold/",
+        "rest:http://evertold:p#ss@backup-host.lan:8000/evertold/",
+        "rest:http://evertold:p/ss@backup-host.lan:8000/evertold/",
+        "rest:http://evertold:p?ss@backup-host.lan:8000/evertold/",
+    ],
+)
+def test_if_due_rejects_password_with_url_delimiter_before_probe(ctx: Ctx, repo: str) -> None:
+    result = ctx.run(["--if-due"], env={"RESTIC_REPOSITORY": repo, "FAKE_CURL_EXIT": "7"})
+    assert result.returncode == 1
+    assert not ctx.curl_log.exists()
+    assert not ctx.restic_log.exists()
+    status = json.loads(ctx.status_file.read_text())
+    assert status["ok"] is False
+    assert "password" in status["error"]
+
+
+def test_percent_encoded_password_is_accepted_and_probe_is_credential_free(ctx: Ctx) -> None:
+    repo = "rest:http://evertold:p%40ss@backup-host.lan:8000/evertold/"
+    result = ctx.run(["--if-due"], env={"RESTIC_REPOSITORY": repo, "FAKE_CURL_EXIT": "0"})
+    assert result.returncode == 0, result.stderr
+    assert _backup_called(ctx)
+    logged = ctx.curl_log.read_text()
+    assert "http://backup-host.lan:8000/evertold/" in logged
+    assert "p%40ss" not in logged
 
 
 def test_crontab_runs_restic_hourly_with_if_due() -> None:

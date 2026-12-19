@@ -16,7 +16,8 @@
 #
 # Writes /data/backup-status/restic.json on every run that gets past those checks, success
 # or failure. That file is the ONLY thing the Steward's screen reads, so it must be written
-# even on the failure paths.
+# even on the failure paths — and its `error` carries restic's own reason, not just which
+# step failed, because a generic "could not open the repository" sends the Steward hunting.
 set -eu
 
 # Test seams (backend/tests/test_ops_restic_backup.py points these at tmp_path).
@@ -38,52 +39,15 @@ esac
 
 mkdir -p "$STATUS_DIR"
 
-# One run at a time. flock (busybox applet) releases on process death, unlike a lock dir.
-# Hourly runs give way silently; a manual run waits its turn (the restore drill's
-# backup container has the same hourly crontab and must not fail on contention).
-if command -v flock >/dev/null 2>&1; then
-    exec 9>"$LOCK_FILE"
-    if [ "$IF_DUE" = 1 ]; then
-        flock -n 9 || exit 0
-    else
-        flock 9
-    fi
-fi
-
-if [ "$IF_DUE" = 1 ]; then
-    if [ -f "$STATUS_FILE" ] && grep -q '"ok": true' "$STATUS_FILE" \
-        && [ -n "$(find "$STATUS_FILE" -mmin -"$DUE_AFTER_MINUTES")" ]; then
-        exit 0
-    fi
-    # rest-server on a machine that is switched off: skip quietly, keep the last status.
-    # Only resolve/refused/timeout count as "off"; anything else (TLS error, odd proxy)
-    # falls through to restic so a real misconfiguration still reports ok:false.
-    # Credentials are stripped: any HTTP answer, even 401, proves the host is up, and the
-    # password must not appear in curl's argv.
-    case "${RESTIC_REPOSITORY:-}" in
-        rest:*)
-            probe_url=$(printf '%s' "${RESTIC_REPOSITORY#rest:}" | sed 's#//[^/@]*@#//#')
-            rc=0
-            curl -s -o /dev/null --max-time 10 "$probe_url" || rc=$?
-            case "$rc" in
-                6|7|28)
-                    echo "restic backup skipped: backup host not reachable (curl exit $rc); will try again next hour"
-                    exit 0
-                    ;;
-            esac
-            ;;
-    esac
-fi
-
-# Taken after the skip checks so started_at/duration_seconds describe the real run.
-# write_status reads both only when called, which is always after this point.
-STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-START_EPOCH=$(date +%s)
+# fd 3 = the real stdout, so run_restic can capture restic's stderr while its normal output
+# still reaches the cron log.
+exec 3>&1
 
 write_status() {
     ok=$1; error=$2; snapshot=$3
     finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    duration=$(( $(date +%s) - START_EPOCH ))
+    # Defaults cover a failure before the run proper starts (a malformed repository URL).
+    duration=$(( $(date +%s) - ${START_EPOCH:-$(date +%s)} ))
     # Write-then-move so the API never reads a half-written file (same reason
     # backend/src/evertold/instance.py does it).
     tmp="$STATUS_FILE.tmp"
@@ -91,7 +55,7 @@ write_status() {
 {
   "target": "restic",
   "ok": $ok,
-  "started_at": "$STARTED",
+  "started_at": "${STARTED:-$finished}",
   "finished_at": "$finished",
   "duration_seconds": $duration,
   "repository": "${RESTIC_REPOSITORY_LABEL:-restic}",
@@ -110,34 +74,132 @@ fail() {
     exit 1
 }
 
+# Strip URL credentials: everything from `//` to the LAST `@`. Greedy on purpose — a
+# password containing `@` must not leave its tail behind (the host part never holds `@`).
+strip_credentials() {
+    printf '%s' "$1" | sed 's#//.*@#//#'
+}
+
+# One line of restic's stderr for the status file: its `Fatal:` line if any, else the last
+# non-empty line. Control characters would break the hand-written JSON, and restic already
+# masks URL passwords as `***`; the sed is a second guard because the Steward screen shows it.
+summarize() {
+    printf '%s\n' "$1" | tr -d '\r' | tr '\t' ' ' | sed 's#//[^ "]*@#//#g' \
+        | awk 'NF { last = $0 } /^Fatal:/ && !f { f = $0 } END { print (f ? f : last) }' \
+        | cut -c1-300
+}
+
+# run_restic "<what failed>" <restic args...>: stdout flows to the log; stderr is echoed to
+# the log too and, on failure, its summary becomes the status `error`.
+run_restic() {
+    what=$1; shift
+    rc=0
+    err=$(restic "$@" 2>&1 >&3) || rc=$?
+    [ -z "$err" ] || printf '%s\n' "$err" >&2
+    [ "$rc" = 0 ] || fail "$what: $(summarize "$err")"
+}
+
+# A `rest:` URL whose password holds a URL delimiter parses to the wrong host (`#` starts a
+# fragment, `@` ends the credentials early), so restic retries an unresolvable name for
+# ~15 minutes before failing with nothing pointing at the password. Name it instead. Runs
+# before the hourly reachability probe, which would otherwise read that bad host as
+# "switched off" and skip silently every hour.
+check_repository_url() {
+    case "${RESTIC_REPOSITORY:-}" in
+        rest:*@*)
+            creds=$(printf '%s' "$RESTIC_REPOSITORY" | sed 's#^rest:[A-Za-z]*://##; s#\(.*\)@.*#\1#')
+            case "$creds" in
+                *[@#/?\ ]*)
+                    fail "the password in RESTIC_REPOSITORY contains @ # / ? or a space; use letters and numbers only, or percent-encode those characters (docs/ops/BACKUPS.md)"
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+# One run at a time. flock (busybox applet) releases on process death, unlike a lock dir.
+# Hourly runs give way silently; a manual run waits its turn (the restore drill's
+# backup container has the same hourly crontab and must not fail on contention).
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK_FILE"
+    if [ "$IF_DUE" = 1 ]; then
+        flock -n 9 || exit 0
+    else
+        flock 9
+    fi
+fi
+
+if [ "$IF_DUE" = 1 ]; then
+    if [ -f "$STATUS_FILE" ] && grep -q '"ok": true' "$STATUS_FILE" \
+        && [ -n "$(find "$STATUS_FILE" -mmin -"$DUE_AFTER_MINUTES")" ]; then
+        exit 0
+    fi
+fi
+
+check_repository_url
+
+if [ "$IF_DUE" = 1 ]; then
+    # rest-server on a machine that is switched off: skip quietly, keep the last status.
+    # Only resolve/refused/timeout count as "off"; anything else (TLS error, odd proxy)
+    # falls through to restic so a real misconfiguration still reports ok:false.
+    # Credentials are stripped: any HTTP answer, even 401, proves the host is up, and the
+    # password must not appear in curl's argv.
+    case "${RESTIC_REPOSITORY:-}" in
+        rest:*)
+            probe_url=$(strip_credentials "${RESTIC_REPOSITORY#rest:}")
+            rc=0
+            curl -s -o /dev/null --max-time 10 "$probe_url" || rc=$?
+            case "$rc" in
+                6|7|28)
+                    echo "restic backup skipped: backup host not reachable (curl exit $rc); will try again next hour"
+                    exit 0
+                    ;;
+            esac
+            ;;
+    esac
+fi
+
+# Taken after the skip checks so started_at/duration_seconds describe the real run.
+STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+START_EPOCH=$(date +%s)
+
 # `cat` rather than an env var so the password never appears in `docker inspect` or `ps`.
 export RESTIC_PASSWORD_FILE=/run/secrets/restic-password
 
-# init is idempotent-by-failure: a repo that already exists exits non-zero, which is fine.
-restic snapshots >/dev/null 2>&1 || restic init || fail "could not open or create the repository"
+# Exit 10 = "repository does not exist" (restic >= 0.17; the image ships newer): only then
+# init. Any other failure (wrong password, unreachable, bad credentials) must NOT fall
+# through to init, whose "already exists" would bury the real reason.
+rc=0
+open_err=$(restic cat config 2>&1 >/dev/null) || rc=$?
+case "$rc" in
+    0) ;;
+    10) run_restic "could not create the repository" init ;;
+    *)
+        printf '%s\n' "$open_err" >&2
+        fail "could not open the repository: $(summarize "$open_err")"
+        ;;
+esac
 
 # Off-site backup storage is for memories. pre-migration copies and checkpoints are both
 # locally-reproducible operational artifacts, and paying to replicate a test fixture offsite
 # forever is the kind of quiet cost that is never noticed until the bill.
-restic backup /data /backup/litestream \
+run_restic "restic backup failed" backup /data /backup/litestream \
     --tag evertold \
     --exclude '/data/backup-status' \
     --exclude '/data/logs' \
     --exclude '/data/dev-mail' \
     --exclude '/data/pre-migration' \
-    --exclude '/data/checkpoints' \
-    || fail "restic backup returned non-zero"
+    --exclude '/data/checkpoints'
 
 # Retention. `forget` marks snapshots unreachable, `--prune` reclaims the space. The window
 # is deliberately long at the low-frequency end: the failure this guards against is nobody
 # noticing corruption for months, which a 7-day-only policy cannot survive.
-restic forget \
+run_restic "restic forget/prune failed" forget \
     --tag evertold \
     --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --keep-yearly 3 \
-    --prune \
-    || fail "restic forget/prune returned non-zero"
+    --prune
 
-restic check --read-data-subset=5% || fail "restic check found a damaged repository"
+run_restic "restic check failed" check --read-data-subset=5%
 
 SNAPSHOT=$(restic snapshots --latest 1 --json | sed -n 's/.*"short_id":"\([^"]*\)".*/\1/p' | head -1)
 write_status true null "\"${SNAPSHOT:-unknown}\""

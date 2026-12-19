@@ -160,8 +160,10 @@ Read by `docker compose`, not by the app. Full first-time setup is in [docs/ops/
 | `CLOUDFLARE_TUNNEL_TOKEN` | required (prod) | — | Cloudflare Tunnel connector token. The sole ingress in production; compose refuses to start without it. |
 | `EVERTOLD_DEV_BIND` | optional | `127.0.0.1` | Compose-only. Host address the dev override publishes port 8081 on; `0.0.0.0` opts in to LAN/phone testing. Unused by the app and by production. |
 | `LITESTREAM_REPLICA_PATH` | required (prod) | — | Host path of a folder on a **different physical disk** from `./data`, where Litestream continuously replicates (example `/mnt/backup/evertold`; create it first). |
-| `RESTIC_REPOSITORY` | required (prod) | — | restic repository URL for the daily off-site snapshot, e.g. `rest:http://evertold:CHANGE-ME@backup-host.lan:8000/evertold/` (user/password from the backup machine's `.htpasswd`). See `docs/ops/BACKUPS.md` § 3 for the one-time off-site setup and the Backblaze B2 swap. |
+| `RESTIC_REPOSITORY` | required (prod) | — | restic repository URL for the daily off-site snapshot, e.g. `rest:http://evertold:CHANGE-ME@backup-host.lan:8000/evertold/` (user/password from the backup machine's `.htpasswd`; letters and numbers only, as `@ # / ?` break the URL). See `docs/ops/BACKUPS.md` § 3 for the one-time off-site setup and the Backblaze B2 swap. |
 | `RESTIC_REPOSITORY_LABEL` | optional | `desktop` | Free-text label shown on the Steward's backup screen. |
+| `B2_ACCOUNT_ID` | Route B only | blank | Backblaze B2 key ID, passed to the `backup` container when `RESTIC_REPOSITORY` is a `b2:` repository. |
+| `B2_ACCOUNT_KEY` | Route B only | blank | Backblaze B2 application key, paired with `B2_ACCOUNT_ID`. Can delete snapshots but not read them. |
 | `RESTIC_PASSWORD_FILE` | required (prod) | — | Host path to a file containing only the restic repository password — a file, not an env var, so it never appears in `docker inspect`. **Not recoverable if lost**; back it up off the server. |
 | `UPTIME_PING_URL` | optional | blank | Ping URL from an external uptime monitor (a free healthchecks.io check with a 5-minute period works). Blank turns the uptime signal off. |
 

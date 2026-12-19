@@ -135,6 +135,12 @@ services:
       - TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}
       - RESTIC_REPOSITORY=${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY in .env}
       - RESTIC_REPOSITORY_LABEL=${RESTIC_REPOSITORY_LABEL:-desktop}
+      # Route B (b2:) only; blank on rest-server. This service has no env_file, so restic
+      # sees only what is listed here. Unlike the repository password these are env vars
+      # (restic reads B2 keys from the environment): a leaked key can delete snapshots
+      # but not read them -- contents stay encrypted with the password file below.
+      - B2_ACCOUNT_ID=${B2_ACCOUNT_ID:-}
+      - B2_ACCOUNT_KEY=${B2_ACCOUNT_KEY:-}
       # No `:?` — an unset URL means the uptime signal is off, not a boot failure.
       - UPTIME_PING_URL=${UPTIME_PING_URL:-}
     volumes:
