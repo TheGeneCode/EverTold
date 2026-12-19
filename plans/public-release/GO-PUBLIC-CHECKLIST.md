@@ -171,7 +171,8 @@ from phase 2):
    - `git config user.name TheGeneCode`
    - `git config user.email NOREPLY`
    - `git config core.hooksPath .githooks`
-   - then `cd backend && uv sync`, and `cd frontend && npm ci`.
+   - then `cd backend && uv sync`, and `cd frontend && npm ci && npx playwright install chromium webkit`
+     (without the browsers, `check-full`'s e2e step fails every test with "Executable doesn't exist").
 6. `just privacy-scan --history` → `0 hits` (scans what GitHub actually returned).
 7. `just check-full` (~25 min).
 
@@ -187,6 +188,14 @@ switch in step 4 re-points the schedule, `just nas-deploy` and by-hand pulls all
 
 1. If the NAS uses ssh: remove its deploy key from `EverTold-private` and add the same public
    half, read-only, to `EverTold` (GitHub allows one repo per deploy key).
+   - GitHub shows only a deploy key's fingerprint, never the key, so take the public half
+     from the NAS. Run as the user the schedule runs as (root, per `docs/ops/UPDATE.md`):
+     `sudo ssh -G <host> | grep -E '^identityfile'` (`<host>` is the part of the origin
+     URL before `:`), then `sudo cat <that file>.pub`.
+   - Check before step 3: `sudo ssh-keygen -lf <that file>.pub` matches the fingerprint
+     GitHub lists, and `sudo ssh -T <host>` greets `TheGeneCode/EverTold`.
+     `Permission denied (publickey)` means GitHub knows no key that ssh offered. The wrong
+     key went up, or you ran as a different user from the one that owns the key.
 2. From the new working clone (Gate 7): `git push origin main:refs/heads/stable`. Then
    `git ls-remote origin refs/heads/stable` prints the same SHA as `main`.
 3. `cd "$EVERTOLD_HOME/repo" && git remote set-url origin <EverTold URL, same form> && git fetch origin`.
@@ -221,28 +230,98 @@ switch in step 4 re-points the schedule, `just nas-deploy` and by-hand pulls all
 ## Gate 9 — Go public
 
 1. `gh repo edit TheGeneCode/EverTold --visibility public --accept-visibility-change-consequences`.
-2. **9b** — apply the rest of phase 2's list right away:
-   - Private vulnerability reporting on.
-   - Secret scanning on, push protection on.
-   - Ruleset on `main`: block force pushes, block deletion, and require the Gate 5 check
-     names. That means `Backend (lint + tests)`,
-     `Frontend (lint + typecheck + unit + build)`,
-     `Secret scan (gitleaks, full history)` and
-     `Compose smoke (quickstart + claim round-trip)`.
-   - Ruleset on `stable`: block force pushes and block deletion. No required checks, since
-     every commit reaches it from `main` already green. This makes `git push origin main:stable`
-     the only way in, and it refuses anything that is not a fast-forward.
-3. Anonymous check from a temp dir:
-   `git clone https://github.com/TheGeneCode/EverTold.git pubcheck`, then
-   `just privacy-scan --repo <abs path>/pubcheck --history` from the working clone → 0.
+2. **9b** — apply the rest of phase 2's list right away. Paste each block whole, into
+   PowerShell or Git Bash, from any folder. Each is safe to re-run except the two `rulesets` posts (steps c and d), which add
+   a duplicate. If you re-run one, delete the old ruleset first. Clicking it instead:
+   Settings → Code security for a–b, Settings → Rules → Rulesets → New branch ruleset for c–d.
+
+   a. Private vulnerability reporting on (prints nothing on success):
+      ```
+      gh api -X PUT repos/TheGeneCode/EverTold/private-vulnerability-reporting
+      ```
+   b. Secret scanning and push protection on. Public repos usually have both on already,
+      and this makes sure:
+      ```
+      echo '{"security_and_analysis": {
+        "secret_scanning": {"status": "enabled"},
+        "secret_scanning_push_protection": {"status": "enabled"}}}' |
+        gh api -X PATCH repos/TheGeneCode/EverTold --input -
+      ```
+   c. Ruleset `protect`: block force pushes and deletion on `main` and `stable`, with no
+      bypass, not even for you. This stops an unrewritten clone from overwriting history.
+      It also makes `git push origin main:stable` refuse anything that is not a
+      fast-forward. `stable` needs no required checks: every commit reaches it from `main`,
+      already green.
+      ```
+      echo '{"name": "protect", "target": "branch", "enforcement": "active",
+       "conditions": {"ref_name": {"include": ["refs/heads/main", "refs/heads/stable"], "exclude": []}},
+       "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}]}' |
+        gh api -X POST repos/TheGeneCode/EverTold/rulesets --input -
+      ```
+   d. Ruleset `main checks`: PRs into `main` need the Gate 5 check names green. If Gate 5
+      showed different names, put those in instead. Repo admins (you) bypass it, so a
+      direct `git push origin main` still works and git prints "Bypassed rule violations".
+      Dependabot and outside PRs cannot bypass. For PR-only `main`, drop the
+      `bypass_actors` line.
+      ```
+      echo '{"name": "main checks", "target": "branch", "enforcement": "active",
+       "bypass_actors": [{"actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "always"}],
+       "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
+       "rules": [{"type": "required_status_checks", "parameters": {
+         "strict_required_status_checks_policy": false,
+         "required_status_checks": [
+           {"context": "Backend (lint + tests)"},
+           {"context": "Frontend (lint + typecheck + unit + build)"},
+           {"context": "Secret scan (gitleaks, full history)"},
+           {"context": "Compose smoke (quickstart + claim round-trip)"}]}}]}' |
+        gh api -X POST repos/TheGeneCode/EverTold/rulesets --input -
+      ```
+      (`actor_id` 5 is GitHub's built-in "Repository admin" role.)
+3. Anonymous check: clone the repo the way a stranger would, then scan that copy. In
+   PowerShell (an ordinary window is fine; an admin one starts in `System32`, which git
+   cannot write to):
+   ```
+   cd $env:TEMP
+   git -c credential.helper= clone https://github.com/TheGeneCode/EverTold.git pubcheck
+   cd <your working clone>
+   just privacy-scan --repo "$env:TEMP\pubcheck" --denylist .publish-denylist --history
+   Remove-Item -Recurse -Force "$env:TEMP\pubcheck"
+   ```
+   - `credential.helper=` turns off your saved GitHub login for this one clone. If git asks
+     for a username, the repo is not public yet.
+   - Expect `0 hits`. `--denylist` is required here: without it the scan looks for the
+     denylist inside `pubcheck`, finds none, prints `SKIPPED` and exits 0. `SKIPPED` is a
+     fail.
 4. Optional: switch the NAS remote to https and delete the deploy key, since a public repo
-   needs no credential.
+   needs no credential. Order matters: switch and test first, delete the key last.
+   1. On the NAS (ssh in), the same way as Gate 8 step 3. If `set-url` says
+      `Permission denied`, put `sudo` in front.
+      ```
+      cd "$EVERTOLD_HOME/repo"
+      git remote set-url origin https://github.com/TheGeneCode/EverTold.git
+      sudo git -c credential.helper= ls-remote origin refs/heads/stable
+      ```
+      The last line runs as root (the user the schedule runs as) with no saved login. It
+      must print the `stable` SHA without asking for a username.
+   2. Run the updater once by hand (Gate 8 step 5). `update.log` must show no fetch error.
+   3. Delete the key: GitHub → `EverTold` → Settings → Deploy keys → Delete. Or
+      `gh repo deploy-key list -R TheGeneCode/EverTold`, then
+      `gh repo deploy-key delete <ID> -R TheGeneCode/EverTold`.
+   - Rollback before step 3: set the ssh URL back (`git@github.com:TheGeneCode/EverTold.git`).
+   - The private key file stays on the NAS (`/root/.ssh/`). Delete it too only if nothing
+     else uses it.
 
 **Verify:**
 - `gh api repos/TheGeneCode/EverTold --jq .security_and_analysis` shows secret scanning and
   push protection enabled.
 - `gh api repos/TheGeneCode/EverTold/private-vulnerability-reporting` → `{"enabled":true}`.
 - `gh api repos/TheGeneCode/EverTold/secret-scanning/alerts --jq length` → `0`.
+- `gh api repos/TheGeneCode/EverTold/rulesets --jq '.[] | "\(.name) \(.enforcement)"'` →
+  `protect active` and `main checks active`, once each.
+- `gh api repos/TheGeneCode/EverTold/rules/branches/stable --jq '[.[].type] | sort'` →
+  `["deletion","non_fast_forward"]`. The same call on `main` also lists
+  `required_status_checks`. This is read-only. Do not test by force-pushing or deleting:
+  if a rule were missing, the push would really go through.
 - `gh repo view TheGeneCode/EverTold-private --json visibility` → `PRIVATE`.
 
 ## Gate 10 — v1.0.0
