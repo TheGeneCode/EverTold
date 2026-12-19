@@ -84,13 +84,17 @@
 		if (creating === null) {
 			// Created on the first change rather than on mount, so tapping Write and backing out
 			// leaves no empty rows behind.
-			creating = createEntry(journalId, {
-				body: value.body,
-				answered_prompt_id: answeredPromptId,
-				// Absent, not null, when the answer is open: the key's absence is what tells the
-				// server to run its own derivation (answer_audience.py) instead of overriding it.
-				...(audience.visibility !== null ? { visibility: audience.visibility } : {})
-			})
+			creating = createEntry(
+				journalId,
+				{
+					body: value.body,
+					answered_prompt_id: answeredPromptId,
+					// Absent, not null, when the answer is open: the key's absence is what tells the
+					// server to run its own derivation (answer_audience.py) instead of overriding it.
+					...(audience.visibility !== null ? { visibility: audience.visibility } : {})
+				},
+				audience.sharePersonId !== null ? { person_ids: [audience.sharePersonId] } : {}
+			)
 				.then((created) => {
 					entryId = created.id;
 					current = created;
@@ -420,7 +424,6 @@
 			onsaved={(updated) => (current = updated)}
 			flush={() => autosave.flush()}
 			notice={audience.notice}
-			initialSharePersonId={audience.sharePersonId}
 		/>
 	</div>
 </div>

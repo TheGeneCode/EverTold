@@ -288,6 +288,17 @@ export class EvertoldDb extends Dexie {
 		this.version(10).stores({
 			pendingUploads: 'id, entry_id, person_id, state, created_at'
 		});
+		// Upgrade only, no schema change. Entries gained writer-only `audience_ids`/`person_ids`
+		// (`api/entries.ts::Entry`), but rows already mirrored would only receive them when their
+		// `rev` next moves, and a `custom` entry left without them opens its picker unticked. Resetting
+		// the cursor makes the next pull restart from 0, the same path a server `resync` takes
+		// (`engine.ts::drainPull`). `applyPull` parks rows that have pending outbox ops in
+		// `deferredPulls`, so no unsynced draft is overwritten.
+		this.version(11)
+			.stores({})
+			.upgrade(async (tx) => {
+				await tx.table('meta').put({ key: CURSOR_KEY, value: 0 });
+			});
 	}
 }
 

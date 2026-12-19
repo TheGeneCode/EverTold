@@ -1,6 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { strings } from '#lib/strings.ts';
-import { decideVisibility, type VisibilityTargets } from './visibilityChoice';
+import { decideVisibility, initialSelection, type VisibilityTargets } from './visibilityChoice';
+
+describe('initialSelection', () => {
+	it("returns the custom entry's targets", () => {
+		expect(
+			initialSelection({ visibility: 'custom', audience_ids: ['a1'], person_ids: ['p1'] })
+		).toEqual({ audience_ids: ['a1'], person_ids: ['p1'] });
+	});
+
+	it('is empty for a non-custom entry even with lists', () => {
+		expect(
+			initialSelection({ visibility: 'standing', audience_ids: ['a1'], person_ids: ['p1'] })
+		).toEqual({ audience_ids: [], person_ids: [] });
+	});
+
+	it('treats undefined (old mirror row) and null (undisclosed) as empty', () => {
+		const empty = { audience_ids: [], person_ids: [] };
+		expect(initialSelection({ visibility: 'custom' })).toEqual(empty);
+		expect(
+			initialSelection({ visibility: 'custom', audience_ids: null, person_ids: null })
+		).toEqual(empty);
+	});
+
+	it('returns copies', () => {
+		const entry = { visibility: 'custom' as const, audience_ids: ['a1'], person_ids: ['p1'] };
+		initialSelection(entry).person_ids.push('p2');
+		expect(entry.person_ids).toEqual(['p1']);
+	});
+});
 
 const none: VisibilityTargets = { audience_ids: [], person_ids: [] };
 const oneGroup: VisibilityTargets = { audience_ids: ['a1'], person_ids: [] };

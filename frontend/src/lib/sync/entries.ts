@@ -66,8 +66,18 @@ export function getEntry(entryId: string): Promise<MirrorEntry | undefined> {
 	return getMirrorEntry(db, entryId);
 }
 
-/** Mint an entry locally. The id is final from this moment — no remapping after sync. */
-export async function createEntry(journalId: string, draft: EntryDraft): Promise<Entry> {
+/**
+ * Mint an entry locally. The id is final from this moment — no remapping after sync.
+ *
+ * `predicted`: share targets the server will derive for this draft (a narrowed private-question
+ * answer, per `journaler/answerAudience.ts`). Mirror-only: never sent, because the server
+ * derives the real audience on create.
+ */
+export async function createEntry(
+	journalId: string,
+	draft: EntryDraft,
+	predicted: { audience_ids?: string[]; person_ids?: string[] } = {}
+): Promise<Entry> {
 	const nowIso = new Date().toISOString();
 	const entry: Entry = {
 		id: uuidv7(),
@@ -88,6 +98,8 @@ export async function createEntry(journalId: string, draft: EntryDraft): Promise
 		// A locally-minted draft has no attachments yet — uploads only happen against a
 		// server-known entry id.
 		attachments: [],
+		audience_ids: [...(predicted.audience_ids ?? [])],
+		person_ids: [...(predicted.person_ids ?? [])],
 		created_at: nowIso,
 		updated_at: nowIso,
 		deleted_at: null,
@@ -189,7 +201,16 @@ export function setVisibility(
 	return serialized(entryId, async () => {
 		const current = await getMirrorEntry(db, entryId);
 		if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
-		const updated: Entry = { ...current, visibility };
+		// Mirror the targets being queued, so the picker reopens on what the writer just chose
+		// even offline. Non-custom visibility clears them, exactly as `set_visibility` deletes
+		// the share rows.
+		const isCustom = visibility === 'custom';
+		const updated: Entry = {
+			...current,
+			visibility,
+			audience_ids: isCustom ? [...(targets.audience_ids ?? [])] : [],
+			person_ids: isCustom ? [...(targets.person_ids ?? [])] : []
+		};
 		await putEntry(db, updated);
 		await enqueue(db, {
 			entity_id: entryId,

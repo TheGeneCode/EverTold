@@ -45,6 +45,54 @@ describe('mirror-first entry facade', () => {
 		expect(ops[0].payload).toMatchObject({ journal_id: 'journal-1' });
 	});
 
+	it('createEntry writes predicted targets to the mirror but not the outbox', async () => {
+		const created = await createEntry(
+			'journal-1',
+			{ visibility: 'custom' },
+			{ person_ids: ['asker'] }
+		);
+
+		expect(await getEntry(created.id)).toMatchObject({ person_ids: ['asker'] });
+		const ops = await db.outbox.toArray();
+		expect(ops[0].payload).not.toHaveProperty('person_ids');
+		expect(ops[0].payload).not.toHaveProperty('audience_ids');
+	});
+
+	it('createEntry without a prediction mirrors empty lists', async () => {
+		const created = await createEntry('journal-1', {});
+
+		expect(await getEntry(created.id)).toMatchObject({ audience_ids: [], person_ids: [] });
+	});
+
+	it('setVisibility custom writes targets to the mirror', async () => {
+		await putEntry(db, makeEntry({ id: 'entry-1', visibility: 'standing' }));
+
+		await setVisibility('entry-1', 'custom', { audience_ids: ['a1'], person_ids: ['p1'] });
+
+		expect(await getEntry('entry-1')).toMatchObject({
+			visibility: 'custom',
+			audience_ids: ['a1'],
+			person_ids: ['p1']
+		});
+		const ops = await db.outbox.toArray();
+		expect(ops[0].payload).toEqual({
+			visibility: 'custom',
+			audience_ids: ['a1'],
+			person_ids: ['p1']
+		});
+	});
+
+	it('setVisibility to private clears mirrored targets', async () => {
+		await putEntry(
+			db,
+			makeEntry({ id: 'entry-1', visibility: 'custom', audience_ids: ['a1'], person_ids: ['p1'] })
+		);
+
+		await setVisibility('entry-1', 'private');
+
+		expect(await getEntry('entry-1')).toMatchObject({ audience_ids: [], person_ids: [] });
+	});
+
 	it('createEntry carries answered_prompt_id into the mirror and the create op', async () => {
 		const created = await createEntry('journal-1', {
 			body: 'An answer.',

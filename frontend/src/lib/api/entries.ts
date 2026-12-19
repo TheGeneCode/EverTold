@@ -28,6 +28,14 @@ export interface Entry {
 	conflict_of_entry_id: string | null;
 	/** Metadata only — fetch bytes lazily via `#lib/api/attachments.ts::attachmentBlobUrl`. */
 	attachments: Attachment[];
+	/**
+	 * Who a `custom` entry is shared with: audience ids and directly-shared person ids. Writer-only:
+	 * the server sends `null` to anyone who does not write this journal (`api/entry_out.py`).
+	 * Optional because mirror rows pulled before the field existed lack it. `sync/db.ts` version(11)
+	 * re-pulls them once.
+	 */
+	audience_ids?: string[] | null;
+	person_ids?: string[] | null;
 	created_at: string;
 	updated_at: string;
 	deleted_at: string | null;

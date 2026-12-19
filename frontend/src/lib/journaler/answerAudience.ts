@@ -17,12 +17,9 @@ export interface AnswerAudience {
 	/** The plain sentence above the save button, or null when there is nothing unusual to say. */
 	notice: string | null;
 	/**
-	 * Who a `custom` narrowing shares with, or null when there is no narrowing.
-	 *
-	 * Lets `VisibilityOverride.svelte` pre-tick the asker the first time its picker opens on a
-	 * freshly narrowed answer, since the entry API has no general share list to read that back
-	 * from (VisibilityOverride.svelte's own `customMode` comment) — see
-	 * a possible future share-list endpoint.
+	 * Who a `custom` narrowing shares with, or null. `EntryEditor` hands it to `createEntry`,
+	 * which writes it onto the optimistic mirror row's `person_ids`. That way the picker
+	 * pre-ticks the asker even before the first sync returns the server's own share list.
 	 */
 	sharePersonId: string | null;
 }

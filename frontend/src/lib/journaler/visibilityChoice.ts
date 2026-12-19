@@ -1,4 +1,4 @@
-import type { Visibility } from '#lib/api/entries.ts';
+import type { Entry, Visibility } from '#lib/api/entries.ts';
 import { strings } from '#lib/strings.ts';
 
 /**
@@ -25,6 +25,23 @@ export type VisibilityDecision = {
 };
 
 const NO_TARGETS: VisibilityTargets = { audience_ids: [], person_ids: [] };
+
+/**
+ * The selection the picker opens with: the entry's current share targets when it is `custom`
+ * and the server disclosed them, otherwise nothing. Ids the readers list cannot show (a person
+ * whose grant was revoked) are kept on purpose. Re-sending them preserves the writer's earlier
+ * choice (`journals/service.py::set_visibility`). Returns fresh arrays, so mutating the
+ * selection never mutates the mirrored entry.
+ */
+export function initialSelection(
+	entry: Pick<Entry, 'visibility' | 'audience_ids' | 'person_ids'>
+): VisibilityTargets {
+	if (entry.visibility !== 'custom') return { audience_ids: [], person_ids: [] };
+	return {
+		audience_ids: [...(entry.audience_ids ?? [])],
+		person_ids: [...(entry.person_ids ?? [])]
+	};
+}
 
 function isEmpty(targets: VisibilityTargets): boolean {
 	return targets.audience_ids.length === 0 && targets.person_ids.length === 0;

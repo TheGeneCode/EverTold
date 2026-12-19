@@ -4,13 +4,7 @@ import VisibilityOverride from '#lib/components/VisibilityOverride.svelte';
 import type { Entry } from '#lib/api/entries.ts';
 import { strings } from '#lib/strings.ts';
 
-/**
- * The picker cannot generally pre-tick an already-`custom` entry's shares (the entry API
- * returns no share list — see the `pickedAudiences`/`pickedPeople` comment in the component and
- * the possible future share-list endpoint). `initialSharePersonId` closes the one case the caller
- * already knows without that endpoint: a private-question answer this same composer just
- * narrowed.
- */
+/** The picker opens pre-ticked from the entry's mirrored share targets. */
 
 vi.mock('#lib/api/journals.ts', () => ({
 	listJournalAudiences: vi.fn(() => Promise.resolve([])),
@@ -46,13 +40,12 @@ const CUSTOM_ENTRY: Entry = {
 };
 
 describe('VisibilityOverride initial share pre-tick', () => {
-	it('pre-ticks the narrowed asker the first time the picker opens on a custom entry', async () => {
+	it('pre-ticks the entry’s shared person when the picker opens on a custom entry', async () => {
 		mount(VisibilityOverride, {
 			props: {
-				entry: CUSTOM_ENTRY,
+				entry: { ...CUSTOM_ENTRY, audience_ids: [], person_ids: ['ruth'] },
 				journalId: 'journal-1',
-				onchange: vi.fn(),
-				initialSharePersonId: 'ruth'
+				onchange: vi.fn()
 			}
 		});
 
@@ -67,13 +60,12 @@ describe('VisibilityOverride initial share pre-tick', () => {
 		expect(samBox?.checked).toBe(false);
 	});
 
-	it('does not pre-tick anything when no narrowing applies', async () => {
+	it('does not pre-tick anything when the entry has no disclosed targets', async () => {
 		mount(VisibilityOverride, {
 			props: {
-				entry: CUSTOM_ENTRY,
+				entry: { ...CUSTOM_ENTRY, audience_ids: null, person_ids: null },
 				journalId: 'journal-1',
-				onchange: vi.fn(),
-				initialSharePersonId: null
+				onchange: vi.fn()
 			}
 		});
 
@@ -84,41 +76,31 @@ describe('VisibilityOverride initial share pre-tick', () => {
 		expect(boxes.every((box) => !box.checked)).toBe(true);
 	});
 
-	it('still seeds the pre-tick if the asker id arrives only after the first open', async () => {
-		// `EntryEditor`'s `answeredPrompt` mirror read is async (write/+page.svelte's `getPrompt`
-		// effect), so `initialSharePersonId` can still be null the moment the picker is first
-		// opened. The `seededInitialShare` guard only spends itself on an open that actually had
-		// an id to seed, so a later open — once the prop resolves — still gets one shot.
+	it('keeps the seeded selection when the entry prop changes after the first open', async () => {
 		const { rerender } = mount(VisibilityOverride, {
 			props: {
-				entry: CUSTOM_ENTRY,
+				entry: { ...CUSTOM_ENTRY, audience_ids: [], person_ids: ['ruth'] },
 				journalId: 'journal-1',
-				onchange: vi.fn(),
-				initialSharePersonId: null
+				onchange: vi.fn()
 			}
 		});
 
-		// First open: the asker id has not arrived yet, so nobody gets pre-ticked, but the
-		// guard is not spent — there was nothing to seed.
 		await fireEvent.click(screen.getByTestId('visibility-toggle'));
 		await screen.findAllByTestId('visibility-person');
-		let boxes = screen.getAllByTestId('visibility-person') as HTMLInputElement[];
-		expect(boxes.every((box) => !box.checked)).toBe(true);
-
 		await fireEvent.click(screen.getByTestId('visibility-done'));
 		await rerender({
-			entry: CUSTOM_ENTRY,
+			entry: { ...CUSTOM_ENTRY, audience_ids: [], person_ids: ['sam'] },
 			journalId: 'journal-1',
-			onchange: vi.fn(),
-			initialSharePersonId: 'ruth'
+			onchange: vi.fn()
 		});
 
-		// Second open: the asker id has resolved, and the guard was never spent, so Ruth is
-		// pre-ticked now.
+		// Seeded once per mount: the second open does not reseed from the new prop.
 		await fireEvent.click(screen.getByTestId('visibility-toggle'));
-		boxes = screen.getAllByTestId('visibility-person') as HTMLInputElement[];
+		const boxes = screen.getAllByTestId('visibility-person') as HTMLInputElement[];
 		const ruthBox = boxes.find((box) => box.closest('label')?.textContent?.includes('Ruth'));
+		const samBox = boxes.find((box) => box.closest('label')?.textContent?.includes('Sam'));
 		expect(ruthBox?.checked).toBe(true);
+		expect(samBox?.checked).toBe(false);
 	});
 });
 
@@ -128,8 +110,7 @@ describe('VisibilityOverride single control per state', () => {
 			props: {
 				entry: CUSTOM_ENTRY,
 				journalId: 'journal-1',
-				onchange: vi.fn(),
-				initialSharePersonId: null
+				onchange: vi.fn()
 			}
 		});
 
@@ -142,8 +123,7 @@ describe('VisibilityOverride single control per state', () => {
 			props: {
 				entry: { ...CUSTOM_ENTRY, visibility: 'standing' },
 				journalId: 'journal-1',
-				onchange: vi.fn(),
-				initialSharePersonId: null
+				onchange: vi.fn()
 			}
 		});
 
@@ -165,8 +145,7 @@ describe('VisibilityOverride single control per state', () => {
 			props: {
 				entry: { ...CUSTOM_ENTRY, visibility: 'standing' },
 				journalId: 'journal-1',
-				onchange: vi.fn(),
-				initialSharePersonId: null
+				onchange: vi.fn()
 			}
 		});
 
@@ -178,8 +157,7 @@ describe('VisibilityOverride single control per state', () => {
 		await rerender({
 			entry: { ...CUSTOM_ENTRY, visibility: 'custom' },
 			journalId: 'journal-1',
-			onchange: vi.fn(),
-			initialSharePersonId: null
+			onchange: vi.fn()
 		});
 		expect(screen.queryByTestId('visibility-choose')).toBeNull();
 

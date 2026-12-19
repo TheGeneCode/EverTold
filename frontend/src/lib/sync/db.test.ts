@@ -54,7 +54,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(10);
+			expect(upgraded.verno).toBe(11);
 			const row = await upgraded.outbox.get(1);
 			expect(row?.person_id).toBe('person-1');
 		} finally {
@@ -199,7 +199,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(10);
+			expect(upgraded.verno).toBe(11);
 			expect(await upgraded.outbox.count()).toBe(0);
 		} finally {
 			upgraded.close();
@@ -218,7 +218,7 @@ describe('EvertoldDb version(8) deferredPulls', () => {
 		const opened = new EvertoldDb(name);
 		try {
 			await opened.open();
-			expect(opened.verno).toBe(10);
+			expect(opened.verno).toBe(11);
 			await opened.deferredPulls.put({
 				key: 'entry:x',
 				entity: 'entry',
@@ -230,6 +230,30 @@ describe('EvertoldDb version(8) deferredPulls', () => {
 			expect(row?.key).toBe('entry:x');
 		} finally {
 			opened.close();
+			await Dexie.delete(name);
+		}
+	});
+});
+
+describe('EvertoldDb version(11) upgrade', () => {
+	it('version(11) upgrade resets the sync cursor to 0', async () => {
+		const name = `upgrade-v11-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+		const legacy = new Dexie(name);
+		legacy.version(1).stores({
+			entries: 'id, journal_id, is_deleted, is_conflict, conflict_of_entry_id, created_at',
+			outbox: '++seq, &op_id, [entity+entity_id+action], entity_id',
+			meta: 'key'
+		});
+		await legacy.open();
+		await legacy.table('meta').put({ key: 'cursor', value: 42 });
+		legacy.close();
+
+		const upgraded = new EvertoldDb(name);
+		try {
+			await upgraded.open();
+			expect((await upgraded.meta.get('cursor'))?.value).toBe(0);
+		} finally {
+			upgraded.close();
 			await Dexie.delete(name);
 		}
 	});

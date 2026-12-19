@@ -13,8 +13,7 @@
 		journalId,
 		onsaved,
 		flush,
-		notice = null,
-		initialSharePersonId = null
+		notice = null
 	}: {
 		entry: Entry | null;
 		journalId: string;
@@ -23,8 +22,6 @@
 		flush: () => Promise<void>;
 		/** What the composer should say about who will read this answer, or null for nothing unusual. */
 		notice?: string | null;
-		/** Who a freshly narrowed answer is shared with — pre-ticks the picker's first open. */
-		initialSharePersonId?: string | null;
 	} = $props();
 
 	let saved = $state<Entry | null>(null);
@@ -119,12 +116,7 @@
 	{#if overridable}
 		<!-- Live from the first autosave, not just after publish: the writer
 			 can flip to private before ever tapping Save. -->
-		<VisibilityOverride
-			entry={overridable}
-			{journalId}
-			onchange={onVisibilityChange}
-			{initialSharePersonId}
-		/>
+		<VisibilityOverride entry={overridable} {journalId} onchange={onVisibilityChange} />
 	{/if}
 
 	{#if error}
