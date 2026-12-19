@@ -10,6 +10,7 @@ setting) into a throwaway justfile and run recipes against it.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -29,16 +30,20 @@ _SECOND_FAILS = "sh -c 'echo second-failed; exit 4'"
 
 
 def _real_definitions() -> str:
-    """The justfile's `windows-shell` setting and `_q` assignment, verbatim."""
+    """The justfile's `windows-shell` setting, `unexport PSModulePath` and `_q`, verbatim."""
     text = JUSTFILE.read_text(encoding="utf-8")
     shell = re.search(r"^set windows-shell := .*$", text, re.MULTILINE)
+    unexport = re.search(r"^unexport PSModulePath$", text, re.MULTILINE)
     wrapper = re.search(r"^_q := .*$", text, re.MULTILINE)
     assert shell, "justfile no longer sets windows-shell; update this test's harness"
+    assert unexport, "justfile no longer unexports PSModulePath; see its comment for why it must"
     assert wrapper, "justfile no longer defines `_q`; update this test's harness"
-    return f"{shell.group(0)}\n{wrapper.group(0)}\n"
+    return f"{shell.group(0)}\n{unexport.group(0)}\n{wrapper.group(0)}\n"
 
 
-def _run_recipe(tmp_path: Path, body: str) -> subprocess.CompletedProcess[str]:
+def _run_recipe(
+    tmp_path: Path, body: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     justfile = tmp_path / "justfile"
     justfile.write_text(f"{_real_definitions()}\nr:\n    @{body}\n", encoding="utf-8", newline="\n")
     return subprocess.run(  # noqa: S603
@@ -47,7 +52,18 @@ def _run_recipe(tmp_path: Path, body: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
         timeout=60,
+        env=env,
     )
+
+
+def test_recipes_never_pass_an_inherited_psmodulepath_to_their_commands(tmp_path: Path) -> None:
+    # A pwsh 7 terminal's PSModulePath makes the Windows PowerShell 5.1 that recipes launch
+    # load pwsh 7's Microsoft.PowerShell.Utility, which has no Get-FileHash (nas-checkpoint
+    # push/pull). conftest.py's pytest_configure strips it from this process, so set it here.
+    env = {**os.environ, "PSModulePath": "C:/pwsh7-modules-first"}
+    result = _run_recipe(tmp_path, """echo "[${PSModulePath-unset}]" """, env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[unset]"
 
 
 @pytest.mark.parametrize(
