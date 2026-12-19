@@ -20,7 +20,7 @@
 # values, gitleaks runs with --redact, and the idents check prints a count only.
 #
 # Exit codes: 0 all checks pass, 1 a check failed, 2 precondition/tool error.
-# Next step: plans/public-release/GO-PUBLIC-CHECKLIST.md.
+# Next step: plans/complete/public-release/GO-PUBLIC-CHECKLIST.md.
 set -euo pipefail
 
 die() { echo "publish-rewrite: ERROR - $*" >&2; exit 2; }
@@ -203,5 +203,5 @@ fi
 echo "rewritten clone: $CLONE"
 echo "source HEAD $PRE_HEAD"
 echo "rewritten HEAD $(git -C "$CLONE" rev-parse HEAD)"
-echo "Nothing was pushed. Next: plans/public-release/GO-PUBLIC-CHECKLIST.md Gate 1."
+echo "Nothing was pushed. Next: plans/complete/public-release/GO-PUBLIC-CHECKLIST.md Gate 1."
 exit 0

@@ -101,7 +101,7 @@ secret-scan:
 
 # Release phase 6: rewrite history into a scratch clone (../evertold-publish by default) and
 # verify it — never pushes. Needs git-filter-repo, gitleaks, uv and the untracked
-# .publish-denylist + .publish-mailmap. Runbook: plans/public-release/GO-PUBLIC-CHECKLIST.md.
+# .publish-denylist + .publish-mailmap. Runbook: plans/complete/public-release/GO-PUBLIC-CHECKLIST.md.
 publish-rewrite *args:
     bash scripts/publish_rewrite.sh "$@"
 

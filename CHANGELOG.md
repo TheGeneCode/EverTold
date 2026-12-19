@@ -6,9 +6,7 @@ All notable changes to Evertold are recorded here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0] - unreleased
-
-<!-- dated and tagged in public-release phase 6 -->
+## [1.0.0] - 2026-12-19
 
 ### Added
 
