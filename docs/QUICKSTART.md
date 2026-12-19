@@ -127,3 +127,5 @@ can reach it from anywhere, email, and backups.
 | Date | OS | Docker | How | Result |
 |---|---|---|---|---|
 | 2026-12-17 | Windows 11 (Docker Desktop) | Docker version 29.9.3 | just quickstart-smoke | pass |
+| 2026-12-18 | Ubuntu 26.04 (GitHub Actions runner) | Docker version 29.4.2 | CI `Compose smoke` workflow | pass |
+| 2026-12-19 | Windows 11 (Docker Desktop) | Docker version 29.9.3 | just quickstart-smoke from a fresh anonymous clone of the public repo | pass |

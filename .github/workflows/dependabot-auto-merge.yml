@@ -4,7 +4,7 @@ name: Dependabot auto-merge
 # Other ecosystems stay manual. Private repos on GitHub Free have no native auto-merge and no
 # required checks, so this waits for the CI workflow to finish instead of `gh pr merge --auto`
 # (true while private; once public, native auto-merge and required checks exist, see
-# plans/public-release/phase-06-history-rewrite-go-public.md § Notes from phase 2).
+# plans/complete/public-release/phase-06-history-rewrite-go-public.md § Notes from phase 2).
 #
 # Token: an Actions bump edits .github/workflows/*, and GITHUB_TOKEN can never get the
 # `workflows` permission, so its merge is refused. DEPENDABOT_AUTOMERGE_TOKEN is a fine-grained

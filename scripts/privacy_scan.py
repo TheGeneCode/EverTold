@@ -7,7 +7,7 @@ these. This script checks a source set against ``<repo>/.publish-denylist`` and 
 hit with the matched value *masked* -- locations are redacted too, because a path or an email
 address *is* the value.
 
-The denylist is local-only and is never committed (see ``plans/public-release/README.md``).
+The denylist is local-only and is never committed (see ``plans/complete/public-release/README.md``).
 Never ``cat`` it into a log; run this scanner instead.
 
 Denylist format (one entry per line):
