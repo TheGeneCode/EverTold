@@ -608,10 +608,10 @@ def test_restic_repository_label_override_is_used_verbatim(tmp_path: Path) -> No
 def test_backup_container_timezone_defaults_to_utc_and_honors_override(
     tmp_path: Path,
 ) -> None:
-    """`TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}` controls what the crontab's `03:15` means.
-    Both boundaries in one test: unset falls back to UTC, set is passed through — a wrong
-    default here silently shifts the nightly backup window by however many hours the NAS's
-    local time differs from UTC."""
+    """`TZ=${EVERTOLD_INSTANCE_TIMEZONE:-UTC}` controls which local hour the crontab's hourly
+    `:15` slots land on. Both boundaries in one test: unset falls back to UTC, set is passed
+    through — a wrong default here silently shifts the logged times by however many hours the
+    NAS's local time differs from UTC."""
     unset_file = tmp_path / "no-tz.env"
     unset_file.write_text(
         "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
@@ -709,7 +709,7 @@ def test_litestream_and_backup_wait_for_app_healthy_not_just_started(
 def test_backup_scripts_are_syntactically_valid() -> None:
     """Same rationale as `test_nas_update_script_and_smoke_script_are_syntactically_valid`:
     these run unattended in a cron job nobody watches — a syntax error is only discovered
-    when the 3am backup silently never happened."""
+    when the daily backup silently never happened."""
     for script in ("ops/backup/restic-backup.sh", "ops/backup/litestream-status.sh"):
         result = subprocess.run(
             ["bash", "-n", script],

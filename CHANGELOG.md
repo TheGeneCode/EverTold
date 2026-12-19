@@ -6,6 +6,12 @@ All notable changes to Evertold are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The off-site restic backup is attempted every hour and runs once a day, so a backup machine
+  that is only switched on during the day still gets a daily backup. Hours when it is off no
+  longer count as failures.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

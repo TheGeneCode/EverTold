@@ -23,6 +23,20 @@ def resolve_bash() -> str:
 BASH: str = resolve_bash()
 
 
+def posix_path(path: Path) -> str:
+    """Windows path -> MSYS/git-bash style POSIX path (`C:\\a\\b` -> `/c/a/b`).
+
+    Needed because bash only auto-translates a small whitelist of env vars (PATH, HOME, ...);
+    the script's own REPO_DIR/LOG_FILE/STAMP_FILE/STATUS_FILE env vars are not on that list, so
+    a raw Windows path handed to `cd "$REPO_DIR"` would just be treated as a literal filename
+    containing backslashes and fail.
+    """
+    s = str(path.resolve())
+    if len(s) >= 2 and s[1] == ":":
+        s = "/" + s[0].lower() + s[2:]
+    return s.replace("\\", "/")
+
+
 def git(repo: Path, *args: str, env: dict[str, str] | None = None) -> None:
     subprocess.run(
         ["git", "-C", str(repo), *args],

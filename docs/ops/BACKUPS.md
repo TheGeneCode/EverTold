@@ -22,7 +22,7 @@
 
 Litestream is the *fast-recovery* layer: worst case, seconds of loss, and a restore is a
 file copy. restic is the *off-site* layer: it survives losing the server entirely, at the cost
-of restoring from whatever the last nightly snapshot caught (worst case, just under 24h of
+of restoring from whatever the last daily snapshot caught (worst case, just under 24h of
 loss).
 
 Litestream copies the database only; photos and recordings are in the restic copy.
@@ -58,7 +58,7 @@ On the machine that will host the restic repository (`<backup-host>` below):
    ```
    rest-server --path <data directory> --listen :8000 --htpasswd-file <path to .htpasswd> --private-repos
    ```
-   Append-only mode is **not** used: the nightly `restic forget --prune`
+   Append-only mode is **not** used: the daily `restic forget --prune`
    (`ops/backup/restic-backup.sh`) needs delete rights, and restic itself does not enforce
    append-only; only the server can. The credential is what keeps other LAN devices from
    deleting the only off-site copy. Residual risk: credentials cross the LAN in plain HTTP.
@@ -127,6 +127,18 @@ starts a **new, empty** repository.
 
 Then continue at [the repository password](#the-repository-password-and-restic_repository-both-routes).
 
+### When the backup runs
+
+- The sidecar tries at :15 past every hour (in the container's `TZ`).
+- Once a snapshot succeeds, it skips until about 20 hours have passed.
+- If a `rest:` host is off, it logs one line and tries again the next hour, without marking
+  the backup failed.
+- The backup machine therefore only needs to be on for some hour of the day, not at a fixed
+  time.
+- The Steward screen warns after 36 hours without a success
+  (`EVERTOLD_BACKUP_RESTIC_STALE_HOURS`).
+- Running the script by hand always backs up.
+
 ### The repository password and RESTIC_REPOSITORY (both routes)
 
 1. **Generate the repository password.** Anything long and random — a password manager's
@@ -152,9 +164,9 @@ repository at that path — no manual `restic init` step is needed.
 ## 3. Check it is working
 
 `/admin/backups` on the Steward screen shows both copies green once each has run. Litestream
-reports within 15 minutes; restic reports after its first nightly run.
+reports within 15 minutes; restic reports after its first run.
 
-To force a first off-site copy instead of waiting for the 03:15 schedule, bring the full
+To force a first off-site copy instead of waiting for the next hourly attempt, bring the full
 stack up and force a restic run:
 
 ```bash
@@ -192,13 +204,13 @@ Three mitigations ship with it:
 
 ### Retention policy
 
-The nightly job (`ops/backup/restic-backup.sh`) runs `restic forget` with:
+The daily job (`ops/backup/restic-backup.sh`) runs `restic forget` with:
 
 ```
 --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --keep-yearly 3
 ```
 
-- **Daily**: the most recent 7 nightly snapshots are kept in full.
+- **Daily**: the most recent 7 daily snapshots are kept in full.
 - **Weekly**: one snapshot per week for the last 5 weeks (once a day-snapshot ages out of
   the daily window, the week's remaining representative survives here).
 - **Monthly**: one per month for the last 12 months.
@@ -207,7 +219,7 @@ The nightly job (`ops/backup/restic-backup.sh`) runs `restic forget` with:
 Worked example, one year in: roughly 7 dailies (this week) + 5 weeklies (this month and
 change) + 11 monthlies (older than 5 weeks, within the year) + 1 yearly (the year mark) —
 about 24 snapshots kept, not 365. `--prune` reclaims the disk space of everything `forget`
-marked unreachable, so the repository's size tracks the kept set, not the nightly count.
+marked unreachable, so the repository's size tracks the kept set, not the daily count.
 
 ### Cost
 
@@ -274,7 +286,7 @@ snapshot is harmless, since only a completed file is ever named by its digest.
 
 **Watch item:** the `backup` container is capped at 512 MB and restic's deduplicator is the
 memory-hungriest thing in the stack — media will push it, and raising the cap is a deliberate
-ops decision to make when the nightly job first reports pressure, not something to do
+ops decision to make when the daily job first reports pressure, not something to do
 pre-emptively.
 
 ## On a Synology NAS

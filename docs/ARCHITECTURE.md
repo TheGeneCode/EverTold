@@ -68,7 +68,7 @@ WAL deployments. WAL + NORMAL is always consistent — the database file cannot 
 by it. The exposure is that a power loss or kernel panic may roll back the last few
 committed transactions; an application crash cannot, since the OS still owns and flushes
 those pages. That window is already bounded by Litestream's replication interval, and the
-nightly restic snapshot owns off-site recovery (`docs/ops/BACKUPS.md`). This does **not**
+daily restic snapshot owns off-site recovery (`docs/ops/BACKUPS.md`). This does **not**
 weaken the "memories are sacred" invariant: that invariant is about never *destructively
 overwriting* an entry, which is enforced by soft-delete and conflict copies, not by fsync
 frequency.
@@ -630,7 +630,7 @@ whole journal. `backend/tests/test_large_journal_perf.py` is the guard on that c
 
 - `docker-compose.yml` + `docker-compose.prod.yml`: `app` (uvicorn, serves SPA + API, runs
   scheduler), `cloudflared` (tunnel-only ingress), `litestream` (continuous replication to a
-  second NAS volume), `backup` sidecar (nightly restic snapshot to an off-site repository +
+  second NAS volume), `backup` sidecar (daily restic snapshot to an off-site repository +
   the uptime dead-man's-switch ping). The app process runs as uid 10001, not root
   (`docs/ops/HARDENING.md` § The app runs unprivileged). `data/` volume holds SQLite + attachment blobs
   (`data/attachments/`, covered by restic, not Litestream — see `docs/ops/BACKUPS.md`).

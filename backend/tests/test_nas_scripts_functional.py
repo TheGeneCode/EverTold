@@ -32,7 +32,7 @@ Isolation notes:
   regardless of that prepending, and `BASH_ENV` is sourced automatically for every
   non-interactive script bash runs — see the `bash_env_stubs` fixture.
 - All env-var paths handed to the *script* are converted to `/c/...`-style POSIX paths
-  (`_posix`) before being set — `cd "$REPO_DIR"` etc. only work if the value bash receives is a
+  (`posix_path`) before being set — `cd "$REPO_DIR"` etc. only work if the value bash receives is a
   path bash's own filesystem layer understands; MSYS does not auto-translate arbitrary
   env vars the way it translates `PATH`/`HOME`.
 - `subprocess.run(["bash", ...])` is avoided in favor of an explicitly resolved git-bash path
@@ -52,7 +52,7 @@ import time
 from pathlib import Path
 
 import pytest
-from script_support import BASH
+from script_support import BASH, posix_path
 
 # Every test in this module drives a PowerShell script through a subprocess; the subject
 # is `scripts/*.ps1`, not importable Python. See pyproject.toml's `ops` marker.
@@ -123,20 +123,6 @@ sleep() {
 }
 export -f docker sudo curl sleep
 """
-
-
-def _posix(path: Path) -> str:
-    """Windows path -> MSYS/git-bash style POSIX path (`C:\\a\\b` -> `/c/a/b`).
-
-    Needed because bash only auto-translates a small whitelist of env vars (PATH, HOME, ...);
-    the script's own REPO_DIR/LOG_FILE/STAMP_FILE/STATUS_FILE env vars are not on that list, so
-    a raw Windows path handed to `cd "$REPO_DIR"` would just be treated as a literal filename
-    containing backslashes and fail.
-    """
-    s = str(path.resolve())
-    if len(s) >= 2 and s[1] == ":":
-        s = "/" + s[0].lower() + s[2:]
-    return s.replace("\\", "/")
 
 
 @pytest.fixture
@@ -231,15 +217,15 @@ def _nas_update_env(
     **overrides: str,
 ) -> dict[str, str]:
     env = dict(git_env)
-    env["BASH_ENV"] = _posix(bash_env_stubs)
-    env["REPO_DIR"] = _posix(repo)
-    env["LOG_FILE"] = _posix(tmp_path / "update.log")
-    env["STAMP_FILE"] = _posix(tmp_path / "stamp")
-    env["STATUS_FILE"] = _posix(tmp_path / "status.json")
-    env["LOCK_DIR"] = _posix(tmp_path / "update.lock")
+    env["BASH_ENV"] = posix_path(bash_env_stubs)
+    env["REPO_DIR"] = posix_path(repo)
+    env["LOG_FILE"] = posix_path(tmp_path / "update.log")
+    env["STAMP_FILE"] = posix_path(tmp_path / "stamp")
+    env["STATUS_FILE"] = posix_path(tmp_path / "status.json")
+    env["LOCK_DIR"] = posix_path(tmp_path / "update.lock")
     env["HEALTH_URL"] = "http://stub/api/health"
-    env["DOCKER_LOG"] = _posix(tmp_path / "docker.log")
-    env["CURL_LOG"] = _posix(tmp_path / "curl.log")
+    env["DOCKER_LOG"] = posix_path(tmp_path / "docker.log")
+    env["CURL_LOG"] = posix_path(tmp_path / "curl.log")
     for key in (
         "DEPLOY_ALERT_URL",
         "DOCKER_UP_EXIT",
@@ -258,7 +244,7 @@ def _read_status(tmp_path: Path) -> dict[str, str]:
 
 
 def _run_nas_update(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return _run([BASH, _posix(NAS_UPDATE)], env=env, timeout=60)
+    return _run([BASH, posix_path(NAS_UPDATE)], env=env, timeout=60)
 
 
 # --- nas-update.sh: deploy-decision boundaries ---------------------------------------------
@@ -755,7 +741,7 @@ def test_status_detail_with_backslash_produces_invalid_json_known_gap(tmp_path: 
     fix."""
     write_status_script = f"""#!/bin/bash
 set -euo pipefail
-STATUS_FILE={_posix(tmp_path / "status.json")!r}
+STATUS_FILE={posix_path(tmp_path / "status.json")!r}
 DEPLOYED=""
 TARGET="abc123"
 write_status() {{
@@ -780,7 +766,7 @@ write_status "failed" "$1"
 
     # `\q` is not a legal JSON escape (unlike `\t`, `\n`, `\\`, `\"` — picking one of those by
     # accident would make the emitted JSON parse fine and defeat the point of this test).
-    result = _run([BASH, _posix(script_path), r"bad\quote"], env=env)
+    result = _run([BASH, posix_path(script_path), r"bad\quote"], env=env)
 
     assert result.returncode == 0, result.stderr
     raw = (tmp_path / "status.json").read_text(encoding="utf-8")
@@ -808,11 +794,11 @@ def test_concurrent_invocations_second_run_skips_via_lock(
     env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo, DOCKER_DELAY="2")
 
     proc_a = subprocess.Popen(
-        [BASH, _posix(NAS_UPDATE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        [BASH, posix_path(NAS_UPDATE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     time.sleep(0.3)
     proc_b = subprocess.Popen(
-        [BASH, _posix(NAS_UPDATE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        [BASH, posix_path(NAS_UPDATE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     out_a, err_a = proc_a.communicate(timeout=30)
     out_b, err_b = proc_b.communicate(timeout=30)
@@ -851,7 +837,7 @@ def _self_located_update(
     for key in ("REPO_DIR", "LOG_FILE", "STAMP_FILE", "STATUS_FILE", "LOCK_DIR"):
         env.pop(key, None)
     env.update(overrides)
-    return home, _run([BASH, _posix(copy)], env=env, timeout=60)
+    return home, _run([BASH, posix_path(copy)], env=env, timeout=60)
 
 
 def test_nas_update_defaults_follow_the_script_location(
@@ -879,7 +865,7 @@ def test_nas_update_env_overrides_still_win(
     origin, _ = origin_and_clone
     other = tmp_path / "other.log"
     home, result = _self_located_update(
-        tmp_path, bash_env_stubs, git_env, origin, LOG_FILE=_posix(other)
+        tmp_path, bash_env_stubs, git_env, origin, LOG_FILE=posix_path(other)
     )
 
     assert result.returncode == 0, result.stderr
@@ -896,7 +882,7 @@ def _run_install_schedule(
     merged = dict(os.environ)
     if env:
         merged.update(env)
-    return _run([BASH, _posix(NAS_INSTALL_SCHEDULE), *args], env=merged, timeout=15)
+    return _run([BASH, posix_path(NAS_INSTALL_SCHEDULE), *args], env=merged, timeout=15)
 
 
 def test_install_schedule_script_is_syntactically_valid() -> None:
@@ -998,9 +984,9 @@ def test_install_schedule_dry_run_names_its_own_location(tmp_path: Path) -> None
     copy = scripts / "nas-install-schedule.sh"
     copy.write_bytes(NAS_INSTALL_SCHEDULE.read_bytes())
 
-    result = _run([BASH, _posix(copy), "--dry-run"], env=dict(os.environ), timeout=15)
+    result = _run([BASH, posix_path(copy), "--dry-run"], env=dict(os.environ), timeout=15)
 
     assert result.returncode == 0, result.stderr
-    home = _posix(tmp_path / "home")
+    home = posix_path(tmp_path / "home")
     assert f"{home}/repo/scripts/nas-update.sh >> {home}/update.log" in result.stdout
     assert "/volume1" not in result.stdout

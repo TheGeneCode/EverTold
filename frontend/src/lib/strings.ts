@@ -226,7 +226,7 @@ export const strings = {
 		backupResticStale: (age: string) => `No snapshot for ${age}.`,
 		backupResticNeverRun: 'No snapshot has ever been taken.',
 		backupThresholdLitestream: 'We expect a fresh copy every few minutes.',
-		backupThresholdRestic: 'We expect one every night.',
+		backupThresholdRestic: 'We expect one every day.',
 		backupRepositoryPrefix: 'Stored at',
 		backupAgeJustNow: 'just now',
 		backupAgeMinutes: (count: number) => (count === 1 ? '1 minute' : `${count} minutes`),

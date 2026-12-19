@@ -24,7 +24,7 @@ forward on your router, and no inbound firewall rule to open.
 The production stack runs four containers, started together by Docker Compose (the tool
 that reads the `docker-compose*.yml` files): `app` (Evertold itself), `cloudflared`
 (the tunnel), `litestream` (keeps a live copy of the database on a second disk) and
-`backup` (a nightly encrypted copy somewhere else). Voice transcription is optional:
+`backup` (a daily encrypted copy somewhere else). Voice transcription is optional:
 [TRANSCRIPTION.md](TRANSCRIPTION.md). Every setting is in
 [CONFIGURATION.md](../CONFIGURATION.md#deploy-and-compose).
 
