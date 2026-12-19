@@ -28,6 +28,15 @@ SPA_ASSET = "console.log(1)"
 DEV_TOKEN = "test-only-dev-session-token"
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Mirror the justfile's `unexport PSModulePath` for a pytest started straight from pwsh 7.
+
+    The script tests spawn Windows PowerShell 5.1 with `os.environ`; an inherited pwsh 7
+    PSModulePath makes 5.1 load the wrong Microsoft.PowerShell.Utility (no Get-FileHash). The
+    justfile comment above `unexport PSModulePath` has the full mechanism."""
+    os.environ.pop("PSModulePath", None)
+
+
 @pytest.fixture(autouse=True)
 def _reset_rate_limiter() -> Iterator[None]:
     """The limiter is a module-level singleton, so one test's attempts would otherwise

@@ -274,6 +274,20 @@ def test_e2e_workflow_runs_both_playwright_suites() -> None:
     assert not unknown, f"e2e.yml invokes recipes the justfile does not define: {sorted(unknown)}"
 
 
+_BROWSER_INSTALL = re.compile(r"npx playwright install (?P<browsers>[a-z][a-z ]*?)\s*$", re.M)
+
+
+def test_setup_downloads_the_browsers_the_e2e_workflow_downloads() -> None:
+    """Each @playwright/test version pins its own browser build. CI downloads it every run, so
+    a Dependabot bump stays green there while every local `test-e2e` test fails at launch with
+    "Executable doesn't exist" unless `just setup` downloads the same browsers."""
+    workflow = _BROWSER_INSTALL.findall((WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8"))
+    setup = _BROWSER_INSTALL.findall(_recipe_body("setup"))
+    assert workflow, "e2e.yml no longer runs `npx playwright install`; update this test"
+    assert setup, "`just setup` no longer downloads the Playwright browsers"
+    assert {frozenset(b.split()) for b in setup} == {frozenset(b.split()) for b in workflow}
+
+
 @pytest.mark.parametrize("workflow", _workflow_files(), ids=lambda p: p.name)
 def test_every_just_invocation_resolves(workflow: Path) -> None:
     """No workflow may name a recipe that does not exist. `just` fails with a non-obvious

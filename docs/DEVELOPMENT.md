@@ -41,7 +41,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | Recipe | What it does |
 |---|---|
 | `just` | List all recipes |
-| `just setup` | Install backend and frontend dependencies, and the git hooks |
+| `just setup` | Install backend and frontend dependencies, the Playwright browsers, and the git hooks. Re-run after a Playwright bump |
 | `just install-hooks` | Point git at the tracked `.githooks/` dir (`core.hooksPath`): format, gitleaks, denylist scan on commit |
 | `just secret-scan` | gitleaks over the full git history with `.gitleaks.toml` (what CI's `secrets` job runs; needs gitleaks installed) |
 | `just privacy-scan` | Maintainer-only: needs an untracked `.publish-denylist`; prints SKIPPED and exits 0 otherwise |

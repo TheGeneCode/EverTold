@@ -6,6 +6,13 @@ set windows-shell := ["sh", "-c"]
 # `just ckpt-save alpha-1 --note "manual smoke"` into two arguments and an argparse error.
 set positional-arguments := true
 
+# Recipes launch Windows PowerShell 5.1 (`powershell -File scripts/*.ps1`). Run from a pwsh 7
+# terminal, an inherited PSModulePath lists pwsh 7's module folders first, so 5.1 loads pwsh 7's
+# Microsoft.PowerShell.Utility -- which lacks 5.1's script-defined Get-FileHash, breaking
+# nas-checkpoint push/pull. pwsh scrubs this itself only when *it* starts powershell.exe; here
+# sh does, so drop the variable and let each PowerShell rebuild its own default path.
+unexport PSModulePath
+
 # Wraps the gate recipes' commands: a passing run prints its last 3 lines, a failing run prints
 # everything. Output stays in the conversation and is re-read every turn, so dots are not free.
 # Underscore-prefixed so test_ci_workflow.py's recipe regex does not read it as a recipe.
@@ -19,10 +26,15 @@ _q := '''sh -c 'out=$("$@" 2>&1) || { rc=$?; printf "%s\n" "$out"; exit $rc; }; 
 default:
     @just --list
 
-# Install backend and frontend deps, and the git hooks
+# Install backend and frontend deps, the Playwright browsers, and the git hooks
+#
+# Re-run after any @playwright/test bump: each version pins its own browser build, and
+# `test-e2e` fails every test at launch ("Executable doesn't exist") until it is downloaded.
+# Same browsers as e2e.yml's download step (tests/test_ci_workflow.py keeps them equal).
 setup:
     cd backend && uv sync
     cd frontend && npm install
+    cd frontend && npx playwright install chromium webkit
     just install-hooks
 
 # Point git at the tracked hook dir (.githooks/): pre-commit = format staged files
