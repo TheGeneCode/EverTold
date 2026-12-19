@@ -7,6 +7,8 @@ codes, which is what keeps it reusable.
 """
 
 import logging
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -341,6 +343,46 @@ def publish_entry(session: Session, person_id: str, entry_id: str) -> Entry:
     return entry
 
 
+@dataclass(frozen=True)
+class ShareTargets:
+    """Who a `custom` entry is shared with: the rows of `entry_share`, split by kind.
+
+    Sorted tuples so the wire order is deterministic (tests and the client's set-equality checks
+    do not depend on insertion order).
+    """
+
+    audience_ids: tuple[str, ...] = ()
+    person_ids: tuple[str, ...] = ()
+
+
+def share_targets_for(session: Session, entry_ids: Collection[str]) -> dict[str, ShareTargets]:
+    """Current share targets for each requested entry, in one query.
+
+    Every requested id gets a key, so an entry with no share rows maps to an empty
+    `ShareTargets` rather than being missing. Performs no visibility check: callers must
+    only pass entries the caller writes (`api/entry_out.py` enforces that). Share
+    targets are writer-only information.
+    """
+    if not entry_ids:
+        return {}
+    audiences: dict[str, list[str]] = {entry_id: [] for entry_id in entry_ids}
+    people: dict[str, list[str]] = {entry_id: [] for entry_id in entry_ids}
+    rows = session.execute(
+        sa.select(EntryShare.entry_id, EntryShare.audience_id, EntryShare.person_id).where(
+            EntryShare.entry_id.in_(list(entry_ids))
+        )
+    ).all()
+    for entry_id, audience_id, share_person_id in rows:
+        if audience_id is not None:
+            audiences[entry_id].append(audience_id)
+        if share_person_id is not None:
+            people[entry_id].append(share_person_id)
+    return {
+        entry_id: ShareTargets(tuple(sorted(audiences[entry_id])), tuple(sorted(people[entry_id])))
+        for entry_id in entry_ids
+    }
+
+
 def _validate_share_targets(
     session: Session, entry: Entry, audience_ids: list[str], person_ids: list[str]
 ) -> None:
@@ -348,6 +390,8 @@ def _validate_share_targets(
 
     The audience check mirrors the guard inside `visible_entry_filter`: a share naming a
     foreign journal's audience would otherwise expose this entry to that journal's members.
+    `set_visibility` exempts person ids that already have a share row on the entry; see the
+    comment there.
     """
     if audience_ids:
         owned = set(
@@ -408,14 +452,28 @@ def set_visibility(
         # The Pydantic schema rejects this first; this is the safety net for the sync path.
         raise InvalidShareTargetError("Only custom visibility can name audiences or people.")
 
-    _validate_share_targets(session, entry, audience_ids, person_ids)
-
     existing_targets = {
         (row.audience_id, row.person_id)
         for row in session.execute(
             sa.select(EntryShare).where(EntryShare.entry_id == entry.id)
         ).scalars()
     }
+    # A person already named on this entry is not re-checked for a grant. `revoke_viewer`
+    # deliberately keeps their share row ("a later re-grant is expected to restore" the
+    # elder's choice), and the writer's picker now pre-ticks it from `EntryOut.person_ids`.
+    # Re-validating would turn every re-save of that list into a 400. Keeping a row that
+    # already exists grants nothing new: `visible_entry_filter` still requires a live grant.
+    # Newly named people are validated as before. Audiences need no carve-out:
+    # `delete_audience` removes their share rows, so an existing audience row is always
+    # journal-owned.
+    already_shared = {pid for (_aid, pid) in existing_targets if pid is not None}
+    _validate_share_targets(
+        session,
+        entry,
+        audience_ids,
+        [pid for pid in person_ids if pid not in already_shared],
+    )
+
     # Sets, not lists: a caller naming the same person twice asks for the audience it already
     # has, and `audience_ids`/`person_ids` are two halves of one target set either way.
     intended_targets = (

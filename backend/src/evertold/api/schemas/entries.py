@@ -12,7 +12,8 @@ if TYPE_CHECKING:
     # Type-only, matching `schemas/search.py`: schemas describe the wire, and importing a
     # domain service at runtime would invert that layering (every router imports schemas,
     # not the other way round).
-    from evertold.journals.service import EntryPage
+    from evertold.journals.service import EntryPage, ShareTargets
+    from evertold.models import Entry
 
 
 class EntryCreate(BaseModel):
@@ -112,10 +113,30 @@ class EntryOut(BaseModel):
     # rows in several places, and a hand-built `EntryOut` in a test or a future code path must
     # not become a required-argument error.
     attachments: list[AttachmentOut] = []
+    # Who a `custom` entry is shared with, for the journal's writer only. `None` means "not
+    # disclosed to you", distinct from `[]`, which means "shared with nobody". `EntryOut` also
+    # reaches every Viewer through sync pull, and a Viewer must never learn who else can read
+    # a memory. So the default is `None`, and only `api/entry_out.py` fills these, via
+    # `for_reader`. Any path that calls `model_validate` directly fails closed.
+    audience_ids: list[str] | None = None
+    person_ids: list[str] | None = None
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None
     rev: int
+
+    @classmethod
+    def for_reader(cls, entry: "Entry", *, shares: "ShareTargets | None") -> "EntryOut":
+        """Serialise for a caller; `shares` is passed only when the caller writes the journal."""
+        out = cls.model_validate(entry)
+        if shares is None:
+            return out
+        return out.model_copy(
+            update={
+                "audience_ids": list(shares.audience_ids),
+                "person_ids": list(shares.person_ids),
+            }
+        )
 
 
 class EntryPageOut(BaseModel):
@@ -131,9 +152,11 @@ class EntryPageOut(BaseModel):
     next_offset: int | None
 
     @classmethod
-    def from_page(cls, page: "EntryPage") -> "EntryPageOut":
+    def from_page(cls, page: "EntryPage", items: list[EntryOut]) -> "EntryPageOut":
+        """`items` are serialized by the caller (`api/entry_out.py`), because share targets
+        depend on who is asking."""
         return cls(
-            items=[EntryOut.model_validate(entry) for entry in page.items],
+            items=items,
             has_more=page.has_more,
             next_offset=page.next_offset,
         )

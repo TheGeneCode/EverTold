@@ -128,6 +128,13 @@ direct person share). Search, feeds, the sync pull, the asker's "questions I ask
 resolution, and notifications all filter through this one predicate — implement it once, test
 it hard.
 
+**Share targets are writer-only.** `EntryOut.audience_ids` / `person_ids` carry an entry's
+`entry_share` rows only when the caller writes the entry's journal (`api/entry_out.py`). Every
+other reader, including every Viewer on sync pull, gets `null`. A share row naming a person
+whose grant was revoked is inert (this predicate requires a live grant). `set_visibility` keeps
+such a row on re-save rather than rejecting it, so a re-grant restores the writer's original
+choice.
+
 **Export is the one deliberate exception**, not an omission: a Journaler or Steward's archive
 carries the whole journal — private entries, drafts, and trash included — per §Export/Import
 below, even though neither can read those entries through any other path this predicate

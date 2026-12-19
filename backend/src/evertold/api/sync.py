@@ -7,8 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from evertold.api.entry_out import entries_out
 from evertold.api.schemas import (
-    EntryOut,
     LifeFactOut,
     PromptOut,
     ReactionOut,
@@ -62,7 +62,7 @@ def pull(
     )
     own = journals_written_by(db, current.person.id)
     return SyncPullOut(
-        entries=[EntryOut.model_validate(entry) for entry in page.entries],
+        entries=entries_out(db, page.entries, own=own),
         prompts=[PromptOut.for_reader(p, sees_facts=p.journal_id in own) for p in page.prompts],
         facts=[LifeFactOut.model_validate(fact) for fact in page.facts],
         reactions=[ReactionOut.model_validate(r) for r in page.reactions],
@@ -87,12 +87,14 @@ def push(
     _enforce_sync_rate_limit(request, current)
     outcomes = sync_service.push(db, current.person.id, current.session.id, payload.ops)
     own = journals_written_by(db, current.person.id)
+    pushed = [row for outcome in outcomes for row in (outcome.entry, outcome.conflict_entry) if row]
+    entry_payloads = {out.id: out for out in entries_out(db, pushed, own=own)}
     return SyncPushOut(
         results=[
             SyncOpResult(
                 op_id=op.op_id,
                 status=outcome.status,  # type: ignore[arg-type]
-                entry=None if outcome.entry is None else EntryOut.model_validate(outcome.entry),
+                entry=None if outcome.entry is None else entry_payloads[outcome.entry.id],
                 prompt=(
                     None
                     if outcome.prompt is None
@@ -109,7 +111,7 @@ def push(
                 conflict_entry=(
                     None
                     if outcome.conflict_entry is None
-                    else EntryOut.model_validate(outcome.conflict_entry)
+                    else entry_payloads[outcome.conflict_entry.id]
                 ),
                 detail=outcome.detail,
             )

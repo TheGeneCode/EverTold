@@ -6,10 +6,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from evertold.api.entry_out import entries_out, entry_out
 from evertold.api.schemas import EntryCreate, EntryOut, EntryPageOut, EntryPatch, VisibilityUpdate
 from evertold.auth.deps import CurrentPersonDep
 from evertold.db import get_session
 from evertold.journals import service
+from evertold.journals.visibility import journals_written_by
 from evertold.models import Visibility
 
 router = APIRouter()
@@ -37,7 +39,7 @@ def create_entry(
         era_label=payload.era_label,
         answered_prompt_id=payload.answered_prompt_id,
     )
-    return EntryOut.model_validate(entry)
+    return entry_out(db, current.person.id, entry)
 
 
 @router.get("/journals/{journal_id}/entries")
@@ -71,12 +73,14 @@ def list_entries(
         limit=limit,
         offset=offset,
     )
-    return EntryPageOut.from_page(page)
+    return EntryPageOut.from_page(
+        page, entries_out(db, page.items, own=journals_written_by(db, current.person.id))
+    )
 
 
 @router.get("/entries/{entry_id}")
 def get_entry(entry_id: str, current: CurrentPersonDep, db: SessionDep) -> EntryOut:
-    return EntryOut.model_validate(service.get_entry(db, current.person.id, entry_id))
+    return entry_out(db, current.person.id, service.get_entry(db, current.person.id, entry_id))
 
 
 @router.patch("/entries/{entry_id}")
@@ -89,12 +93,12 @@ def update_entry(
     # exclude_unset keeps "not sent" distinct from "set to null".
     fields = payload.model_dump(exclude_unset=True)
     entry = service.update_entry(db, current.person.id, entry_id, fields=fields)
-    return EntryOut.model_validate(entry)
+    return entry_out(db, current.person.id, entry)
 
 
 @router.post("/entries/{entry_id}/publish")
 def publish_entry(entry_id: str, current: CurrentPersonDep, db: SessionDep) -> EntryOut:
-    return EntryOut.model_validate(service.publish_entry(db, current.person.id, entry_id))
+    return entry_out(db, current.person.id, service.publish_entry(db, current.person.id, entry_id))
 
 
 @router.put("/entries/{entry_id}/visibility")
@@ -112,14 +116,14 @@ def set_visibility(
         audience_ids=payload.audience_ids,
         person_ids=payload.person_ids,
     )
-    return EntryOut.model_validate(entry)
+    return entry_out(db, current.person.id, entry)
 
 
 @router.post("/entries/{entry_id}/trash")
 def trash_entry(entry_id: str, current: CurrentPersonDep, db: SessionDep) -> EntryOut:
-    return EntryOut.model_validate(service.trash_entry(db, current.person.id, entry_id))
+    return entry_out(db, current.person.id, service.trash_entry(db, current.person.id, entry_id))
 
 
 @router.post("/entries/{entry_id}/restore")
 def restore_entry(entry_id: str, current: CurrentPersonDep, db: SessionDep) -> EntryOut:
-    return EntryOut.model_validate(service.restore_entry(db, current.person.id, entry_id))
+    return entry_out(db, current.person.id, service.restore_entry(db, current.person.id, entry_id))
