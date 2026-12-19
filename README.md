@@ -13,6 +13,8 @@ question at a time, and share them with the family.
 - **Start here:** [try it on your computer](#quickstart-try-it-on-your-computer), then read
   the [user guide](docs/USER-GUIDE.md).
 
+💛 [Sponsor the dev](https://github.com/sponsors/TheGeneCode)
+
 <p>
 <img src="docs/images/journaler-today.png" alt="Today's question on a phone: &quot;What did the kitchen in Dayton smell like on a Sunday?&quot; with a large Answer it button and Skip and Save for later below" width="260">
 <img src="docs/images/journaler-write.png" alt="The writing screen on a phone with a Your story box holding two sentences about walking to the lake, and a Safe check mark above" width="260">
