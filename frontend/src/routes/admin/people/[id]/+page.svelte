@@ -52,6 +52,7 @@
 		personRelationshipLines,
 		writtenJournalId
 	} from '#lib/admin/people.ts';
+	import AddSummary from '#lib/components/AddSummary.svelte';
 	import { strings } from '#lib/strings.ts';
 
 	const personId = page.params.id ?? '';
@@ -633,29 +634,7 @@
 		<!-- A plain disclosure, not a modal — the same pattern the people list uses for its
 			 two create forms. -->
 		<details class="rounded-xl border border-neutral-300 p-4">
-			<summary
-				class="flex min-h-touch items-center gap-3 text-lg font-semibold"
-				data-testid="grant-add"
-			>
-				<span
-					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
-					aria-hidden="true"
-				>
-					<svg
-						width="16"
-						height="16"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2.5"
-						stroke-linecap="round"
-					>
-						<path d="M12 5v14" />
-						<path d="M5 12h14" />
-					</svg>
-				</span>
-				{strings.admin.grantAdd}
-			</summary>
+			<AddSummary testid="grant-add" label={strings.admin.grantAdd} />
 			{#if grantable.length === 0}
 				<p class="mt-4" data-testid="grant-none-to-add">{strings.admin.grantNoneToAdd}</p>
 			{:else}

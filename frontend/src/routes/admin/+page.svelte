@@ -18,6 +18,7 @@
 		formatDate
 	} from '#lib/admin/people.ts';
 	import { livePeople, removedPeople } from '#lib/admin/removal.ts';
+	import AddSummary from '#lib/components/AddSummary.svelte';
 	import { strings } from '#lib/strings.ts';
 
 	let people = $state<AdminPerson[] | null>(null);
@@ -145,29 +146,7 @@
 
 	<!-- Plain disclosures, not modals: modals are hostile to keyboards and to a phone. -->
 	<details class="rounded-xl border border-neutral-300 p-4">
-		<summary
-			class="flex min-h-touch items-center gap-3 text-lg font-semibold"
-			data-testid="admin-add-journaler"
-		>
-			<span
-				class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
-				aria-hidden="true"
-			>
-				<svg
-					width="16"
-					height="16"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2.5"
-					stroke-linecap="round"
-				>
-					<path d="M12 5v14" />
-					<path d="M5 12h14" />
-				</svg>
-			</span>
-			{strings.admin.addJournaler}
-		</summary>
+		<AddSummary testid="admin-add-journaler" label={strings.admin.addJournaler} />
 		<form class="mt-4 flex flex-col gap-4" onsubmit={addJournaler}>
 			<label class="flex flex-col gap-2">
 				<span>{strings.admin.nameLabel}</span>
@@ -191,29 +170,7 @@
 	</details>
 
 	<details class="rounded-xl border border-neutral-300 p-4">
-		<summary
-			class="flex min-h-touch items-center gap-3 text-lg font-semibold"
-			data-testid="admin-add-viewer"
-		>
-			<span
-				class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-white"
-				aria-hidden="true"
-			>
-				<svg
-					width="16"
-					height="16"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2.5"
-					stroke-linecap="round"
-				>
-					<path d="M12 5v14" />
-					<path d="M5 12h14" />
-				</svg>
-			</span>
-			{strings.admin.addViewer}
-		</summary>
+		<AddSummary testid="admin-add-viewer" label={strings.admin.addViewer} />
 		<form class="mt-4 flex flex-col gap-4" onsubmit={addViewer}>
 			<label class="flex flex-col gap-2">
 				<span>{strings.admin.nameLabel}</span>
