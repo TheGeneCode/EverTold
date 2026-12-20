@@ -66,7 +66,7 @@ Counters live in the app process and reset on restart.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `EVERTOLD_TRUSTED_PROXY` | optional | `off` | `off` / `cloudflare` / `forwarded`. Keep `off` in `.env`. `docker-compose.prod.yml` forces `cloudflare` for the app itself (tunnel-only shape, where `CF-Connecting-IP` can't be forged). `forwarded` is for your own reverse proxy. Never set anything but `off` where a port is published directly. Legacy `0`/`1` still work. See `docs/ops/HARDENING.md`. |
+| `EVERTOLD_TRUSTED_PROXY` | optional | `off` | `off` / `cloudflare` / `forwarded`. Keep `off` in `.env`. The ingress overlay forces the right value for the app itself: `docker-compose.cloudflare.yml` forces `cloudflare` (tunnel-only shape, where `CF-Connecting-IP` can't be forged), and `docker-compose.tailscale.yml` and `docker-compose.proxy.yml` force `forwarded`, for a reverse proxy in front. Never set anything but `off` where a port is published directly. Legacy `0`/`1` still work. See `docs/ops/HARDENING.md`. |
 | `EVERTOLD_TRUSTED_PROXY_HOPS` | optional | `1` | `forwarded` mode only: how many proxies you run between the internet and the app, counted from the right of `X-Forwarded-For` (1–5). |
 | `EVERTOLD_HSTS_MAX_AGE_SECONDS` | optional | `31536000` (1 year) | HSTS `max-age` in seconds (0–63072000). `0` omits the header. Sent only when `EVERTOLD_COOKIE_SECURE=1`, so plain-http local development cannot poison a browser. |
 | `EVERTOLD_CSP_REPORT_ONLY` | optional | `0` | Send the Content-Security-Policy as report-only instead of enforcing it. A debugging escape hatch. Never use it in production; boot warns when it is on. |

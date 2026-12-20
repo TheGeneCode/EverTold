@@ -110,8 +110,9 @@ Linux the files belong to the container's user, so use `sudo rm -rf data`.
 
 ## Next: run it for your family
 
-[ops/DEPLOY.md](ops/DEPLOY.md) adds what a real install needs: a domain, a tunnel so family
-can reach it from anywhere, email, and backups.
+[ops/DEPLOY.md](ops/DEPLOY.md) adds what a real install needs: a way for family to
+reach it from anywhere (a Tailscale account, a domain with a Cloudflare Tunnel, or your own
+reverse proxy), email, and backups.
 
 ## Troubleshooting
 

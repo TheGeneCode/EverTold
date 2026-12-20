@@ -40,11 +40,11 @@ covers *parsing* the status files (`backend/tests/test_backup_status.py`), and t
 end-to-end proof is [the restore drill](RESTORE-DRILL.md). Run through this checklist after
 standing the stack up or after any change to `ops/`:
 
-- [ ] `just compose-check` — prod invocation exits 0; all four services (`app`,
-      `cloudflared`, `litestream`, `backup`) resolve.
+- [ ] `just compose-check` — prod invocation exits 0; every service (`app`,
+      your route's way in, `litestream`, `backup`) resolves.
 - [ ] `just compose-check` with `RESTIC_REPOSITORY` unset in `.env` — fails with
       `set RESTIC_REPOSITORY in .env`, not a crash-looping container.
-- [ ] `docker compose -f docker-compose.yml -f docker-compose.prod.yml build backup` — image
+- [ ] `docker compose $(bash scripts/prod-compose-args.sh) build backup` — image
       builds; `docker run --rm <img> restic version` prints a version.
 - [ ] Litestream config accepted: run the pinned image against `ops/litestream.yml` with a
       `-exec true` (or that version's dry-run equivalent) and confirm there's no schema
@@ -94,9 +94,9 @@ table by name, with a comment saying why.
       single-use-rejection (re-claim returns 400).
 - [ ] **Uptime ping when healthy** — with a `UPTIME_PING_URL` pointed at something you can
       observe (e.g. a `webhook.site` URL, or a local `nc -l`), run
-      `docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup /opt/backup/uptime-ping.sh`.
+      `docker compose $(bash scripts/prod-compose-args.sh) exec backup /opt/backup/uptime-ping.sh`.
       The monitor records a ping.
 - [ ] **Uptime ping when the app is down** — stop `app`
-      (`docker compose -f docker-compose.yml -f docker-compose.prod.yml stop app`), run the
+      (`docker compose $(bash scripts/prod-compose-args.sh) stop app`), run the
       same script. No success ping; if the monitor supports `/fail` it records a failure ping
       instead, and either way the real monitor pages after its grace period elapses.

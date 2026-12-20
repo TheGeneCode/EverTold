@@ -36,7 +36,7 @@ _REPO_PATH = re.compile(
     r"|docker-compose(?:\.[a-z]+)?\.yml|\.env\.example|justfile|Dockerfile)"
 )
 _SCRIPT_CALL = re.compile(
-    r"(?<![\w./-])(?P<script>scripts/[\w./-]+\.(?:sh|ps1|py))(?P<rest>[^|;&]*)"
+    r"(?<![\w./-])(?P<script>scripts/[\w./-]+\.(?:sh|ps1|py))(?P<rest>[^|;&)]*)"
 )
 _FLAG = re.compile(r"(?<!\S)(?P<flag>--?[A-Za-z][\w-]*)")
 _ENV = re.compile(

@@ -6,8 +6,18 @@ All notable changes to Evertold are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Two more ways for the family to reach a production install: Tailscale Funnel (free
+  `*.ts.net` address, no domain needed) and your own HTTPS reverse proxy. Choose with
+  `EVERTOLD_INGRESS` in `.env`; see docs/ops/DEPLOY.md.
+
 ### Changed
 
+- The Cloudflare Tunnel moved from `docker-compose.prod.yml` into
+  `docker-compose.cloudflare.yml`, which is still the default. `just prod-*` recipes and the
+  deploy scripts pick the right files automatically. If you type the compose command yourself,
+  see docs/ops/UPDATE.md (Upgrading from a release before the ingress split).
 - The off-site restic backup is attempted every hour and runs once a day, so a backup machine
   that is only switched on during the day still gets a daily backup. Hours when it is off no
   longer count as failures.

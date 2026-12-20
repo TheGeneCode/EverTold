@@ -635,8 +635,20 @@ whole journal. `backend/tests/test_large_journal_perf.py` is the guard on that c
 
 ## Deployment & ops
 
-- `docker-compose.yml` + `docker-compose.prod.yml`: `app` (uvicorn, serves SPA + API, runs
-  scheduler), `cloudflared` (tunnel-only ingress), `litestream` (continuous replication to a
+- **Compose layering.** `docker-compose.yml` (base) → `docker-compose.prod.yml` (shared
+  production overlay: hardening, litestream, backup; forces `EVERTOLD_TRUSTED_PROXY=off`) → one
+  ingress overlay chosen by `EVERTOLD_INGRESS` in `.env`: `docker-compose.cloudflare.yml`
+  (default), `docker-compose.tailscale.yml` or `docker-compose.proxy.yml`.
+  `scripts/prod-compose-args.sh` resolves the choice into the `-f` list; `just prod-*` and the
+  deploy scripts call it. These are overlays, not compose profiles, because each ingress forces
+  its own trust mode and has its own required-secret guard, and a profile cannot override an
+  `environment:` value or fail the config when a secret is missing. The resolver only
+  *prints* arguments, never runs docker: the NAS sudoers grant elevates the docker binary
+  alone, so a script from a git clone must never run under `sudo`. The restore drill and
+  checkpoints deliberately use the ingress-free base + prod shape.
+- Services: `app` (uvicorn, serves SPA + API, runs
+  scheduler), one way in (`cloudflared` tunnel, `tailscale` Funnel sidecar, or none when your own
+  proxy fronts the loopback-only app port), `litestream` (continuous replication to a
   second NAS volume), `backup` sidecar (daily restic snapshot to an off-site repository +
   the uptime dead-man's-switch ping). The app process runs as uid 10001, not root
   (`docs/ops/HARDENING.md` § The app runs unprivileged). `data/` volume holds SQLite + attachment blobs
@@ -649,7 +661,7 @@ whole journal. `backend/tests/test_large_journal_perf.py` is the guard on that c
   entrypoint runs the gated migration, then uvicorn.
 - Optional `transcriber` service (compose profile `transcribe`, no ports, no data volume): the
   voice-transcription worker, `docs/ops/TRANSCRIPTION.md`.
-- Domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
+- Default route: domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on
   family-facing paths: a second login on an elder's rarely touched device breaks the
   no-session-expiry rule (`docs/UX-PRINCIPLES.md` §15). Access on `/admin` only stays an
   option, because the Steward already types a password there.

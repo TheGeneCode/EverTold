@@ -36,8 +36,8 @@ name it here when it is made.
    `python -c "import secrets; print(secrets.token_urlsafe(32))"`
 2. In `.env` set `EVERTOLD_TRANSCRIBER_TOKEN=<token>` and `COMPOSE_PROFILES=transcribe`
    (optionally `WHISPER_MODEL`, `WHISPER_CPU_THREADS`).
-3. `docker compose up -d --build transcriber` (on a production server add
-   `-f docker-compose.yml -f docker-compose.prod.yml`). Recreate `app` too so it sees the token.
+3. `docker compose up -d --build transcriber` (on a production server use
+   `docker compose $(bash scripts/prod-compose-args.sh) up -d --build transcriber` instead). Recreate `app` too so it sees the token.
 
 The service has no ports and no volume onto `./data`. In prod it gets `cpu_shares: 256` (the
 family's reading wins) and a 1536 MB memory limit (`small`/int8 measured 883 MB peak on a

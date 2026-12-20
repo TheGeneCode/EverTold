@@ -140,8 +140,9 @@ class Settings(BaseSettings):
     attachment_uploads_per_hour: int = Field(default=200, ge=1, le=10_000)
     # Whose word to take for the caller's address: `off` (default; the app is reached
     # directly), `cloudflare` (trust CF-Connecting-IP only; the ONLY route in must be the
-    # Cloudflare Tunnel, which docker-compose.prod.yml forces) or `forwarded` (trust the
-    # Nth-from-right X-Forwarded-For hop, for your own reverse proxy). Trusting a header on a
+    # Cloudflare Tunnel, which docker-compose.cloudflare.yml forces) or `forwarded` (trust the
+    # Nth-from-right X-Forwarded-For hop, for your own reverse proxy; forced by the Tailscale
+    # and proxy overlays). Trusting a header on a
     # directly-reachable app lets any caller forge an address and walk past the login and
     # claim rate limits. Legacy `1`/`0` still work: `1` meant `cloudflare`.
     trusted_proxy: ProxyTrust = ProxyTrust.off

@@ -210,13 +210,13 @@ running, skip the first command. `just prod-up` is only shorthand for it; a serv
 prefix `docker` with `sudo` if your account isn't allowed to run it.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+docker compose $(bash scripts/prod-compose-args.sh) up -d
 ls -la data/backup-status/                       # litestream.json appears within 15 min
 ls -la <LITESTREAM_REPLICA_PATH>/evertold        # Litestream is writing (the path from .env)
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup \
+docker compose $(bash scripts/prod-compose-args.sh) exec backup \
     /opt/backup/restic-backup.sh
 cat data/backup-status/restic.json               # ok: true, non-null snapshot_id
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec \
+docker compose $(bash scripts/prod-compose-args.sh) exec \
     -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password backup \
     restic snapshots --tag evertold              # the snapshot landed in the repository
 ```

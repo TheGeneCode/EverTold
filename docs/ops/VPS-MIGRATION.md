@@ -12,7 +12,7 @@ from scratch. Follow these steps in order.
 1. **Provision the VPS.** Install Docker and the Compose plugin, then clone this repo onto
    it.
 
-2. **Stop the home server's app first.** Run `just prod-down` (or `docker compose -f docker-compose.yml -f docker-compose.prod.yml down`) on the home server before copying anything.
+2. **Stop the home server's app first.** Run `just prod-down` (or `docker compose $(bash scripts/prod-compose-args.sh) down`) on the home server before copying anything.
    Copying a live WAL-mode SQLite file while it's being written is not a backup — the copy
    can land mid-transaction and come up corrupt. This is why the app stops before step 3.
    ([The restore drill](RESTORE-DRILL.md)'s `scripts/restore-drill.sh --from restic` against
@@ -26,7 +26,8 @@ from scratch. Follow these steps in order.
    ```
 
    Copy `.env` separately, by hand (e.g. `scp`), never as a one-liner that lands in shell
-   history — it holds `CLOUDFLARE_TUNNEL_TOKEN` and, if configured, SMTP credentials.
+   history — it holds `CLOUDFLARE_TUNNEL_TOKEN` (or `TAILSCALE_AUTHKEY` on the Tailscale route) and, if
+   configured, SMTP credentials.
 
 4. **Bring the stack up on the VPS.**
 
@@ -34,7 +35,7 @@ from scratch. Follow these steps in order.
    just prod-up
    ```
 
-   The tunnel will not be reachable yet — that's expected until step 5.
+   Your way in will not be reachable yet — that's expected until step 5.
 
    CPU containment in `docker-compose.prod.yml` is expressed as `cpu_shares` weights rather
    than hard `cpus:` quotas, because some home-server kernels cannot create a container that
@@ -42,7 +43,14 @@ from scratch. Follow these steps in order.
    shared with other workloads and you want hard ceilings, adding `cpus:` back is safe **on the
    VPS only**.
 
-5. **Re-point the tunnel.** Two options:
+5. **Re-point your way in.** What to do depends on `EVERTOLD_INGRESS` in `.env`.
+   - **Tailscale route.** The home server must already be stopped (step 2). Then either copy
+     `tailscale-state/` along with `data/` (same machine identity, same address), or delete the
+     old `evertold` machine in the Tailscale admin console before the first boot on the VPS.
+     Either way the new machine gets the same `evertold` name, so claim links keep working.
+   - **Own proxy route.** Set up your reverse proxy on the VPS, pointing at
+     `127.0.0.1:8081`, then move your DNS record to the VPS.
+   - **Cloudflare route.** Two options:
    - **Reuse the same tunnel (default, simplest).** Install the `cloudflared` connector on
      the VPS using the same `CLOUDFLARE_TUNNEL_TOKEN`. The Public Hostname route is
      unchanged, so nothing else to configure. Make sure the home server's `cloudflared` is stopped

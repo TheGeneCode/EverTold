@@ -25,11 +25,11 @@ session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS
    off-site target is stale, fix that first; an update is the worst time to be relying on a
    backup you have not got.
 2. **Pull** — `cd "$EVERTOLD_HOME/repo" && git pull --ff-only`.
-3. **Update** — `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
+3. **Update** — `docker compose $(bash scripts/prod-compose-args.sh) up -d --build`
    (shorthand: `just prod-rebuild`). Migrations run automatically inside the container and are
    gated.
 4. **Watch it come up** —
-   `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f --tail 100`
+   `docker compose $(bash scripts/prod-compose-args.sh) logs -f --tail 100`
    (shorthand: `just prod-logs`). Expect `Pre-migration backup written to …`, then
    `Migration complete`, then uvicorn's startup line.
 5. **Verify health** — `curl -fsS https://<hostname>/api/health` shows `"journal_mode":"wal"`.
@@ -93,10 +93,21 @@ and re-run.
 
 ### Bumping the pinned images
 
-`cloudflared` and `litestream` are pinned in
-`docker-compose.prod.yml` on purpose. Bump one at a time, and re-run
+`cloudflared` (in `docker-compose.cloudflare.yml`), `tailscale/tailscale` (in
+`docker-compose.tailscale.yml`) and `litestream` (in `docker-compose.prod.yml`) are pinned on
+purpose. Bump one at a time, and re-run
 `scripts/restore-drill.sh` after a litestream bump specifically, since its on-disk format
 is what the drill depends on.
+
+#### Upgrading from a release before the ingress split
+
+Older releases ran the Cloudflare Tunnel from `docker-compose.prod.yml`. It now lives in
+`docker-compose.cloudflare.yml`, still the default. If you type the production command by
+hand, switch to `docker compose $(bash scripts/prod-compose-args.sh)` or add
+`-f docker-compose.cloudflare.yml`. On a scheduled-update install, run one forced deploy after
+the update lands (`just nas-deploy -Force` from the Windows helper, or `just prod-rebuild` on
+the server). That first update is run by the previous updater, which starts the stack without
+the Cloudflare overlay.
 
 ### Disk cleanup
 

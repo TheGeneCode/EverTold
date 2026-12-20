@@ -28,7 +28,10 @@ def test_env_example_has_no_inline_comments() -> None:
 
 
 def test_env_example_trusted_proxy_defaults_off() -> None:
-    """Production forces cloudflare in docker-compose.prod.yml; the template stays off (#40)."""
+    """Production forces each ingress's mode in its docker-compose.<ingress>.yml.
+
+    The template stays off.
+    """
     assert dict(_assignments())["EVERTOLD_TRUSTED_PROXY"] == "off"
 
 

@@ -8,8 +8,9 @@ question at a time, and share them with the family.
 - **Who it's for:** families. One tech-comfortable person, the **Steward**, runs it, so the
   elder (the **Journaler**) never manages an account or types a password.
 - **Cost:** free and open source (AGPL-3.0). You supply the machine it runs on.
-- **You need:** an always-on computer with Docker. Optional: a domain and a Cloudflare Tunnel
-  to reach it from outside your home, and an SMTP relay for email.
+- **You need:** an always-on computer with Docker. For family use, a way in: a
+  free Tailscale account, or a domain with a Cloudflare Tunnel, or your own reverse proxy.
+  An SMTP relay is optional, for email.
 - **Start here:** [try it on your computer](#quickstart-try-it-on-your-computer), then read
   the [user guide](docs/USER-GUIDE.md).
 

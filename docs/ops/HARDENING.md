@@ -93,13 +93,18 @@ live in process memory: two workers would mean two limiters and every email job 
 - **`off` (default).** `request.client.host` is used directly. Correct for any deployment
   where the app is directly reachable — a forwarded-for header from an untrusted network
   would otherwise let any caller forge an address and walk past the rate limits entirely.
-- **`cloudflare`.** Forced by `docker-compose.prod.yml` (the app service's `environment:`,
-  which outranks `.env`). `cloudflared` originates its connection to the Cloudflare edge
+- **`cloudflare`.** Forced by `docker-compose.cloudflare.yml` (`EVERTOLD_INGRESS=cloudflare`;
+  the app service's `environment:`, which outranks `.env`). `cloudflared` originates its connection to the Cloudflare edge
   outbound, so nothing can reach the app without passing through the edge that sets
   `CF-Connecting-IP`. Only that header is read; `X-Forwarded-For` is never consulted.
 - **`forwarded`.** Behind your own reverse proxy (Caddy, nginx, Traefik, Tailscale Serve).
+  Forced by `docker-compose.proxy.yml` and `docker-compose.tailscale.yml`. The latter also
+  forces hops `1`: Tailscale Serve *replaces* `X-Forwarded-For` with the caller's address, so
+  a forged chain never reaches the app.
   Trusts the Nth-from-right `X-Forwarded-For` entry, N = `EVERTOLD_TRUSTED_PROXY_HOPS`
   (proxies you run). A chain shorter than N, or a non-IP value, uses the direct peer.
+
+`docker-compose.prod.yml` alone forces `off`; each ingress overlay then sets its own mode.
 
 ### Deployment shapes
 
@@ -107,10 +112,10 @@ live in process memory: two workers would mean two limiters and every email job 
 |---|---|---|---|---|
 | Local development (`just dev-api`, compose override on 127.0.0.1) | `1` (browsers treat `localhost` as secure) | `off` | — | — |
 | Plain-HTTP LAN (`http://192.168.x.y:8081`) | `0` (boot warns) | `off` | — | Trusted network only: cookies travel in clear |
-| Cloudflare Tunnel (`docker-compose.prod.yml`, NAS or VPS) | forced `1` | forced `cloudflare` | — | No published port: the override file is not loaded |
-| Your own TLS reverse proxy (Caddy, nginx, Traefik) | `1` | `forwarded` | number of proxies you run (usually `1`; `2` if a CDN sits in front of yours) | The app port is reachable **only** from the proxy |
+| Cloudflare Tunnel (`EVERTOLD_INGRESS=cloudflare`, NAS or VPS) | forced `1` | forced `cloudflare` | — | No published port: the override file is not loaded |
+| Your own TLS reverse proxy (`EVERTOLD_INGRESS=proxy`; Caddy, nginx, Traefik) | forced `1` | forced `forwarded` | number of proxies you run (usually `1`; `2` if a CDN sits in front of yours) | The app port is published on `127.0.0.1` only (the overlay does this), so the proxy must run on the same machine |
 | Tailscale, tailnet only (`http://host:port` over WireGuard) | `0` | `off` | — | — |
-| Tailscale Serve / Funnel (https) | `1` | `forwarded` | `1` | Check with one request that the logged client address is yours |
+| Tailscale Funnel (`EVERTOLD_INGRESS=tailscale`, https) | forced `1` | forced `forwarded` | forced `1` | No published port |
 
 **Mode `off` behind a proxy** puts every visitor in one bucket (the proxy's address), so a
 stranger can burn the shared login limit and lock the family out.
@@ -246,9 +251,10 @@ configured. Separately, `_dev_surfaces_refused_in_production` refuses to boot wh
 `EVERTOLD_COOKIE_SECURE=1` and a dev seed or dev API flag is on.
 
 `docker-compose.prod.yml` forces, through the app service's `environment:` (which outranks
-`.env`): `EVERTOLD_TRUSTED_PROXY=cloudflare`, `EVERTOLD_COOKIE_SECURE=1`,
-`EVERTOLD_CSP_REPORT_ONLY=0`, and the four dev flags off. A `.env` copied from a dev box cannot
-weaken that stack.
+`.env`): `EVERTOLD_TRUSTED_PROXY=off`, `EVERTOLD_COOKIE_SECURE=1`,
+`EVERTOLD_CSP_REPORT_ONLY=0`, and the four dev flags off. The chosen ingress overlay
+(`docker-compose.cloudflare.yml`, `.tailscale.yml` or `.proxy.yml`) then forces the trust mode
+for its route. A `.env` copied from a dev box cannot weaken that stack.
 
 ## A Steward's email
 
