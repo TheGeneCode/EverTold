@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { composeFanout } from '#lib/api/prompts.ts';
 	import PromptComposer from '#lib/components/PromptComposer.svelte';
-	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import { openOwnJournal } from '#lib/journaler/ownJournal.ts';
 	import {
 		promptAttribution,
 		promptPrivacyNote,
@@ -40,19 +40,15 @@
 	let failed = $state(false);
 
 	$effect(() => {
-		// Cache first, same reasoning as Home and Write: this is a screen an elder may open
-		// with no signal.
-		ownJournalId()
-			.then((id) => {
-				if (id === null) {
-					failed = true;
-					return;
-				}
+		// Cache first (see `openOwnJournal`): an elder may open this with no signal.
+		void openOwnJournal({
+			onJournal: (id) => {
 				journalId = id;
 				return refresh(id);
-			})
-			.catch(() => (failed = true))
-			.finally(() => (loading = false));
+			},
+			onFailed: () => (failed = true),
+			onSettled: () => (loading = false)
+		});
 	});
 
 	// A background sync can land questions with no tap from the reader — a Steward adding one,

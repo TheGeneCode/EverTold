@@ -6,8 +6,8 @@ import { readAuth } from '#lib/sync/session.ts';
 /**
  * The id of the journal this person writes in — cache first.
  *
- * Cache first rather than network first because both screens that need it, My Journal and
- * Write, have to open with no connection, and the boot gate has already persisted the answer.
+ * Cache first rather than network first because every
+ * journaler screen (through `openOwnJournal`) has to open with no connection, and the boot gate has already persisted the answer.
  * The network is asked only when no journal id was remembered, and it is allowed to reject:
  * the caller renders that as the same failure it always did.
  *
@@ -27,6 +27,38 @@ export async function ownJournalId(): Promise<string | null> {
 
 	const [me, journals] = await Promise.all([fetchMe(), listJournals()]);
 	return journals.find((journal) => journal.journaler_person_id === me.id)?.id ?? null;
+}
+
+/** What a journaler screen does with the answer from `openOwnJournal`. */
+export interface OwnJournalHandlers {
+	/** Runs with this person's journal id. A rejection here counts as a failure, as it always has. */
+	onJournal: (journalId: string) => void | Promise<void>;
+	/** No journal (this person is a Viewer), or the lookup or `onJournal` rejected. */
+	onFailed: () => void;
+	/** After either outcome — where a screen clears its loading flag. */
+	onSettled?: () => void;
+}
+
+/**
+ * The offline contract every journaler screen opens with: cache first via `ownJournalId`, then
+ * hand the id to the screen's own loader. One place, so a change to that contract (a retry, a
+ * distinct "no journal yet" state) is made once. Never rejects; call it as
+ * `void openOwnJournal(...)` inside an `$effect`.
+ */
+export async function openOwnJournal({
+	onJournal,
+	onFailed,
+	onSettled
+}: OwnJournalHandlers): Promise<void> {
+	try {
+		const id = await ownJournalId();
+		if (id === null) onFailed();
+		else await onJournal(id);
+	} catch {
+		onFailed();
+	} finally {
+		onSettled?.();
+	}
 }
 
 /**

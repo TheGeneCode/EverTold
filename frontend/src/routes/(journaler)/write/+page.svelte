@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import EntryEditor from '#lib/components/EntryEditor.svelte';
 	import ResumeDraftNotice from '#lib/components/ResumeDraftNotice.svelte';
-	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import { openOwnJournal } from '#lib/journaler/ownJournal.ts';
 	import { readResumeNoticeSuppressed, suppressResumeNotice } from '#lib/journaler/prefs.ts';
 	import { pickResumableDraft } from '#lib/journaler/resumeDraft.ts';
 	import type { MirrorEntry, MirrorPrompt } from '#lib/sync/db.ts';
@@ -38,12 +38,12 @@
 	$effect(() => {
 		// Cache first, so Write opens with no connection — the one screen an elder is most
 		// likely to reach for in airplane mode.
-		ownJournalId()
-			.then((id) => {
-				if (id === null) failed = true;
-				else journalId = id;
-			})
-			.catch(() => (failed = true));
+		void openOwnJournal({
+			onJournal: (id) => {
+				journalId = id;
+			},
+			onFailed: () => (failed = true)
+		});
 		readAuth(db)
 			.then((auth) => (journalerPersonId = auth?.person_id ?? null))
 			.catch(() => (journalerPersonId = null));

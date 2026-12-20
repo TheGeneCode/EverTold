@@ -1,7 +1,7 @@
 <script lang="ts">
 	import FactForm from '#lib/components/FactForm.svelte';
 	import { SLOTS, summarize, type SlotId } from '#lib/journaler/factSlots.ts';
-	import { ownDisplayName, ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import { ownDisplayName, openOwnJournal } from '#lib/journaler/ownJournal.ts';
 	import type { MirrorFact } from '#lib/sync/db.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { listFacts } from '#lib/sync/facts.ts';
@@ -26,18 +26,15 @@
 	let failed = $state(false);
 
 	$effect(() => {
-		// Cache first, same reasoning as Home and Write: an elder may open this with no signal.
-		ownJournalId()
-			.then((id) => {
-				if (id === null) {
-					failed = true;
-					return;
-				}
+		// Cache first (see `openOwnJournal`): an elder may open this with no signal.
+		void openOwnJournal({
+			onJournal: (id) => {
 				journalId = id;
 				return refresh(id);
-			})
-			.catch(() => (failed = true))
-			.finally(() => (loading = false));
+			},
+			onFailed: () => (failed = true),
+			onSettled: () => (loading = false)
+		});
 	});
 
 	// Never gates the screen: a nameless form still records every year and place, and the name

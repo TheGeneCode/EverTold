@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchMe } from '#lib/api/auth.ts';
 import { listJournals, type Journal } from '#lib/api/journals.ts';
-import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+import { openOwnJournal, ownJournalId } from '#lib/journaler/ownJournal.ts';
 import { readAuth } from '#lib/sync/session.ts';
 import type { CachedAuth } from '#lib/sync/session.ts';
 
@@ -116,5 +116,85 @@ describe('ownJournalId', () => {
 
 		expect(await ownJournalId()).toBeNull();
 		expect(me).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('openOwnJournal', () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+	});
+
+	it('hands a cached id to onJournal, then settles', async () => {
+		cached.mockResolvedValue(auth({ journal_id: 'journal-1' }));
+		const order: string[] = [];
+		const onJournal = vi.fn(async () => {
+			await Promise.resolve();
+			order.push('journal');
+		});
+		const onFailed = vi.fn();
+		const onSettled = vi.fn(() => order.push('settled'));
+
+		await openOwnJournal({ onJournal, onFailed, onSettled });
+
+		expect(onJournal).toHaveBeenCalledTimes(1);
+		expect(onJournal).toHaveBeenCalledWith('journal-1');
+		expect(onFailed).not.toHaveBeenCalled();
+		expect(onSettled).toHaveBeenCalledTimes(1);
+		expect(order).toEqual(['journal', 'settled']);
+	});
+
+	it('a Viewer (no journal anywhere) fails', async () => {
+		cached.mockResolvedValue(null);
+		me.mockResolvedValue(person());
+		journals.mockResolvedValue([journal({ journaler_person_id: 'someone-else' })]);
+		const onJournal = vi.fn();
+		const onFailed = vi.fn();
+		const onSettled = vi.fn();
+
+		await openOwnJournal({ onJournal, onFailed, onSettled });
+
+		expect(onFailed).toHaveBeenCalledTimes(1);
+		expect(onJournal).not.toHaveBeenCalled();
+		expect(onSettled).toHaveBeenCalledTimes(1);
+	});
+
+	it('a network rejection fails without throwing', async () => {
+		cached.mockResolvedValue(null);
+		me.mockResolvedValue(person());
+		journals.mockRejectedValue(new Error('offline'));
+		const onFailed = vi.fn();
+		const onSettled = vi.fn();
+
+		await expect(
+			openOwnJournal({ onJournal: vi.fn(), onFailed, onSettled })
+		).resolves.toBeUndefined();
+
+		expect(onFailed).toHaveBeenCalledTimes(1);
+		expect(onSettled).toHaveBeenCalledTimes(1);
+	});
+
+	it('a rejecting onJournal counts as failure', async () => {
+		cached.mockResolvedValue(auth({ journal_id: 'journal-1' }));
+		const onFailed = vi.fn();
+		const onSettled = vi.fn();
+
+		await expect(
+			openOwnJournal({
+				onJournal: () => Promise.reject(new Error('refresh failed')),
+				onFailed,
+				onSettled
+			})
+		).resolves.toBeUndefined();
+
+		expect(onFailed).toHaveBeenCalledTimes(1);
+		expect(onSettled).toHaveBeenCalledTimes(1);
+	});
+
+	it('onSettled is optional', async () => {
+		cached.mockResolvedValue(auth({ journal_id: 'journal-1' }));
+
+		await expect(
+			openOwnJournal({ onJournal: vi.fn(), onFailed: vi.fn() })
+		).resolves.toBeUndefined();
 	});
 });

@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { entryBadge, entryHeading, entryPreview } from '#lib/journaler/entryDisplay.ts';
-	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import { openOwnJournal } from '#lib/journaler/ownJournal.ts';
 	import type { MirrorEntry } from '#lib/sync/db.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { restoreEntry, windowEntries } from '#lib/sync/entries.ts';
@@ -55,17 +55,14 @@
 		loading = true;
 		failed = false;
 
-		ownJournalId()
-			.then((id) => {
-				if (id === null) {
-					failed = true;
-					return;
-				}
+		void openOwnJournal({
+			onJournal: (id) => {
 				journalId = id;
 				return refresh(id, trash);
-			})
-			.catch(() => (failed = true))
-			.finally(() => (loading = false));
+			},
+			onFailed: () => (failed = true),
+			onSettled: () => (loading = false)
+		});
 	});
 
 	// A background sync can land entries with no tap from the reader — the first pull after a

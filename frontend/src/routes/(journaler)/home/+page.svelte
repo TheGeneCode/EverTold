@@ -3,7 +3,7 @@
 	import { fetchMe, type Person } from '#lib/api/auth.ts';
 	import TodaysQuestion from '#lib/components/TodaysQuestion.svelte';
 	import { entryHeading } from '#lib/journaler/entryDisplay.ts';
-	import { ownJournalId } from '#lib/journaler/ownJournal.ts';
+	import { openOwnJournal } from '#lib/journaler/ownJournal.ts';
 	import {
 		HOME_LIMIT,
 		reactionSentences,
@@ -93,13 +93,13 @@
 		// Cache first, same reasoning as the Write page: the question card is the other screen
 		// an elder reaches for with no connection. This is what the screen actually gates on —
 		// with a journal id, Home works offline; without one there is nothing to show.
-		ownJournalId()
-			.then((id) => {
-				if (id === null) failed = true;
-				else journalId = id;
-			})
-			.catch(() => (failed = true))
-			.finally(() => (settled = true));
+		void openOwnJournal({
+			onJournal: (id) => {
+				journalId = id;
+			},
+			onFailed: () => (failed = true),
+			onSettled: () => (settled = true)
+		});
 	});
 </script>
 
