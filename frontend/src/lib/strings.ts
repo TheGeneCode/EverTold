@@ -62,6 +62,16 @@ export const strings = {
 		show: 'Show password',
 		hide: 'Hide password'
 	},
+	// Shown under a sign-in, setup or reset field when it stops the form going through. Steward-facing,
+	// like the sections around it.
+	formErrors: {
+		setupCodeMissing: "Please type the setup code from the app's log.",
+		nameMissing: 'Please type your name.',
+		passwordMissing: 'Please type your password.',
+		newPasswordMissing: 'Please choose a password.',
+		passwordTooShort: (count: number, min: number) =>
+			`Your password needs at least ${min} characters. It has ${count} so far.`
+	},
 	setup: {
 		title: 'Welcome to Evertold',
 		intro: "Let's set up your family's journal. You'll be the helper who looks after it.",

@@ -5,8 +5,15 @@
 	import { bootstrap } from '#lib/api/auth.ts';
 	import { strings } from '#lib/strings.ts';
 	import PasswordField from '#lib/components/PasswordField.svelte';
-
-	const MIN_PASSWORD_LENGTH = 12;
+	import TextField from '#lib/components/TextField.svelte';
+	import FieldError from '#lib/components/FieldError.svelte';
+	import {
+		blankError,
+		newPasswordError,
+		hasErrors,
+		focusFirstInvalid,
+		type FieldErrors
+	} from '#lib/forms/validation.ts';
 
 	let setupCode = $state('');
 	let displayName = $state('');
@@ -14,11 +21,25 @@
 	let email = $state('');
 	let working = $state(false);
 	let error = $state('');
+	let attempted = $state(false);
+
+	const errors = $derived<FieldErrors<'code' | 'name' | 'password'>>(
+		attempted
+			? {
+					code: blankError(setupCode, strings.formErrors.setupCodeMissing),
+					name: blankError(displayName, strings.formErrors.nameMissing),
+					password: newPasswordError(password)
+				}
+			: {}
+	);
 
 	async function submit(event: SubmitEvent) {
+		// Captured before any await: `currentTarget` is null afterwards.
+		const form = event.currentTarget as HTMLFormElement;
 		event.preventDefault();
-		if (password.length < MIN_PASSWORD_LENGTH) {
-			error = strings.setup.passwordHint;
+		attempted = true;
+		if (hasErrors(errors)) {
+			await focusFirstInvalid(form);
 			return;
 		}
 		working = true;
@@ -45,33 +66,25 @@
 	<h1 class="text-2xl font-semibold">{strings.setup.title}</h1>
 	<p>{strings.setup.intro}</p>
 
-	<form class="flex flex-col gap-5" onsubmit={submit}>
+	<form class="flex flex-col gap-5" onsubmit={submit} novalidate>
 		<!-- Hint shown always: the code is in the app's log, which nobody guesses unprompted. -->
-		<label class="flex flex-col gap-2">
-			<span>{strings.setup.codeLabel}</span>
-			<input
-				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-				type="text"
-				autocomplete="one-time-code"
-				autocapitalize="characters"
-				bind:value={setupCode}
-				data-testid="setup-code"
-				required
-			/>
-			<span class="text-base">{strings.setup.codeHint}</span>
-		</label>
+		<TextField
+			label={strings.setup.codeLabel}
+			bind:value={setupCode}
+			autocomplete="one-time-code"
+			autocapitalize="characters"
+			testid="setup-code"
+			hint={strings.setup.codeHint}
+			error={errors.code}
+		/>
 
-		<label class="flex flex-col gap-2">
-			<span>{strings.setup.nameLabel}</span>
-			<input
-				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-				type="text"
-				autocomplete="name"
-				bind:value={displayName}
-				data-testid="setup-name"
-				required
-			/>
-		</label>
+		<TextField
+			label={strings.setup.nameLabel}
+			bind:value={displayName}
+			autocomplete="name"
+			testid="setup-name"
+			error={errors.name}
+		/>
 
 		<!-- Hint shown always, not only after a failure: help before the mistake, not after. -->
 		<PasswordField
@@ -80,21 +93,20 @@
 			autocomplete="new-password"
 			testid="setup-password"
 			hint={strings.setup.passwordHint}
+			error={errors.password}
 		/>
 
-		<label class="flex flex-col gap-2">
-			<span>{strings.setup.emailLabel}</span>
-			<input
-				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-				type="email"
-				autocomplete="email"
-				bind:value={email}
-				data-testid="setup-email"
-			/>
-		</label>
+		<TextField
+			label={strings.setup.emailLabel}
+			bind:value={email}
+			type="email"
+			autocomplete="email"
+			testid="setup-email"
+			required={false}
+		/>
 
 		{#if error}
-			<p data-testid="auth-error">{error}</p>
+			<FieldError testid="auth-error" message={error} />
 		{/if}
 
 		<button

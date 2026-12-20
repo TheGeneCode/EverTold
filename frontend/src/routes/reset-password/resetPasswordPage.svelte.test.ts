@@ -66,7 +66,7 @@ describe('the reset-password page — successful reset', () => {
 		const passwordInput = await screen.findByTestId('reset-password');
 		const submit = screen.getByTestId('reset-submit');
 
-		await fireEvent.change(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
 		await fireEvent.click(submit);
 
 		await vi.waitFor(() => {
@@ -87,7 +87,7 @@ describe('the reset-password page — errors', () => {
 		const passwordInput = await screen.findByTestId('reset-password');
 		const submit = screen.getByTestId('reset-submit');
 
-		await fireEvent.change(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
 		await fireEvent.click(submit);
 
 		const unusable = await screen.findByTestId('reset-unusable');
@@ -105,7 +105,7 @@ describe('the reset-password page — errors', () => {
 		const passwordInput = await screen.findByTestId('reset-password');
 		const submit = screen.getByTestId('reset-submit');
 
-		await fireEvent.change(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
 		await fireEvent.click(submit);
 
 		const error = await screen.findByTestId('reset-error');
@@ -122,11 +122,43 @@ describe('the reset-password page — errors', () => {
 		const passwordInput = await screen.findByTestId('reset-password');
 		const submit = screen.getByTestId('reset-submit');
 
-		await fireEvent.change(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
 		await fireEvent.click(submit);
 
 		const error = await screen.findByTestId('reset-error');
 		expect(error).toHaveTextContent(strings.errors.generic);
+		expect(screen.getByTestId('reset-password')).toBeInTheDocument();
+	});
+});
+
+describe('the reset-password page — length feedback', () => {
+	it('a short password never reaches the server and focus lands on the field', async () => {
+		window.location.hash = '#abc123';
+		mount(ResetPasswordPage);
+
+		const passwordInput = await screen.findByTestId('reset-password');
+		await fireEvent.input(passwordInput, { target: { value: 'short' } });
+		await fireEvent.click(screen.getByTestId('reset-submit'));
+
+		const error = await screen.findByTestId('reset-password-error');
+		expect(error).toHaveTextContent(strings.formErrors.passwordTooShort(5, 12));
+		expect(resetPassword).not.toHaveBeenCalled();
+		await vi.waitFor(() => {
+			expect(document.activeElement).toBe(passwordInput);
+		});
+	});
+
+	it('a 422 shows the length message, not the generic one, and keeps the form', async () => {
+		window.location.hash = '#abc123';
+		vi.mocked(resetPassword).mockRejectedValue(new ApiError(422, 'x'));
+		mount(ResetPasswordPage);
+
+		const passwordInput = await screen.findByTestId('reset-password');
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.click(screen.getByTestId('reset-submit'));
+
+		const error = await screen.findByTestId('reset-error');
+		expect(error).toHaveTextContent(strings.formErrors.passwordTooShort(21, 12));
 		expect(screen.getByTestId('reset-password')).toBeInTheDocument();
 	});
 });
@@ -144,7 +176,7 @@ describe('the reset-password page — the "done" phase while goto is in flight',
 		const passwordInput = await screen.findByTestId('reset-password');
 		const submit = screen.getByTestId('reset-submit');
 
-		await fireEvent.change(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
 		await fireEvent.click(submit);
 
 		await vi.waitFor(() => {
@@ -168,7 +200,7 @@ describe('the reset-password page — the "done" phase while goto is in flight',
 		const passwordInput = await screen.findByTestId('reset-password');
 		const submit = screen.getByTestId('reset-submit');
 
-		await fireEvent.change(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
 		await fireEvent.click(submit);
 
 		// The rejected goto is caught by the same try/catch as resetPassword, which resets
@@ -226,7 +258,7 @@ describe('the reset-password page — repeated submit', () => {
 		const passwordInput = await screen.findByTestId('reset-password');
 		const submit = screen.getByTestId('reset-submit') as HTMLButtonElement;
 
-		await fireEvent.change(passwordInput, { target: { value: 'correct-horse-battery' } });
+		await fireEvent.input(passwordInput, { target: { value: 'correct-horse-battery' } });
 		await fireEvent.click(submit);
 
 		expect(submit).toBeDisabled();

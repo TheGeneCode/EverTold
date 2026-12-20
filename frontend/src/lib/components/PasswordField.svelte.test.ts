@@ -61,6 +61,33 @@ describe('PasswordField', () => {
 		expect(document.querySelector('span.text-neutral-700')).toBeNull();
 	});
 
+	it('shows an error as an alert and wires aria only when one is passed', () => {
+		const { unmount } = mount(PasswordField, {
+			props: {
+				label: 'Choose a password',
+				autocomplete: 'new-password',
+				testid: 'pw',
+				error: 'Too short'
+			}
+		});
+
+		const error = screen.getByTestId('pw-error');
+		expect(error).toHaveTextContent('Too short');
+		expect(error).toHaveAttribute('role', 'alert');
+		const input = screen.getByTestId('pw');
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		expect(input).toHaveAttribute('aria-describedby', 'pw-error');
+		unmount();
+
+		mount(PasswordField, {
+			props: { label: 'Choose a password', autocomplete: 'new-password', testid: 'pw' }
+		});
+		const clean = screen.getByTestId('pw');
+		expect(clean).not.toHaveAttribute('aria-invalid');
+		expect(clean).not.toHaveAttribute('aria-describedby');
+		expect(screen.queryByTestId('pw-error')).toBeNull();
+	});
+
 	it('toggling with an empty value keeps it empty and does not throw', async () => {
 		mount(PasswordField, {
 			props: { label: 'Your password', autocomplete: 'current-password', testid: 'pw-empty' }

@@ -11,14 +11,42 @@
 	import { adoptIdentity, rememberAuth } from '#lib/sync/session.ts';
 	import { strings } from '#lib/strings.ts';
 	import PasswordField from '#lib/components/PasswordField.svelte';
+	import TextField from '#lib/components/TextField.svelte';
+	import FieldError from '#lib/components/FieldError.svelte';
+	import {
+		blankError,
+		currentPasswordError,
+		hasErrors,
+		focusFirstInvalid,
+		type FieldErrors
+	} from '#lib/forms/validation.ts';
 
 	let displayName = $state('');
 	let password = $state('');
 	let working = $state(false);
 	let error = $state('');
+	let attempted = $state(false);
+
+	// Login checks only that both fields are filled, never length: an existing password is
+	// whatever it is.
+	const errors = $derived<FieldErrors<'name' | 'password'>>(
+		attempted
+			? {
+					name: blankError(displayName, strings.formErrors.nameMissing),
+					password: currentPasswordError(password)
+				}
+			: {}
+	);
 
 	async function submit(event: SubmitEvent) {
+		// Captured before any await: `currentTarget` is null afterwards.
+		const form = event.currentTarget as HTMLFormElement;
 		event.preventDefault();
+		attempted = true;
+		if (hasErrors(errors)) {
+			await focusFirstInvalid(form);
+			return;
+		}
 		working = true;
 		error = '';
 		try {
@@ -75,28 +103,25 @@
 <main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
 	<h1 class="text-2xl font-semibold">{strings.login.title}</h1>
 
-	<form class="flex flex-col gap-5" onsubmit={submit}>
-		<label class="flex flex-col gap-2">
-			<span>{strings.login.nameLabel}</span>
-			<input
-				class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-				type="text"
-				autocomplete="username"
-				bind:value={displayName}
-				data-testid="login-name"
-				required
-			/>
-		</label>
+	<form class="flex flex-col gap-5" onsubmit={submit} novalidate>
+		<TextField
+			label={strings.login.nameLabel}
+			bind:value={displayName}
+			autocomplete="username"
+			testid="login-name"
+			error={errors.name}
+		/>
 
 		<PasswordField
 			label={strings.login.passwordLabel}
 			bind:value={password}
 			autocomplete="current-password"
 			testid="login-password"
+			error={errors.password}
 		/>
 
 		{#if error}
-			<p data-testid="auth-error">{error}</p>
+			<FieldError testid="auth-error" message={error} />
 		{/if}
 
 		<button

@@ -7,6 +7,14 @@
 	import { db } from '#lib/sync/db.ts';
 	import { adoptIdentity } from '#lib/sync/session.ts';
 	import PasswordField from '#lib/components/PasswordField.svelte';
+	import FieldError from '#lib/components/FieldError.svelte';
+	import {
+		MIN_PASSWORD_LENGTH,
+		newPasswordError,
+		hasErrors,
+		focusFirstInvalid,
+		type FieldErrors
+	} from '#lib/forms/validation.ts';
 
 	type Phase = 'working' | 'form' | 'done' | 'missing' | 'unusable';
 
@@ -16,6 +24,11 @@
 	let submitting = $state(false);
 	let error = $state('');
 	let started = false;
+	let attempted = $state(false);
+
+	const errors = $derived<FieldErrors<'password'>>(
+		attempted ? { password: newPasswordError(password) } : {}
+	);
 
 	$effect(() => {
 		if (started) return;
@@ -36,7 +49,14 @@
 	});
 
 	async function submit(event: SubmitEvent) {
+		// Captured before any await: `currentTarget` is null afterwards.
+		const form = event.currentTarget as HTMLFormElement;
 		event.preventDefault();
+		attempted = true;
+		if (hasErrors(errors)) {
+			await focusFirstInvalid(form);
+			return;
+		}
 		submitting = true;
 		error = '';
 		try {
@@ -51,6 +71,11 @@
 			// the backend (`_RESET_UNUSABLE`) — this screen adds no distinctions of its own.
 			if (caught instanceof ApiError && caught.status === 400) {
 				phase = 'unusable';
+			} else if (caught instanceof ApiError && caught.status === 422) {
+				// Defence in depth: the client check above should have caught this; it only
+				// reaches the server if the two length rules ever drift apart.
+				phase = 'form';
+				error = strings.formErrors.passwordTooShort([...password].length, MIN_PASSWORD_LENGTH);
 			} else {
 				// Covers both a failed resetPassword/adoptIdentity and a failed goto after a
 				// successful reset — either way `phase` must land back on 'form' so the error
@@ -73,17 +98,18 @@
 	{:else if phase === 'form'}
 		<h1 class="text-2xl font-semibold">{strings.resetPassword.title}</h1>
 
-		<form class="flex flex-col gap-5" onsubmit={submit}>
+		<form class="flex flex-col gap-5" onsubmit={submit} novalidate>
 			<PasswordField
 				label={strings.resetPassword.passwordLabel}
 				bind:value={password}
 				autocomplete="new-password"
 				testid="reset-password"
 				hint={strings.resetPassword.passwordHint}
+				error={errors.password}
 			/>
 
 			{#if error}
-				<p data-testid="reset-error">{error}</p>
+				<FieldError testid="reset-error" message={error} />
 			{/if}
 
 			<button

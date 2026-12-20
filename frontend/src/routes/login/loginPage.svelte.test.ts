@@ -1,6 +1,7 @@
-import { render as mount, screen } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import LoginPage from './+page.svelte';
+import { login } from '#lib/api/auth.ts';
 import { strings } from '#lib/strings.ts';
 
 /**
@@ -15,6 +16,27 @@ vi.mock('#lib/api/journals.ts', () => ({ listJournals: vi.fn() }));
 vi.mock('#lib/session.ts', () => ({ decideLandingRoute: vi.fn(() => '/admin') }));
 vi.mock('#lib/sync/db.ts', () => ({ db: {} }));
 vi.mock('#lib/sync/session.ts', () => ({ adoptIdentity: vi.fn() }));
+
+describe('the login page — inline errors', () => {
+	it('blocks an empty password but applies no length rule', async () => {
+		vi.mocked(login).mockReset().mockRejectedValue(new Error('offline'));
+		mount(LoginPage);
+		await fireEvent.input(screen.getByTestId('login-name'), { target: { value: 'Sam' } });
+
+		await fireEvent.click(screen.getByTestId('login-submit'));
+
+		await screen.findByTestId('login-password-error');
+		expect(login).not.toHaveBeenCalled();
+
+		await fireEvent.input(screen.getByTestId('login-password'), { target: { value: 'abc' } });
+		await fireEvent.click(screen.getByTestId('login-submit'));
+
+		await vi.waitFor(() => {
+			expect(login).toHaveBeenCalledTimes(1);
+		});
+		expect(screen.queryByTestId('login-password-error')).toBeNull();
+	});
+});
 
 describe('the login page — forgot-password link', () => {
 	it('renders a link to /forgot-password with the right copy, outside the sign-in form', () => {
