@@ -37,7 +37,7 @@ class TranscriptSource(StrEnum):
 class Attachment(SyncMixin, Base):
     """One photo or one voice recording, attached to one entry.
 
-    A `SyncMixin` row even though `sync/service.py::pull` never pages it directly: the mixin's
+    A `SyncMixin` row even though `sync/pull.py::pull` never pages it directly: the mixin's
     `created_at`/`updated_at`/`deleted_at` are exactly the columns this needs, and every write
     here calls `sync/revision.py::touch` on the parent *entry* so the entry's `rev` is what
     moves a client's cursor. `Attachment.rev` is therefore stamped and currently unread —

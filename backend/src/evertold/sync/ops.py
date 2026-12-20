@@ -1,8 +1,8 @@
 """The sync push protocol's vocabulary and op-envelope shape.
 
 A leaf module by design: it imports nothing from `evertold`, so both the domain
-(`sync/service.py`) and the API schema layer (`api/schemas/sync.py`) can depend on it
-without either depending on the other. The dispatcher in `sync/service.py` reads six
+(`sync/push.py`) and the API schema layer (`api/schemas/sync.py`) can depend on it
+without either depending on the other. The dispatcher in `sync/push.py` reads six
 attributes off every op and previously took them as `Any`; `OpEnvelope` is the smallest
 type that describes exactly those six.
 """
@@ -20,7 +20,7 @@ SyncEntity = Literal["entry", "prompt", "fact", "reaction"]
 #   fact:   create, update, trash, restore, confirm
 #   reaction: set   (payload {entry_id, emoji, on} — one verb carrying the desired state, see
 #                    plans/entry-reactions/strategy-entry-reactions.md)
-# The per-entity split is enforced at runtime by `sync/service.py`'s `_ENTRY_ACTIONS` /
+# The per-entity split is enforced at runtime by `sync/push.py`'s `_ENTRY_ACTIONS` /
 # `_PROMPT_ACTIONS` / `_FACT_ACTIONS` / `_REACTION_ACTIONS` frozensets; this union is the
 # wire vocabulary.
 SyncAction = Literal[
@@ -56,7 +56,7 @@ class OpEnvelope(Protocol):
     Pydantic model whose `op_id` carries `min_length`/`max_length` constraints.
 
     `payload` stays `dict[str, Any]` on purpose. Pydantic validates the envelope, never the
-    payload — `sync/service.py::_coerce` and `_coerce_fact` are the payload's guard, and
+    payload — `sync/push.py::_coerce` and `_coerce_fact` are the payload's guard, and
     typing it would duplicate a per-action shape that lives in those functions.
     """
 

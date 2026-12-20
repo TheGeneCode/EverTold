@@ -133,7 +133,7 @@ def list_journals(session: Session, person_id: str) -> list[Journal]:
     cached. One clause, and the journal is gone from every Viewer's app.
 
     Deliberately NOT extended to `journals/visibility.py::visible_entry_filter`,
-    `sync/service.py::pull` or `export/scope.py`. That predicate is the single place entry
+    `sync/pull.py::pull` or `export/scope.py`. That predicate is the single place entry
     visibility is decided (pinned by `tests/test_visibility_property.py`), and export must always
     work — a family walking away with their archive is a v1 invariant. A deep-linked entry in a
     retired journal therefore still reads, which is the honest answer: the memories are still

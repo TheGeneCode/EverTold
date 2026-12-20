@@ -37,7 +37,7 @@ def _set_sqlite_pragmas(
     #            pages and flushes them. The exposure is bounded by Litestream's own
     #            replication interval (~1s) regardless of this setting, and the nightly
     #            restic snapshot owns the off-site story (docs/ops/BACKUPS.md).
-    #   buys  -- one fsync per commit disappears. sync/service.py::push commits once per
+    #   buys  -- one fsync per commit disappears. sync/push.py::push commits once per
     #            op on purpose, so a week-offline outbox flush was paying one fsync per
     #            edit on NAS-grade disks; autosave PATCHes and session touches paid it too.
     # This is a per-connection setting (unlike journal_mode, which persists in the file

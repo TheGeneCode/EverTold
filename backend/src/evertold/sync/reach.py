@@ -6,7 +6,7 @@ Grants, group memberships and a journal's default group decide visibility
 to them moves no `rev` and `pull` — which pages by `rev` — never tells the affected client.
 Re-stamping the affected entries was rejected: it cannot reach a person whose grant was revoked
 (their journal leaves the sweep), and moving an entry's `rev` turns a Journaler's queued offline
-edit into a conflict copy (`sync/service.py::_apply_one`). So the *person* is marked instead,
+edit into a conflict copy (`sync/push.py::_apply_one`). So the *person* is marked instead,
 and their opted-in client restarts its pull from 0 — a sweep that already sends every row they
 may now read and tombstones every published row they no longer may.
 """

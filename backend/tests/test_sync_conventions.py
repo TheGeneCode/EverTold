@@ -498,7 +498,7 @@ def test_sync_op_in_satisfies_op_envelope() -> None:
 
     Nothing else enforces this: the backend toolchain is ruff + pytest with no type
     checker, so without this test the two shapes could drift apart silently and
-    `sync/service.py` would be typed against a Protocol nobody implements.
+    `sync/push.py` would be typed against a Protocol nobody implements.
     """
     op = SyncOpIn(op_id="op-1", entity="entry", action="create", entity_id="e-1")
 

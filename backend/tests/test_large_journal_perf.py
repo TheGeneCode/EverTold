@@ -18,7 +18,7 @@ empty result set and passes is the standard way this kind of module rots.
 Cost note: seeding runs once per test that needs it and is the only place the suite pays for
 this module. Seeding goes through the ORM (`session.add_all`), never Core `insert()` — Core
 bypasses the `before_flush` listener in `db.py` that stamps `rev`, and a row with `rev = 0` is
-invisible to `sync/service.py::pull`'s `rev > cursor`, which would make the pull budget pass
+invisible to `sync/pull.py::pull`'s `rev > cursor`, which would make the pull budget pass
 against nothing at all.
 """
 
@@ -39,7 +39,7 @@ from evertold.models import Entry, EntryStatus, GrantRole, Visibility
 from evertold.paging import DEFAULT_PAGE_SIZE
 from evertold.search import service as search_service
 from evertold.search.service import SearchResults, search
-from evertold.sync.service import pull
+from evertold.sync.pull import pull
 
 logger = logging.getLogger(__name__)
 

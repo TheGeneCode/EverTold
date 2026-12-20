@@ -43,7 +43,7 @@ class PromptVisibility(StrEnum):
     through — passes `public`, and it is that function's parameter default, not the column's.
 
     Write-once. No update op, no PATCH field and no admin control accepts this, which is what
-    lets `sync/service.py::pull`'s prompt arm stay narrow and still tombstone correctly
+    lets `sync/pull.py::pull`'s prompt arm stay narrow and still tombstone correctly
     (see `plans/public-private-questions/strategy-public-private-questions.md`).
     """
 

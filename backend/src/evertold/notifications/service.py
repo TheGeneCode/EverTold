@@ -203,7 +203,7 @@ def list_for(
     Paging is applied to the **merged** list, never per arm. Each arm is ordered by
     `(created_at, id)` descending and fetched at `offset + limit + 1` rows, the two are merged
     and re-sorted, and only then is the window taken — the same reasoning
-    `sync/service.py::pull` documents for paging three tables under one cursor. Limiting each
+    `sync/pull.py::pull` documents for paging three tables under one cursor. Limiting each
     arm to `limit` independently would drop a row whenever one arm holds more of the newest
     notifications than the other, and the row it drops is a real event somebody is waiting to
     see.

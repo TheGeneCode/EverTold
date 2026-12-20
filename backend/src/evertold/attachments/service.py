@@ -1,7 +1,7 @@
 """Attachment writes, and the one place they are allowed to happen.
 
 Composes the journals service's existing guards rather than restating them, exactly as
-`sync/service.py` does, so an attachment inherits the journaler-only rule, the trash guard and
+`sync/push.py` does, so an attachment inherits the journaler-only rule, the trash guard and
 the visibility predicate for free. **Nothing here ever deletes a blob.** Trashing an attachment
 tombstones its row and leaves the file untouched, because a family that un-trashes a photo six
 months later must get the photo back, not a broken image.

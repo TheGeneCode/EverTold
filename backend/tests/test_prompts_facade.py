@@ -3,7 +3,7 @@
 Pure import-time assertions, no database: they guard the two ways a mechanical re-split can
 silently rot. `__all__` can name something the facade no longer imports (an `AttributeError`
 only the caller that needed it would ever see), and a submodule can grow a public name the
-facade never re-exports (routers, `sync/service.py`, `jobs/cadence.py` and the suite all import
+facade never re-exports (routers, `sync/push.py`, `jobs/cadence.py` and the suite all import
 through the facade, so an un-re-exported name is invisible until someone needs it).
 
 Note the deliberate asymmetry with monkeypatching: the facade's names are re-export *bindings*,

@@ -24,7 +24,8 @@ from evertold.auth.ratelimit import RateLimit, limiter, session_bucket
 from evertold.config import get_settings
 from evertold.db import get_session
 from evertold.journals.visibility import journals_written_by
-from evertold.sync import service as sync_service
+from evertold.sync import pull as sync_pull
+from evertold.sync import push as sync_push
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ def pull(
     payload: SyncPullIn, request: Request, current: CurrentPersonDep, db: SessionDep
 ) -> SyncPullOut:
     _enforce_sync_rate_limit(request, current)
-    page = sync_service.pull(
+    page = sync_pull.pull(
         db,
         current.person.id,
         cursor=payload.cursor,
@@ -85,7 +86,7 @@ def push(
     payload: SyncPushIn, request: Request, current: CurrentPersonDep, db: SessionDep
 ) -> SyncPushOut:
     _enforce_sync_rate_limit(request, current)
-    outcomes = sync_service.push(db, current.person.id, current.session.id, payload.ops)
+    outcomes = sync_push.push(db, current.person.id, current.session.id, payload.ops)
     own = journals_written_by(db, current.person.id)
     pushed = [row for outcome in outcomes for row in (outcome.entry, outcome.conflict_entry) if row]
     entry_payloads = {out.id: out for out in entries_out(db, pushed, own=own)}

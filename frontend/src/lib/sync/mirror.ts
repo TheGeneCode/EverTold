@@ -398,7 +398,7 @@ export function myAsks(db: EvertoldDb, personId: string): Promise<MirrorPrompt[]
  * The public questions the family has asked about one story, newest first.
  *
  * Mirror-only, and that is the whole security model here: the server decides who receives a
- * public prompt row (`sync/service.py::_prompt_visible_to`) and tombstones it out the moment
+ * public prompt row (`sync/pull.py::_prompt_visible_to`) and tombstones it out the moment
  * they may not, so anything in this table is already something this reader may see. This
  * function must therefore never widen that — it filters, it does not authorise.
  *

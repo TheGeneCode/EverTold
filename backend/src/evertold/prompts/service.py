@@ -30,7 +30,7 @@ flow one way and no cycle is possible:
   `shuffle_current` -> `actions.return_to_pile`
 * `prompts/authoring.py`   — the asker's own reword / withdraw, until answered
 
-Every public name stays importable from here, so the routers, `sync/service.py`,
+Every public name stays importable from here, so the routers, `sync/push.py`,
 `jobs/cadence.py`, `demo_seed/` and the test suite keep the imports they already had.
 
 **Patching caveat.** The names below are re-export *bindings*, not the names the

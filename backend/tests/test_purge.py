@@ -243,7 +243,7 @@ def test_purge_detaching_about_entry_id_does_not_bump_the_prompts_rev(
     statement populates. Empirically confirmed here rather than assumed.
 
     Pinned as actual behaviour, not asserted correct. The consequence lives in
-    `sync/service.py::pull`: a caller who already mirrored this prompt (their cursor is past
+    `sync/pull.py::pull`: a caller who already mirrored this prompt (their cursor is past
     its rev) will never re-fetch it after purge, since the sweep is `Prompt.rev > cursor`. Its
     `about_entry_id` therefore stays pointed at an id the server has now hard-deleted, forever,
     in that mirror — unless the row's rev advances for an unrelated reason later (e.g. a

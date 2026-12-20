@@ -166,11 +166,11 @@ column) on one instance-wide clock, since `Person` has no timezone of its own.
 
 A `Prompt` carries its own `visibility` (`PromptVisibility.public` / `.private`), set once at
 creation and **write-once** thereafter — see the note on `_prompt_visible_to`
-(`sync/service.py`) for why: the pull sweep relies on a public prompt staying public so it keeps
+(`sync/pull.py`) for why: the pull sweep relies on a public prompt staying public so it keeps
 being swept and can still be withdrawn later, and an editable visibility would let a question
 narrowed to private sit in other people's mirrors forever.
 
-`sync/service.py::_prompt_visible_to` resolves who may read a prompt, three ways and only
+`sync/pull.py::_prompt_visible_to` resolves who may read a prompt, three ways and only
 three: they write the journal it belongs to; they asked it themselves; or it is `public`, they
 hold a grant on the journal, and — when it hangs off an entry — that entry is one they may
 currently read right now (composing `visible_entry_filter` rather than restating it, so a public

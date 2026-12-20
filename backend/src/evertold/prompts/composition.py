@@ -41,7 +41,7 @@ def clean_question_text(text: str) -> str:
     the strip validator.
 
     `ConflictStateError`, not a new type: every sync-rejectable domain error is in
-    `sync/service.py::_REJECTABLE`, and a bad text must reject exactly one op, not the batch.
+    `sync/push.py::_REJECTABLE`, and a bad text must reject exactly one op, not the batch.
     """
     if len(text) > QUESTION_MAX_LENGTH:
         raise ConflictStateError("That question is too long — try saying it in fewer words.")

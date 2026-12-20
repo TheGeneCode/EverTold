@@ -396,7 +396,7 @@
                 }
             }
         ],
-        "./src/evertold/sync/service.py": [
+        "./src/evertold/sync/pull.py": [
             {
                 "code": "reportAssignmentType",
                 "range": {

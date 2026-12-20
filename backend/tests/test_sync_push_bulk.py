@@ -1,6 +1,6 @@
 """The bulk outbox flush: what an elder's week offline costs when it finally syncs.
 
-`sync/service.py::push` commits once per op by design, so this path is the single largest
+`sync/push.py::push` commits once per op by design, so this path is the single largest
 consumer of commit latency in the app. Both tests here drive it at outbox scale.
 
 Cost note: the FULL arm of the timing test performs _OPS real fsyncs and is the only place
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from evertold.api.schemas import SyncOpIn
 from evertold.models import DeviceSession, Entry, SyncOp
 from evertold.models.base import new_id
-from evertold.sync.service import OpOutcome, push
+from evertold.sync.push import OpOutcome, push
 
 logger = logging.getLogger(__name__)
 

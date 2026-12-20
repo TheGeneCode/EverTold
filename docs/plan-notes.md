@@ -60,7 +60,7 @@
   Pydantic model) without importing it should define a leaf `Protocol` module under its own
   package, not import the Pydantic model directly.** `sync/ops.py::OpEnvelope` is the pattern:
   it imports nothing from `evertold`, `api/schemas/sync.py::SyncOpIn` satisfies it structurally,
-  and `sync/service.py` types against the Protocol. This preserves the pre-existing invariant
+  and `sync/push.py` types against the Protocol. This preserves the pre-existing invariant
   that no module outside `evertold/api/` imports `evertold.api.*` (verified by
   `grep -rn "from evertold.api" backend/src/evertold/<domain>/`). Protocol members must be
   read-only `@property`, never bare attribute annotations — bare attributes are invariant in
