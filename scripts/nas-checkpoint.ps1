@@ -116,6 +116,10 @@ function Invoke-Nas([string]$Cmd) {
 function Invoke-Ckpt([string]$CkptArgs) {
     # `-u evertold` is required: the app runs as uid 10001 and a root exec would leave
     # root-owned files in /data. Bare `python` is the venv's (the image prepends it to PATH).
+    # Every compose command in this file acts on `app` only (exec/stop/start/run), so they
+    # deliberately use the ingress-free base + prod pair rather than scripts/prod-compose-args.sh.
+    # A one-off `run` gets docker-compose.prod.yml's fail-safe EVERTOLD_TRUSTED_PROXY=off, which
+    # is correct for a restore: nothing reaches that container through any ingress.
     try {
         Invoke-Nas "cd $RepoDir && ${sudo}${DockerBin} compose -f docker-compose.yml -f docker-compose.prod.yml exec -T -u evertold app python -m evertold.checkpoint $CkptArgs"
     } catch {

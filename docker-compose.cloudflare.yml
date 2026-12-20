@@ -1,0 +1,38 @@
+# Cloudflare Tunnel ingress: EVERTOLD_INGRESS=cloudflare (the default). Layered on
+# docker-compose.yml + docker-compose.prod.yml by scripts/prod-compose-args.sh.
+#
+# Tunnel-only: cloudflared dials out to Cloudflare's edge, so no port is published and the
+# only way in is through the edge that sets CF-Connecting-IP. That is what lets
+# EVERTOLD_COOKIE_SECURE stay 1 — there is no plain-http path an elder can land on.
+services:
+  app:
+    environment:
+      # The tunnel is this stack's only ingress, so CF-Connecting-IP is the edge's word,
+      # not a caller's. Overrides docker-compose.prod.yml's fail-safe `off`.
+      - EVERTOLD_TRUSTED_PROXY=cloudflare
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never
+    # swap the ingress out from under a working tunnel. Bump deliberately, see
+    # docs/ops/UPDATE.md.
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      app:
+        # Wait for the app's healthcheck, not just its start: cloudflared marks the tunnel
+        # healthy the moment it connects, so starting it against an app still running
+        # migrations advertises a hostname that 502s.
+        condition: service_healthy
+    restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    cpu_shares: 256
+    deploy:
+      resources:
+        limits:
+          memory: 128m

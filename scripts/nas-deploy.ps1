@@ -98,7 +98,11 @@ $useSudo = -not $NoSudo
 if ($env:EVERTOLD_NAS_SUDO -eq "0") { $useSudo = $false }
 $sudo = if ($useSudo) { "sudo -n " } else { "" }
 
-$composeCmd = "$sudo$DockerBin compose -f $RepoDir/docker-compose.yml -f $RepoDir/docker-compose.prod.yml"
+# The -f files come from scripts/prod-compose-args.sh on the server, run by the remote shell as
+# the ssh user inside $(...): only the docker binary is under sudo (see the sudoers grant below).
+# The backtick keeps `$(` literal for the remote shell; without it PowerShell would evaluate a
+# subexpression here, on the Windows side.
+$composeCmd = "$sudo$DockerBin compose `$(bash $RepoDir/scripts/prod-compose-args.sh $RepoDir)"
 # nas-update.sh's status/stamp/log files live one directory up from the repo checkout
 # (e.g. /volume1/docker/evertold/deploy-status.json next to .../evertold/repo). String
 # split, not Split-Path -- RepoDir is a NAS Unix path and Split-Path's separator handling

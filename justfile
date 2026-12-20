@@ -410,22 +410,23 @@ drill target="restic":
 check-ops: compose-check prod-profile-check smoke quickstart-smoke
     bash scripts/restore-drill.sh --from restic
 
-# Bring up the production stack (app + cloudflared, tunnel-only). The explicit -f pair
-# suppresses docker-compose.override.yml, which is what keeps port 8081 off the LAN.
+# Bring up the production stack: app + the ingress EVERTOLD_INGRESS picks (default the
+# Cloudflare Tunnel). The explicit -f files suppress docker-compose.override.yml, which is
+# what keeps port 8081 off the LAN.
 prod-up:
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+    docker compose $(bash scripts/prod-compose-args.sh) up -d
 
 # Rebuild and restart the production stack. This is what scripts/nas-update.sh runs.
 prod-rebuild:
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+    docker compose $(bash scripts/prod-compose-args.sh) up -d --build
 
 # Tail the production stack's logs.
 prod-logs:
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f --tail 100
+    docker compose $(bash scripts/prod-compose-args.sh) logs -f --tail 100
 
 # Stop the production stack. Does not touch ./data.
 prod-down:
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml down
+    docker compose $(bash scripts/prod-compose-args.sh) down
 
 # Copy the local .env to the NAS checkout (and chmod 600 it — /volume1/docker is
 # world-readable on DSM and that file holds the tunnel token). Run this after changing any
@@ -451,7 +452,7 @@ nas-logs *args:
 # daemon at container-create time. `prod-profile-check` is the one that catches that.
 compose-check:
     docker compose config -q
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+    docker compose $(bash scripts/prod-compose-args.sh) config -q
 
 # Create (never start) the production containers on this host, with stub images, then tear
 # them down — so a setting this kernel does not support fails on a throwaway project instead

@@ -9,32 +9,35 @@
 # every deploy on the NAS — Compose applies it as NanoCPUs, and Synology DSM's kernel has no CFS
 # bandwidth control, so "NanoCPUs can not be set" came back from `up -d`, not from any check.
 #
-# So this creates the real prod containers (created, never started) and tears them down. The
-# images are stubbed to busybox: what is under test is the HostConfig the compose files produce
-# — resources, logging, restart, mounts — which comes from the YAML, not from the image. Whether
-# the app itself works is scripts/compose-smoke.sh's job.
+# So this creates the real prod containers (created, never started) and tears them down, once per
+# ingress overlay (scripts/prod-compose-args.sh --list). The images are stubbed to busybox: what
+# is under test is the HostConfig the compose files produce — resources, logging, restart, mounts
+# — which comes from the YAML, not from the image. Whether the app itself works is
+# scripts/compose-smoke.sh's job.
 #
-# Requires Docker. Runs in its own compose project against a scratch directory; it never starts
+# Requires Docker. Runs in its own compose projects against a scratch directory; it never starts
 # a container and never touches the running stack.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PROJECT="evertold-prodcheck"
 STUB_IMAGE="busybox:1.37"
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/evertold-prodcheck.XXXXXX")"
 
-COMPOSE=(docker compose -p "$PROJECT"
-    -f docker-compose.yml -f docker-compose.prod.yml -f "$SCRATCH/stub.yml"
-    --env-file "$SCRATCH/env")
+# Every project this run created, so cleanup can tear each one down.
+PROJECTS=()
 
 cleanup() {
-    "${COMPOSE[@]}" down --remove-orphans >/dev/null 2>&1 || true
+    for project in "${PROJECTS[@]+"${PROJECTS[@]}"}"; do
+        docker compose -p "$project" -f docker-compose.yml --env-file "$SCRATCH/env" \
+            down --remove-orphans >/dev/null 2>&1 || true
+    done
     rm -rf "$SCRATCH"
 }
 trap cleanup EXIT
 
 # The prod profile's required variables, satisfied with throwaway values. Real ones live in .env;
-# this check must never depend on a configured host or read the family's tunnel token.
+# this check must never depend on a configured host or read the family's tunnel token. Every
+# ingress overlay's required secret gets a throwaway value here.
 mkdir -p "$SCRATCH/replica"
 : > "$SCRATCH/pw"
 cat >"$SCRATCH/env" <<ENV
@@ -48,46 +51,60 @@ ENV
 # --env-file, so the file has to exist even though nothing here reads its values.
 cp -n .env.example .env 2>/dev/null || true
 
-# `!reset null` drops the `build:` sections so nothing is compiled for a container that is never
-# started; without it Compose would build the real app and backup images first.
-cat >"$SCRATCH/stub.yml" <<YAML
-services:
-  app:
-    build: !reset null
-    image: $STUB_IMAGE
-  backup:
-    build: !reset null
-    image: $STUB_IMAGE
-  cloudflared:
-    image: $STUB_IMAGE
-  litestream:
-    image: $STUB_IMAGE
-YAML
+check_ingress() {
+    local ingress="$1"
+    local project="evertold-prodcheck-$ingress"
+    local files=(-f docker-compose.yml -f docker-compose.prod.yml -f "docker-compose.$ingress.yml")
 
-# Host-independent half: a CPU quota must not come back. A dev box whose kernel *does* have CFS
-# would happily create these containers, so the create below cannot catch a reintroduction on its
-# own — see the cpu_shares note in docker-compose.prod.yml.
-rendered=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file "$SCRATCH/env" config)
-if echo "$rendered" | grep -qE '^\s+cpus:'; then
-    echo "PROD-PROFILE FAIL: docker-compose.prod.yml sets a CPU quota (cpus:), which Compose applies" >&2
-    echo "as NanoCPUs and Synology DSM's kernel rejects. Use cpu_shares weights instead." >&2
-    exit 1
-fi
+    # Stub every resolved service (the profile-gated transcriber is absent from --services because
+    # no profile is active). `!reset null` drops the `build:` sections of the two services that
+    # have one, so nothing is compiled for a container that is never started; without it Compose
+    # would build the real app and backup images first.
+    {
+        echo "services:"
+        while IFS= read -r svc; do
+            [ -n "$svc" ] || continue
+            echo "  $svc:"
+            echo "    image: $STUB_IMAGE"
+            if [ "$svc" = "app" ] || [ "$svc" = "backup" ]; then
+                echo "    build: !reset null"
+            fi
+        done < <(docker compose "${files[@]}" --env-file "$SCRATCH/env" config --services)
+    } >"$SCRATCH/stub-$ingress.yml"
 
-if ! docker info >/dev/null 2>&1; then
-    echo "PROD-PROFILE SKIPPED: no reachable Docker daemon. The guard above passed, but only a" >&2
-    echo "host with Docker running can prove the daemon accepts these settings — run this on the NAS." >&2
-    exit 1
-fi
+    # Host-independent half: a CPU quota must not come back. A dev box whose kernel *does* have
+    # CFS would happily create these containers, so the create below cannot catch a reintroduction
+    # on its own — see the cpu_shares note in docker-compose.prod.yml.
+    local rendered
+    rendered=$(docker compose "${files[@]}" --env-file "$SCRATCH/env" config)
+    if echo "$rendered" | grep -qE '^\s+cpus:'; then
+        echo "PROD-PROFILE FAIL ($ingress overlay): the prod compose files set a CPU quota (cpus:), which Compose applies" >&2
+        echo "as NanoCPUs and Synology DSM's kernel rejects. Use cpu_shares weights instead." >&2
+        exit 1
+    fi
 
-docker image inspect "$STUB_IMAGE" >/dev/null 2>&1 || docker pull "$STUB_IMAGE"
+    if ! docker info >/dev/null 2>&1; then
+        echo "PROD-PROFILE SKIPPED ($ingress overlay): no reachable Docker daemon. The guard above passed, but only a" >&2
+        echo "host with Docker running can prove the daemon accepts these settings — run this on the NAS." >&2
+        exit 1
+    fi
 
-# Host-acceptance half: the daemon either accepts this HostConfig or fails right here, on a
-# throwaway project, instead of half-way through a real deploy.
-if ! "${COMPOSE[@]}" create --no-build 2>&1; then
-    echo "PROD-PROFILE FAIL: this Docker host refused to create the prod containers (see above)." >&2
-    echo "A setting in docker-compose.prod.yml is not supported by this kernel/daemon." >&2
-    exit 1
-fi
+    docker image inspect "$STUB_IMAGE" >/dev/null 2>&1 || docker pull "$STUB_IMAGE"
+
+    # Host-acceptance half: the daemon either accepts this HostConfig or fails right here, on a
+    # throwaway project, instead of half-way through a real deploy.
+    PROJECTS+=("$project")
+    if ! docker compose -p "$project" "${files[@]}" -f "$SCRATCH/stub-$ingress.yml" \
+        --env-file "$SCRATCH/env" create --no-build 2>&1; then
+        echo "PROD-PROFILE FAIL ($ingress overlay): this Docker host refused to create the prod containers (see above)." >&2
+        echo "A setting in the prod compose files is not supported by this kernel/daemon." >&2
+        exit 1
+    fi
+    echo "prod-profile: $ingress overlay accepted"
+}
+
+for ingress in $(bash scripts/prod-compose-args.sh --list); do
+    check_ingress "$ingress"
+done
 
 echo "PROD-PROFILE OK"

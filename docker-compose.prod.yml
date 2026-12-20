@@ -1,11 +1,12 @@
-# Production profile for the family NAS (and, unchanged, for a VPS — see
-# docs/ops/VPS-MIGRATION.md). Bring it up with:
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Production overlay for the family NAS (and, unchanged, for a VPS — see
+# docs/ops/VPS-MIGRATION.md), shared by every ingress. It is always run with exactly one
+# ingress overlay, picked by EVERTOLD_INGRESS in .env:
+#   docker compose $(bash scripts/prod-compose-args.sh) up -d
 # or `just prod-up`.
 #
-# Tunnel-only by construction: naming files with -f suppresses docker-compose.override.yml,
-# so no port is published to the LAN and the only ingress is the Cloudflare Tunnel. That is
-# what lets EVERTOLD_COOKIE_SECURE stay 1 — there is no plain-http path an elder can land on.
+# Naming files with -f suppresses docker-compose.override.yml, so no port is published to the
+# LAN. Run alone (base + prod, as the restore drill and nas-checkpoint.ps1 do) there is no
+# ingress and no published port — locked out, never exposed.
 services:
   app:
     # `always`, not the base file's `unless-stopped`, on every prod service. DSM can issue an
@@ -30,9 +31,10 @@ services:
     # relative and only bite under contention, which is the case that mattered anyway: when the
     # NAS is busy the app outranks the backup job, which outranks the two sidecars.
     environment:
-      # The tunnel is this stack's only ingress, so CF-Connecting-IP is the edge's word,
-      # not a caller's. Wins over env_file — prod is correct whatever .env says.
-      - EVERTOLD_TRUSTED_PROXY=cloudflare
+      # Fail-safe: with no ingress overlay nothing vouches for any proxy header. Each overlay
+      # (docker-compose.<ingress>.yml) re-forces the mode its edge can vouch for; a later -f
+      # file wins per key. `environment:` outranks env_file, so .env cannot loosen this.
+      - EVERTOLD_TRUSTED_PROXY=off
       # Forced, not defaulted: `environment:` outranks env_file, so a .env copied from a dev
       # box (or a stranger's guess) cannot weaken production (docs/ops/HARDENING.md).
       - EVERTOLD_COOKIE_SECURE=1
@@ -68,32 +70,6 @@ services:
         limits:
           # small/int8 peaks around 1 GB. 4 GB NAS = app 1g + backup 512m + this.
           memory: 1536m
-
-  cloudflared:
-    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
-    # Pinned, not :latest — an unattended `docker compose pull` on the NAS must never
-    # swap the ingress out from under a working tunnel. Bump deliberately, see
-    # docs/ops/UPDATE.md.
-    command: tunnel --no-autoupdate run
-    environment:
-      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
-    depends_on:
-      app:
-        # Wait for the app's healthcheck, not just its start: cloudflared marks the tunnel
-        # healthy the moment it connects, so starting it against an app still running
-        # migrations advertises a hostname that 502s.
-        condition: service_healthy
-    restart: always
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    cpu_shares: 256
-    deploy:
-      resources:
-        limits:
-          memory: 128m
 
   litestream:
     image: litestream/litestream:0.5.20@sha256:476fc859510fdf28362ba41919ac43e74d3a60ece4adba7db188d0e1f534587e

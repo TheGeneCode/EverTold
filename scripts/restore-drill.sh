@@ -104,7 +104,6 @@ printf 'drill-only-restic-password\n' >"$DRILL_DIR/restic-password"
 DRILL_DIR_DOCKER="$(winpath "$DRILL_DIR")"
 
 cat >"$DRILL_DIR/compose.env" <<ENVEOF
-CLOUDFLARE_TUNNEL_TOKEN=unused-in-drill
 LITESTREAM_REPLICA_PATH=${DRILL_DIR_DOCKER}/litestream-replica
 # A fixed container-internal path, deliberately NOT the host path directly: RESTIC_REPOSITORY
 # is just a string restic treats as a local filesystem path on ITS OWN (container) side, and
@@ -178,6 +177,8 @@ cp -n .env.example .env 2>/dev/null || true
 # too (plain path-conversion doesn't help Docker understand /tmp/... on Windows) -- unlike
 # the container-side /data/... arguments used further down, which must stay POSIX-literal
 # for the container to see them.
+# The drill deliberately loads no ingress overlay (base + prod + drill override), so it needs
+# no ingress secret and can never open a way in.
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.yml -f docker-compose.prod.yml -f "$DRILL_DIR_DOCKER/compose.override.yml" --env-file "$DRILL_DIR_DOCKER/compose.env")
 
 # Git Bash on Windows otherwise rewrites container-side absolute paths (e.g. /data/...) in

@@ -554,6 +554,11 @@ def test_nas_deploy_runs_every_remote_docker_command_under_sudo(
     assert docker_calls, "expected the health-check compose call to be logged"
     for call in docker_calls:
         assert call.startswith("sudo -n "), f"remote docker command runs unprivileged: {call!r}"
+        # The -f resolver reaches the remote shell as a literal `$(...)` (PowerShell did not
+        # evaluate it locally) and runs as the ssh user: the sudoers grant names docker alone.
+        resolver = re.search(r"\$\(bash \S+/scripts/prod-compose-args\.sh \S+\)", call)
+        assert resolver, f"compose -f files not resolved on the server: {call!r}"
+        assert "sudo" not in resolver.group(0), f"resolver must not run under sudo: {call!r}"
 
 
 @pytestmark_nas_deploy
@@ -622,6 +627,19 @@ def test_update_md_sudoers_block_matches_the_script() -> None:
     assert fence.rstrip("\n").endswith(
         "'/usr/local/bin/docker' \\\n'/var/packages/ContainerManager/target/usr/bin/docker'"
     ), "the doc block must end with the same docker paths Assert-NasSudo installs"
+
+
+def test_nas_deploy_compose_cmd_resolves_files_on_the_server() -> None:
+    """`$composeCmd` takes its -f files from scripts/prod-compose-args.sh on the NAS, so the
+    ingress EVERTOLD_INGRESS picks there is what every remote compose call runs. The backtick
+    keeps `$(` literal for the remote shell; a hard-coded prod pair would leave the ingress
+    service out of every `logs` tail this script runs."""
+    ps1 = _NAS_DEPLOY.read_text(encoding="utf-8")
+    assignment = re.search(r'^\$composeCmd = "(.*)"$', ps1, re.MULTILINE)
+    assert assignment, "could not find the $composeCmd assignment in nas-deploy.ps1"
+    literal = assignment.group(1)
+    assert "`$(bash $RepoDir/scripts/prod-compose-args.sh $RepoDir)" in literal
+    assert "docker-compose.prod.yml" not in literal
 
 
 @pytestmark_nas_deploy

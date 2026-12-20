@@ -60,6 +60,9 @@ pytestmark = pytest.mark.ops
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NAS_UPDATE = REPO_ROOT / "scripts" / "nas-update.sh"
+# nas-update.sh locates this next to itself (never under $REPO_DIR, which here is a throwaway
+# clone holding only a.txt), so a test that runs a *copy* of the updater must copy it too.
+PROD_COMPOSE_ARGS = REPO_ROOT / "scripts" / "prod-compose-args.sh"
 NAS_INSTALL_SCHEDULE = REPO_ROOT / "scripts" / "nas-install-schedule.sh"
 
 
@@ -233,6 +236,9 @@ def _nas_update_env(
         "DOCKER_DELAY",
         "APP_IMAGE_TOOLS",
         "DOCKER_PRUNE_EXIT",
+        # An exported value beats the clone's .env in prod-compose-args.sh; keep the
+        # developer's shell from deciding which ingress these runs resolve.
+        "EVERTOLD_INGRESS",
     ):
         env.pop(key, None)
     env.update(overrides)
@@ -270,7 +276,11 @@ def test_first_deploy_no_stamp_builds_and_stamps_on_healthy(
     assert status["result"] == "ok"
     assert status["target_commit"] == target
     docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
-    assert "up -d --build" in docker_log
+    # No .env in the clone: prod-compose-args.sh's default ingress, relative to $REPO_DIR.
+    assert (
+        "compose -f docker-compose.yml -f docker-compose.prod.yml"
+        " -f docker-compose.cloudflare.yml up -d --build"
+    ) in docker_log
     assert "exec -T app python" in docker_log
 
 
@@ -510,6 +520,42 @@ def test_missing_origin_branch_aborts_before_build(
     _assert_aborted_before_build(
         tmp_path, repo, git_env, result, head, "origin has no 'local-only' branch to deploy"
     )
+
+
+def test_nas_update_aborts_on_unknown_ingress(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Risk: a typo'd EVERTOLD_INGRESS. The resolver runs inside `$(...)` under `if !`, where
+    neither `set -e` nor the ERR trap fires, so only the explicit abort stands between a failed
+    resolve and an `up -d` with no `-f` files (which would merge docker-compose.override.yml
+    and publish the LAN port). Must record a failed status naming the variable, alert, and
+    never call `up`."""
+    origin, repo = origin_and_clone
+    new_sha = _push_new_commit(origin, tmp_path, git_env, "ingress typo")
+    (repo / ".env").write_text("EVERTOLD_INGRESS=bogus\n", encoding="utf-8")
+    env = _nas_update_env(
+        tmp_path, bash_env_stubs, git_env, repo, DEPLOY_ALERT_URL="http://alert.example/hook"
+    )
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 1
+    status = _read_status(tmp_path)
+    assert status["result"] == "failed"
+    assert "EVERTOLD_INGRESS" in status["detail"]
+    # Resolved after the reset, so the status names the commit that could not be deployed.
+    assert status["target_commit"] == new_sha
+    docker_log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "up -d" not in docker_log
+    assert "compose" not in docker_log
+    assert not (tmp_path / "stamp").exists()
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "EVERTOLD_INGRESS=bogus is not one of" in log, "resolver's own message must be logged"
+    assert not (tmp_path / "update.lock").exists(), "abort must release the lock"
+    assert "Evertold auto-update stopped" in (tmp_path / "curl.log").read_text(encoding="utf-8")
 
 
 # --- nas-update.sh: build / health-gate failure boundaries --------------------------------
@@ -833,6 +879,7 @@ def _self_located_update(
     scripts.mkdir()
     copy = scripts / "nas-update.sh"
     copy.write_bytes(NAS_UPDATE.read_bytes())
+    (scripts / PROD_COMPOSE_ARGS.name).write_bytes(PROD_COMPOSE_ARGS.read_bytes())
     env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
     for key in ("REPO_DIR", "LOG_FILE", "STAMP_FILE", "STATUS_FILE", "LOCK_DIR"):
         env.pop(key, None)

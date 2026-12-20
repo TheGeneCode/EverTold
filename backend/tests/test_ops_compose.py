@@ -3,12 +3,12 @@
 No application code changed in that phase (see `plans/ops-backups-deploy/
 ops-backups-deploy-phase-01.md`), so there is no importable Python unit under test. The
 thing worth regression-protecting is the *tunnel-only invariant* itself: production must
-never publish a port, and `docker-compose.prod.yml` must refuse to start without
-`CLOUDFLARE_TUNNEL_TOKEN`. Both are enforced only by which `-f` flags an operator happens to
-type, so they are exactly the kind of thing that silently regresses when phase 4 or 7 adds
-another compose file. These tests shell out to the real `docker compose config` parser
-(no daemon required) so a future edit that reintroduces a published port, or loosens the
-required-token guard, fails CI instead of being caught on the NAS.
+never publish a port, and the Cloudflare overlay (`docker-compose.cloudflare.yml`) must
+refuse to start without `CLOUDFLARE_TUNNEL_TOKEN`. Both are enforced only by which `-f`
+flags an operator happens to type, so they are exactly the kind of thing that silently
+regresses when phase 4 or 7 adds another compose file. These tests shell out to the real
+`docker compose config` parser (no daemon required) so a future edit that reintroduces a
+published port, or loosens the required-token guard, fails CI instead of being caught on the NAS.
 
 Isolated from the developer's real `.env` via `--env-file` pointed at a `tmp_path` file, so
 no test here ever reads or writes the repo-root `.env`.
@@ -23,8 +23,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from compose_support import (
+    BACKUP_VARS,
+    CLOUDFLARE_PROD,
+    REPO_ROOT,
+    ensure_repo_root_env_file,
+    run_compose,
+)
 
 pytestmark = [
     pytest.mark.ops,
@@ -37,32 +42,7 @@ pytestmark = [
 
 @pytest.fixture(autouse=True, scope="module")
 def _ensure_repo_root_env_file() -> None:
-    """`docker-compose.yml`'s `app` service has `env_file: - .env`, which compose resolves
-    relative to the repo root independently of the `--env-file` CLI flag these tests use for
-    value isolation — `docker compose config` refuses to even parse the YAML if that file is
-    missing. A real dev checkout always has one (gitignored, copied from `.env.example`), but
-    CI's fresh checkout does not. Mirrors the non-destructive `cp -n .env.example .env` that
-    `scripts/compose-smoke.sh` already does, so a developer's real `.env` is never touched."""
-    env_path = REPO_ROOT / ".env"
-    if not env_path.exists():
-        shutil.copyfile(REPO_ROOT / ".env.example", env_path)
-
-
-def _run_compose(args: list[str], env_file: Path) -> subprocess.CompletedProcess[str]:
-    """Run `docker compose --env-file <env_file> <args>` from the repo root.
-
-    `docker compose config` only parses and interpolates the YAML — it never touches the
-    daemon — so this works even when Docker Desktop's engine isn't running (as on this dev
-    box; see the phase-01 handoff).
-    """
-    return subprocess.run(
-        ["docker", "compose", "--env-file", str(env_file), *args],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    ensure_repo_root_env_file()
 
 
 @pytest.fixture
@@ -96,7 +76,7 @@ def test_dev_bare_compose_publishes_override_port_and_has_no_cloudflared(
     """Bare `docker compose` (base + auto-merged override) must keep working for `just
     smoke` and local dev: it publishes 8081 and never pulls in the prod-only cloudflared
     service."""
-    result = _run_compose(["config"], empty_env_file)
+    result = run_compose(["config"], empty_env_file)
 
     assert result.returncode == 0, result.stderr
     yaml = pytest.importorskip("yaml")
@@ -114,7 +94,7 @@ def test_dev_bind_override_is_honoured(tmp_path: Path) -> None:
     """`EVERTOLD_DEV_BIND=0.0.0.0` is the explicit opt-in for phone testing over the LAN."""
     env = tmp_path / "bind.env"
     env.write_text("EVERTOLD_DEV_BIND=0.0.0.0\n", encoding="utf-8")
-    result = _run_compose(["config", "--format", "json"], env)
+    result = run_compose(["config", "--format", "json"], env)
 
     assert result.returncode == 0, result.stderr
     ports = json.loads(result.stdout)["services"]["app"].get("ports", [])
@@ -123,8 +103,12 @@ def test_dev_bind_override_is_honoured(tmp_path: Path) -> None:
 
 
 def test_prod_sidecar_images_are_digest_pinned() -> None:
-    """A moved tag cannot swap a sidecar under us; Dependabot still reads the tag."""
-    lines = (REPO_ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8").splitlines()
+    """A moved tag cannot swap a sidecar under us; Dependabot still reads the tag. Scans every
+    compose file except the dev override, so a new ingress overlay is held to it too."""
+    files = sorted(
+        p for p in REPO_ROOT.glob("docker-compose*.yml") if p.name != "docker-compose.override.yml"
+    )
+    lines = [ln for f in files for ln in f.read_text(encoding="utf-8").splitlines()]
     images = [ln.split("image:", 1)[1].strip() for ln in lines if ln.lstrip().startswith("image:")]
 
     assert images
@@ -150,8 +134,8 @@ def test_prod_compose_forces_safe_values(tmp_path: Path) -> None:
         "EVERTOLD_DEV_SEED_API=1\n",
         encoding="utf-8",
     )
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "--format", "json"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config", "--format", "json"],
         env,
     )
 
@@ -175,7 +159,7 @@ def test_base_file_alone_publishes_no_port_and_has_no_cloudflared(
     """`-f docker-compose.yml` with no override and no prod file is a real operator
     mistake (neither dev-reachable nor tunnel-reachable) that the split makes possible.
     Pinning this "locked out" shape so it stays a conscious tradeoff, not a surprise."""
-    result = _run_compose(["-f", "docker-compose.yml", "config"], empty_env_file)
+    result = run_compose(["-f", "docker-compose.yml", "config"], empty_env_file)
 
     assert result.returncode == 0, result.stderr
     yaml = pytest.importorskip("yaml")
@@ -189,8 +173,8 @@ def test_prod_compose_with_token_set_publishes_no_port(token_env_file: Path) -> 
     regress"): with a valid token, the prod pair parses clean and `app` has no `ports` key
     at all — structural, not a string search, so it can't be fooled by an unrelated env
     value that happens to contain "8081" (e.g. `EVERTOLD_PUBLIC_BASE_URL`)."""
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         token_env_file,
     )
 
@@ -205,15 +189,15 @@ def test_transcriber_is_profile_gated_and_publishes_no_port(token_env_file: Path
     """The opt-in NAS worker exists only under `--profile transcribe`, is never published,
     and carries the profile it is gated on."""
     yaml = pytest.importorskip("yaml")
-    base = ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml"]
+    base = [*CLOUDFLARE_PROD]
 
-    gated = _run_compose([*base, "--profile", "transcribe", "config"], token_env_file)
+    gated = run_compose([*base, "--profile", "transcribe", "config"], token_env_file)
     assert gated.returncode == 0, gated.stderr
     service = yaml.safe_load(gated.stdout)["services"]["transcriber"]
     assert "ports" not in service
     assert service["profiles"] == ["transcribe"]
 
-    plain = _run_compose([*base, "config"], token_env_file)
+    plain = run_compose([*base, "config"], token_env_file)
     assert plain.returncode == 0, plain.stderr
     assert "transcriber" not in yaml.safe_load(plain.stdout)["services"]
 
@@ -227,28 +211,14 @@ def test_transcriber_is_profile_gated_and_publishes_no_port(token_env_file: Path
 # sorts before "cloudflared" alphabetically. Leaving these unset would make
 # LITESTREAM_REPLICA_PATH's guard fire second (after the token) and mask the guard these
 # tests exist to check.
-_OTHER_REQUIRED_VARS = (
-    "LITESTREAM_REPLICA_PATH=/tmp/qa-litestream-replica\n"
-    "RESTIC_REPOSITORY=/tmp/qa-restic-repo\n"
-    "RESTIC_PASSWORD_FILE=/tmp/qa-restic-password\n"
-)
-
-# The three phase-4 required vars, keyed so each can be isolated (set every OTHER required
-# var, leave exactly one missing) to prove each guard fires its own message rather than
-# merely "some guard fired" — the bundled `_OTHER_REQUIRED_VARS` string above cannot tell
-# these apart from each other.
-_NEW_REQUIRED_VARS = {
-    "LITESTREAM_REPLICA_PATH": "/tmp/qa-litestream-replica",
-    "RESTIC_REPOSITORY": "/tmp/qa-restic-repo",
-    "RESTIC_PASSWORD_FILE": "/tmp/qa-restic-password",
-}
+_OTHER_REQUIRED_VARS = "".join(f"{key}={value}\n" for key, value in BACKUP_VARS.items())
 
 
 def _env_file_with_all_required_except(tmp_path: Path, name: str, *, missing: str) -> Path:
-    """Env file with `CLOUDFLARE_TUNNEL_TOKEN` and every `_NEW_REQUIRED_VARS` key set
+    """Env file with `CLOUDFLARE_TUNNEL_TOKEN` and every `BACKUP_VARS` key set
     EXCEPT `missing`, isolating exactly one guard."""
     lines = ["CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"]
-    lines += [f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items() if key != missing]
+    lines += [f"{key}={value}\n" for key, value in BACKUP_VARS.items() if key != missing]
     f = tmp_path / name
     f.write_text("".join(lines), encoding="utf-8")
     return f
@@ -260,8 +230,8 @@ def test_prod_compose_token_unset_fails_with_guard_message(tmp_path: Path) -> No
     env_file = tmp_path / "no-token.env"
     env_file.write_text(_OTHER_REQUIRED_VARS, encoding="utf-8")
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config", "-q"],
         env_file,
     )
 
@@ -275,8 +245,8 @@ def test_prod_compose_token_empty_string_fails_same_as_unset(tmp_path: Path) -> 
     env_file = tmp_path / "blank.env"
     env_file.write_text("CLOUDFLARE_TUNNEL_TOKEN=\n" + _OTHER_REQUIRED_VARS, encoding="utf-8")
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config", "-q"],
         env_file,
     )
 
@@ -291,8 +261,8 @@ def test_prod_compose_token_whitespace_only_fails_same_as_unset(tmp_path: Path) 
     env_file = tmp_path / "whitespace.env"
     env_file.write_text("CLOUDFLARE_TUNNEL_TOKEN=   \n" + _OTHER_REQUIRED_VARS, encoding="utf-8")
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config", "-q"],
         env_file,
     )
 
@@ -315,8 +285,8 @@ def test_prod_compose_token_with_surrounding_whitespace_is_trimmed_and_accepted(
         encoding="utf-8",
     )
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         env_file,
     )
 
@@ -339,7 +309,7 @@ def test_explicitly_chaining_override_with_prod_reintroduces_the_port(
     phase ships (justfile recipes, DEPLOY.md, VPS-MIGRATION.md, nas-update.sh) only ever
     uses the documented two-file pair, so this is a latent footgun rather than a live bug —
     pinned here so it's a conscious, visible tradeoff instead of a surprise."""
-    result = _run_compose(
+    result = run_compose(
         [
             "-f",
             "docker-compose.yml",
@@ -423,16 +393,17 @@ def test_project_name_is_pinned_regardless_of_checkout_directory_name(
 
 
 def test_nas_update_uses_explicit_compose_files() -> None:
-    """`scripts/nas-update.sh` must always drive compose through the explicit `-f` pair — a
-    bare `docker compose up` auto-merges `docker-compose.override.yml` and publishes port
-    8081 on the NAS's LAN address, quietly undoing tunnel-only (the same invariant
-    `test_prod_compose_with_token_set_publishes_no_port` guards on the compose-file side)."""
+    """`scripts/nas-update.sh` must always drive compose through the explicit `-f` files
+    `scripts/prod-compose-args.sh` prints — a bare `docker compose up` auto-merges
+    `docker-compose.override.yml` and publishes port 8081 on the NAS's LAN address, quietly
+    undoing tunnel-only (the same invariant `test_prod_compose_with_token_set_publishes_no_port`
+    guards on the compose-file side)."""
     content = (REPO_ROOT / "scripts" / "nas-update.sh").read_text(encoding="utf-8")
 
-    assert "-f docker-compose.yml" in content
-    assert "-f docker-compose.prod.yml" in content
+    assert "prod-compose-args.sh" in content
+    assert 'COMPOSE="$DOCKER compose $COMPOSE_FILES"' in content
     # Check actual invocations, not the `log "docker compose up --build..."` message lines —
-    # every real `up -d` call must go through $COMPOSE (which carries the -f pair), never a
+    # every real `up -d` call must go through $COMPOSE (which carries the -f files), never a
     # bare `docker compose`.
     for line in content.splitlines():
         stripped = line.strip()
@@ -440,7 +411,7 @@ def test_nas_update_uses_explicit_compose_files() -> None:
             continue
         if "up -d" in stripped:
             assert stripped.startswith("$COMPOSE"), (
-                f"compose invocation does not go through $COMPOSE (no -f pair): {line!r}"
+                f"compose invocation does not go through $COMPOSE (no -f files): {line!r}"
             )
 
 
@@ -495,7 +466,7 @@ def test_env_example_has_no_inline_comment_on_new_token_line() -> None:
 # --- Phase 4: backup engines (litestream + restic) ---------------------------------------
 
 
-@pytest.mark.parametrize("missing_key", sorted(_NEW_REQUIRED_VARS))
+@pytest.mark.parametrize("missing_key", sorted(BACKUP_VARS))
 def test_prod_compose_each_backup_var_unset_fails_with_its_own_guard_message(
     missing_key: str, tmp_path: Path
 ) -> None:
@@ -510,8 +481,8 @@ def test_prod_compose_each_backup_var_unset_fails_with_its_own_guard_message(
         tmp_path, f"missing-{missing_key.lower()}.env", missing=missing_key
     )
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config", "-q"],
         env_file,
     )
 
@@ -519,7 +490,7 @@ def test_prod_compose_each_backup_var_unset_fails_with_its_own_guard_message(
     assert f"set {missing_key} in .env" in result.stderr, result.stderr
 
 
-@pytest.mark.parametrize("missing_key", sorted(_NEW_REQUIRED_VARS))
+@pytest.mark.parametrize("missing_key", sorted(BACKUP_VARS))
 def test_prod_compose_each_backup_var_empty_string_fails_same_as_unset(
     missing_key: str, tmp_path: Path
 ) -> None:
@@ -527,12 +498,12 @@ def test_prod_compose_each_backup_var_empty_string_fails_same_as_unset(
     fresh `cp .env.example .env` nobody has filled in yet) must trip the same `:?` guard as
     fully-unset, for each of the three new vars individually."""
     lines = ["CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n", f"{missing_key}=\n"]
-    lines += [f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items() if key != missing_key]
+    lines += [f"{key}={value}\n" for key, value in BACKUP_VARS.items() if key != missing_key]
     env_file = tmp_path / f"empty-{missing_key.lower()}.env"
     env_file.write_text("".join(lines), encoding="utf-8")
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config", "-q"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config", "-q"],
         env_file,
     )
 
@@ -544,8 +515,8 @@ def test_restic_repository_label_defaults_to_desktop_when_unset(token_env_file: 
     """`${RESTIC_REPOSITORY_LABEL:-desktop}` is the only optional (non-`:?`) var phase 4
     added. `token_env_file` never sets it, so the nominal-case fixture doubles as the
     unset-boundary case."""
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         token_env_file,
     )
 
@@ -564,12 +535,12 @@ def test_restic_repository_label_empty_string_falls_back_to_default(tmp_path: Pa
     env_file.write_text(
         "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
         "RESTIC_REPOSITORY_LABEL=\n"
-        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        + "".join(f"{key}={value}\n" for key, value in BACKUP_VARS.items()),
         encoding="utf-8",
     )
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         env_file,
     )
 
@@ -587,12 +558,12 @@ def test_restic_repository_label_override_is_used_verbatim(tmp_path: Path) -> No
     env_file.write_text(
         "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
         "RESTIC_REPOSITORY_LABEL=desktop PC (rest-server)\n"
-        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        + "".join(f"{key}={value}\n" for key, value in BACKUP_VARS.items()),
         encoding="utf-8",
     )
 
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         env_file,
     )
 
@@ -615,27 +586,23 @@ def test_backup_container_timezone_defaults_to_utc_and_honors_override(
     unset_file = tmp_path / "no-tz.env"
     unset_file.write_text(
         "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
-        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        + "".join(f"{key}={value}\n" for key, value in BACKUP_VARS.items()),
         encoding="utf-8",
     )
     set_file = tmp_path / "with-tz.env"
     set_file.write_text(
         "CLOUDFLARE_TUNNEL_TOKEN=qa-test-token-value\n"
         "EVERTOLD_INSTANCE_TIMEZONE=America/Chicago\n"
-        + "".join(f"{key}={value}\n" for key, value in _NEW_REQUIRED_VARS.items()),
+        + "".join(f"{key}={value}\n" for key, value in BACKUP_VARS.items()),
         encoding="utf-8",
     )
     yaml = pytest.importorskip("yaml")
 
-    unset_result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"], unset_file
-    )
+    unset_result = run_compose([*CLOUDFLARE_PROD, "config"], unset_file)
     assert unset_result.returncode == 0, unset_result.stderr
     assert yaml.safe_load(unset_result.stdout)["services"]["backup"]["environment"]["TZ"] == "UTC"
 
-    set_result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"], set_file
-    )
+    set_result = run_compose([*CLOUDFLARE_PROD, "config"], set_file)
     assert set_result.returncode == 0, set_result.stderr
     assert (
         yaml.safe_load(set_result.stdout)["services"]["backup"]["environment"]["TZ"]
@@ -647,8 +614,8 @@ def test_litestream_and_backup_publish_no_ports(token_env_file: Path) -> None:
     """Extends the phase-1 tunnel-only invariant to the two phase-4 sidecars: neither
     replicates nor backs up over a published port, so nothing about them should ever be
     reachable except through the app container they read from."""
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         token_env_file,
     )
 
@@ -668,8 +635,8 @@ def test_litestream_and_backup_read_only_mounts_match_documented_intent(
     both read-only (that container only ever reports on / snapshots them). A flipped
     `:ro` here is exactly the kind of one-character regression a code review can miss but a
     structural test catches."""
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         token_env_file,
     )
     assert result.returncode == 0, result.stderr
@@ -695,8 +662,8 @@ def test_litestream_and_backup_wait_for_app_healthy_not_just_started(
     """Both sidecars read files the app's entrypoint creates during migration
     (`/data/evertold.db`). `depends_on: condition: service_started` would let them race the
     migration; only `service_healthy` is safe."""
-    result = _run_compose(
-        ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml", "config"],
+    result = run_compose(
+        [*CLOUDFLARE_PROD, "config"],
         token_env_file,
     )
     assert result.returncode == 0, result.stderr
@@ -821,7 +788,7 @@ def test_compose_mounts_data_volume_only(empty_env_file: Path) -> None:
     service still mounts only `./data:/data` and that no separate attachments volume was
     introduced — a second mount would mean blobs live outside the restic/compose story this
     plan documents."""
-    result = _run_compose(["-f", "docker-compose.yml", "config"], empty_env_file)
+    result = run_compose(["-f", "docker-compose.yml", "config"], empty_env_file)
 
     assert result.returncode == 0, result.stderr
     yaml = pytest.importorskip("yaml")

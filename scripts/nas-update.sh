@@ -62,10 +62,6 @@ else
 fi
 DOCKER="${DOCKER_SUDO:+$DOCKER_SUDO }$DOCKER_BIN"
 
-# Explicit -f pair. A bare `docker compose` would auto-merge docker-compose.override.yml
-# and publish port 8081 on the NAS's LAN address, quietly undoing tunnel-only.
-COMPOSE="$DOCKER compose -f docker-compose.yml -f docker-compose.prod.yml"
-
 # `--force` rebuilds even when the stamp already matches origin. It lives here rather than
 # in the caller so that `just nas-deploy -Force` needs no second remote command to unlink a
 # stamp file that may well be root-owned from an earlier scheduled run.
@@ -195,6 +191,19 @@ TARGET=$(git rev-parse HEAD)
 if [ -f "$STAMP_FILE" ]; then
     DEPLOYED=$(cat "$STAMP_FILE")
 fi
+
+# Explicit -f files: base + shared prod overlay + the ingress overlay EVERTOLD_INGRESS picks
+# (scripts/prod-compose-args.sh). A bare `docker compose` would auto-merge
+# docker-compose.override.yml and publish port 8081 on the LAN. The resolver runs
+# unprivileged; only $DOCKER carries sudo. Resolved after the reset, not before the fetch:
+# the overlays it names must exist in the tree compose reads, and a value only a newer
+# commit's resolver knows must not abort the very run that would fetch that commit (that
+# would strand the clone until someone pulls by hand). Its stderr names the bad value.
+if ! COMPOSE_FILES=$(bash "$SCRIPT_DIR/prod-compose-args.sh" 2>>"$LOG_FILE"); then
+    abort_run "EVERTOLD_INGRESS in .env is not a known ingress (see docs/ops/DEPLOY.md)" \
+        "fix: set EVERTOLD_INGRESS in $REPO_DIR/.env to one that $SCRIPT_DIR/prod-compose-args.sh --list prints"
+fi
+COMPOSE="$DOCKER compose $COMPOSE_FILES"
 
 if [ "$FORCE" -eq 1 ] && [ "$TARGET" = "$DEPLOYED" ]; then
     log "--force: rebuilding $TARGET even though it is already the deployed commit"

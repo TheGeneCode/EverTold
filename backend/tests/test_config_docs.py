@@ -37,11 +37,7 @@ def worker_names() -> set[str]:
 
 def compose_names() -> set[str]:
     found: set[str] = set()
-    for name in (
-        "docker-compose.yml",
-        "docker-compose.prod.yml",
-        "docker-compose.override.yml",
-    ):
+    for name in sorted(p.name for p in REPO_ROOT.glob("docker-compose*.yml")):
         found |= set(_COMPOSE_REF.findall(_read(REPO_ROOT / name)))
     return found
 

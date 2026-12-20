@@ -157,8 +157,9 @@ Read by `docker compose`, not by the app. Full first-time setup is in [docs/ops/
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `CLOUDFLARE_TUNNEL_TOKEN` | required (prod) | — | Cloudflare Tunnel connector token. The sole ingress in production; compose refuses to start without it. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | required (cloudflare) | — | Cloudflare Tunnel connector token. The Cloudflare overlay refuses to start without it. |
 | `EVERTOLD_DEV_BIND` | optional | `127.0.0.1` | Compose-only. Host address the dev override publishes port 8081 on; `0.0.0.0` opts in to LAN/phone testing. Unused by the app and by production. |
+| `EVERTOLD_INGRESS` | optional | `cloudflare` | Read by `scripts/prod-compose-args.sh`, not by compose or the app. Picks the production ingress overlay `docker-compose.<value>.yml`. An unknown value stops every prod recipe and the updater with an error. |
 | `LITESTREAM_REPLICA_PATH` | required (prod) | — | Host path of a folder on a **different physical disk** from `./data`, where Litestream continuously replicates (example `/mnt/backup/evertold`; create it first). |
 | `RESTIC_REPOSITORY` | required (prod) | — | restic repository URL for the daily off-site snapshot, e.g. `rest:http://evertold:CHANGE-ME@backup-host.lan:8000/evertold/` (user/password from the backup machine's `.htpasswd`; letters and numbers only, as `@ # / ?` break the URL). See `docs/ops/BACKUPS.md` § 3 for the one-time off-site setup and the Backblaze B2 swap. |
 | `RESTIC_REPOSITORY_LABEL` | optional | `desktop` | Free-text label shown on the Steward's backup screen. |
