@@ -219,11 +219,43 @@ describe('publicQuestionsFor', () => {
 		expect(rows.map((row) => row.id)).toEqual(['here']);
 	});
 
-	// The four remaining tests below have no counterpart in the original phase-5 handoff for
-	// this function — only 'scopes to one journal' shipped. `publicQuestionsFor` shares its
-	// entire filter body with `publicQuestionsAbout` (self-exclude, tombstone/template,
-	// authorless, private-visibility-via-compound-index, ordering), but that sharing was never
-	// actually verified for this half of the pair.
+	// Both functions delegate to the private `publicQuestionsBy`, so the filter cells on
+	// `publicQuestionsAbout` cover both; the tests below prove the For path runs that shared
+	// filter and not just its own index.
+
+	it('keeps a live row while dropping a template and a deleted one', async () => {
+		await applyPull(
+			db,
+			page({
+				prompts: [
+					makePrompt({
+						id: 'live',
+						journal_id: 'journal-1',
+						visibility: 'public',
+						author_person_id: 'mary'
+					}),
+					makePrompt({
+						id: 'template',
+						journal_id: 'journal-1',
+						visibility: 'public',
+						author_person_id: 'mary',
+						state: 'template'
+					}),
+					makePrompt({
+						id: 'trashed',
+						journal_id: 'journal-1',
+						visibility: 'public',
+						author_person_id: 'mary',
+						deleted_at: '2026-02-02T00:00:00Z'
+					})
+				],
+				new_cursor: 1
+			})
+		);
+
+		const rows = await publicQuestionsFor(db, 'journal-1', null);
+		expect(rows.map((row) => row.id)).toEqual(['live']);
+	});
 
 	it("excludes the reader's own", async () => {
 		await applyPull(

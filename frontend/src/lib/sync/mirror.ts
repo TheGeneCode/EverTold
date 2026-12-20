@@ -395,6 +395,29 @@ export function myAsks(db: EvertoldDb, personId: string): Promise<MirrorPrompt[]
 }
 
 /**
+ * The shared body of `publicQuestionsAbout` and `publicQuestionsFor`: one filter decides which
+ * family questions a reader sees, so the entry page and the Ask screen can never disagree.
+ * Only the compound index (and its first key) differs between the two.
+ */
+async function publicQuestionsBy(
+	db: EvertoldDb,
+	index: '[about_entry_id+visibility]' | '[journal_id+visibility]',
+	key: string,
+	excludePersonId: string | null
+): Promise<MirrorPrompt[]> {
+	const rows = await db.prompts.where(index).equals([key, 'public']).toArray();
+	return rows
+		.filter(
+			(row) =>
+				row.is_deleted === 0 &&
+				row.state !== 'template' &&
+				row.author_person_id !== null &&
+				row.author_person_id !== excludePersonId
+		)
+		.sort(newestFirst);
+}
+
+/**
  * The public questions the family has asked about one story, newest first.
  *
  * Mirror-only, and that is the whole security model here: the server decides who receives a
@@ -410,19 +433,7 @@ export async function publicQuestionsAbout(
 	entryId: string,
 	excludePersonId: string | null
 ): Promise<MirrorPrompt[]> {
-	const rows = await db.prompts
-		.where('[about_entry_id+visibility]')
-		.equals([entryId, 'public'])
-		.toArray();
-	return rows
-		.filter(
-			(row) =>
-				row.is_deleted === 0 &&
-				row.state !== 'template' &&
-				row.author_person_id !== null &&
-				row.author_person_id !== excludePersonId
-		)
-		.sort(newestFirst);
+	return publicQuestionsBy(db, '[about_entry_id+visibility]', entryId, excludePersonId);
 }
 
 /**
@@ -437,19 +448,7 @@ export async function publicQuestionsFor(
 	journalId: string,
 	excludePersonId: string | null
 ): Promise<MirrorPrompt[]> {
-	const rows = await db.prompts
-		.where('[journal_id+visibility]')
-		.equals([journalId, 'public'])
-		.toArray();
-	return rows
-		.filter(
-			(row) =>
-				row.is_deleted === 0 &&
-				row.state !== 'template' &&
-				row.author_person_id !== null &&
-				row.author_person_id !== excludePersonId
-		)
-		.sort(newestFirst);
+	return publicQuestionsBy(db, '[journal_id+visibility]', journalId, excludePersonId);
 }
 
 /**
