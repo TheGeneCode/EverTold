@@ -1,0 +1,54 @@
+# Tailscale Funnel ingress: EVERTOLD_INGRESS=tailscale. Layered on docker-compose.yml +
+# docker-compose.prod.yml by scripts/prod-compose-args.sh. Setup: docs/ops/DEPLOY.md.
+#
+# Free public HTTPS on https://<TAILSCALE_HOSTNAME>.<your-tailnet>.ts.net with no domain and no
+# DNS change. Like the tunnel, tailscaled dials out, so no port is published and
+# EVERTOLD_COOKIE_SECURE stays 1. Funnel's free tier is bandwidth-limited and meant for personal
+# use: fine for a family journal, not for a public site.
+services:
+  app:
+    environment:
+      # Tailscale Serve replaces X-Forwarded-For with the caller's own address (one entry), so
+      # the rightmost hop is the real client and a forged chain never survives. Forced, like
+      # cloudflare: environment outranks env_file. Overrides prod.yml's fail-safe `off`.
+      - EVERTOLD_TRUSTED_PROXY=forwarded
+      - EVERTOLD_TRUSTED_PROXY_HOPS=1
+
+  tailscale:
+    image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    # Pinned, not :latest — an unattended pull must never swap the ingress out from under a
+    # working Funnel. Bump deliberately, see docs/ops/UPDATE.md.
+    environment:
+      - TS_AUTHKEY=${TAILSCALE_AUTHKEY:?set TAILSCALE_AUTHKEY in .env}
+      - TS_HOSTNAME=${TAILSCALE_HOSTNAME:-evertold}
+      # Log in only when ./tailscale-state holds no login. The default re-logs in on every
+      # start, which fails once the auth key has expired (90 days at most).
+      - TS_AUTH_ONCE=true
+      - TS_STATE_DIR=/var/lib/tailscale
+      # Userspace networking needs no cap_add or /dev/net/tun, which a NAS may refuse.
+      - TS_USERSPACE=true
+      # Keep Docker's resolver so the serve config's http://app:8000 still resolves.
+      - TS_ACCEPT_DNS=false
+      - TS_SERVE_CONFIG=/config/serve.json
+    volumes:
+      # The node's login and private key. Outside ./data on purpose: it stays out of the
+      # restic snapshots, and losing it only means logging in again (docs/ops/VPS-MIGRATION.md).
+      - ./tailscale-state:/var/lib/tailscale
+      # A directory, not the file: Tailscale only notices serve-config changes on a directory mount.
+      - ./ops/tailscale:/config:ro
+    depends_on:
+      app:
+        # Same reason as cloudflared: don't advertise a hostname while the app is still migrating.
+        condition: service_healthy
+    restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    cpu_shares: 256
+    deploy:
+      resources:
+        limits:
+          # tailscaled with userspace networking sits well under this at family scale.
+          memory: 256m

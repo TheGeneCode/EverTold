@@ -14,7 +14,7 @@
 # default. .env is read with sed, never sourced — it is not guaranteed to be valid shell.
 set -euo pipefail
 
-INGRESSES="cloudflare"
+INGRESSES="cloudflare tailscale proxy"
 
 if [ "${1-}" = "--list" ]; then
     printf '%s\n' $INGRESSES

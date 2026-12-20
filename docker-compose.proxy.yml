@@ -1,0 +1,16 @@
+# Your own HTTPS reverse proxy (Caddy, nginx, Traefik) on this host: EVERTOLD_INGRESS=proxy.
+# Layered on docker-compose.yml + docker-compose.prod.yml by scripts/prod-compose-args.sh.
+# Setup: docs/ops/DEPLOY.md. Point the proxy at http://127.0.0.1:${EVERTOLD_PROXY_PORT:-8081}.
+#
+# EVERTOLD_COOKIE_SECURE stays forced to 1 (prod.yml): the proxy must terminate HTTPS.
+services:
+  app:
+    ports:
+      # Loopback only, and deliberately not configurable: `forwarded` believes X-Forwarded-For,
+      # so anything that reached this port without passing through your proxy could forge its
+      # address past every rate limit (docs/ops/HARDENING.md). Only the port number varies.
+      - "127.0.0.1:${EVERTOLD_PROXY_PORT:-8081}:8000"
+    environment:
+      # Overrides prod.yml's fail-safe `off`. EVERTOLD_TRUSTED_PROXY_HOPS is NOT forced: it is
+      # the number of proxies you run (1, or 2 with a CDN in front of yours) and comes from .env.
+      - EVERTOLD_TRUSTED_PROXY=forwarded

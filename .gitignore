@@ -19,6 +19,8 @@ playwright-report/
 
 # App data (never commit journals)
 data/
+# Tailscale node login + private key (docker-compose.tailscale.yml)
+/tailscale-state/
 *.db
 *.db-wal
 *.db-shm

@@ -114,3 +114,18 @@ def test_no_argument_prints_relative_paths(tmp_path: Path) -> None:
     assert result.stdout.strip() == (
         "-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.cloudflare.yml"
     )
+
+
+@pytest.mark.parametrize("name", ["tailscale", "proxy"])
+def test_accepts_tailscale_and_proxy(tmp_path: Path, name: str) -> None:
+    result = _with_env(tmp_path, f"EVERTOLD_INGRESS={name}\n")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().endswith(f"docker-compose.{name}.yml")
+
+
+def test_list_prints_every_ingress() -> None:
+    result = _run("--list")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split("\n")[:-1] == ["cloudflare", "tailscale", "proxy"]
