@@ -19,7 +19,9 @@ services:
     # Pinned, not :latest — an unattended pull must never swap the ingress out from under a
     # working Funnel. Bump deliberately, see docs/ops/UPDATE.md.
     environment:
-      - TS_AUTHKEY=${TAILSCALE_AUTHKEY:?set TAILSCALE_AUTHKEY in .env}
+      # Needed only for the first login. Once ./tailscale-state holds one (TS_AUTH_ONCE below), the key
+      # may expire or be removed. scripts/prod-compose-args.sh refuses a first run without it.
+      - TS_AUTHKEY=${TAILSCALE_AUTHKEY:-}
       - TS_HOSTNAME=${TAILSCALE_HOSTNAME:-evertold}
       # Log in only when ./tailscale-state holds no login. The default re-logs in on every
       # start, which fails once the auth key has expired (90 days at most).

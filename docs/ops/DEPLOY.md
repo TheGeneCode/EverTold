@@ -207,8 +207,9 @@ Then the settings for your route:
   TAILSCALE_HOSTNAME=evertold
   ```
 
-  Leave the auth key in `.env` after first boot. The login itself is kept in
-  `tailscale-state/`, so an expired key does no harm.
+  The key is needed only for the first boot. After that the login lives in `tailscale-state/`,
+  and the key can expire or be removed from `.env`. If `tailscale-state/` is ever deleted (or
+  moved to a new machine without it), put a fresh key back before starting.
 
 - **Your own reverse proxy:** the hop count, and the port only if 8081 is taken:
 
@@ -346,7 +347,7 @@ so a push to `main` lands on its own.
 | The machine appears as `evertold-1` in the Tailscale admin console | An old `evertold` machine is still listed there (from an earlier install). Delete the old one, then restart the `tailscale` container: `docker compose $(bash scripts/prod-compose-args.sh) restart tailscale` |
 | Claim links / QR codes point at `localhost` | `EVERTOLD_PUBLIC_BASE_URL` is unset or still the `.env.example` default |
 | Every command fails with `EVERTOLD_INGRESS=… is not one of: cloudflare tailscale proxy` | A typo in `EVERTOLD_INGRESS` in `.env`. It must be exactly one of those three words |
-| First boot fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN`, `TAILSCALE_AUTHKEY`, `LITESTREAM_REPLICA_PATH` or `RESTIC_PASSWORD_FILE` error | Expected — the production stack refuses to start without your route's secret or the backup settings, rather than run without a way in or without backups. Set them in `.env` (step 5) |
+| First boot fails immediately with a `CLOUDFLARE_TUNNEL_TOKEN`, `TAILSCALE_AUTHKEY`, `LITESTREAM_REPLICA_PATH` or `RESTIC_PASSWORD_FILE` error | Expected — the production stack refuses to start without your route's secret or the backup settings, rather than run without a way in or without backups. Set them in `.env` (step 5). `TAILSCALE_AUTHKEY` is demanded only on the first Tailscale boot, by `prod-compose-args.sh`, while `tailscale-state/` holds no login |
 | `permission denied … /var/run/docker.sock` | The account running the command cannot reach the Docker socket. Add it to the `docker` group (then log out and back in), or run with `sudo` |
 
 ## On a Synology NAS

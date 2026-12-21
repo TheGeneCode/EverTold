@@ -167,7 +167,7 @@ Read by `docker compose`, not by the app. Full first-time setup is in [docs/ops/
 | `B2_ACCOUNT_ID` | Route B only | blank | Backblaze B2 key ID, passed to the `backup` container when `RESTIC_REPOSITORY` is a `b2:` repository. |
 | `B2_ACCOUNT_KEY` | Route B only | blank | Backblaze B2 application key, paired with `B2_ACCOUNT_ID`. Can delete snapshots but not read them. |
 | `RESTIC_PASSWORD_FILE` | required (prod) | — | Host path to a file containing only the restic repository password — a file, not an env var, so it never appears in `docker inspect`. **Not recoverable if lost**; back it up off the server. |
-| `TAILSCALE_AUTHKEY` | required (tailscale) | — | Tailscale auth key for the first login of the `tailscale` container; the login is then kept in `./tailscale-state`. The Tailscale overlay refuses to start without it. |
+| `TAILSCALE_AUTHKEY` | first run (tailscale) | — | Tailscale auth key for the first login of the `tailscale` container; the login is then kept in `./tailscale-state` and the key may expire or be removed. `scripts/prod-compose-args.sh` refuses a first run without it. |
 | `TAILSCALE_HOSTNAME` | optional | `evertold` | Tailnet machine name; the public address becomes `https://<name>.<tailnet>.ts.net`. Set `EVERTOLD_PUBLIC_BASE_URL` to match. |
 | `UPTIME_PING_URL` | optional | blank | Ping URL from an external uptime monitor (a free healthchecks.io check with a 5-minute period works). Blank turns the uptime signal off. |
 

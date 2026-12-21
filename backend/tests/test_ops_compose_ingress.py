@@ -116,13 +116,14 @@ def _volume(service: dict, target: str) -> dict:
 
 
 @pytest.mark.parametrize("values", [{}, {"TAILSCALE_AUTHKEY": ""}], ids=["unset", "empty"])
-def test_tailscale_overlay_requires_authkey(tmp_path: Path, values: dict[str, str]) -> None:
+def test_tailscale_overlay_starts_without_authkey(tmp_path: Path, values: dict[str, str]) -> None:
     env = write_env(tmp_path / "e.env", {**BACKUP_VARS, **values})
 
     result = run_compose([*TAILSCALE_PROD, "config", "-q"], env)
 
-    assert result.returncode != 0
-    assert "set TAILSCALE_AUTHKEY in .env" in result.stderr
+    assert result.returncode == 0, result.stderr
+    ts_env = _config(TAILSCALE_PROD, env)["services"]["tailscale"]["environment"]
+    assert ts_env["TS_AUTHKEY"] == ""
 
 
 def test_tailscale_overlay_forces_forwarded_one_hop(tmp_path: Path) -> None:
