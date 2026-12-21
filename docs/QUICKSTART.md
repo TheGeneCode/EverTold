@@ -4,7 +4,7 @@
 
 **You need:** Git, and Docker with Compose v2 (Docker Desktop on Windows or macOS, Docker Engine on Linux). About 2 GB of disk.
 
-**Time:** about 15 minutes. The first build takes several of them.
+**Time:** about 15 minutes. The first build takes several of them (less if you skip the build, step 3).
 
 > Everything you type in this trial lives in one file, `data/evertold.db`, in this folder. That is
 > fine for trying it. Before your family writes real memories, set up the real install
@@ -45,6 +45,11 @@ docker compose up -d --build
 ```
 
 The first build takes several minutes.
+
+> **Skip the build.** Run `git checkout v<version>` (the newest on the project's
+> [Releases page](https://github.com/TheGeneCode/EverTold/releases)), add
+> `EVERTOLD_IMAGE=ghcr.io/thegenecode/evertold:<version>` to `.env`, and run
+> `docker compose up -d` instead. That downloads the published image rather than building it.
 
 ## 4. Find your setup code
 

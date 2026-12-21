@@ -38,6 +38,11 @@ name it here when it is made.
    (optionally `WHISPER_MODEL`, `WHISPER_CPU_THREADS`).
 3. `docker compose up -d --build transcriber` (on a production server use
    `docker compose $(bash scripts/prod-compose-args.sh) up -d --build transcriber` instead). Recreate `app` too so it sees the token.
+   The transcriber is not published, so it always builds on your machine. On an install that
+   runs a published app image, build only it and then start it, because `up --build` would also
+   rebuild the app from the checkout:
+   `docker compose $(bash scripts/prod-compose-args.sh) build transcriber`, then
+   `docker compose $(bash scripts/prod-compose-args.sh) up -d`.
 
 The service has no ports and no volume onto `./data`. In prod it gets `cpu_shares: 256` (the
 family's reading wins) and a 1536 MB memory limit (`small`/int8 measured 883 MB peak on a

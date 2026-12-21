@@ -46,7 +46,12 @@ export EVERTOLD_HOME=/opt/evertold
 sudo mkdir -p "$EVERTOLD_HOME" && sudo chown "$USER" "$EVERTOLD_HOME"
 git clone https://github.com/TheGeneCode/EverTold.git "$EVERTOLD_HOME/repo"
 cd "$EVERTOLD_HOME/repo"
+git checkout v<version>
 ```
+
+`<version>` is the newest release on the project's
+[GitHub Releases page](https://github.com/TheGeneCode/EverTold/releases) (for example `1.2.0`).
+The same number goes in `.env` in step 5.
 
 ```
 $EVERTOLD_HOME/
@@ -56,7 +61,7 @@ $EVERTOLD_HOME/
 │   └── tailscale-state/   Tailscale route only: this machine's Tailscale login
 ├── update.log             written by the optional scheduled updater
 ├── deploy-status.json     outcome of the last automatic update
-└── .deployed_commit       which commit the running images were built from
+└── .deployed_commit       (scheduled updater only) which commit the running images were built from
 ```
 
 Docker must be installed first: <https://docs.docker.com/engine/install/>. On a Synology NAS,
@@ -186,10 +191,14 @@ Then edit `.env`. First set the route you chose in step 3: `cloudflare`, `tailsc
 EVERTOLD_INGRESS=<cloudflare, tailscale or proxy>
 EVERTOLD_PUBLIC_BASE_URL=https://<your-address>
 EVERTOLD_COOKIE_SECURE=1
+EVERTOLD_IMAGE=ghcr.io/thegenecode/evertold:<version>
 ```
 
 `EVERTOLD_PUBLIC_BASE_URL` must be exactly the address from step 4, scheme included —
 claim links, QR codes, and every emailed link are built from this value.
+
+`EVERTOLD_IMAGE` is the same version as the tag you checked out in step 2. It runs the published
+image (amd64 and arm64) instead of building on this machine.
 
 Then the settings for your route:
 
@@ -249,10 +258,10 @@ invites); see the comments there for each key.
 From `$EVERTOLD_HOME/repo`:
 
 ```bash
-docker compose $(bash scripts/prod-compose-args.sh) up -d --build
+docker compose $(bash scripts/prod-compose-args.sh) up -d
 ```
 
-(Shorthand with `just`: `just prod-rebuild`.)
+(Shorthand with `just`: `just prod-up`.) The first run downloads the image.
 
 **What `$(bash scripts/prod-compose-args.sh)` does.** The production stack is three compose
 files: `docker-compose.yml` (the app), `docker-compose.prod.yml` (production settings and the
@@ -262,13 +271,18 @@ page works unchanged whichever route you chose. On the Tailscale route, for exam
 command above is exactly:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.tailscale.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.tailscale.yml up -d
 ```
 
 The helper only prints, so it never needs `sudo`. If your account needs `sudo` for Docker, put
 it in front of `docker`, not in front of `bash`:
 `sudo docker compose $(bash scripts/prod-compose-args.sh) ps`. Every other runbook uses this
 same command form.
+
+> **Building the image yourself instead.** Leave `EVERTOLD_IMAGE` blank in `.env` and run
+> `docker compose $(bash scripts/prod-compose-args.sh) up -d --build` (shorthand:
+> `just prod-rebuild`). That takes several minutes and needs no registry access. It is the route
+> the optional scheduled updater uses ([UPDATE.md](UPDATE.md#automatic-updates-optional)).
 
 Then check the containers are healthy:
 
@@ -332,8 +346,9 @@ this stack is already taking are unverified artifacts, not a safety net.
 
 ## 9. Keep it updated
 
-Updating is [UPDATE.md](UPDATE.md): by hand in about ten minutes, or on an optional schedule
-so a push to `main` lands on its own.
+Updating is [UPDATE.md](UPDATE.md). By hand, it means changing the version in two places: the
+tag you check out, and `EVERTOLD_IMAGE` in `.env`. An optional schedule exists for installs
+that build from git.
 
 ## 10. Troubleshooting
 
@@ -362,6 +377,8 @@ Everything above applies on a Synology NAS. These are the differences.
 - `/volume1/docker` is readable by other accounts on the NAS, so the `chmod 600 .env` in step 5
   matters.
 - Point `LITESTREAM_REPLICA_PATH` at a second volume, for example `/volume2/backup/evertold`.
+- Use the published image (`EVERTOLD_IMAGE`, step 5). It avoids building on the NAS, which takes
+  many minutes on the small CPUs most models have.
 
 ### Synology troubleshooting
 

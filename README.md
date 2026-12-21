@@ -78,6 +78,9 @@ docker compose up -d --build
 docker compose logs app | grep -i "setup code"
 ```
 
+To download a published release instead of building, see "Skip the build" in
+[docs/QUICKSTART.md](docs/QUICKSTART.md#3-start-it).
+
 Open <http://localhost:8081> and enter the setup code to become the Steward. The log line
 reads `Evertold is not set up yet. Setup code: ...` and repeats at each start until a
 Steward exists.

@@ -15,8 +15,8 @@ session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS
 
 | Route | How | When |
 |---|---|---|
-| By hand (the default) | [the numbered steps below](#by-hand) | Any time, and always for troubleshooting or a rollback. |
-| Scheduled (optional) | [`scripts/nas-update.sh` on a timer](#automatic-updates-optional) | You want a push to `main` (or to a [branch you promote to](#holding-updates-until-you-promote-them-optional)) to land on its own within the interval. |
+| By hand (the default) | [the numbered steps below](#by-hand): change the version, then `up -d` | Any time, and always for troubleshooting or a rollback. |
+| Scheduled (optional) | [`scripts/nas-update.sh` on a timer](#automatic-updates-optional) | You want a push to `main` (or to a [branch you promote to](#holding-updates-until-you-promote-them-optional)) to land on its own within the interval. Only for installs that build from git (`EVERTOLD_IMAGE` blank); it refuses to run while `EVERTOLD_IMAGE` is set. |
 | From a Windows PC, one command (optional) | [helper scripts](#optional-helper-scripts-for-a-windows-pc) | Helper scripts for managing your server from a Windows PC. Not needed to run Evertold. |
 
 ## By hand
@@ -24,20 +24,34 @@ session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS
 1. **Before you start** — open `/admin/backups` and confirm both targets are green. If the
    off-site target is stale, fix that first; an update is the worst time to be relying on a
    backup you have not got.
-2. **Pull** — `cd "$EVERTOLD_HOME/repo" && git pull --ff-only`.
-3. **Update** — `docker compose $(bash scripts/prod-compose-args.sh) up -d --build`
-   (shorthand: `just prod-rebuild`). Migrations run automatically inside the container and are
-   gated.
-4. **Watch it come up** —
+2. **Get the new version** —
+   `cd "$EVERTOLD_HOME/repo" && git fetch --tags && git checkout v<new-version>`.
+3. **Point at it** — in `.env`, change `EVERTOLD_IMAGE` to
+   `ghcr.io/thegenecode/evertold:<new-version>`.
+4. **Update** — `docker compose $(bash scripts/prod-compose-args.sh) up -d`
+   (shorthand: `just prod-up`). Compose downloads the new version because it does not have it
+   yet. Migrations run automatically inside the container and are gated.
+5. **Watch it come up** —
    `docker compose $(bash scripts/prod-compose-args.sh) logs -f --tail 100`
    (shorthand: `just prod-logs`). Expect `Pre-migration backup written to …`, then
    `Migration complete`, then uvicorn's startup line.
-5. **Verify health** — `curl -fsS https://<hostname>/api/health` shows `"journal_mode":"wal"`.
+6. **Verify health** — `curl -fsS https://<hostname>/api/health` shows `"journal_mode":"wal"`.
 
    > **Checking the schema revision (needs a dev checkout):** the `schema_revision` in that
    > response should match `cd backend && uv run alembic heads`.
-6. **Verify the app** — sign in as Steward, open one journal, open one entry, run one search.
+7. **Verify the app** — sign in as Steward, open one journal, open one entry, run one search.
    Sixty seconds, and it catches what a health check cannot.
+
+For a stricter pin, `EVERTOLD_IMAGE` also accepts a digest,
+`ghcr.io/thegenecode/evertold:<version>@sha256:<digest>`, shown by
+`docker buildx imagetools inspect ghcr.io/thegenecode/evertold:<version>`.
+
+### If you build the image yourself
+
+Applies when `EVERTOLD_IMAGE` is blank. Step 2 is `git pull --ff-only` on your deploy branch,
+step 3 is skipped, and step 4 is
+`docker compose $(bash scripts/prod-compose-args.sh) up -d --build` (shorthand:
+`just prod-rebuild`). The other steps are the same.
 
 That's it. The sections below are for when something goes wrong, or for occasional
 maintenance.
@@ -51,11 +65,16 @@ maintenance.
 | `REFUSING TO MIGRATE: no verified pre-migration backup` | 2 | Disk full, or `data/pre-migration` is not writable | Free space or fix permissions, then restart. **Do not** bypass the gate. |
 | `REFUSING TO MIGRATE: the live database is damaged` | 3 | `integrity_check`/`foreign_key_check` failed on the live file | Stop. Restore per `docs/ops/RESTORE-DRILL.md`. A copy is preserved in `data/pre-migration/`. |
 | Alembic error after the backup line | 1 | The migration itself failed | The pre-migration copy is intact; restore it over `data/evertold.db` with the app stopped, then report the migration bug. |
-| `deploy-status.json` says `"failed"` with `"health check never passed"` | — | The image built but the app never answered `/api/health` | Read the app logs (step 4) — this is almost always a migration gate (rows 1–3 above) or a bad `.env`. The updater also logs `last probe output:` right after this line; if that shows the probe itself failing (e.g. a binary the image does not ship) rather than an HTTP error, the app may well be fine and the gate is what is broken. The stamp was not advanced, so fixing the cause and re-running the updater completes the deploy. |
+| `deploy-status.json` says `"failed"` with `"health check never passed"` | — | The image built but the app never answered `/api/health` | Read the app logs (step 5) — this is almost always a migration gate (rows 1–3 above) or a bad `.env`. The updater also logs `last probe output:` right after this line; if that shows the probe itself failing (e.g. a binary the image does not ship) rather than an HTTP error, the app may well be fine and the gate is what is broken. The stamp was not advanced, so fixing the cause and re-running the updater completes the deploy. |
 
 ### Rolling back
 
-`git checkout <previous-tag>` and rebuild as in step 3, and if the schema
+On a published image: `git checkout v<previous-version>`, set `EVERTOLD_IMAGE` in `.env` back to
+that version, and run `up -d` as in step 4. The old image is usually still on disk, so nothing
+downloads. If you build the image yourself, `git checkout <previous-tag>` and rebuild as in
+step 4 of *If you build the image yourself*.
+
+If the schema
 moved, stop the app and copy the matching file out of `data/pre-migration/` back to
 `data/evertold.db` (with its `-wal`/`-shm` siblings removed). Downgrade migrations are not
 exercised in production — the pre-migration backup file is the supported rollback path, not
@@ -74,6 +93,8 @@ stamp is deliberately not advanced on failure. `tail -50 "$EVERTOLD_HOME/update.
 has the detail.
 
 ### Forcing a rebuild
+
+This applies only when you build the image yourself.
 
 `rm "$EVERTOLD_HOME/.deployed_commit"` and run
 `scripts/nas-update.sh`. With no stamp it always rebuilds. Never edit the stamp to a
@@ -118,6 +139,11 @@ prune nothing, and neither does a manual rebuild. A machine that never runs the 
 (a development PC) needs cleaning by hand:
 `docker image prune -f` then `docker builder prune -f --filter until=168h`.
 
+On a published image, each update leaves the previous version's image behind.
+`docker image prune -a -f --filter "until=720h"` removes unused images older than 30 days (whole
+Docker host). Keep the last version until the new one has run for a while, since it is the
+rollback.
+
 ### A full ops check on your server
 
 `just check-ops` validates both compose profiles, creates the production containers to prove
@@ -130,7 +156,10 @@ supports. What each check covers: [OPS-CHECKS.md](OPS-CHECKS.md).
 ## Automatic updates (optional)
 
 `scripts/nas-update.sh` is named for the NAS it first ran on, but it works on any Linux Docker
-host. Each run fetches origin and moves to the tip of the branch the clone has checked out
+host. The scheduled updater follows a git branch and builds it, so it is for installs with
+`EVERTOLD_IMAGE` blank. With it set, every run stops with `EVERTOLD_IMAGE is set …` in
+`update.log` and a failed `deploy-status.json`. Remove the schedule, or blank the variable.
+Each run fetches origin and moves to the tip of the branch the clone has checked out
 (`main` after a fresh clone). If that commit differs from the one the running images were
 built from, it rebuilds, waits for `/api/health`, and records the outcome in
 `deploy-status.json`. It finds its own paths: with the clone at `$EVERTOLD_HOME/repo` it writes

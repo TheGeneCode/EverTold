@@ -658,7 +658,11 @@ whole journal. `backend/tests/test_large_journal_perf.py` is the guard on that c
   always wins, so unknown API paths stay JSON 404s. The multi-stage `Dockerfile` builds
   the SPA on Node and the backend venv in a builder stage (the only stage with `git`, for
   git-sourced dependencies), then copies both into a `uv`-managed Python image. The
-  entrypoint runs the gated migration, then uvicorn.
+  entrypoint runs the gated migration, then uvicorn. Release tags (`v*`) publish this image for
+  amd64 and arm64 to `ghcr.io/thegenecode/evertold` (`.github/workflows/release-image.yml`).
+  Compose runs it when `EVERTOLD_IMAGE` names a version, and builds from the checkout when that
+  is blank. The default image name is the local build's, so a host that builds from git can
+  never be swapped onto a release by a stray pull.
 - Optional `transcriber` service (compose profile `transcribe`, no ports, no data volume): the
   voice-transcription worker, `docs/ops/TRANSCRIPTION.md`.
 - Default route: domain on Cloudflare DNS (~$10/yr) → tunnel hostname → app. No Cloudflare Access on

@@ -6,6 +6,12 @@ All notable changes to Evertold are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Each release now publishes the app image to `ghcr.io/thegenecode/evertold` (amd64 and
+  arm64). Set `EVERTOLD_IMAGE` to run it instead of building on your server; see
+  docs/ops/DEPLOY.md. Building from source still works, and the scheduled updater still uses it.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
