@@ -226,7 +226,8 @@ def test_compose_smoke_workflow_runs_both_smoke_recipes() -> None:
 def test_release_image_workflow_publishes_only_from_version_tags() -> None:
     """Each assertion pins a way a release goes wrong: a publish from a pull request or a fork
     (the `PUBLISH` gate), a pre-release moving `latest`, a cache-poisoned release image, or an
-    image whose tag disagrees with the version `/api/health` reports."""
+    image whose tag disagrees with the version `/api/health` reports or `frontend/package.json`
+    declares."""
     text = (WORKFLOW_DIR / "release-image.yml").read_text(encoding="utf-8")
 
     assert "tags: ['v*']" in text
@@ -243,6 +244,7 @@ def test_release_image_workflow_publishes_only_from_version_tags() -> None:
     assert "cache-from" not in text
     assert "cache-to" not in text
     assert "backend/src/evertold/__init__.py" in text
+    assert "frontend/package.json" in _step_block(text, "Tag matches the app version")
 
 
 def test_release_image_workflow_builds_on_image_input_changes() -> None:

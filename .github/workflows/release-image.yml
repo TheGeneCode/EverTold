@@ -62,6 +62,11 @@ jobs:
             echo "::error::tag $TAG does not match __version__ $version in backend/src/evertold/__init__.py"
             exit 1
           fi
+          frontend=$(jq -r .version frontend/package.json)
+          if [ "v$frontend" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match version $frontend in frontend/package.json (run: cd frontend && npm version $version --no-git-tag-version)"
+            exit 1
+          fi
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
