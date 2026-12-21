@@ -63,6 +63,9 @@ NAS_UPDATE = REPO_ROOT / "scripts" / "nas-update.sh"
 # nas-update.sh locates this next to itself (never under $REPO_DIR, which here is a throwaway
 # clone holding only a.txt), so a test that runs a *copy* of the updater must copy it too.
 PROD_COMPOSE_ARGS = REPO_ROOT / "scripts" / "prod-compose-args.sh"
+# Both scripts above source this .env reader from their own directory, never from $REPO_DIR,
+# so a copied updater needs it at `<copy dir>/lib/dotenv.sh`.
+DOTENV_LIB = REPO_ROOT / "scripts" / "lib" / "dotenv.sh"
 NAS_INSTALL_SCHEDULE = REPO_ROOT / "scripts" / "nas-install-schedule.sh"
 
 
@@ -239,6 +242,8 @@ def _nas_update_env(
         # An exported value beats the clone's .env in prod-compose-args.sh; keep the
         # developer's shell from deciding which ingress these runs resolve.
         "EVERTOLD_INGRESS",
+        # An exported value stops the updater outright (it only builds from git).
+        "EVERTOLD_IMAGE",
     ):
         env.pop(key, None)
     env.update(overrides)
@@ -397,6 +402,75 @@ def test_diverged_history_hard_resets_and_alerts(
     curl_log = (tmp_path / "curl.log").read_text(encoding="utf-8")
     assert "diverged from origin/main" in curl_log
     assert _read_status(tmp_path)["result"] == "ok"
+
+
+def test_evertold_image_in_env_file_stops_the_run_before_any_build(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: the clone's .env pins a published image. Building the checkout would tag it
+    with that registry name, and a later `compose pull` would swap in an older release, so
+    the updater must stop before fetching or building. .env is untracked: the reset keeps it."""
+    _, repo = origin_and_clone
+    (repo / ".env").write_bytes(b"EVERTOLD_IMAGE=ghcr.io/thegenecode/evertold:9.9.9\n")
+    head_before = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    env = _nas_update_env(
+        tmp_path, bash_env_stubs, git_env, repo, DEPLOY_ALERT_URL="http://alert.example/hook"
+    )
+
+    result = _run_nas_update(env)
+
+    _assert_aborted_before_build(
+        tmp_path, repo, git_env, result, head_before, "EVERTOLD_IMAGE is set"
+    )
+    assert "ghcr.io/thegenecode/evertold:9.9.9" in _read_status(tmp_path)["detail"]
+    assert "git fetch origin" not in (tmp_path / "update.log").read_text(encoding="utf-8")
+
+
+def test_evertold_image_exported_stops_the_run(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: no .env key, but EVERTOLD_IMAGE exported — compose would honour it, so the
+    exported value counts exactly as a .env line does (the prod-compose-args.sh precedence)."""
+    _, repo = origin_and_clone
+    head_before = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    env = _nas_update_env(
+        tmp_path,
+        bash_env_stubs,
+        git_env,
+        repo,
+        EVERTOLD_IMAGE="x:1",
+        DEPLOY_ALERT_URL="http://alert.example/hook",
+    )
+
+    result = _run_nas_update(env)
+
+    _assert_aborted_before_build(tmp_path, repo, git_env, result, head_before, "(x:1)")
+
+
+def test_blank_evertold_image_deploys_normally(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Boundary: `EVERTOLD_IMAGE=` (the shipped .env.example value) means "build from git",
+    so the guard must not fire and the run deploys as usual."""
+    _, repo = origin_and_clone
+    (repo / ".env").write_bytes(b"EVERTOLD_IMAGE=\n")
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "stamp").exists()
+    assert _read_status(tmp_path)["result"] == "ok"
+    assert "up -d --build" in (tmp_path / "docker.log").read_text(encoding="utf-8")
 
 
 # --- nas-update.sh: deploy-branch resolution ------------------------------------------------
@@ -880,6 +954,8 @@ def _self_located_update(
     copy = scripts / "nas-update.sh"
     copy.write_bytes(NAS_UPDATE.read_bytes())
     (scripts / PROD_COMPOSE_ARGS.name).write_bytes(PROD_COMPOSE_ARGS.read_bytes())
+    (scripts / "lib").mkdir(exist_ok=True)
+    (scripts / "lib" / DOTENV_LIB.name).write_bytes(DOTENV_LIB.read_bytes())
     env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
     for key in ("REPO_DIR", "LOG_FILE", "STAMP_FILE", "STATUS_FILE", "LOCK_DIR"):
         env.pop(key, None)

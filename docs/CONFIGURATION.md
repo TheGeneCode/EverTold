@@ -159,6 +159,7 @@ Read by `docker compose`, not by the app. Full first-time setup is in [docs/ops/
 |---|---|---|---|
 | `CLOUDFLARE_TUNNEL_TOKEN` | required (cloudflare) | — | Cloudflare Tunnel connector token. The Cloudflare overlay refuses to start without it. |
 | `EVERTOLD_DEV_BIND` | optional | `127.0.0.1` | Compose-only. Host address the dev override publishes port 8081 on; `0.0.0.0` opts in to LAN/phone testing. Unused by the app and by production. |
+| `EVERTOLD_IMAGE` | optional | blank (`evertold-app`, built here) | Compose-only. A published app image to run instead of building, e.g. `ghcr.io/thegenecode/evertold:<version>`; pin a version, not `latest`, and keep the checkout on the matching `v<version>` tag. A digest pin (`…:<version>@sha256:…`) also works. `scripts/nas-update.sh` refuses to run while it is set. |
 | `EVERTOLD_INGRESS` | optional | `cloudflare` | Read by `scripts/prod-compose-args.sh`, not by compose or the app. Picks the production ingress overlay `docker-compose.<value>.yml`: `cloudflare` \| `tailscale` \| `proxy`. An unknown value stops every prod recipe and the updater with an error. |
 | `EVERTOLD_PROXY_PORT` | optional | `8081` | Compose-only, `EVERTOLD_INGRESS=proxy`. Port the app is published on at `127.0.0.1` (never another address) for your reverse proxy to forward to. |
 | `LITESTREAM_REPLICA_PATH` | required (prod) | — | Host path of a folder on a **different physical disk** from `./data`, where Litestream continuously replicates (example `/mnt/backup/evertold`; create it first). |

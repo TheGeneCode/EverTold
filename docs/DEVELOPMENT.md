@@ -16,6 +16,7 @@ each screen.
 - [Frontend shape](#frontend-shape)
 - [Production build locally](#production-build-locally)
 - [Screen notes](#screen-notes)
+- [Cutting a release](#cutting-a-release)
 - [How Evertold was built](#how-evertold-was-built)
 
 ## Local environment notes
@@ -505,6 +506,23 @@ hides everything but the memory itself — the tab bar, the header, and both of 
 and sets the story in a serif, generously-sized typeface with the question that sparked it (if
 any) and the memory date as quiet context above the body. Nothing about it needs a server round
 trip beyond the one that already loaded the story.
+
+## Cutting a release
+
+1. Bump `__version__` in `backend/src/evertold/__init__.py` (the single source; `/api/health`
+   and `/api/about` report it).
+2. Move the `## [Unreleased]` items in `CHANGELOG.md` under `## [<version>] - <date>`.
+3. Commit `chore(release): <version>`, merge to `main`, then `git tag v<version>` on that commit
+   and `git push origin v<version>`.
+4. The `Release image` workflow (`.github/workflows/release-image.yml`) builds amd64 and arm64
+   and pushes `ghcr.io/thegenecode/evertold:<version>` and, unless the tag contains `-`
+   (a pre-release), `latest`. It fails before building if the tag and `__version__` differ.
+5. Create the GitHub release for the tag.
+6. First publish only: on GitHub, Packages > `evertold` > Package settings > visibility
+   **Public**. A new GHCR package starts private, and anonymous pulls fail until it is public.
+
+A pull request that touches `Dockerfile`, `.dockerignore`, either lockfile,
+`scripts/entrypoint.sh` or the workflow runs the same two-platform build without pushing.
 
 ## How Evertold was built
 

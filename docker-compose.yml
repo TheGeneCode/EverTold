@@ -13,10 +13,19 @@
 name: evertold
 services:
   app:
+    # Unset (the default) names the image built from this checkout, exactly as before:
+    # `--build` makes it and nothing is pulled. Set EVERTOLD_IMAGE in .env to a published
+    # release (ghcr.io/thegenecode/evertold:<version>) to pull that instead of building
+    # (docs/ops/DEPLOY.md); `up -d` pulls a version it does not have yet. `build:` stays
+    # either way, so `--build` always means "from this checkout". The default must never be
+    # the registry name: a host that builds from git and then ran `docker compose pull`
+    # would silently swap its build for an older release.
+    image: ${EVERTOLD_IMAGE:-evertold-app}
     build: .
     labels:
-      # Built locally, never pulled -- watchtower's registry check for this image is a
-      # guaranteed 401 every cycle. Silences the log noise.
+      # Never updated behind the Steward's back: a new version arrives by `--build` or by
+      # changing EVERTOLD_IMAGE (docs/ops/UPDATE.md), never by watchtower. This also
+      # silences watchtower's registry check on a local build, a guaranteed 401 every cycle.
       com.centurylinklabs.watchtower.enable: 'false'
     volumes:
       # Must stay in sync with EVERTOLD_DATA_DIR: anything the app writes outside

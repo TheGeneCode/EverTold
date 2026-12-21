@@ -17,7 +17,7 @@ name: Dependabot auto-merge
 # check is pending, so the last one to finish has to trigger it again.
 on:
   workflow_run:
-    workflows: [CI, Worker image, Compose smoke]
+    workflows: [CI, Worker image, Compose smoke, Release image]
     types: [completed]
 
 permissions: {}

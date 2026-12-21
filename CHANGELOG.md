@@ -6,6 +6,8 @@ All notable changes to Evertold are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
+
 ### Added
 
 - Two more ways for the family to reach a production install: Tailscale Funnel (free

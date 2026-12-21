@@ -29,6 +29,7 @@ from compose_support import (
     REPO_ROOT,
     ensure_repo_root_env_file,
     run_compose,
+    write_env,
 )
 
 pytestmark = [
@@ -102,6 +103,49 @@ def test_dev_bind_override_is_honoured(tmp_path: Path) -> None:
     assert published and published[0].get("host_ip") == "0.0.0.0"
 
 
+def test_app_image_defaults_to_the_local_build_name(
+    empty_env_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unset, compose must keep naming the local build `evertold-app` (never the registry name)."""
+    monkeypatch.delenv("EVERTOLD_IMAGE", raising=False)
+    result = run_compose(["config", "--format", "json"], empty_env_file)
+
+    assert result.returncode == 0, result.stderr
+    app = json.loads(result.stdout)["services"]["app"]
+    assert app["image"] == "evertold-app"
+    assert "build" in app
+
+
+def test_app_image_blank_falls_back_to_the_local_build_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`.env.example` ships `EVERTOLD_IMAGE=` blank; that must mean the local build."""
+    monkeypatch.delenv("EVERTOLD_IMAGE", raising=False)
+    env = write_env(tmp_path / "blank.env", {"EVERTOLD_IMAGE": ""})
+    result = run_compose(["config", "--format", "json"], env)
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["services"]["app"]["image"] == "evertold-app"
+
+
+def test_prod_app_image_honours_evertold_image_and_keeps_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A set value is what runs; `build:` stays so `--build` still means "from this checkout"."""
+    monkeypatch.delenv("EVERTOLD_IMAGE", raising=False)
+    image = "ghcr.io/thegenecode/evertold:9.9.9"
+    env = write_env(
+        tmp_path / "pinned.env",
+        {**BACKUP_VARS, "CLOUDFLARE_TUNNEL_TOKEN": "qa", "EVERTOLD_IMAGE": image},
+    )
+    result = run_compose([*CLOUDFLARE_PROD, "config", "--format", "json"], env)
+
+    assert result.returncode == 0, result.stderr
+    app = json.loads(result.stdout)["services"]["app"]
+    assert app["image"] == image
+    assert "build" in app
+
+
 def test_prod_sidecar_images_are_digest_pinned() -> None:
     """A moved tag cannot swap a sidecar under us; Dependabot still reads the tag. Scans every
     compose file except the dev override, so a new ingress overlay is held to it too."""
@@ -110,6 +154,8 @@ def test_prod_sidecar_images_are_digest_pinned() -> None:
     )
     lines = [ln for f in files for ln in f.read_text(encoding="utf-8").splitlines()]
     images = [ln.split("image:", 1)[1].strip() for ln in lines if ln.lstrip().startswith("image:")]
+    # The app's own image is a local build name or a Steward-chosen release, not a sidecar.
+    images = [image for image in images if not image.startswith("${EVERTOLD_IMAGE")]
 
     assert images
     pinned = re.compile(r"^[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}$")

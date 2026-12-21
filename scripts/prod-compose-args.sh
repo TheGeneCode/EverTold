@@ -24,16 +24,13 @@ fi
 
 dir="${1-}"
 prefix="${dir:+${dir%/}/}"
-
-# The last NAME=value line in .env, quotes/CR/whitespace stripped; empty if absent.
-env_file_value() {
-    [ -f "${prefix}.env" ] || return 0
-    sed -n "s/^$1=//p" "${prefix}.env" | tail -n 1 | tr -d "[:space:]\"'"
-}
+# The reader lives next to this script, never under $dir: that is the clone being described.
+# shellcheck source=lib/dotenv.sh
+. "$(dirname "$0")/lib/dotenv.sh"
 
 ingress="${EVERTOLD_INGRESS-}"
 if [ -z "$ingress" ]; then
-    ingress=$(env_file_value EVERTOLD_INGRESS)
+    ingress=$(dotenv_value "${prefix}.env" EVERTOLD_INGRESS)
 fi
 ingress="${ingress:-cloudflare}"
 
@@ -50,7 +47,7 @@ esac
 # working stack is worse than letting a keyless first run wait for an interactive login.
 if [ "$ingress" = tailscale ]; then
     key="${TAILSCALE_AUTHKEY-}"
-    [ -n "$key" ] || key=$(env_file_value TAILSCALE_AUTHKEY)
+    [ -n "$key" ] || key=$(dotenv_value "${prefix}.env" TAILSCALE_AUTHKEY)
     state="${prefix}tailscale-state"
     if [ -z "$key" ] && { [ ! -d "$state" ] || { [ -r "$state" ] && [ -z "$(ls -A "$state")" ]; }; }; then
         echo "prod-compose-args: set TAILSCALE_AUTHKEY in .env for the first Tailscale login (docs/ops/DEPLOY.md, step 5)" >&2

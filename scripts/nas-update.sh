@@ -15,6 +15,8 @@ export PATH="/usr/local/bin:/var/packages/ContainerManager/target/usr/bin:/var/p
 # (Relies on $0 being the script path -- true for `sh /path/nas-update.sh` as nas-deploy.ps1
 # runs it and for cron. Computed before any `cd`.)
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/dotenv.sh
+. "$SCRIPT_DIR/lib/dotenv.sh"
 REPO_DIR="${REPO_DIR:-$(dirname "$SCRIPT_DIR")}"
 EVERTOLD_HOME="${EVERTOLD_HOME:-$(dirname "$REPO_DIR")}"
 LOG_FILE="${LOG_FILE:-$EVERTOLD_HOME/update.log}"
@@ -150,6 +152,18 @@ cd "$REPO_DIR"
 
 log "marking repo as safe directory..."
 git config --global --add safe.directory "$REPO_DIR" 2>&1 | tee -a "$LOG_FILE"
+
+# This updater deploys by building the checkout. With EVERTOLD_IMAGE set, compose would tag
+# that build with a release's registry name, and a later `docker compose pull` would swap it
+# for an older release whose code predates the live schema. An install on a published image
+# updates by hand instead (docs/ops/UPDATE.md). Exported value first, then .env, the same
+# precedence prod-compose-args.sh uses.
+PINNED_IMAGE="${EVERTOLD_IMAGE-}"
+[ -n "$PINNED_IMAGE" ] || PINNED_IMAGE=$(dotenv_value "$REPO_DIR/.env" EVERTOLD_IMAGE)
+if [ -n "$PINNED_IMAGE" ]; then
+    abort_run "EVERTOLD_IMAGE is set ($PINNED_IMAGE): this install runs a published image, and the scheduled updater only builds from git" \
+        "fix: update by hand (docs/ops/UPDATE.md), or blank EVERTOLD_IMAGE in $REPO_DIR/.env to build from git again"
+fi
 
 # Following the checkout means one `git switch <branch>` on the server re-points every route
 # in -- the schedule, a Task Scheduler entry and `just nas-deploy` -- with no per-route env
