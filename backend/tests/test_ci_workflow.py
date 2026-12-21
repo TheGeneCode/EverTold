@@ -223,6 +223,59 @@ def test_compose_smoke_workflow_runs_both_smoke_recipes() -> None:
     assert re.search(r"^\s*pull_request:", text, re.MULTILINE)
 
 
+def test_release_image_workflow_publishes_only_from_version_tags() -> None:
+    """Each assertion pins a way a release goes wrong: a publish from a pull request or a fork
+    (the `PUBLISH` gate), a pre-release moving `latest`, a cache-poisoned release image, or an
+    image whose tag disagrees with the version `/api/health` reports."""
+    text = (WORKFLOW_DIR / "release-image.yml").read_text(encoding="utf-8")
+
+    assert "tags: ['v*']" in text
+    publish = next(line for line in text.splitlines() if line.strip().startswith("PUBLISH:"))
+    assert "github.event_name == 'push'" in publish
+    assert "startsWith(github.ref, 'refs/tags/v')" in publish
+    assert "github.repository == 'TheGeneCode/EverTold'" in publish
+    assert "push: ${{ env.PUBLISH == 'true' }}" in text
+    assert "if: env.PUBLISH == 'true'" in _step_block(text, "Login to GHCR")
+    assert "flavor: latest=false" in text
+    latest = next(line for line in text.splitlines() if "value=latest" in line)
+    assert "!contains(github.ref_name, '-')" in latest
+    assert "platforms: linux/amd64,linux/arm64" in text
+    assert "cache-from" not in text
+    assert "cache-to" not in text
+    assert "backend/src/evertold/__init__.py" in text
+
+
+def test_release_image_workflow_builds_on_image_input_changes() -> None:
+    """arm64 is built nowhere else, so a change to anything the image is built from must run the
+    two-platform build on the pull request. Filter on `pull_request` only (a tag push is never
+    path-filtered), so each path appears once."""
+    text = (WORKFLOW_DIR / "release-image.yml").read_text(encoding="utf-8")
+    for path in (
+        "Dockerfile",
+        ".dockerignore",
+        "backend/uv.lock",
+        "frontend/package-lock.json",
+        "scripts/entrypoint.sh",
+        ".github/workflows/release-image.yml",
+    ):
+        assert text.count(f"- '{path}'") == 1, f"`{path}` must filter pull_request exactly once"
+
+
+_USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)")
+_PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+
+
+@pytest.mark.parametrize("workflow", _workflow_files(), ids=lambda p: p.name)
+def test_every_third_party_action_is_pinned_to_a_commit_sha(workflow: Path) -> None:
+    """A moving tag lets an upstream retag change what runs with this repo's token, and the
+    release workflow holds `packages: write`."""
+    for line in _uncommented_lines(workflow.read_text(encoding="utf-8")):
+        match = _USES.match(line)
+        if match is None or match[1].startswith("./"):
+            continue
+        assert _PINNED_ACTION.match(match[1]), f"{workflow.name}: `{match[1]}` is not SHA-pinned"
+
+
 def test_dependabot_auto_merge_waits_on_every_pull_request_workflow() -> None:
     """The auto-merge gives up while any check is pending, so every workflow that can still be
     running on a PR has to trigger it again, or the PR stays open forever."""
@@ -1012,6 +1065,52 @@ def test_e2e_browser_install_retries_each_attempt_under_its_own_timeout() -> Non
     assert step_cap is not None
     assert int(step_cap[1]) >= int(attempt[1]) * attempts, (
         "the step timeout must cover every attempt, or it truncates the last retry"
+    )
+
+
+def test_e2e_browser_libraries_come_from_the_deb_cache_not_the_mirror() -> None:
+    """A slow apt mirror must not decide whether the nightly suite runs.
+
+    On 2026-12-21 the functional leg fetched the ~140 MB webkit library set at ~120 KB/s — an
+    18-minute download — and all three 4-minute attempts timed out, while the device-matrix leg
+    fetched the same set in 29 s. Retries only help when the mirror stalls briefly, not when it
+    is slow for the whole step, so the .debs are restored from the Actions cache into apt's
+    archive dir before install-deps and saved straight after it. The save must be the explicit
+    `cache/save` step: the plain `actions/cache` post-job hook skips saving on any red job.
+    """
+    text = (WORKFLOW_DIR / "e2e.yml").read_text(encoding="utf-8")
+    code = "\n".join(_uncommented_lines(text))
+
+    key_step = _step_block(text, "Key the browser-library .deb cache")
+    assert "$ImageVersion" in key_step and "playwright --version" in key_step, (
+        "the cache key must track the runner image and the Playwright version, the two inputs "
+        "that decide which .debs install-deps wants"
+    )
+    restore = _step_block(text, "Restore cached browser-library .debs")
+    assert "actions/cache/restore@" in restore and "restore-keys:" in restore, (
+        "restore with a prefix fallback, so a new image seeds apt with the previous set"
+    )
+    seed = _step_block(text, "Seed apt with the cached .debs")
+    assert "/var/cache/apt/archives" in seed, "the restored .debs must land where apt looks"
+    collect = _step_block(text, "Collect browser-library .debs for the cache")
+    assert "apt-get autoclean" in collect, (
+        "without autoclean each runner image adds a full package set to the cache"
+    )
+    save = _step_block(text, "Save browser-library .debs")
+    assert "actions/cache/save@" in save
+    assert "steps.debs-restore.outputs.cache-hit != 'true'" in save
+
+    order = [
+        "- name: Restore cached browser-library .debs",
+        "- name: Seed apt with the cached .debs",
+        f"- name: {_DEPS_STEP}",
+        "- name: Save browser-library .debs",
+        "- name: Run the suite",
+    ]
+    positions = [code.index(step) for step in order]
+    assert positions == sorted(positions), (
+        "restore -> seed -> install-deps -> save -> suite: seeding after the install downloads "
+        "anyway, and saving after the suite loses the cache whenever the suite goes red"
     )
 
 

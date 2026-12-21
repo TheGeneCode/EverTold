@@ -111,12 +111,41 @@ jobs:
 
       # chromium covers desktop-chromium / android-pixel / laptop-small; webkit covers
       # mobile-iphone / ipad / the 200pct iPhone pass. install-deps installs the system
-      # libraries the runner image does not ship. Normally ~1-2 min (150 MB of apt packages),
-      # but the apt mirror is intermittently slow on an unlucky runner: on 2026-10-27 one leg
-      # crawled at ~40 KB/s and hung 55 min, and on 2026-12-04 one crawled at ~50 KB/s while the
-      # other leg fetched in 2 min, so it is the runner, not the code. Each attempt is bounded
-      # and retried (apt keeps the .debs it already fetched, and a new attempt opens fresh
-      # connections); the step timeout is the backstop over all attempts.
+      # libraries the runner image does not ship: ~140 MB of .debs, almost all webkit's
+      # gstreamer/gtk4 stack. The runner's apt mirror speed is a property of the runner, not
+      # the repo: on 2026-10-27, 2026-12-04 and 2026-12-21 one leg crawled at 40-130 KB/s (a
+      # 15-60 min download) while the other leg fetched the same packages in under a minute.
+      # No retry loop can outrun a mirror that stays slow for the whole step, so the .debs come
+      # from the Actions cache instead and apt only downloads what changed since the last save.
+      # Keyed on the runner image and Playwright version, since those two decide the package
+      # set; the prefix fallback seeds a new image or Playwright bump with the previous set.
+      # apt verifies every cached .deb against the signed index hashes, so a stale or foreign
+      # file is re-downloaded, never installed. backend/tests/test_ci_workflow.py pins this.
+      - name: Key the browser-library .deb cache
+        id: debs
+        working-directory: frontend
+        run: |
+          playwright=$(npx playwright --version | awk '{print $2}')
+          echo "prefix=playwright-debs-$ImageOS-" >> "$GITHUB_OUTPUT"
+          echo "key=playwright-debs-$ImageOS-$ImageVersion-$playwright" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached browser-library .debs
+        id: debs-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/playwright-debs
+          key: ${{ steps.debs.outputs.key }}
+          restore-keys: ${{ steps.debs.outputs.prefix }}
+
+      # apt's archive dir is root-owned, so the cache lives in the runner's home and is copied in.
+      - name: Seed apt with the cached .debs
+        run: |
+          mkdir -p ~/playwright-debs
+          sudo find ~/playwright-debs -name '*.deb' -exec cp -t /var/cache/apt/archives/ {} +
+
+      # The retry loop is the backstop for a cold cache (first run, or 7 days without a run).
+      # Each attempt is bounded and retried (apt keeps the .debs it already fetched, and a new
+      # attempt opens fresh connections); the step timeout is the backstop over all attempts.
       # `timeout` runs *inside* sudo so apt-get is in the process group it signals. Outside sudo
       # (the old `timeout 4m npx playwright install --with-deps`) Playwright's own
       # `sudo -- sh -c apt-get` lands in a separate session, survives the timeout, and holds the
@@ -132,6 +161,25 @@ jobs:
             sudo dpkg --configure -a || true
           done
           exit 1
+
+      # Saved here, not by `actions/cache`'s post-job hook: that hook runs only when the whole
+      # job is green, so one red suite night would leave the next night downloading from the
+      # mirror again. `autoclean` drops .debs whose version left the index, so the prefix
+      # fallback does not grow the cache by one package set per runner image.
+      - name: Collect browser-library .debs for the cache
+        if: steps.debs-restore.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get autoclean
+          rm -rf ~/playwright-debs && mkdir ~/playwright-debs
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/playwright-debs/ {} +
+          echo "Caching $(find ~/playwright-debs -name '*.deb' | wc -l) .debs"
+
+      - name: Save browser-library .debs
+        if: steps.debs-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/playwright-debs
+          key: ${{ steps.debs.outputs.key }}
 
       # Not under sudo: the browsers belong in the runner user's ~/.cache/ms-playwright.
       - name: Download Playwright browsers
