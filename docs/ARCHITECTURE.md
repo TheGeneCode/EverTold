@@ -655,6 +655,11 @@ whole journal. `backend/tests/test_large_journal_perf.py` is the guard on that c
 
 ## Deployment & ops
 
+- **Deploy branch.** Installs that build from git follow `stable` (released versions,
+  promoted by hand after running on `main`), and `main` is opt-in. The scheduled updater
+  follows whatever branch the clone has checked out, refuses a branch that no longer exists
+  upstream or whose tree predates `scripts/prod-compose-args.sh`, and stops on a detached
+  HEAD.
 - **Compose layering.** `docker-compose.yml` (base) → `docker-compose.prod.yml` (shared
   production overlay: hardening, litestream, backup; forces `EVERTOLD_TRUSTED_PROXY=off`) → one
   ingress overlay chosen by `EVERTOLD_INGRESS` in `.env`: `docker-compose.cloudflare.yml`

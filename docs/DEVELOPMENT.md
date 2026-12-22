@@ -519,10 +519,17 @@ trip beyond the one that already loaded the story.
 4. The `Release image` workflow (`.github/workflows/release-image.yml`) builds amd64 and arm64
    and pushes `ghcr.io/thegenecode/evertold:<version>` and, unless the tag contains `-`
    (a pre-release), `latest`. It fails before building if the tag differs from `__version__`
-   or from the `frontend/package.json` version.
+   or from the `frontend/package.json` version. The `latest` image tag moves on every
+   non-pre-release tag regardless of `stable`, so image installs should pin `<version>` (the
+   docs already tell them to).
 5. Create the GitHub release for the tag.
 6. First publish only: on GitHub, Packages > `evertold` > Package settings > visibility
    **Public**. A new GHCR package starts private, and anonymous pulls fail until it is public.
+7. Promote to `stable` when the release has proven itself on `main` (there is no fixed soak
+   time, and not every release gets promoted):
+   `git push origin v<version>^{commit}:refs/heads/stable`. Git refuses this unless it is a
+   fast-forward, which is what you want. Never move `stable` backwards: installs that follow
+   it would rebuild older code against a database already migrated forward.
 
 A pull request that touches `Dockerfile`, `.dockerignore`, either lockfile,
 `scripts/entrypoint.sh` or the workflow runs the same two-platform build without pushing.

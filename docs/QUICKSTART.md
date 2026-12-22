@@ -13,8 +13,11 @@
 ## 1. Get the code
 
 ```sh
-git clone https://github.com/TheGeneCode/EverTold.git evertold && cd evertold
+git clone -b stable https://github.com/TheGeneCode/EverTold.git evertold && cd evertold
 ```
+
+`stable` is the tested release line. `main` has the newest changes (see
+[docs/ops/UPDATE.md](ops/UPDATE.md#which-branch-the-server-follows)).
 
 ## 2. Make your settings file
 

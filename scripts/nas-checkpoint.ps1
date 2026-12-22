@@ -107,7 +107,7 @@ if ($checkpointDirOverride) {
 }
 
 function Invoke-Nas([string]$Cmd) {
-    & ssh @sshOpts "${User}@${NasHost}" $Cmd
+    Invoke-NasNative ssh ($sshOpts + @("${User}@${NasHost}", $Cmd))
     if ($LASTEXITCODE -ne 0) {
         throw "Remote command failed (ssh exit $LASTEXITCODE): $Cmd"
     }
@@ -147,7 +147,7 @@ function Invoke-NasCapture([string]$Cmd) {
     # nothing is echoed on the way past. The '2>&1' runs in the NAS's own shell, not
     # PowerShell's -- Windows PowerShell 5.1 turns a native command's redirected stderr into
     # NativeCommandError records, which would make a merely-not-ready-yet probe look fatal.
-    $out = & ssh @sshOpts "${User}@${NasHost}" "$Cmd 2>&1"
+    $out = Invoke-NasNative ssh ($sshOpts + @("${User}@${NasHost}", "$Cmd 2>&1"))
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = ($out -join "`n") }
 }
 
@@ -298,7 +298,7 @@ switch ($Action) {
 
         Invoke-Nas "mkdir -p '$RemoteCheckpoints/$Name'" | Out-Null
 
-        & scp @scpOpts (ConvertTo-ScpPath $localDb) (ConvertTo-ScpPath $localMeta) "${User}@${NasHost}:$RemoteCheckpoints/$Name/"
+        Invoke-NasNative scp ($scpOpts + @((ConvertTo-ScpPath $localDb), (ConvertTo-ScpPath $localMeta), "${User}@${NasHost}:$RemoteCheckpoints/$Name/"))
         if ($LASTEXITCODE -ne 0) {
             throw "scp failed (exit $LASTEXITCODE) while pushing '$Name' to the NAS."
         }
@@ -343,7 +343,7 @@ switch ($Action) {
         # file (it truncates) -- this only ever targets a directory path.
         New-Item -ItemType Directory -Force $localDir | Out-Null
 
-        & scp @scpOpts "${User}@${NasHost}:$RemoteCheckpoints/$Name/db.sqlite" "${User}@${NasHost}:$RemoteCheckpoints/$Name/meta.json" "$(ConvertTo-ScpPath $localDir)/"
+        Invoke-NasNative scp ($scpOpts + @("${User}@${NasHost}:$RemoteCheckpoints/$Name/db.sqlite", "${User}@${NasHost}:$RemoteCheckpoints/$Name/meta.json", "$(ConvertTo-ScpPath $localDir)/"))
         if ($LASTEXITCODE -ne 0) {
             throw "scp failed (exit $LASTEXITCODE) while pulling '$Name' from the NAS."
         }

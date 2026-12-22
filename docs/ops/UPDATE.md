@@ -16,7 +16,7 @@ session, rather than deploy a build — see [test-state checkpoints](CHECKPOINTS
 | Route | How | When |
 |---|---|---|
 | By hand (the default) | [the numbered steps below](#by-hand): change the version, then `up -d` | Any time, and always for troubleshooting or a rollback. |
-| Scheduled (optional) | [`scripts/nas-update.sh` on a timer](#automatic-updates-optional) | You want a push to `main` (or to a [branch you promote to](#holding-updates-until-you-promote-them-optional)) to land on its own within the interval. Only for installs that build from git (`EVERTOLD_IMAGE` blank); it refuses to run while `EVERTOLD_IMAGE` is set. |
+| Scheduled (optional) | [`scripts/nas-update.sh` on a timer](#automatic-updates-optional) | You want each promoted release (the `stable` branch, or every change on `main` if you [opt in](#which-branch-the-server-follows)) to land on its own within the interval. Only for installs that build from git (`EVERTOLD_IMAGE` blank); it refuses to run while `EVERTOLD_IMAGE` is set. |
 | From a Windows PC, one command (optional) | [helper scripts](#optional-helper-scripts-for-a-windows-pc) | Helper scripts for managing your server from a Windows PC. Not needed to run Evertold. |
 
 ## By hand
@@ -110,6 +110,15 @@ can be left behind and block every future run. Confirm no `nas-update.sh` proces
 actually running (`ps | grep nas-update`), then `rmdir "$EVERTOLD_HOME/.nas-update.lock"`
 and re-run.
 
+### Updates stopped: the deploy branch is gone or too old
+
+The server follows whatever branch its clone has checked out. If `deploy-status.json` says
+`origin has no '<branch>' branch` (the branch was deleted upstream) or
+`predates scripts/prod-compose-args.sh` (the branch is older than this updater), nothing was
+reset or rebuilt and the stack still serves `deployed_commit`. Fix it with
+`git -C "$EVERTOLD_HOME/repo" switch stable` (or `main`), then run `scripts/nas-update.sh` or
+wait for the next run. See [which branch the server follows](#which-branch-the-server-follows).
+
 ## Occasional maintenance
 
 ### Bumping the pinned images
@@ -160,16 +169,19 @@ host. The scheduled updater follows a git branch and builds it, so it is for ins
 `EVERTOLD_IMAGE` blank. With it set, every run stops with `EVERTOLD_IMAGE is set …` in
 `update.log` and a failed `deploy-status.json`. Remove the schedule, or blank the variable.
 Each run fetches origin and moves to the tip of the branch the clone has checked out
-(`main` after a fresh clone). If that commit differs from the one the running images were
+(`stable` if you cloned as the install guide says). If that commit differs from the one the running images were
 built from, it rebuilds, waits for `/api/health`, and records the outcome in
 `deploy-status.json`. It finds its own paths: with the clone at `$EVERTOLD_HOME/repo` it writes
 `update.log`, `.deployed_commit`, `deploy-status.json` and the lock directory under
 `$EVERTOLD_HOME`.
 
-1. Confirm the clone can fetch unattended: `cd "$EVERTOLD_HOME/repo" && git fetch origin` must
+1. Put the clone on the branch to follow:
+   `git -C "$EVERTOLD_HOME/repo" switch stable`. A clone on a pinned tag
+   (`git checkout v<version>`) makes every run stop, on purpose.
+2. Confirm the clone can fetch unattended: `cd "$EVERTOLD_HOME/repo" && git fetch origin` must
    succeed with no prompt. A private repo needs a deploy key at `~/.ssh/id_ed25519` for the
    user the schedule runs as (root), with the public half added to the repo's Deploy Keys.
-2. Schedule it. The simplest is a root crontab line (`sudo crontab -e`):
+3. Schedule it. The simplest is a root crontab line (`sudo crontab -e`):
 
    ```
    */15 * * * * $EVERTOLD_HOME/repo/scripts/nas-update.sh >> $EVERTOLD_HOME/update.log 2>&1
@@ -178,37 +190,38 @@ built from, it rebuilds, waits for `/api/health`, and records the outcome in
    Spell out `$EVERTOLD_HOME` as the real path (cron does not know your shell variable). On a
    host with a system `/etc/crontab` (it has a user column), `sudo sh scripts/nas-install-schedule.sh --dry-run`
    prints the exact block it would install; run it without `--dry-run` to install it.
-3. Verify: wait one interval, then `tail "$EVERTOLD_HOME/update.log"` — expect a
+4. Verify: wait one interval, then `tail "$EVERTOLD_HOME/update.log"` — expect a
    `=== auto-update finished (no-op) ===` line. `cannot reach the Docker daemon as <user>`
    there means the entry runs as an account that cannot reach the Docker socket: run it as root
    or add that account to the `docker` group.
-4. Optional alerting: set `DEPLOY_ALERT_URL` in the schedule's environment to have failures POST
+5. Optional alerting: set `DEPLOY_ALERT_URL` in the schedule's environment to have failures POST
    to a webhook. Unset means the feature is off, not broken.
 
 Every default can be overridden from the environment: `REPO_DIR`, `EVERTOLD_HOME`, `LOG_FILE`,
 `STAMP_FILE`, `STATUS_FILE`, `LOCK_DIR`, `DEPLOY_BRANCH`, `HEALTH_URL`, `DEPLOY_ALERT_URL` and
 `DOCKER_BIN` (see the header of the script).
 
-### Holding updates until you promote them (optional)
+### Which branch the server follows
 
-Tracking `main` means every push reaches your family within one interval. To try changes
-first, have the server follow a separate branch that you move forward by hand:
+| Branch | What it holds |
+|---|---|
+| `stable` (the default for new installs) | Released versions, promoted after they have been tested. Moves only when the project promotes a release; nothing promotes automatically. |
+| `main` | Every merged change. For people who want to test; it may break. |
 
-1. Create the branch from what the server runs now:
-   `git push origin <deployed commit>:refs/heads/stable`. The deployed commit is in
-   `deploy-status.json`.
-2. On the server: `git -C "$EVERTOLD_HOME/repo" fetch origin && git -C "$EVERTOLD_HOME/repo" switch stable`.
-   From then on every route follows that checkout: the schedule, a Task Scheduler entry,
-   `just nas-deploy` and the by-hand `git pull`. If you use the Windows helper scripts, also set
-   `EVERTOLD_NAS_BRANCH=stable` in your dev-box `.env` so their "HEAD differs" warning compares
-   against the right branch.
-3. Work and test on `main` somewhere other than the family's server: a dev machine, or a
-   second copy of the stack with its own data.
-4. Promote when ready: `git push origin main:stable`. Git refuses this if `stable` has a commit
-   `main` lacks, which is what you want. The next run deploys it.
+To switch, on the server:
+`git -C "$EVERTOLD_HOME/repo" fetch origin && git -C "$EVERTOLD_HOME/repo" switch <branch>`.
+Every route follows that checkout: the schedule, a Task Scheduler entry, `just nas-deploy` and
+the by-hand `git pull`. If you use the Windows helper scripts, also set `EVERTOLD_NAS_BRANCH` in
+your dev-box `.env` so their "HEAD differs" warning compares against the right branch.
+
+> **Running your own fork:** create `stable` in your fork from what the server runs now
+> (`git push origin <deployed commit>:refs/heads/stable`; the commit is in
+> `deploy-status.json`), work and test on `main` somewhere other than the family's server, and
+> promote with `git push origin main:stable`. Git refuses this if `stable` has a commit `main`
+> lacks, which is what you want. The next run deploys it.
 
 > **Rollback with a promoted branch:** the [rolling back](#rolling-back) steps apply as they
-> are. Do not force-push `stable` back to an older commit as a rollback: the updater would
+> are. Promotion only ever moves forward, so do not force-push `stable` back to an older commit as a rollback: the updater would
 > redeploy it, but the database migrations would not go backwards.
 
 ### Synology DSM

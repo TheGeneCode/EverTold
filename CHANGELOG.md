@@ -6,6 +6,16 @@ All notable changes to Evertold are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- New installs now clone and follow the `stable` branch (tested releases) instead of `main`.
+
+### Fixed
+
+- The scheduled updater no longer deploys a branch that was deleted upstream, or one older
+  than itself.
+- The Windows helper scripts no longer fail when ssh prints a warning.
+
 ### Added
 
 - Each release now publishes the app image to `ghcr.io/thegenecode/evertold` (amd64 and

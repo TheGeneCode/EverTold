@@ -34,3 +34,25 @@ function Resolve-NasSetting {
     }
     return ""
 }
+
+# Runs ssh/scp (or any native tool) without letting its stderr end the script. Windows
+# PowerShell 5.1 wraps each stderr line of a native command as an ErrorRecord whenever stderr
+# is redirected -- by `2>&1` / `2>$null`, or because whoever started powershell.exe (just,
+# pytest) redirected it -- and under the callers' `$ErrorActionPreference = "Stop"` the first
+# one is a terminating NativeCommandError. ssh writes routine notices there (OpenSSH 10.1+
+# warns about a non-post-quantum key exchange on every connection), so a healthy call died
+# before its exit code was read. Callers judge success by $LASTEXITCODE, which this preserves;
+# stderr lines are re-emitted as warnings, so `*> $null` still silences them.
+# Not an ssh -o option: WarnWeakCrypto is unknown to pre-10.1 clients (fatal "Bad
+# configuration option"), and LogLevel=ERROR would hide notices worth seeing.
+function Invoke-NasNative {
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$ArgumentList = @()
+    )
+    $ErrorActionPreference = "Continue"
+    & $FilePath @ArgumentList 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-Warning $_.ToString() }
+        else { $_ }
+    }
+}

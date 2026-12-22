@@ -236,7 +236,7 @@ def test_secrets_regex_does_not_flag_known_safe_script_lines() -> None:
 # "highest-risk areas" call out the status-parsing switch and the switch-combination
 # interactions as needing actual boundary tests. Both require *running* nas-deploy.ps1
 # without a real NAS: a fake `ssh` shim on PATH (a .cmd wrapper delegating to a small
-# fake-ssh.ps1) intercepts every `& ssh ...` call, replies based on which remote command
+# fake-ssh.ps1) intercepts every ssh call, replies based on which remote command
 # was requested, and logs every invocation so tests can assert what did/didn't happen.
 # Every test here passes -SkipEnv so the real sync-env-to-nas.ps1 (and its scp call) never
 # runs -- these tests never touch the developer's real .env either.
@@ -246,6 +246,9 @@ _NAS_DEPLOY = REPO_ROOT / "scripts" / "nas-deploy.ps1"
 
 _FAKE_SSH_PS1 = r"""
 $cmdText = $args[$args.Count - 1]
+# The OpenSSH 10.1+ post-quantum notice (and any other ssh chatter) arrives on stderr; a
+# caller that treats native stderr as fatal fails here before the exit code is read.
+if ($env:FAKE_SSH_STDERR) { [Console]::Error.WriteLine($env:FAKE_SSH_STDERR) }
 if ($env:FAKE_SSH_LOG) { Add-Content -Path $env:FAKE_SSH_LOG -Value $cmdText }
 
 # The sudo preflight (`sudo -n <docker> version ...`) runs before anything else and gates
@@ -311,6 +314,7 @@ def _run_nas_deploy(
     health_json: str | None = None,
     update_exit: str | None = None,
     sudo_exit: str | None = None,
+    ssh_stderr: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     ssh_log = tmp_path / "ssh.log"
     env = dict(os.environ)
@@ -324,6 +328,7 @@ def _run_nas_deploy(
         ("FAKE_HEALTH_JSON", health_json),
         ("FAKE_UPDATE_EXIT", update_exit),
         ("FAKE_SUDO_EXIT", sudo_exit),
+        ("FAKE_SSH_STDERR", ssh_stderr),
     ):
         if value is None:
             env.pop(key, None)
@@ -775,6 +780,55 @@ def test_nas_deploy_aborts_before_deploying_when_sudo_is_not_permitted(
 
 
 @pytestmark_nas_deploy
+def test_nas_deploy_survives_ssh_stderr_warnings(fake_ssh_bin: Path, tmp_path: Path) -> None:
+    """OpenSSH 10.1+ prints a key-exchange warning on stderr; Windows PowerShell 5.1 turns that
+    into a terminating NativeCommandError unless native calls go through the helper."""
+    result, _ = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+        ssh_stderr="** WARNING: connection is not using a post-quantum key exchange algorithm.",
+    )
+    assert result.returncode == 0, result.stderr
+    assert "[ok] Deployed abc1234" in result.stdout
+    assert "NativeCommandError" not in result.stderr
+
+
+@pytestmark_nas_deploy
+def test_nas_deploy_sudo_refusal_still_detected_with_ssh_stderr(
+    fake_ssh_bin: Path, tmp_path: Path
+) -> None:
+    """The helper must not hide a real nonzero exit behind the warning noise."""
+    result, ssh_log = _run_nas_deploy(
+        ["-SkipEnv"],
+        fake_ssh_bin,
+        tmp_path,
+        status_json='{"result":"ok","target_commit":"abc1234567890"}',
+        sudo_exit="1",
+        ssh_stderr="** WARNING: connection is not using a post-quantum key exchange algorithm.",
+    )
+    assert result.returncode != 0
+    assert "NOPASSWD" in result.stderr
+    assert not any("nas-update.sh" in c for c in _ssh_calls(ssh_log))
+
+
+def test_nas_scripts_call_ssh_and_scp_only_through_the_helper() -> None:
+    """Guards against a new raw `& ssh` / `& scp` reintroducing the stderr-is-fatal bug."""
+    raw = re.compile(r"^\s*(\$\w+\s*=\s*)?&\s*(ssh|scp)\b")
+    for name in ("nas-deploy.ps1", "nas-checkpoint.ps1", "sync-env-to-nas.ps1"):
+        text = (REPO_ROOT / "scripts" / name).read_text(encoding="utf-8")
+        offenders = [
+            line
+            for line in text.splitlines()
+            if not line.lstrip().startswith("#") and raw.match(line)
+        ]
+        assert not offenders, f"{name} calls ssh/scp directly: {offenders}"
+    config = (REPO_ROOT / "scripts" / "lib" / "NasConfig.ps1").read_text(encoding="utf-8")
+    assert "function Invoke-NasNative" in config
+
+
+@pytestmark_nas_deploy
 def test_nas_deploy_force_is_passed_to_the_updater_not_an_unlink(
     fake_ssh_bin: Path, tmp_path: Path
 ) -> None:
@@ -914,7 +968,11 @@ def test_nas_checkpoint_hands_scp_forward_slash_local_paths() -> None:
     assert "function ConvertTo-ScpPath" in content, (
         "the slash-normalizing helper scp's basename derivation depends on is gone"
     )
-    scp_lines = [line.strip() for line in content.splitlines() if line.strip().startswith("& scp ")]
+    scp_lines = [
+        line.strip()
+        for line in content.splitlines()
+        if line.strip().startswith("Invoke-NasNative scp ")
+    ]
     assert scp_lines, "expected at least one scp invocation"
     for line in scp_lines:
         for local_arg in re.findall(r"\$local[A-Za-z]*", line):

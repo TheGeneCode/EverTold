@@ -426,7 +426,7 @@ def test_evertold_image_in_env_file_stops_the_run_before_any_build(
         tmp_path, repo, git_env, result, head_before, "EVERTOLD_IMAGE is set"
     )
     assert "ghcr.io/thegenecode/evertold:9.9.9" in _read_status(tmp_path)["detail"]
-    assert "git fetch origin" not in (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "git fetch" not in (tmp_path / "update.log").read_text(encoding="utf-8")
 
 
 def test_evertold_image_exported_stops_the_run(
@@ -594,6 +594,83 @@ def test_missing_origin_branch_aborts_before_build(
     _assert_aborted_before_build(
         tmp_path, repo, git_env, result, head, "origin has no 'local-only' branch to deploy"
     )
+
+
+def test_branch_deleted_upstream_aborts_before_reset(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Incident regression: a branch deleted upstream survives as a remote-tracking ref unless
+    the fetch prunes, so the clone was hard-reset onto the ghost. Must abort instead."""
+    origin, repo = origin_and_clone
+    _git(["push", "-q", "origin", "HEAD:refs/heads/gone"], cwd=repo, env=git_env)
+    _git(["fetch", "-q", "origin"], cwd=repo, env=git_env)
+    _git(["switch", "-q", "-c", "gone", "origin/gone"], cwd=repo, env=git_env)
+    _push_new_commit(origin, tmp_path, git_env, "newer main")
+    _git(["push", "-q", "origin", "--delete", "gone"], cwd=repo, env=git_env)
+    head = _git(["rev-parse", "HEAD"], cwd=repo, env=git_env).stdout.strip()
+    env = _nas_update_env(
+        tmp_path, bash_env_stubs, git_env, repo, DEPLOY_ALERT_URL="http://alert.example/hook"
+    )
+
+    result = _run_nas_update(env)
+
+    _assert_aborted_before_build(
+        tmp_path, repo, git_env, result, head, "origin has no 'gone' branch to deploy"
+    )
+
+
+def test_pre_resolver_branch_aborts_before_reset_when_updater_lives_in_clone(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Risk: resetting onto a tree older than the resolver replaces the running updater with an
+    older one. The check must fire before the reset, leaving clone and updater untouched."""
+    origin, seed_clone = origin_and_clone
+    _git(["push", "-q", "origin", "HEAD:refs/heads/old"], cwd=seed_clone, env=git_env)
+    clone = _committed_clone(tmp_path, git_env, origin)
+    head = _git(["rev-parse", "HEAD"], cwd=clone, env=git_env).stdout.strip()
+    a_before = (clone / "a.txt").read_text(encoding="utf-8")
+    env = _nas_update_env(
+        tmp_path,
+        bash_env_stubs,
+        git_env,
+        clone,
+        DEPLOY_BRANCH="old",
+        DEPLOY_ALERT_URL="http://alert.example/hook",
+    )
+
+    result = _run_clone_updater(clone, env)
+
+    _assert_aborted_before_build(
+        tmp_path, clone, git_env, result, head, "predates scripts/prod-compose-args.sh"
+    )
+    assert (clone / "scripts" / "nas-update.sh").is_file()
+    assert (clone / "a.txt").read_text(encoding="utf-8") == a_before
+
+
+def test_updater_in_clone_deploys_when_target_has_resolver(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """The resolver check must pass for a current tree in the production layout."""
+    origin, _ = origin_and_clone
+    clone = _committed_clone(tmp_path, git_env, origin)
+    new_sha = _push_new_commit(origin, tmp_path, git_env, "newer main")
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, clone)
+
+    result = _run_clone_updater(clone, env)
+
+    assert result.returncode == 0, result.stderr
+    assert _read_status(tmp_path)["result"] == "ok"
+    assert _read_status(tmp_path)["target_commit"] == new_sha
+    assert (tmp_path / "stamp").read_text(encoding="utf-8").strip() == new_sha
 
 
 def test_nas_update_aborts_on_unknown_ingress(
@@ -938,6 +1015,36 @@ def test_concurrent_invocations_second_run_skips_via_lock(
 # --- nas-update.sh: self-locating defaults ---------------------------------------------------
 
 
+def _commit_updater_into_origin(origin: Path, tmp_path: Path, git_env: dict[str, str]) -> None:
+    """Commit the real updater, its compose resolver and its dotenv lib onto origin's main,
+    so a clone of main holds them as tracked files -- the production layout, where the
+    updater's hard reset rewrites its own scripts/ directory."""
+    staging = tmp_path / "staging-updater"
+    _git(["clone", "-q", "-b", "main", str(origin), str(staging)], cwd=tmp_path, env=git_env)
+    _git(["config", "core.autocrlf", "false"], cwd=staging, env=git_env)
+    scripts = staging / "scripts"
+    (scripts / "lib").mkdir(parents=True)
+    (scripts / NAS_UPDATE.name).write_bytes(NAS_UPDATE.read_bytes())
+    (scripts / PROD_COMPOSE_ARGS.name).write_bytes(PROD_COMPOSE_ARGS.read_bytes())
+    (scripts / "lib" / DOTENV_LIB.name).write_bytes(DOTENV_LIB.read_bytes())
+    _git(["add", "scripts"], cwd=staging, env=git_env)
+    _git(["commit", "-q", "-m", "add updater"], cwd=staging, env=git_env)
+    _git(["push", "-q", "origin", "HEAD:main"], cwd=staging, env=git_env)
+
+
+def _committed_clone(tmp_path: Path, git_env: dict[str, str], origin: Path) -> Path:
+    """A clone of origin's main (at `tmp/home/repo`) whose tracked tree holds the updater."""
+    _commit_updater_into_origin(origin, tmp_path, git_env)
+    clone = tmp_path / "home" / "repo"
+    _git(["clone", "-q", "-b", "main", str(origin), str(clone)], cwd=tmp_path, env=git_env)
+    _git(["config", "core.autocrlf", "false"], cwd=clone, env=git_env)
+    return clone
+
+
+def _run_clone_updater(clone: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return _run([BASH, posix_path(clone / "scripts" / "nas-update.sh")], env=env, timeout=60)
+
+
 def _self_located_update(
     tmp_path: Path,
     bash_env_stubs: Path,
@@ -946,16 +1053,9 @@ def _self_located_update(
     **overrides: str,
 ) -> tuple[Path, subprocess.CompletedProcess[str]]:
     """Run a copy of nas-update.sh from `tmp/home/repo/scripts/` with no path variables set."""
-    home = tmp_path / "home"
-    repo = home / "repo"
-    _git(["clone", "-q", "-b", "main", str(origin), str(repo)], cwd=tmp_path, env=git_env)
-    scripts = repo / "scripts"
-    scripts.mkdir()
-    copy = scripts / "nas-update.sh"
-    copy.write_bytes(NAS_UPDATE.read_bytes())
-    (scripts / PROD_COMPOSE_ARGS.name).write_bytes(PROD_COMPOSE_ARGS.read_bytes())
-    (scripts / "lib").mkdir(exist_ok=True)
-    (scripts / "lib" / DOTENV_LIB.name).write_bytes(DOTENV_LIB.read_bytes())
+    repo = _committed_clone(tmp_path, git_env, origin)
+    home = repo.parent
+    copy = repo / "scripts" / "nas-update.sh"
     env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
     for key in ("REPO_DIR", "LOG_FILE", "STAMP_FILE", "STATUS_FILE", "LOCK_DIR"):
         env.pop(key, None)

@@ -89,7 +89,7 @@ if (Test-Path $KeyPath) {
 # failed on channel 0". Note scp uses -P (uppercase) for the port.
 $scpOpts = $authOpts + @("-O", "-P", "$Port")
 
-& scp @scpOpts $rootEnv $dest
+Invoke-NasNative scp ($scpOpts + @($rootEnv, $dest))
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[ERR] scp failed (exit $LASTEXITCODE)" -ForegroundColor Red
     exit 1
@@ -100,7 +100,7 @@ Write-Host "[ok] .env copied" -ForegroundColor Green
 # Cloudflare tunnel token, which is the entire ingress (docs/ops/DEPLOY.md section 4). ssh uses
 # -p (lowercase) for the port and does not take -O.
 $sshOpts = $authOpts + @("-p", "$Port")
-& ssh @sshOpts "${User}@${NasHost}" "chmod 600 '$RepoDir/.env'"
+Invoke-NasNative ssh ($sshOpts + @("${User}@${NasHost}", "chmod 600 '$RepoDir/.env'"))
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[ERR] chmod 600 failed (ssh exit $LASTEXITCODE)" -ForegroundColor Red
     exit 1

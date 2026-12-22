@@ -186,12 +186,28 @@ log "deploy branch: $DEPLOY_BRANCH"
 # on history at all (a stray `chmod +x` from manual troubleshooting was enough) — with "Your
 # local changes ... would be overwritten by merge". A hard reset is immune to both, and
 # nothing in this clone is ever meant to survive past the commit it was built from anyway.
-log "git fetch origin..."
-git fetch origin 2>&1 | tee -a "$LOG_FILE"
+# --prune: a branch deleted upstream otherwise survives here as a remote-tracking ref forever,
+# and the "origin has no branch" check below passes against that ghost -- the deploy clone
+# then hard-resets onto whatever commit the deleted branch last pointed at (2026-12-22: a
+# months-old test branch, deployed every tick of a night).
+log "git fetch --prune origin..."
+git fetch --prune origin 2>&1 | tee -a "$LOG_FILE"
 
 if ! git rev-parse --verify -q "origin/$DEPLOY_BRANCH" >/dev/null; then
     abort_run "origin has no '$DEPLOY_BRANCH' branch to deploy" \
-        "fix: push that branch, or git -C $REPO_DIR switch to one that exists"
+        "fix: git -C $REPO_DIR switch stable (the default; main follows every change) -- a branch deleted upstream lands here"
+fi
+
+# When this updater runs from the deploy clone (the normal install), the hard reset below
+# rewrites its own scripts/ directory, and the next tick runs whatever nas-update.sh that tree
+# holds. A tree from before the compose resolver carries an older updater with different
+# defaults: on 2026-12-22 alternate ticks deployed two different branches, each version undoing
+# the other. Checked against origin's tree *before* resetting, so the clone and the updater stay
+# put. Skipped when this script lives outside $REPO_DIR, where the reset cannot replace it.
+if [ "$(cd "$SCRIPT_DIR" && pwd -P)" = "$(pwd -P)/scripts" ] \
+    && ! git cat-file -e "origin/$DEPLOY_BRANCH:scripts/prod-compose-args.sh" 2>/dev/null; then
+    abort_run "origin/$DEPLOY_BRANCH predates scripts/prod-compose-args.sh, so this updater cannot deploy it" \
+        "fix: git -C $REPO_DIR switch to a current branch (stable is the default, main follows every change) -- docs/ops/UPDATE.md"
 fi
 
 if ! git merge-base --is-ancestor HEAD "origin/$DEPLOY_BRANCH"; then

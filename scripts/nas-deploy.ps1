@@ -85,7 +85,7 @@ if (Test-Path $KeyPath) {
 $sshOpts = $authOpts + @("-p", "$Port")
 
 function Invoke-Nas([string]$Cmd) {
-    & ssh @sshOpts "${User}@${NasHost}" $Cmd
+    Invoke-NasNative ssh ($sshOpts + @("${User}@${NasHost}", $Cmd))
 }
 
 # DSM's /var/run/docker.sock is `srw-rw---- root root` and DSM ships no `docker` group an
@@ -165,7 +165,7 @@ function Format-SudoersInstall([string[]]$Commands) {
 # than a missing permission.
 function Assert-NasSudo {
     if (-not $useSudo) { return }
-    & ssh @sshOpts "${User}@${NasHost}" "sudo -n $DockerBin version --format '{{.Server.Version}}'" > $null 2>&1
+    Invoke-NasNative ssh ($sshOpts + @("${User}@${NasHost}", "sudo -n $DockerBin version --format '{{.Server.Version}}'")) *> $null
     if ($LASTEXITCODE -ne 0) {
         throw @"
 Passwordless sudo for docker is not working on $NasHost as '$User' (sudo -n exit $LASTEXITCODE).

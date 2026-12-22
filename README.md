@@ -64,7 +64,7 @@ The [user guide](docs/USER-GUIDE.md) walks through every screen.
 You need Git and Docker with Compose.
 
 ```sh
-git clone https://github.com/TheGeneCode/EverTold.git evertold && cd evertold
+git clone -b stable https://github.com/TheGeneCode/EverTold.git evertold && cd evertold
 cp .env.example .env
 ```
 

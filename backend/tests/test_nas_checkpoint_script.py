@@ -48,6 +48,9 @@ pytestmark = [
 
 _FAKE_SSH_PS1 = r"""
 $cmdText = $args[$args.Count - 1]
+# The OpenSSH 10.1+ post-quantum notice (and any other ssh chatter) arrives on stderr; a
+# caller that treats native stderr as fatal fails here before the exit code is read.
+if ($env:FAKE_SSH_STDERR) { [Console]::Error.WriteLine($env:FAKE_SSH_STDERR) }
 if ($env:FAKE_SSH_LOG) { Add-Content -Path $env:FAKE_SSH_LOG -Value $cmdText }
 if ($env:FAKE_SSH_ARGV_LOG) { Add-Content -Path $env:FAKE_SSH_ARGV_LOG -Value ($args -join ' ') }
 
@@ -289,6 +292,24 @@ def test_name_required_for_actions_that_need_it(
     assert result.returncode != 0
     assert "-Name is required" in result.stderr
     assert not _log_lines(ssh_log), "no remote command should run before argument validation"
+
+
+def test_nas_checkpoint_survives_ssh_stderr_warnings(
+    scratch_repo: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    ssh_log = tmp_path / "ssh.log"
+    result = _run_nas_checkpoint(
+        ["-Action", "list"],
+        scratch_repo,
+        fake_bin,
+        fake_env={
+            "FAKE_SSH_LOG": str(ssh_log),
+            "FAKE_SSH_STDERR": "** WARNING: not using a post-quantum key exchange algorithm.",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "NativeCommandError" not in result.stderr
+    assert any("checkpoint list" in line for line in _log_lines(ssh_log))
 
 
 def test_list_does_not_require_name(scratch_repo: Path, fake_bin: Path, tmp_path: Path) -> None:

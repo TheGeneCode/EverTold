@@ -53,6 +53,10 @@ git checkout v<version>
 [GitHub Releases page](https://github.com/TheGeneCode/EverTold/releases) (for example `1.2.0`).
 The same number goes in `.env` in step 5.
 
+If you will use the [scheduled updater](UPDATE.md#automatic-updates-optional), run
+`git switch stable` instead of `git checkout v<version>`. The updater follows a branch, and
+stops on a pinned tag (detached HEAD) on purpose.
+
 ```
 $EVERTOLD_HOME/
 ├── repo/                  the code (your clone)
