@@ -28,6 +28,7 @@ from evertold.models import (
     PromptState,
     Relation,
 )
+from evertold.models.base import utcnow
 
 SIBLING_TEMPLATE = "A memory of {each sibling}?"
 
@@ -486,3 +487,89 @@ def test_cadence_can_be_set_alongside_the_pile(client: TestClient, app_db: Sessi
     assert body["cadence"] == "every_n_days"
     assert body["cadence_n"] == 3
     assert body["timezone"] == "Europe/London"
+
+
+# --- shared questions -----------------------------------------------------------------
+
+
+def _shared_rows(app_db: Session) -> list[Prompt]:
+    return list(app_db.query(Prompt).filter(Prompt.telling_group_id.is_not(None)))
+
+
+def test_admin_shared_question_creates_linked_prompts(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    steward_id = _steward_id(client)
+    _, first = _journaler_with_journal(app_db, "Grandma")
+    _, second = _journaler_with_journal(app_db, "Grandpa")
+    make_life_fact(app_db, first, name="Ada", relation=Relation.spouse)
+    make_life_fact(app_db, second, name="Bram", relation=Relation.spouse)
+
+    response = client.post(
+        "/api/admin/shared-questions",
+        json={"text": "How did you meet {spouse}?", "journal_ids": [first.id, second.id]},
+    )
+
+    assert response.status_code == 201
+    prompts = response.json()["prompts"]
+    assert [p["journal_id"] for p in prompts] == [first.id, second.id]
+    assert len({p["telling_group_id"] for p in prompts}) == 1
+    assert prompts[0]["telling_group_id"] is not None
+    assert {p["author_person_id"] for p in prompts} == {steward_id}
+    assert prompts[0]["rendered_text"] != prompts[1]["rendered_text"]
+
+
+def test_admin_shared_question_fanout_refused(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    _, first = _journaler_with_journal(app_db, "Grandma")
+    _, second = _journaler_with_journal(app_db, "Grandpa")
+
+    response = client.post(
+        "/api/admin/shared-questions",
+        json={"text": SIBLING_TEMPLATE, "journal_ids": [first.id, second.id]},
+    )
+
+    assert response.status_code == 409
+    assert _shared_rows(app_db) == []
+
+
+def test_admin_shared_question_duplicate_ids_422(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    _, first = _journaler_with_journal(app_db, "Grandma")
+
+    response = client.post(
+        "/api/admin/shared-questions",
+        json={"text": "Hello?", "journal_ids": [first.id, first.id]},
+    )
+
+    assert response.status_code == 422
+
+
+def test_admin_shared_question_retired_journal_404(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    _, first = _journaler_with_journal(app_db, "Grandma")
+    _, second = _journaler_with_journal(app_db, "Grandpa")
+    second.retired_at = utcnow()
+    app_db.commit()
+
+    response = client.post(
+        "/api/admin/shared-questions",
+        json={"text": "Hello?", "journal_ids": [first.id, second.id]},
+    )
+
+    assert response.status_code == 404
+    assert _shared_rows(app_db) == []
+
+
+def test_admin_shared_question_rejects_non_steward(client: TestClient, app_db: Session) -> None:
+    steward_client(client)
+    grandma, first = _journaler_with_journal(app_db, "Grandma")
+    _, second = _journaler_with_journal(app_db, "Grandpa")
+    login_as(client, app_db, grandma)
+
+    response = client.post(
+        "/api/admin/shared-questions",
+        json={"text": "Hello?", "journal_ids": [first.id, second.id]},
+    )
+
+    assert response.status_code == 403
+    assert _shared_rows(app_db) == []

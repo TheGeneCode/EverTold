@@ -723,3 +723,32 @@ def test_author_display_name_reflects_the_author_for_a_custom_prompt(app_db: Ses
     authored = make_prompt(app_db, journal, author_person_id=fam.ruth.id)
 
     assert authored.author_display_name == "Ruth"
+
+
+# --- Shared-question group id -------------------------------------------------------------
+
+
+def test_rest_ask_with_group_and_about_entry_refused(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.ruth)
+    prompt = make_prompt(app_db, _journal(app_db, fam.journal_id))
+    entry_id = _answering_entry(app_db, fam.journal_id, prompt.id)
+
+    response = client.post(
+        f"/api/journals/{fam.journal_id}/asks",
+        json={"text": "Who?", "about_entry_id": entry_id, "telling_group_id": new_id()},
+    )
+
+    assert response.status_code == 409
+
+
+def test_rest_ask_bad_uuid_422(client: TestClient, app_db: Session) -> None:
+    fam = _family(app_db)
+    login_as(client, app_db, fam.ruth)
+
+    response = client.post(
+        f"/api/journals/{fam.journal_id}/asks",
+        json={"text": "Who?", "telling_group_id": "nope"},
+    )
+
+    assert response.status_code == 422

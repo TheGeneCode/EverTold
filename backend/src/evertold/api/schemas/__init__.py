@@ -117,6 +117,8 @@ from evertold.api.schemas.prompts import (
     PromptPreviewIn,
     PromptPreviewOut,
     PromptReorderIn,
+    SharedQuestionIn,
+    SharedQuestionOut,
     ViewerAskIn,
 )
 from evertold.api.schemas.reactions import (
@@ -232,6 +234,8 @@ __all__ = [
     "NotificationPageOut",
     # prompts
     "PromptOut",
+    "SharedQuestionIn",
+    "SharedQuestionOut",
     "PromptComposeIn",
     "ViewerAskIn",
     "AskOut",

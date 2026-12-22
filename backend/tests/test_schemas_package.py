@@ -297,8 +297,9 @@ def test_openapi_component_schema_count_and_names_are_stable(client):
     `TranscriberResultIn`, `TranscriberFailIn`), the feature switches (`FeaturesOut`,
     `AdminFeaturesOut`, `AdminFeaturesPatch`), `AttachmentTranscriptIn`, and the
     `TranscriptStatus` / `TranscriptSource` enum schemas; 122 after oss-must-haves phase 1's
-    public `GET /api/about` added `AboutReport`.
+    public `GET /api/about` added `AboutReport`; 124 after multi-journaler-collaboration
+    phase 2's `POST /admin/shared-questions` added `SharedQuestionIn` and `SharedQuestionOut`.
     """
     schemas = client.app.openapi()["components"]["schemas"]
-    assert len(schemas) == 122
+    assert len(schemas) == 124
     assert len(schemas) == len(set(schemas))

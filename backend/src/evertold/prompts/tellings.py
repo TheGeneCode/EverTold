@@ -6,7 +6,10 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from evertold.journals.service import ConflictStateError, NotFoundError
 from evertold.models import Journal, Person, Prompt
+
+MAX_SHARED_RECIPIENTS = 12
 
 
 def also_asked_names(session: Session, prompts: Sequence[Prompt]) -> dict[str, list[str]]:
@@ -38,3 +41,30 @@ def also_asked_names(session: Session, prompts: Sequence[Prompt]) -> dict[str, l
         for p in prompts
         if (group := p.telling_group_id)
     }
+
+
+def require_joinable_group(
+    session: Session, person_id: str, journal_id: str, group_id: str
+) -> None:
+    """Refuse a group id this caller may not add a question to.
+
+    Admitted: a group nobody has used yet, or one whose every prompt (trashed included) the
+    caller authored — that is how the ordered ops of one shared ask build it up. Refused:
+    * any prompt in the group authored by somebody else -> NotFoundError, worded exactly like
+      an unreadable journal, so a group id seen on a public prompt is useless to anyone but
+      its asker;
+    * a prompt in the group already in `journal_id` -> ConflictStateError: one shared
+      question reaches each Journaler once.
+
+    Foreign authorship is checked first, over every row, before any same-journal check, so a
+    stranger never learns which journals a group reaches.
+    """
+    rows = session.execute(
+        sa.select(Prompt.author_person_id, Prompt.journal_id).where(
+            Prompt.telling_group_id == group_id
+        )
+    ).all()
+    if any(author != person_id for author, _ in rows):
+        raise NotFoundError("We couldn't save that question.")
+    if any(jid == journal_id for _, jid in rows):
+        raise ConflictStateError("That question is already waiting for them.")

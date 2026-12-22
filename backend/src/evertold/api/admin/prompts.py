@@ -16,6 +16,8 @@ from evertold.api.schemas import (
     PromptPreviewIn,
     PromptPreviewOut,
     PromptReorderIn,
+    SharedQuestionIn,
+    SharedQuestionOut,
 )
 from evertold.auth.deps import StewardDep
 from evertold.db import get_session
@@ -82,6 +84,30 @@ def compose_journal_prompt(
         "Steward %s composed prompt %s in journal %s", current.person.id, prompt.id, journal_id
     )
     return PromptOut.model_validate(prompt)
+
+
+@router.post("/shared-questions", status_code=status.HTTP_201_CREATED)
+def compose_shared_question(
+    payload: SharedQuestionIn, current: StewardDep, db: DbDep
+) -> SharedQuestionOut:
+    """One question into several journals at once, linked as a shared question.
+
+    Not under `/prompts/...` so it can never collide with a per-prompt route. A retired or
+    unknown journal is the same 404, and nothing is written unless every journal resolves.
+    """
+    journals: list[Journal] = []
+    for journal_id in payload.journal_ids:
+        journal = service.get_journal(db, journal_id)
+        if journal.retired_at is not None:
+            raise service.PersonNotFoundError("We couldn't find that journal.")
+        journals.append(journal)
+    prompts = prompts_service.compose_shared(
+        db, journals, text=payload.text, author_person_id=current.person.id
+    )
+    logger.info(
+        "Steward %s composed a shared question into %d journals", current.person.id, len(prompts)
+    )
+    return SharedQuestionOut(prompts=[PromptOut.model_validate(p) for p in prompts])
 
 
 @router.post("/journals/{journal_id}/prompts/preview")

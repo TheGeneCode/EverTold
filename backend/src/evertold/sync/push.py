@@ -6,6 +6,7 @@ share validation rather than restating them. The cursor-paged read half is `sync
 """
 
 import logging
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -304,6 +305,15 @@ def _apply_prompt_op(session: Session, person_id: str, op: OpEnvelope) -> OpOutc
         }:
             return OpOutcome("rejected", detail="We couldn't read that question.")
         visibility = PromptVisibility(raw_visibility)
+        raw_group = op.payload.get("telling_group_id")
+        telling_group_id: str | None = None
+        if raw_group is not None:
+            if not isinstance(raw_group, str):
+                return OpOutcome("rejected", detail="We couldn't read that question.")
+            try:
+                telling_group_id = str(uuid.UUID(raw_group))
+            except ValueError:
+                return OpOutcome("rejected", detail="We couldn't read that question.")
         # One door for every self-composed question, REST and outbox alike (phase 8): the guard
         # admits Journaler and grant-holder, and `source` is derived from `about_entry_id`
         # rather than trusted from the payload. `compose_custom` stays the Steward's path,
@@ -316,6 +326,7 @@ def _apply_prompt_op(session: Session, person_id: str, op: OpEnvelope) -> OpOutc
             about_entry_id=about_entry_id,
             prompt_id=op.entity_id,
             visibility=visibility,
+            telling_group_id=telling_group_id,
         )
         return OpOutcome("applied", prompt=prompt)
 

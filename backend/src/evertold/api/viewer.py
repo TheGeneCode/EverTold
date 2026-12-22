@@ -47,6 +47,9 @@ def ask_question(
         text=payload.text,
         about_entry_id=payload.about_entry_id,
         visibility=payload.visibility,
+        telling_group_id=(
+            None if payload.telling_group_id is None else str(payload.telling_group_id)
+        ),
     )
     return prompt_out(db, prompt, own=journals_written_by(db, current.person.id))
 

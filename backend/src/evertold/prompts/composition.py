@@ -8,6 +8,7 @@ patch it on *this* module.
 """
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import sqlalchemy as sa
@@ -19,10 +20,12 @@ from evertold.journals.service import (
     _require_journaler,
     get_entry,
 )
-from evertold.models import Prompt, PromptSource, PromptState, PromptVisibility
+from evertold.models import Journal, Prompt, PromptSource, PromptState, PromptVisibility
+from evertold.models.base import new_id
 from evertold.notifications import service as notifications
 from evertold.prompts.guards import _require_reader
 from evertold.prompts.render import _provenance, journal_context
+from evertold.prompts.tellings import require_joinable_group
 from evertold.prompts.template import FanoutInstance, RenderResult, expand, is_fanout, render
 
 logger = logging.getLogger(__name__)
@@ -67,6 +70,33 @@ def _next_custom_position(session: Session, journal_id: str) -> int:
     return 0 if max_position is None else max_position + 1
 
 
+def _build_custom_prompt(
+    session: Session,
+    journal_id: str,
+    *,
+    text: str,
+    author_person_id: str,
+    prompt_id: str | None = None,
+    telling_group_id: str | None = None,
+) -> Prompt:
+    """Render, position and `session.add` one custom prompt. No guard, no commit, no notice."""
+    result = render(text, journal_context(session, journal_id))
+    prompt = Prompt(
+        **({"id": prompt_id} if prompt_id is not None else {}),
+        journal_id=journal_id,
+        author_person_id=author_person_id,
+        source=PromptSource.custom,
+        state=PromptState.pile,
+        template_text=text,
+        rendered_text=result.text,
+        render_context=_provenance(result, era=None),
+        position=_next_custom_position(session, journal_id),
+        telling_group_id=telling_group_id,
+    )
+    session.add(prompt)
+    return prompt
+
+
 def compose_custom(
     session: Session,
     person_id: str,
@@ -100,28 +130,56 @@ def compose_custom(
         raise ConflictStateError(
             "That question asks about each person — use the preview to add them."
         )
-    result = render(text, journal_context(session, journal_id))
-    position = _next_custom_position(session, journal_id)
-    prompt = Prompt(
-        **({"id": prompt_id} if prompt_id is not None else {}),
-        journal_id=journal_id,
-        author_person_id=author_person_id,
-        source=PromptSource.custom,
-        state=PromptState.pile,
-        template_text=text,
-        rendered_text=result.text,
-        render_context=_provenance(result, era=None),
-        position=position,
+    prompt = _build_custom_prompt(
+        session, journal_id, text=text, author_person_id=author_person_id, prompt_id=prompt_id
     )
-    session.add(prompt)
     session.commit()
     logger.info(
-        "Composed custom prompt %s in journal %s (position %d)", prompt.id, journal_id, position
+        "Composed custom prompt %s in journal %s (position %d)",
+        prompt.id,
+        journal_id,
+        prompt.position,
     )
     # After the commit, not before: the notification is a record that the question exists, and
     # a row pointing at a prompt that rolled back would be a row `list_for` can never resolve.
     notifications.record_question(session, prompt)
     return prompt
+
+
+def compose_shared(
+    session: Session, journals: Sequence[Journal], *, text: str, author_person_id: str
+) -> list[Prompt]:
+    """One Steward question into several Journalers' piles, linked as one shared question.
+
+    All-or-nothing: one commit, so a family never ends up with the question in two of three
+    piles. Each copy renders against its own journal's facts, so `{name}` reads correctly in
+    each. Fan-out is refused — a preview is per journal, and four journals' siblings in one
+    unpreviewed action is the surprise the preview exists to prevent.
+    """
+    if len({journal.id for journal in journals}) < 2:
+        raise ConflictStateError("Choose at least two people to ask.")
+    if is_fanout(text):
+        raise ConflictStateError(
+            "That question asks about each person — ask it on each journal's own page."
+        )
+    for journal in journals:
+        _require_journaler(session, journal.journaler_person_id, journal.id)
+    group_id = new_id()
+    prompts = [
+        _build_custom_prompt(
+            session,
+            journal.id,
+            text=text,
+            author_person_id=author_person_id,
+            telling_group_id=group_id,
+        )
+        for journal in journals
+    ]
+    session.commit()
+    logger.info("Composed shared question %s into %d journals", group_id, len(prompts))
+    for prompt in prompts:
+        notifications.record_question(session, prompt)
+    return prompts
 
 
 def render_asked_text(session: Session, journal_id: str, text: str) -> RenderResult:
@@ -145,6 +203,7 @@ def compose_viewer_prompt(
     about_entry_id: str | None = None,
     prompt_id: str | None = None,
     visibility: PromptVisibility = PromptVisibility.public,
+    telling_group_id: str | None = None,
 ) -> Prompt:
     """A question a family member asks — free-standing, or a follow-up on one entry.
 
@@ -174,12 +233,18 @@ def compose_viewer_prompt(
       *other* creation path stays invisible to Viewers; this door is the one place a family
       member is choosing an audience, and public is what stops three grandchildren asking the
       same thing in the same week. The choice is made once, at ask time, and never changes.
+    * A shared question carries `telling_group_id`; `prompts/tellings.py::require_joinable_group`
+      decides who may reuse one.
 
     The text is cleaned (`clean_question_text`) on this door, so the outbox path obeys the same
     1–280 rule as REST.
     """
     _require_reader(session, person_id, journal_id)
     text = clean_question_text(text)
+    if telling_group_id is not None:
+        if about_entry_id is not None:
+            raise ConflictStateError("A question about one story goes to the person who wrote it.")
+        require_joinable_group(session, person_id, journal_id, telling_group_id)
     result = render_asked_text(session, journal_id, text)
     if about_entry_id is not None:
         entry = get_entry(session, person_id, about_entry_id)
@@ -196,6 +261,7 @@ def compose_viewer_prompt(
         state=PromptState.pile,
         visibility=visibility,
         about_entry_id=about_entry_id,
+        telling_group_id=telling_group_id,
         template_text=text,
         rendered_text=result.text,
         render_context=_provenance(result, era=None),
@@ -226,6 +292,7 @@ def compose_question(
     about_entry_id: str | None = None,
     prompt_id: str | None = None,
     visibility: PromptVisibility = PromptVisibility.public,
+    telling_group_id: str | None = None,
 ) -> Prompt:
     """The one door every self-composed question goes through — REST and sync push alike.
 
@@ -242,6 +309,7 @@ def compose_question(
         about_entry_id=about_entry_id,
         prompt_id=prompt_id,
         visibility=visibility,
+        telling_group_id=telling_group_id,
     )
 
 

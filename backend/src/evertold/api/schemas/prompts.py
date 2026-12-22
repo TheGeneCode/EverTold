@@ -3,10 +3,12 @@
 from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from evertold.models import PromptSource, PromptState, PromptVisibility
+from evertold.prompts.tellings import MAX_SHARED_RECIPIENTS
 
 if TYPE_CHECKING:
     # Type-only: schemas describe the wire, and importing a domain service at runtime would
@@ -120,8 +122,31 @@ class ViewerAskIn(BaseModel):
     # type, and public is the only default that stops duplicate questions. Immutable once
     # sent — there is no PATCH for this.
     visibility: PromptVisibility = PromptVisibility.public
+    # Client-minted, shared by every recipient of one shared question. Validated as a UUID
+    # here; who may reuse it is `require_joinable_group`'s call.
+    telling_group_id: UUID | None = None
 
     _strip = field_validator("text")(_strip_required_text)
+
+
+class SharedQuestionIn(BaseModel):
+    """One question for several journals at once (Steward). Same 1–280 rule as every composer."""
+
+    text: str = Field(min_length=1, max_length=280)
+    journal_ids: list[str] = Field(min_length=2, max_length=MAX_SHARED_RECIPIENTS)
+
+    _strip = field_validator("text")(_strip_required_text)
+
+    @field_validator("journal_ids")
+    @classmethod
+    def _distinct(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Each person can only be asked once.")
+        return value
+
+
+class SharedQuestionOut(BaseModel):
+    prompts: list[PromptOut]
 
 
 class AskOut(BaseModel):

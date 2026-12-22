@@ -718,3 +718,58 @@ def test_sync_withdraw_restore_of_retired_question_is_rejected(
     assert "set aside" in result["detail"]
     app_db.expire_all()
     assert app_db.get(Prompt, ask["entity_id"]).deleted_at is not None
+
+
+# --------------------------------------------------------------------------- push: shared group
+
+
+def _second_journal(app_db: Session, shared: Shared) -> Journal:
+    """A second journal Ruth may also ask in."""
+    other = make_journal(app_db, make_person(app_db, name="Grandpa"))
+    make_grant(app_db, other, shared.viewer)
+    make_audience(app_db, other, [shared.viewer], name="family", default=True)
+    return other
+
+
+def test_push_two_creates_build_group(client: TestClient, app_db: Session, shared: Shared) -> None:
+    other = _second_journal(app_db, shared)
+    login_as(client, app_db, shared.viewer)
+    group = new_id()
+    first = _ask_op(shared.journal.id, "Shared?", telling_group_id=group)
+    second = _ask_op(other.id, "Shared?", telling_group_id=group)
+
+    results = _push(client, first, second)
+
+    assert [r["status"] for r in results] == ["applied", "applied"]
+    rows = [app_db.get(Prompt, op["entity_id"]) for op in (first, second)]
+    assert all(row is not None and row.telling_group_id == group for row in rows)
+    assert results[0]["prompt"]["also_asked_names"] is None
+
+
+def test_push_foreign_group_rejected_alone(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    group = new_id()
+    make_prompt(
+        app_db, shared.journal, author_person_id=shared.other_viewer.id, telling_group_id=group
+    )
+    login_as(client, app_db, shared.viewer)
+    bad = _ask_op(shared.journal.id, "Join?", telling_group_id=group)
+    good = _ask_op(shared.journal.id, "Plain")
+
+    first, second = _push(client, bad, good)
+
+    assert first["status"] == "rejected"
+    assert second["status"] == "applied"
+
+
+def test_push_non_string_group_rejected(
+    client: TestClient, app_db: Session, shared: Shared
+) -> None:
+    login_as(client, app_db, shared.viewer)
+    op = _ask_op(shared.journal.id, "Bad group", telling_group_id=5)
+
+    [result] = _push(client, op)
+
+    assert result["status"] == "rejected"
+    assert app_db.get(Prompt, op["entity_id"]) is None
