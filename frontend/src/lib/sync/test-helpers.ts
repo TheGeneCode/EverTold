@@ -151,6 +151,8 @@ export function makePrompt(overrides: Partial<Prompt> = {}): Prompt {
 		reservoir_prompt_id: null,
 		parent_prompt_id: null,
 		source_fact_id: null,
+		telling_group_id: null,
+		also_asked_names: null,
 		render_context: {},
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',

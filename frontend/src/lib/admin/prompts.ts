@@ -1,5 +1,7 @@
+import type { AdminPerson } from '#lib/api/admin.ts';
 import type { Prompt } from '#lib/api/prompts.ts';
 import { strings } from '#lib/strings.ts';
+import type { AskCandidate } from '#lib/tellings.ts';
 
 /**
  * Pure grouping and reordering logic for the Steward's pile screen, in the same shape as
@@ -84,4 +86,26 @@ export function movePrompt(pile: Prompt[], promptId: string, direction: -1 | 1):
 		.map((prompt, position) => ({ id: prompt.id, position, from: prompt.position }))
 		.filter((write) => write.from !== write.position)
 		.map(({ id, position }) => ({ id, position }));
+}
+
+/**
+ * Other journals the Steward may send this question to as well: every live journal somebody
+ * writes, except the one being composed in. De-duplicated by journal, sorted by name.
+ */
+export function stewardAlsoAskCandidates(
+	people: readonly AdminPerson[],
+	currentJournalId: string
+): AskCandidate[] {
+	const found = new Map<string, AskCandidate>();
+	for (const person of people) {
+		for (const journal of person.journals) {
+			if (journal.relation !== 'writes' || journal.retired) continue;
+			if (journal.journal_id === currentJournalId || found.has(journal.journal_id)) continue;
+			found.set(journal.journal_id, {
+				journalId: journal.journal_id,
+				name: journal.journaler_display_name
+			});
+		}
+	}
+	return [...found.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }

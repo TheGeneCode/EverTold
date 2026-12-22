@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	promptAlsoAskedNote,
 	promptAttribution,
 	promptPrivacyNote,
 	promptSourceLabel,
@@ -21,6 +22,23 @@ describe('promptSourceLabel', () => {
 
 	it('credits the family for a follow-up too — a follow-up is a person asking', () => {
 		expect(promptSourceLabel(makePrompt({ source: 'followup' }))).toBe(strings.prompts.fromFamily);
+	});
+});
+
+describe('promptAlsoAskedNote', () => {
+	it('is null when nobody else was asked', () => {
+		expect(promptAlsoAskedNote(makePrompt())).toBeNull();
+		expect(promptAlsoAskedNote(makePrompt({ also_asked_names: null }))).toBeNull();
+		expect(promptAlsoAskedNote(makePrompt({ also_asked_names: [] }))).toBeNull();
+	});
+
+	it('names one or several others', () => {
+		expect(promptAlsoAskedNote(makePrompt({ also_asked_names: ['Grandpa'] }))).toBe(
+			'Grandpa was asked this too.'
+		);
+		expect(promptAlsoAskedNote(makePrompt({ also_asked_names: ['Grandpa', 'Ruth', 'Sam'] }))).toBe(
+			'Grandpa, Ruth and Sam were asked this too.'
+		);
 	});
 });
 

@@ -141,13 +141,17 @@ export async function composePrompt(journalId: string, text: string): Promise<Mi
  *
  * `source` is derived here exactly as the server derives it, so the optimistic row and the
  * row that comes back agree about what kind of question this is.
+ *
+ * One call per recipient: a question sent to several Journalers is several prompts, and the
+ * caller mints one `tellingGroupId` and passes it to every call so the answers link up.
  */
 export async function askQuestion(
 	journalId: string,
 	personId: string,
 	text: string,
 	aboutEntryId: string | null = null,
-	visibility: PromptVisibility = 'public'
+	visibility: PromptVisibility = 'public',
+	tellingGroupId: string | null = null
 ): Promise<MirrorPrompt> {
 	const nowIso = new Date().toISOString();
 	const created: MirrorPrompt = {
@@ -170,6 +174,8 @@ export async function askQuestion(
 		reservoir_prompt_id: null,
 		parent_prompt_id: null,
 		source_fact_id: null,
+		telling_group_id: tellingGroupId,
+		also_asked_names: null,
 		author_person_id: personId,
 		author_display_name: null,
 		// A Viewer's own ask is never a Steward's `compose_custom` question.
@@ -186,7 +192,13 @@ export async function askQuestion(
 		entity: 'prompt',
 		entity_id: created.id,
 		action: 'create',
-		payload: { journal_id: journalId, text, about_entry_id: aboutEntryId, visibility }
+		payload: {
+			journal_id: journalId,
+			text,
+			about_entry_id: aboutEntryId,
+			visibility,
+			telling_group_id: tellingGroupId
+		}
 	});
 	void engine.syncNow();
 	return created;

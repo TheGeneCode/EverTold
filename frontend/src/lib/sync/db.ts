@@ -299,6 +299,15 @@ export class EvertoldDb extends Dexie {
 			.upgrade(async (tx) => {
 				await tx.table('meta').put({ key: CURSOR_KEY, value: 0 });
 			});
+		// Additive index, no upgrade function: `telling_group_id` links the answers to one shared
+		// question (lib/tellings.ts). Null keys stay out of the index, which is what a lookup by a
+		// known group wants. No cursor reset — no group existed before this version, so no mirrored
+		// row is missing a value it should have. `.stores()` replaces the table's whole index list,
+		// so version(9)'s entries indexes are restated verbatim.
+		this.version(12).stores({
+			entries:
+				'id, journal_id, is_deleted, is_conflict, conflict_of_entry_id, created_at, rev, telling_group_id, [journal_id+is_deleted+created_at+id], [is_deleted+created_at+id]'
+		});
 	}
 }
 

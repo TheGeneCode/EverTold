@@ -547,7 +547,15 @@ export async function listMirrorEntries(
 	return (await journalEntryWalk(db, journalId, options.trashed)).toArray();
 }
 
-/** The first `limit` rows of `listMirrorEntries`, in the same order, with the same filters. */
+/** Every mirrored entry in this group, unfiltered — `lib/tellings.ts::otherTellings` decides what shows. */
+export async function entriesInTellingGroup(
+	db: EvertoldDb,
+	groupId: string
+): Promise<MirrorEntry[]> {
+	return db.entries.where('telling_group_id').equals(groupId).toArray();
+}
+
+/** The first `limit` rows of `listMirrorEntries`,in the same order, with the same filters. */
 export async function windowMirrorEntries(
 	db: EvertoldDb,
 	journalId: string,

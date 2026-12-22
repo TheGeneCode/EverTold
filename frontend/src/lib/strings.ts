@@ -753,6 +753,22 @@ export const strings = {
 			year_when_age: 'the year they were born'
 		} as Record<string, string>
 	},
+	// A question sent to several Journalers, and the answers it links together.
+	tellings: {
+		// "Grandpa", "Grandpa and Ruth", "Grandpa, Ruth and Sam" (no Oxford comma).
+		joinNames: (names: readonly string[]): string =>
+			names.length <= 1
+				? (names[0] ?? '')
+				: `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`,
+		alsoAsked: (names: readonly string[]): string =>
+			`${strings.tellings.joinNames(names)} ${names.length === 1 ? 'was' : 'were'} asked this too.`,
+		alsoAskHeading: 'Ask anyone else too?',
+		alsoAskOption: (name: string): string => `Also ask ${name}`,
+		alsoAskHint: 'Each person answers on their own. They will see who else was asked.',
+		alsoAskNotWithStory: 'A question about one story goes to the person who wrote it.',
+		otherTellingsHeading: 'Also told by',
+		otherTellingLink: (name: string): string => `${name}'s telling`
+	},
 	// Life facts, on both sides of the app: the elder's guided "About you" form and the
 	// Steward's panel over the same rows. Deliberately one section rather than two — the two
 	// screens describe the same five things, and a second vocabulary for them would drift.

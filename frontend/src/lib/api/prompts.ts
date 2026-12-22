@@ -36,6 +36,13 @@ export interface Prompt {
 	parent_prompt_id: string | null;
 	/** The life fact a fan-out child is *about*; null for every other prompt. */
 	source_fact_id: string | null;
+	/** Shared-question link (server-set). See lib/tellings.ts. */
+	telling_group_id?: string | null;
+	/**
+	 * Other Journalers this question also went to. Present only for the journal's writer;
+	 * `null`/absent means not disclosed.
+	 */
+	also_asked_names?: string[] | null;
 	/** Frozen render provenance: `{ fact_ids, missing, era?, engine }`. `{}` before phase 5. */
 	render_context: Record<string, unknown>;
 	created_at: string;

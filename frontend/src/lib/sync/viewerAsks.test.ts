@@ -71,7 +71,19 @@ describe('askQuestion', () => {
 			journal_id: 'j1',
 			text: 'Why?',
 			about_entry_id: 'e1',
-			visibility: 'public'
+			visibility: 'public',
+			telling_group_id: null
+		});
+	});
+
+	it('queues telling_group_id on the payload and the mirror row', async () => {
+		const created = await askQuestion('j1', 'p1', 'Why?', null, 'public', 'g1');
+
+		const [op] = await db.outbox.toArray();
+		expect(op.payload).toMatchObject({ telling_group_id: 'g1' });
+		expect(await db.prompts.get(created.id)).toMatchObject({
+			telling_group_id: 'g1',
+			also_asked_names: null
 		});
 	});
 
@@ -83,7 +95,8 @@ describe('askQuestion', () => {
 			journal_id: 'j1',
 			text: 'Why?',
 			about_entry_id: null,
-			visibility: 'public'
+			visibility: 'public',
+			telling_group_id: null
 		});
 	});
 
@@ -113,7 +126,8 @@ describe('askQuestion', () => {
 			journal_id: 'j1',
 			text: 'Why?',
 			about_entry_id: null,
-			visibility: 'private'
+			visibility: 'private',
+			telling_group_id: null
 		});
 	});
 
@@ -206,7 +220,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(11);
+			expect(upgraded.verno).toBe(12);
 			expect((await myAsks(upgraded, 'ruth')).map((row) => row.id)).toEqual(['prompt-1']);
 		} finally {
 			upgraded.close();
@@ -260,7 +274,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(11);
+			expect(upgraded.verno).toBe(12);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			await putJournals(upgraded, [makeJournal({ id: 'j1' })]);
 			expect((await listMirrorJournals(upgraded)).map((row) => row.id)).toEqual(['j1']);
@@ -290,7 +304,7 @@ describe('myAsks / mirrored journals', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(11);
+			expect(upgraded.verno).toBe(12);
 			expect(await myAsks(upgraded, 'ruth')).toEqual([]);
 			expect(await upgraded.prompts.get('legacy-no-author')).toBeDefined();
 		} finally {

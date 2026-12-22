@@ -54,6 +54,17 @@ export function composeJournalPrompt(journalId: string, text: string): Promise<P
 	});
 }
 
+/** One Steward question to several Journalers' journals; they share a `telling_group_id`. */
+export function composeSharedQuestion(
+	journalIds: string[],
+	text: string
+): Promise<{ prompts: Prompt[] }> {
+	return request<{ prompts: Prompt[] }>('/admin/shared-questions', {
+		method: 'POST',
+		body: { text, journal_ids: journalIds }
+	});
+}
+
 /**
  * Preview what a template would queue into this journal's pile. Writes nothing, so it is
  * safe behind a keystroke debounce.

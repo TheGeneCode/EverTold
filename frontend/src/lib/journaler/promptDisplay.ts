@@ -43,6 +43,12 @@ export function promptStatusNote(prompt: Prompt): string | null {
 	return prompt.state === 'snoozed' ? strings.prompts.savedForLaterNote : null;
 }
 
+/** "Grandpa and Ruth were asked this too.", or none when the question went to nobody else. */
+export function promptAlsoAskedNote(prompt: Prompt): string | null {
+	const names = prompt.also_asked_names;
+	return names && names.length > 0 ? strings.tellings.alsoAsked(names) : null;
+}
+
 /**
  * A note under a waiting question saying it was asked in confidence, or none.
  *

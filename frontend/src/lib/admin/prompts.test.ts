@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { groupByState, movePrompt, reorderable, sourceLabel } from '#lib/admin/prompts.ts';
+import type { AdminPerson, PersonJournal } from '#lib/api/admin.ts';
+import {
+	groupByState,
+	movePrompt,
+	reorderable,
+	sourceLabel,
+	stewardAlsoAskCandidates
+} from '#lib/admin/prompts.ts';
 import { makePrompt } from '#lib/sync/test-helpers.ts';
 import { strings } from '#lib/strings.ts';
 
@@ -151,5 +158,38 @@ describe('movePrompt', () => {
 		movePrompt(rows, 'b', -1);
 
 		expect(rows.map((prompt) => prompt.id)).toEqual(['a', 'b']);
+	});
+});
+
+describe('stewardAlsoAskCandidates', () => {
+	const journal = (overrides: Partial<PersonJournal>): PersonJournal => ({
+		journal_id: 'j',
+		journal_title: 't',
+		journaler_display_name: 'N',
+		relation: 'writes',
+		retired: false,
+		...overrides
+	});
+	const person = (journals: PersonJournal[]): AdminPerson =>
+		({ id: 'p', display_name: 'P', journals }) as unknown as AdminPerson;
+
+	it('keeps writes-only, not retired, not current, deduped, sorted by name', () => {
+		const people = [
+			person([
+				journal({ journal_id: 'cur', journaler_display_name: 'Current' }),
+				journal({ journal_id: 'r', journaler_display_name: 'Reader', relation: 'reads' }),
+				journal({ journal_id: 'gone', journaler_display_name: 'Gone', retired: true }),
+				journal({ journal_id: 'z', journaler_display_name: 'Zed' })
+			]),
+			person([
+				journal({ journal_id: 'z', journaler_display_name: 'Zed' }),
+				journal({ journal_id: 'a', journaler_display_name: 'Ann' })
+			])
+		];
+
+		expect(stewardAlsoAskCandidates(people, 'cur')).toEqual([
+			{ journalId: 'a', name: 'Ann' },
+			{ journalId: 'z', name: 'Zed' }
+		]);
 	});
 });

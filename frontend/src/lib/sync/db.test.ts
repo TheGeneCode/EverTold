@@ -54,7 +54,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(11);
+			expect(upgraded.verno).toBe(12);
 			const row = await upgraded.outbox.get(1);
 			expect(row?.person_id).toBe('person-1');
 		} finally {
@@ -199,7 +199,7 @@ describe('EvertoldDb version(5) upgrade', () => {
 		const upgraded = new EvertoldDb(name);
 		try {
 			await upgraded.open();
-			expect(upgraded.verno).toBe(11);
+			expect(upgraded.verno).toBe(12);
 			expect(await upgraded.outbox.count()).toBe(0);
 		} finally {
 			upgraded.close();
@@ -218,7 +218,7 @@ describe('EvertoldDb version(8) deferredPulls', () => {
 		const opened = new EvertoldDb(name);
 		try {
 			await opened.open();
-			expect(opened.verno).toBe(11);
+			expect(opened.verno).toBe(12);
 			await opened.deferredPulls.put({
 				key: 'entry:x',
 				entity: 'entry',

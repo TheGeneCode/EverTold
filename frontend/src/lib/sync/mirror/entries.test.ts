@@ -3,6 +3,7 @@ import type { Entry } from '#lib/api/entries.ts';
 import { type EvertoldDb, toMirrorEntry } from '#lib/sync/db.ts';
 import {
 	applyPull,
+	entriesInTellingGroup,
 	getMirrorEntry,
 	listAllMirrorEntries,
 	listConflicts,
@@ -222,5 +223,26 @@ describe('listConflicts', () => {
 		await applyPull(db, page({ entries: [makeEntry({ id: 'live' })], new_cursor: 1 }));
 
 		expect(await listConflicts(db, 'journal-1')).toEqual([]);
+	});
+});
+
+describe('entriesInTellingGroup', () => {
+	it('returns only the rows of that group, via the index', async () => {
+		await applyPull(
+			db,
+			page({
+				entries: [
+					makeEntry({ id: 'a', telling_group_id: 'g' }),
+					makeEntry({ id: 'b', telling_group_id: 'g' }),
+					makeEntry({ id: 'c', telling_group_id: 'h' }),
+					makeEntry({ id: 'd', telling_group_id: null })
+				],
+				new_cursor: 1
+			})
+		);
+
+		const rows = await entriesInTellingGroup(db, 'g');
+
+		expect(rows.map((row) => row.id).sort()).toEqual(['a', 'b']);
 	});
 });

@@ -36,6 +36,8 @@ export interface Entry {
 	 */
 	audience_ids?: string[] | null;
 	person_ids?: string[] | null;
+	/** Shared-question link (server-set, never written by the client). See lib/tellings.ts. */
+	telling_group_id?: string | null;
 	created_at: string;
 	updated_at: string;
 	deleted_at: string | null;
