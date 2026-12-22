@@ -17,6 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from evertold.api.prompt_out import prompt_out
 from evertold.api.schemas import (
     DrawIn,
     FanoutComposeIn,
@@ -45,7 +46,7 @@ def todays_prompt(journal_id: str, current: CurrentPersonDep, db: DbDep) -> Prom
     """
     service._require_journaler(db, current.person.id, journal_id)
     prompt = service.current_offered(db, journal_id)
-    return PromptOut.model_validate(prompt) if prompt is not None else None
+    return prompt_out(db, prompt, own=frozenset({journal_id})) if prompt is not None else None
 
 
 @router.post("/journals/{journal_id}/prompts/draw")
@@ -69,7 +70,7 @@ def draw_prompt(
         prompt = service.ensure_offered(db, journal_id)
     if prompt is None:
         raise NotFoundError("There are no more questions right now.")
-    return PromptOut.model_validate(prompt)
+    return prompt_out(db, prompt, own=frozenset({journal_id}))
 
 
 @router.post("/journals/{journal_id}/prompts/preview")

@@ -170,6 +170,7 @@ def make_prompt(
     offered_at: datetime | None = None,
     snooze_until: datetime | None = None,
     visibility: PromptVisibility = PromptVisibility.private,
+    telling_group_id: str | None = None,
 ) -> Prompt:
     """A journal-scoped prompt in any state. `rendered_text` mirrors `template_text` by default.
 
@@ -189,6 +190,7 @@ def make_prompt(
         offered_at=offered_at,
         snooze_until=snooze_until,
         visibility=visibility,
+        telling_group_id=telling_group_id,
     )
     session.add(prompt)
     session.commit()

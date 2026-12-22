@@ -73,6 +73,10 @@ class Prompt(SyncMixin, Base):
     parent_prompt_id: Mapped[str | None] = mapped_column(ForeignKey("prompt.id"))
     # Real FK: the entry<->prompt cycle was broken on the entry side.
     about_entry_id: Mapped[str | None] = mapped_column(ForeignKey("entry.id"))
+    # One shared question asked of several Journalers: every prompt it created carries the same
+    # id. Write-once, set only at creation (`prompts/composition.py`). Not a FK — a group has no
+    # row of its own.
+    telling_group_id: Mapped[str | None] = mapped_column(String(36), index=True)
     # Which reservoir prompt this was drawn from, if any. A real FK: reservoir_prompt closes
     # no reference cycle (unlike answered_prompt_id), so SQLite can express it. Drives the
     # draw's no-repeat exclusion and phase-7 era math.

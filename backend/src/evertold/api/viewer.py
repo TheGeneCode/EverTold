@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from evertold.api.prompt_out import prompt_out
 from evertold.api.schemas import (
     AskPageOut,
     NotificationPageOut,
@@ -47,9 +48,7 @@ def ask_question(
         about_entry_id=payload.about_entry_id,
         visibility=payload.visibility,
     )
-    return PromptOut.for_reader(
-        prompt, sees_facts=journal_id in journals_written_by(db, current.person.id)
-    )
+    return prompt_out(db, prompt, own=journals_written_by(db, current.person.id))
 
 
 @router.get("/asks")

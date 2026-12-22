@@ -330,6 +330,9 @@ def _entry_row(record: dict[str, Any]) -> dict[str, Any]:
         "occurred_end": _parse_date(record["occurred_end"]),
         "era_label": record["era_label"],
         "answered_prompt_id": record["answered_prompt_id"],
+        # `.get`: archives taken before shared questions have no key, and no link is the
+        # truthful import.
+        "telling_group_id": record.get("telling_group_id"),
         "conflict_of_entry_id": record["conflict_of_entry_id"],
         "rev": record["rev"],
         "created_at": _parse_dt(record["created_at"]),
@@ -359,6 +362,9 @@ def _prompt_row(session: Session, record: dict[str, Any], id_map: dict[str, str]
         "category": record["category"],
         "parent_prompt_id": record["parent_prompt_id"],
         "about_entry_id": record["about_entry_id"],
+        # `.get`: archives taken before shared questions have no key, and no link is the
+        # truthful import.
+        "telling_group_id": record.get("telling_group_id"),
         "reservoir_prompt_id": reservoir_prompt_id,
         "source_fact_id": record["source_fact_id"],
         "render_context": record["render_context"],

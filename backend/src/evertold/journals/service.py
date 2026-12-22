@@ -270,6 +270,7 @@ def create_entry(
         occurred_end=occurred_end,
         era_label=era_label,
         answered_prompt_id=answered_prompt_id,
+        telling_group_id=answered_prompt.telling_group_id if answered_prompt is not None else None,
     )
     session.add(entry)
     if audience.share_person_ids:
@@ -642,6 +643,7 @@ def create_conflict_copy(session: Session, entry: Entry, *, fields: dict[str, An
         occurred_end=fields.get("occurred_end", entry.occurred_end),
         era_label=fields.get("era_label", entry.era_label),
         answered_prompt_id=entry.answered_prompt_id,
+        telling_group_id=entry.telling_group_id,
         conflict_of_entry_id=entry.id,
     )
     session.add(copy)

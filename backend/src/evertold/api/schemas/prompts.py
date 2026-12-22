@@ -45,6 +45,12 @@ class PromptOut(BaseModel):
     offered_at: datetime | None
     position: int
     about_entry_id: str | None
+    # Shared-question link; see models/prompt.py. An opaque id, safe for every reader.
+    telling_group_id: str | None = None
+    # Display names of the other Journalers this same question went to, for the journal's writer
+    # only. `None` = not disclosed to you. Filled only by `api/prompt_out.py::prompts_out`; any
+    # path calling `model_validate` directly fails closed.
+    also_asked_names: list[str] | None = None
     reservoir_prompt_id: str | None
     # Fan-out provenance (phase 5/6): the template row this question was expanded from, the
     # life fact it is *about*, and the frozen record of what fed its `rendered_text`. All
@@ -58,17 +64,20 @@ class PromptOut(BaseModel):
     rev: int
 
     @classmethod
-    def for_reader(cls, prompt: "Prompt", *, sees_facts: bool) -> "PromptOut":
+    def for_reader(
+        cls, prompt: "Prompt", *, sees_facts: bool, also_asked: list[str] | None = None
+    ) -> "PromptOut":
         """Serialise for a caller who may not be the Journaler.
 
         `rendered_text`/`render_context` are rendered from the Journaler's confirmed life facts,
         which are Journaler-only (`api/facts.py`). Anyone else gets the words as typed
         (`template_text`) and no provenance — a Viewer typing `{name}` must not read facts
-        back out of the response.
+        back out of the response. `also_asked` is attached only for the writer (`sees_facts`);
+        a non-writer's copy keeps `also_asked_names=None` whatever is passed.
         """
         out = cls.model_validate(prompt)
         if sees_facts:
-            return out
+            return out.model_copy(update={"also_asked_names": also_asked})
         return out.model_copy(update={"rendered_text": out.template_text, "render_context": {}})
 
 

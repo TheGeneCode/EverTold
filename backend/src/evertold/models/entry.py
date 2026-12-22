@@ -69,6 +69,11 @@ class Entry(SyncMixin, Base):
     # real about_entry_id FK), and SQLite cannot add constraints after create. Same
     # rationale as journal.default_audience_id; the service layer validates it.
     answered_prompt_id: Mapped[str | None] = mapped_column(String(36))
+    # Copied from the answered prompt at creation, never accepted from a client and never
+    # patched (`journals/service.py::_PATCHABLE_FIELDS` excludes it, as it excludes
+    # `answered_prompt_id`). Entries sharing it are tellings of one memory; readers find them
+    # only among entries `visible_entry_filter` already lets them read.
+    telling_group_id: Mapped[str | None] = mapped_column(String(36), index=True)
     # Read-only join over a deliberately-unconstrained column. `answered_prompt_id` carries no
     # ForeignKey (the entry -> prompt -> entry cycle is broken on this side), so the join
     # condition and the `foreign()` annotation have to be spelled out: without `foreign()`

@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from evertold.api.entry_out import entries_out
+from evertold.api.prompt_out import prompts_out
 from evertold.api.schemas import (
     LifeFactOut,
-    PromptOut,
     ReactionOut,
     SyncOpResult,
     SyncPullIn,
@@ -64,7 +64,7 @@ def pull(
     own = journals_written_by(db, current.person.id)
     return SyncPullOut(
         entries=entries_out(db, page.entries, own=own),
-        prompts=[PromptOut.for_reader(p, sees_facts=p.journal_id in own) for p in page.prompts],
+        prompts=prompts_out(db, page.prompts, own=own),
         facts=[LifeFactOut.model_validate(fact) for fact in page.facts],
         reactions=[ReactionOut.model_validate(r) for r in page.reactions],
         entry_tombstones=[TombstoneOut(id=row.id, rev=row.rev) for row in page.entry_tombstones],
@@ -90,19 +90,15 @@ def push(
     own = journals_written_by(db, current.person.id)
     pushed = [row for outcome in outcomes for row in (outcome.entry, outcome.conflict_entry) if row]
     entry_payloads = {out.id: out for out in entries_out(db, pushed, own=own)}
+    pushed_prompts = [outcome.prompt for outcome in outcomes if outcome.prompt]
+    prompt_payloads = {out.id: out for out in prompts_out(db, pushed_prompts, own=own)}
     return SyncPushOut(
         results=[
             SyncOpResult(
                 op_id=op.op_id,
                 status=outcome.status,  # type: ignore[arg-type]
                 entry=None if outcome.entry is None else entry_payloads[outcome.entry.id],
-                prompt=(
-                    None
-                    if outcome.prompt is None
-                    else PromptOut.for_reader(
-                        outcome.prompt, sees_facts=outcome.prompt.journal_id in own
-                    )
-                ),
+                prompt=None if outcome.prompt is None else prompt_payloads[outcome.prompt.id],
                 fact=None if outcome.fact is None else LifeFactOut.model_validate(outcome.fact),
                 reaction=(
                     None

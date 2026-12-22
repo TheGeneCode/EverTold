@@ -93,6 +93,9 @@ class EntryOut(BaseModel):
     # The finished question this entry answers, denormalised for readers who hold no prompt
     # rows (every Viewer). Null when the entry answers nothing. See models/entry.py.
     answered_prompt_text: str | None
+    # Shared-question link; see models/entry.py. Safe for every reader: an opaque id that names
+    # no entry, journal, or person.
+    telling_group_id: str | None = None
     conflict_of_entry_id: str | None
     # The files on this memory, metadata only — the bytes are fetched lazily from
     # `GET /api/attachments/{id}/blob` and are never mirrored (docs/ARCHITECTURE.md
