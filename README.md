@@ -45,6 +45,8 @@ archive with you at any time.
 - **Who reads what** is set per journal, with a one-tap override on any entry, including
   "keep this private".
 - **Viewers** read a feed of new stories, react with an emoji, and ask follow-up questions.
+- **Shared questions**: ask Grandma and Grandpa the same question; read their two tellings
+  side by side.
 - **Search** across everything you are allowed to read, including words in captions and
   recordings.
 - **Export** a complete archive of a journal at any time, and **import** one back.

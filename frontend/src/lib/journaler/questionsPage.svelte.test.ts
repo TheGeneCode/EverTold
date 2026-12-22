@@ -61,6 +61,25 @@ describe('the journaler questions screen', () => {
 		expect(screen.queryByTestId('question-source')).toBeNull();
 	});
 
+	it('names the other recipients', async () => {
+		await putPrompt(db, makePrompt({ id: 'p-1', also_asked_names: ['Grandpa'] }));
+
+		mount(QuestionsPage);
+
+		expect(await screen.findByTestId('question-also-asked')).toHaveTextContent(
+			'Grandpa was asked this too.'
+		);
+	});
+
+	it('stays silent without other recipients', async () => {
+		await putPrompt(db, makePrompt({ id: 'p-1', also_asked_names: null }));
+
+		mount(QuestionsPage);
+
+		await screen.findByTestId('question-text');
+		expect(screen.queryByTestId('question-also-asked')).toBeNull();
+	});
+
 	it('falls back to where it came from when nobody was named', async () => {
 		// A reservoir draw has no author at all, and an offline-composed row has not been named
 		// by the server yet — both land here.

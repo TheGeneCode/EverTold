@@ -4,6 +4,7 @@
 	import PromptComposer from '#lib/components/PromptComposer.svelte';
 	import { openOwnJournal } from '#lib/journaler/ownJournal.ts';
 	import {
+		promptAlsoAskedNote,
 		promptAttribution,
 		promptPrivacyNote,
 		promptSourceLabel,
@@ -118,6 +119,7 @@
 				{@const note = promptStatusNote(question)}
 				{@const attribution = promptAttribution(question)}
 				{@const privacyNote = promptPrivacyNote(question)}
+				{@const alsoAsked = promptAlsoAskedNote(question)}
 				<li class="rounded-2xl border border-neutral-300 p-5" data-testid="question-row">
 					<!-- Who asked, above the words: a question reads differently when you can see
 						 whose voice it is in. Falls back to "the app or my family" when the server has
@@ -149,6 +151,9 @@
 					{/if}
 					{#if privacyNote}
 						<p class="mt-1 text-neutral-600" data-testid="question-privacy-note">{privacyNote}</p>
+					{/if}
+					{#if alsoAsked}
+						<p class="mt-1 text-neutral-600" data-testid="question-also-asked">{alsoAsked}</p>
 					{/if}
 					<!-- A link, not a button: the composer below is this screen's one primary
 						 action (§7), and each question is a way *out* of this screen rather than a

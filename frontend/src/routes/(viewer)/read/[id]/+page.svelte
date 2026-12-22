@@ -5,6 +5,7 @@
 	import AskVisibilityChoice from '#lib/components/AskVisibilityChoice.svelte';
 	import EntryArticle from '#lib/components/EntryArticle.svelte';
 	import EntryKeepsakeActions from '#lib/components/EntryKeepsakeActions.svelte';
+	import OtherTellings from '#lib/components/OtherTellings.svelte';
 	import PromptComposer from '#lib/components/PromptComposer.svelte';
 	import ReactionBar from '#lib/components/ReactionBar.svelte';
 	import ReactionSentences from '#lib/components/ReactionSentences.svelte';
@@ -133,6 +134,8 @@
 			youPersonId={personId}
 			heading={strings.reactions.readHeading}
 		/>
+
+		<OtherTellings {entry} />
 
 		{#if familyAsked.length > 0}
 			<!-- Above Ask on purpose: seeing what has already been asked is what stops the fourth

@@ -89,14 +89,14 @@ entry             id, journal_id, title?, body TEXT (plain text, paragraphs),
                   status (draft|published), visibility (standing|private|custom),
                   occurred_precision (exact|year|range|era|unknown),
                   occurred_start?, occurred_end?, era_label?,
-                  answered_prompt_id?, conflict_of_entry_id?,
+                  answered_prompt_id?, conflict_of_entry_id?, telling_group_id?,
                   created_at, updated_at, deleted_at?, rev
 entry_share       entry_id, audience_id? XOR person_id?             -- rows only when visibility=custom
 prompt            id, journal_id, author_person_id?, source (reservoir|custom|followup),
                   template_text, rendered_text, category?, parent_prompt_id? (fan-out),
                   source_fact_id? (which life_fact this fan-out child is about),
                   render_context JSON (the facts the render actually consumed),
-                  about_entry_id? (follow-ups),
+                  about_entry_id? (follow-ups), telling_group_id? (shared questions),
                   state (template|pile|offered|answered|skipped|snoozed),
                   snooze_until?, offered_at?, position, created_at, updated_at, deleted_at?, rev
 reservoir_prompt  id, text (with variables), category, era_min_age?, era_max_age?,
@@ -184,6 +184,26 @@ else (a public question, a reservoir draw, no question at all) starts `standing`
 today. That starting audience is never locked: `SaveBar.svelte` states it in plain words on the
 composer before the elder ever taps Save, with one obvious control to widen it, because the
 person who wrote the memory is the one entitled to decide who keeps it (§3, §13).
+
+### Shared questions
+
+- One question sent to several Journalers is one prompt per journal, all sharing a
+  `telling_group_id`. Each Journaler answers in their own journal.
+- The answer copies the prompt's `telling_group_id` at creation and it is never patched
+  afterwards, so a later edit can never move another person's entry `rev`.
+- Readers find the other tellings only in their own mirror, so `visible_entry_filter` governs
+  them with no new predicate: a telling that is private, trashed or out of reach is simply
+  absent after the next pull.
+- `also_asked_names` (who else was asked) is writer-only: it is filled in by
+  `api/prompt_out.py` for the journal's own Journaler and never sent to anyone else.
+- `prompts/tellings.py::require_joinable_group` admits a client-minted group id only for its own
+  asker, and only once per journal.
+- The Steward's path creates every prompt of the group in one transaction.
+- A Journaler sees the linked tellings on their own entry only after publishing it, so they write
+  their own telling without reading the others first. The question card names who else was
+  asked but never links their answer.
+- Linking an existing entry to a new telling is not supported, because joining a group must
+  never move another person's entry `rev`.
 
 ## Attachments
 

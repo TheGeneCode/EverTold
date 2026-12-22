@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import EntryArticle from '#lib/components/EntryArticle.svelte';
 	import EntryKeepsakeActions from '#lib/components/EntryKeepsakeActions.svelte';
+	import OtherTellings from '#lib/components/OtherTellings.svelte';
 	import ReactionSentences from '#lib/components/ReactionSentences.svelte';
 	import { loadEntryForPage } from '#lib/journaler/entryPage.ts';
 	import type { MirrorEntry } from '#lib/sync/db.ts';
@@ -47,6 +48,12 @@
 		testIds={{ article: 'entry-read', body: 'entry-body-read' }}
 	>
 		<ReactionSentences entryId={entry.id} />
+
+		<!-- Only once published: a Journaler writes their telling without reading the others
+			 first (shared-questions plan, anchoring decision). -->
+		{#if entry.status === 'published'}
+			<OtherTellings {entry} />
+		{/if}
 
 		<a
 			class="no-print mt-8 flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"

@@ -81,6 +81,10 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
 - **Template prompt** — a prompt whose `template_text` still holds variables. A fan-out's
   parent is stored in the `template` state: it is never offered to anyone, and exists so its
   children have something to point back at.
+- **Shared question** — one question sent to several Journalers at once; each answers in
+  their own journal.
+- **Telling** — one Journaler's answer to a shared question; the answers are linked as
+  tellings of the same memory.
 - **Fan-out** — one template prompt expanding into several concrete prompts using life
   facts (`{each sibling}` → one prompt per sibling). Each child freezes its own
   `rendered_text` and records the `source_fact_id` it is about, so a sibling added later

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EntryPage from '../../routes/(journaler)/entries/[id]/+page.svelte';
 import { downloadArchive, entryExportUrl } from '#lib/api/export.ts';
 import { db } from '#lib/sync/db.ts';
-import { putEntry, putReaction } from '#lib/sync/mirror.ts';
-import { makeEntry, makeReaction } from '#lib/sync/test-helpers.ts';
+import { putEntry, putJournals, putReaction } from '#lib/sync/mirror.ts';
+import { rememberAuth } from '#lib/sync/session.ts';
+import { makeEntry, makeJournal, makeReaction } from '#lib/sync/test-helpers.ts';
 import { strings } from '#lib/strings.ts';
 
 vi.mock('$app/state', () => ({
@@ -26,6 +27,7 @@ describe('the Journaler entry page wiring', () => {
 		vi.clearAllMocks();
 		await db.entries.clear();
 		await db.reactions.clear();
+		await db.journals.clear();
 		await db.meta.clear();
 	});
 
@@ -60,5 +62,51 @@ describe('the Journaler entry page wiring', () => {
 
 		await fireEvent.click(screen.getByTestId('entry-export'));
 		expect(downloadArchive).toHaveBeenCalledWith(entryExportUrl('entry-1'), 'memory.zip');
+	});
+
+	describe('linked tellings (anchoring: only once published)', () => {
+		async function seedGroup(status: 'draft' | 'published'): Promise<void> {
+			await rememberAuth(db, {
+				status: { setup_complete: true, signed_in: true },
+				person_id: 'mary',
+				journal_id: 'journal-1',
+				is_steward: false,
+				display_name: 'Mary',
+				has_grants: false,
+				default_surface: null
+			});
+			await putJournals(db, [
+				makeJournal({ id: 'journal-1', journaler_person_id: 'mary' }),
+				makeJournal({
+					id: 'journal-2',
+					journaler_person_id: 'ruth',
+					journaler_display_name: 'Ruth'
+				})
+			]);
+			await putEntry(db, makeEntry({ id: 'entry-1', status, telling_group_id: 'g' }));
+			await putEntry(
+				db,
+				makeEntry({
+					id: 'entry-2',
+					journal_id: 'journal-2',
+					status: 'published',
+					telling_group_id: 'g'
+				})
+			);
+		}
+
+		it('hides tellings while the entry is a draft', async () => {
+			await seedGroup('draft');
+			mount(EntryPage);
+			await screen.findByTestId('entry-read');
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(screen.queryByTestId('other-tellings')).toBeNull();
+		});
+
+		it('shows tellings once published', async () => {
+			await seedGroup('published');
+			mount(EntryPage);
+			expect(await screen.findByTestId('other-tellings')).toBeInTheDocument();
+		});
 	});
 });

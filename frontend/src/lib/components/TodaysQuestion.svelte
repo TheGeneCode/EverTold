@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { drawPrompt } from '#lib/api/prompts.ts';
+	import { promptAlsoAskedNote } from '#lib/journaler/promptDisplay.ts';
 	import { db, type MirrorPrompt } from '#lib/sync/db.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { putPrompt } from '#lib/sync/mirror.ts';
@@ -19,6 +20,7 @@
 	// which renders nothing rather than a premature "no question" flash.
 	let noQuestion = $state(false);
 	let working = $state(false);
+	const alsoAsked = $derived(prompt === null ? null : promptAlsoAskedNote(prompt));
 
 	async function loadOffered(): Promise<MirrorPrompt | null> {
 		return (await getOffered(journalId)) ?? null;
@@ -131,6 +133,11 @@
 	<p class="text-center text-2xl leading-relaxed font-semibold" data-testid="todays-question-text">
 		{prompt.rendered_text}
 	</p>
+	{#if alsoAsked}
+		<p class="mt-2 text-center text-neutral-600" data-testid="todays-question-also-asked">
+			{alsoAsked}
+		</p>
+	{/if}
 
 	<!-- One primary action (UX-PRINCIPLES §7): everything below is visually subordinate.
 
