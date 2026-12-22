@@ -9,7 +9,12 @@ FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25d
 RUN apk add --no-cache restic sqlite curl tzdata ca-certificates
 
 COPY ops/backup/ /opt/backup/
-RUN chmod +x /opt/backup/*.sh
+# Root-owned crontab baked into the image, never bind-mounted: a `git pull` on the host
+# rewrites ops/backup/crontab as the host user, and BusyBox crond silently skips a crontab
+# not owned by root, so every scheduled job stopped with no log line. Editing the crontab
+# now needs a rebuild; the scheduled updater's `up -d --build` does that.
+RUN chmod +x /opt/backup/*.sh \
+ && install -o root -g root -m 0600 /opt/backup/crontab /etc/crontabs/root
 
 # busybox crond in the foreground, logging to stderr so `docker compose logs backup` works.
 CMD ["crond", "-f", "-l", "8", "-L", "/dev/stderr"]

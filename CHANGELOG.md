@@ -15,6 +15,13 @@ All notable changes to Evertold are recorded here. The format follows
 - The scheduled updater no longer deploys a branch that was deleted upstream, or one older
   than itself.
 - The Windows helper scripts no longer fail when ssh prints a warning.
+- Scheduled backup jobs (the off-site snapshot, the continuous-copy check and the uptime ping)
+  could silently stop after an update. The backup schedule is now built into the backup image.
+  The scheduled updater rebuilds it; a manual update needs `up -d --build`.
+- The backups screen no longer reports the continuous copy as behind when nobody has written
+  anything for a while.
+- Litestream's 24-hour retention setting is now in the form Litestream 0.5 reads; it was being
+  ignored with a startup warning (the default happened to match).
 
 ### Added
 

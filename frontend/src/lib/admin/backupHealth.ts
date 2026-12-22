@@ -47,7 +47,7 @@ function agoPhrase(seconds: number): string {
 	return seconds < 60 ? label : `${label} ago`;
 }
 
-/** "Copied continuously — last change 4 minutes ago" / "No snapshot for 3 days". Plain
+/** "Copy is up to date — checked 4 minutes ago" / "No snapshot for 3 days". Plain
  *  language, no jargon: the Steward is family, not an operator. */
 export function targetSummary(target: BackupTarget, now: Date = new Date()): string {
 	if (target.finished_at === null) {

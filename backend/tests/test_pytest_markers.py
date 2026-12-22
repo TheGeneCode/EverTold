@@ -23,6 +23,7 @@ _OPS_MODULES = frozenset(
         "test_ops_compose_ingress.py",
         "test_ops_deploy_scripts.py",
         "test_ops_restic_backup.py",
+        "test_ops_litestream_status.py",
         "test_nas_checkpoint_script.py",
         "test_git_hooks.py",
         "test_prod_compose_args.py",

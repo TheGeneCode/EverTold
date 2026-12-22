@@ -120,7 +120,6 @@ services:
       # No `:?` — an unset URL means the uptime signal is off, not a boot failure.
       - UPTIME_PING_URL=${UPTIME_PING_URL:-}
     volumes:
-      - ./ops/backup/crontab:/etc/crontabs/root:ro
       - ./data:/data
       # Read-only: this container reports on the replica and snapshots it, never writes it.
       - ${LITESTREAM_REPLICA_PATH}:/backup/litestream:ro

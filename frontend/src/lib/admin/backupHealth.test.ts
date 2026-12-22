@@ -82,7 +82,7 @@ describe('targetSummary', () => {
 
 		const summary = targetSummary(t, now);
 
-		expect(summary.toLowerCase()).toContain('continuous');
+		expect(summary).toBe(strings.admin.backupLitestreamFresh('5 minutes ago'));
 	});
 
 	it('returns litestream stale copy when stale', () => {

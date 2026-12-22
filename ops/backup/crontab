@@ -1,3 +1,4 @@
+# Baked into the backup image as /etc/crontabs/root (ops/Dockerfile.backup) -- edits need a rebuild.
 # m h dom mon dow  command
 # Hourly attempt, at most one successful snapshot a day. `--if-due` skips silently once
 # today's is done or the backup host is off (see the script header). TZ comes from the

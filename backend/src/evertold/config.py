@@ -243,7 +243,8 @@ class Settings(BaseSettings):
     digest_tick_minutes: int = Field(default=60, ge=1, le=1440)
 
     # --- Backups ---------------------------------------------------------------
-    # How old the Litestream replica may get before the Steward's screen calls it late.
+    # How long since the poller last confirmed the replica caught up before the Steward's
+    # screen calls it late.
     # The poller runs every 15 minutes, so 60 tolerates three missed polls without noise.
     backup_litestream_stale_minutes: int = Field(default=60, ge=5, le=10_080)
     # restic is attempted hourly and succeeds at most once a day. 36 hours tolerates exactly

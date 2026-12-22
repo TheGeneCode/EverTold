@@ -160,7 +160,6 @@ services:
       - ${LITESTREAM_REPLICA_PATH}:/backup/litestream
   backup:
     volumes:
-      - ./ops/backup/crontab:/etc/crontabs/root:ro
       - drill_data:/data
       - ${LITESTREAM_REPLICA_PATH}:/backup/litestream:ro
       - ${RESTIC_PASSWORD_FILE}:/run/secrets/restic-password:ro

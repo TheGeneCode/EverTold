@@ -303,9 +303,9 @@ with an ordinary file read; [the restore drill](RESTORE-DRILL.md) parses them to
 | Field | Type | Meaning |
 |---|---|---|
 | `target` | string | Always `"litestream"` |
-| `ok` | boolean | `false` if no replica file has been written in the last hour |
+| `ok` | boolean | `false` if a database change has not reached the replica within 5 minutes, there is no replica yet, or the database file is missing |
 | `started_at` | string (ISO 8601 UTC) | When the poller ran, not the replica's age |
-| `finished_at` | string or `null` | The newest replica file's **mtime** — deliberately not "now," so a stopped replicator shows as stale rather than falsely fresh |
+| `finished_at` | string or `null` | The poll time when the replica is confirmed caught up ("verified in sync now"), otherwise the newest replica file's **mtime**. Either way a stopped poller or a stopped replicator ages into stale. An idle database is not a fault: Litestream writes nothing when nothing changes |
 | `duration_seconds` | number | Always `0` — the poller itself is near-instant |
 | `repository` | string | The replica path, `/backup/litestream/evertold` |
 | `replica_bytes` | number | Total size of the replica directory |

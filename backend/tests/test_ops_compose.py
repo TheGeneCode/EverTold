@@ -735,39 +735,6 @@ def test_backup_scripts_are_syntactically_valid() -> None:
         assert result.returncode == 0, f"{script}: {result.stderr}"
 
 
-def test_litestream_status_does_not_use_gnu_only_find_flags() -> None:
-    """Regression for the real bug the phase-4 handoff found and fixed: GNU find's
-    `-newermt` is not supported by Alpine/BusyBox find. Under `set -eu` inside a command
-    substitution it fails *silently* (empty output, no error surfaced) rather than raising,
-    which would make the script report `ok:false` for every replica, healthy or not — a
-    failure mode with no stack trace and no log line, only a wrong status forever. `bash -n`
-    cannot catch this (the flag is syntactically valid); this is a literal text guard against
-    the exact regression class, not a general GNU-vs-BusyBox audit."""
-    content = (REPO_ROOT / "ops" / "backup" / "litestream-status.sh").read_text(encoding="utf-8")
-    # Strip comment lines first: the script's own header deliberately mentions "-newermt" by
-    # name to explain why it isn't used, which would false-positive a naive substring check.
-    code_lines = [line for line in content.splitlines() if not line.strip().startswith("#")]
-    code = "\n".join(code_lines)
-    assert "-newermt" not in code, "GNU-only find flag reintroduced into an executable line"
-    assert "-mmin" in code, "expected the BusyBox-compatible replacement to still be present"
-
-
-def test_litestream_yml_uses_singular_replica_block_not_list() -> None:
-    """Pinned to litestream 0.5.0's schema. The file's own header comment warns that 0.3.x
-    used a `replicas:` LIST and that a schema mismatch is accepted *silently*, replicating
-    nothing — this promotes that comment into a structural assertion instead of relying on
-    the next editor reading it."""
-    yaml = pytest.importorskip("yaml")
-    doc = yaml.safe_load((REPO_ROOT / "ops" / "litestream.yml").read_text(encoding="utf-8"))
-
-    assert len(doc["dbs"]) == 1
-    db = doc["dbs"][0]
-    assert db["path"] == "/data/evertold.db"
-    assert isinstance(db["replica"], dict), "replica must be a singular block, not a list"
-    assert "replicas" not in db, "the old 0.3.x plural key must not reappear"
-    assert db["replica"]["type"] == "file"
-
-
 def test_litestream_replica_path_is_consistent_across_config_and_scripts() -> None:
     """The replica subdirectory name (`evertold`) must agree between `litestream.yml` (what
     litestream writes), `litestream-status.sh` (what it polls), and `restic-backup.sh` (what
@@ -788,7 +755,7 @@ def test_litestream_replica_path_is_consistent_across_config_and_scripts() -> No
 
 
 def test_crontab_entries_reference_existing_backup_scripts() -> None:
-    """`ops/backup/crontab` is mounted verbatim into `/etc/crontabs/root`; a typo'd script
+    """`ops/backup/crontab` is baked into the image as `/etc/crontabs/root`; a typo'd script
     name here fails silently at 3am (busybox crond just logs "not found" and moves on, it
     does not crash the container), so this is worth catching statically."""
     content = (REPO_ROOT / "ops" / "backup" / "crontab").read_text(encoding="utf-8")

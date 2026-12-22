@@ -48,7 +48,8 @@ standing the stack up or after any change to `ops/`:
       builds; `docker run --rm <img> restic version` prints a version.
 - [ ] Litestream config accepted: run the pinned image against `ops/litestream.yml` with a
       `-exec true` (or that version's dry-run equivalent) and confirm there's no schema
-      error — this is the "silently replicates nothing" guard.
+      error and the startup log has no `unrecognized or duplicate key` WARN — this is the
+      "silently replicates nothing" guard.
 - [ ] `restic-backup.sh` writes status on success — run it in the container against a
       throwaway local repo (`RESTIC_REPOSITORY=/tmp/repo`) with seeded `/data`; exits 0,
       `data/backup-status/restic.json` exists, parses as JSON, `ok` is `true`,
@@ -60,8 +61,10 @@ standing the stack up or after any change to `ops/`:
 - [ ] `restic-backup.sh` produces valid JSON even from a quote-bearing error message —
       force an error containing `"`; `jq . data/backup-status/restic.json` still succeeds.
 - [ ] `litestream-status.sh` reports a stopped replica correctly — point it at a replica
-      directory whose newest file is 3 hours old; `ok` is `false`, `finished_at` is the
-      **old** mtime, not the current time.
+      directory whose newest file is 3 hours old and an `evertold.db-wal` 1 hour old; `ok` is
+      `false`, `finished_at` is the **old** replica mtime, not the current time.
+- [ ] `litestream-status.sh` stays green on an idle database — replica 3 hours old, db and WAL
+      4 hours old; `ok` is `true`, `finished_at` ≈ now.
 - [ ] `litestream-status.sh` with no replica directory at all — empty mount; `ok` is
       `false`, `finished_at` is `null`, and the script still exits 0 (it's reporting a
       problem, not itself failing).

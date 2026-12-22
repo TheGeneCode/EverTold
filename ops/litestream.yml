@@ -2,14 +2,23 @@
 # fast-recovery layer: worst-case loss is seconds, not a day. It is NOT the off-site layer —
 # a dead NAS takes both volumes with it, which is what the nightly restic job is for.
 #
-# Pinned to litestream 0.5.0, whose config takes a singular `replica:` block. 0.3.x uses a
-# `replicas:` LIST; if you bump the image, re-check `litestream replicate -h` first — a
-# schema mismatch is accepted silently and replicates nothing.
+# Written for litestream 0.5.x (the image pin lives in docker-compose.prod.yml), whose config
+# takes a singular `replica:` block. 0.3.x uses a `replicas:` LIST; if you bump the image,
+# re-check `litestream replicate -h` first — a schema mismatch is accepted silently and
+# replicates nothing.
+#
+# 0.5 made snapshot/retention settings global (top-level `snapshot:`). A `retention:` under
+# `replica:` is ignored with only a startup WARN, which is how this file ran on the 24h
+# default for a while.
+
+# Keep a full day of point-in-time recovery; longer history is restic's job. Both values
+# equal 0.5's defaults, written out so the intent survives a default change.
+snapshot:
+  interval: 24h
+  retention: 24h
+
 dbs:
   - path: /data/evertold.db
     replica:
       type: file
       path: /backup/litestream/evertold
-      # Keep a full day of point-in-time recovery. Longer history is restic's job.
-      retention: 24h
-      retention-check-interval: 1h
