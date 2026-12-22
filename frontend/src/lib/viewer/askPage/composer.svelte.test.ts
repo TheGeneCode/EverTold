@@ -109,7 +109,8 @@ describe('the ask screen', () => {
 				VIEWER,
 				'Who else was there?',
 				'e1',
-				'public'
+				'public',
+				null
 			)
 		);
 	});
@@ -209,7 +210,14 @@ describe('the ask screen', () => {
 
 		await waitFor(() => expect(box.value).toBe(''));
 		expect(screen.getByTestId('ask-status')).toHaveTextContent(strings.viewer.askSent);
-		expect(vi.mocked(askQuestion)).toHaveBeenCalledWith('j-mary', VIEWER, 'Why?', null, 'public');
+		expect(vi.mocked(askQuestion)).toHaveBeenCalledWith(
+			'j-mary',
+			VIEWER,
+			'Why?',
+			null,
+			'public',
+			null
+		);
 	});
 
 	it('sends the chosen visibility, and resets to public after a send', async () => {
@@ -222,7 +230,14 @@ describe('the ask screen', () => {
 		await fireEvent.submit(screen.getByTestId('ask-composer'));
 
 		await waitFor(() =>
-			expect(vi.mocked(askQuestion)).toHaveBeenCalledWith('j-mary', VIEWER, 'Why?', null, 'private')
+			expect(vi.mocked(askQuestion)).toHaveBeenCalledWith(
+				'j-mary',
+				VIEWER,
+				'Why?',
+				null,
+				'private',
+				null
+			)
 		);
 		await screen.findByTestId('ask-status');
 		expect(screen.getByTestId('ask-visibility-public')).toBeChecked();
@@ -247,6 +262,80 @@ describe('the ask screen', () => {
 		await screen.findByTestId('ask-composer-error');
 		expect(screen.getByTestId('ask-visibility-private')).toBeChecked();
 		expect(screen.queryByTestId('ask-status')).toBeNull();
+	});
+
+	describe('shared questions', () => {
+		async function seedTwo(): Promise<void> {
+			localStorage.setItem('evertold.viewer.journal', 'j-mary');
+			await seedViewer();
+			await putJournals(db, [MARY, ALAN]);
+		}
+
+		it('one recipient sends one op without a group', async () => {
+			await seedTwo();
+
+			mount(AskPage);
+			await typeQuestion('Why?');
+			await fireEvent.submit(screen.getByTestId('ask-composer'));
+
+			await waitFor(() => expect(vi.mocked(askQuestion)).toHaveBeenCalledTimes(1));
+			expect(vi.mocked(askQuestion)).toHaveBeenCalledWith(
+				'j-mary',
+				VIEWER,
+				'Why?',
+				null,
+				'public',
+				null
+			);
+		});
+
+		it('ticking a second Journaler sends two linked ops', async () => {
+			await seedTwo();
+
+			mount(AskPage);
+			await fireEvent.click(await screen.findByTestId('also-ask-j-alan'));
+			await fireEvent.click(screen.getByTestId('ask-visibility-private'));
+			await typeQuestion('Why?');
+			await fireEvent.submit(screen.getByTestId('ask-composer'));
+
+			await waitFor(() => expect(vi.mocked(askQuestion)).toHaveBeenCalledTimes(2));
+			const [first, second] = vi.mocked(askQuestion).mock.calls;
+			expect(first?.[0]).toBe('j-mary');
+			expect(second?.[0]).toBe('j-alan');
+			expect(first?.[5]).toEqual(expect.any(String));
+			expect(second?.[5]).toBe(first?.[5]);
+			expect(second?.[3]).toBeNull();
+			expect(second?.[4]).toBe('private');
+			// The ticks are a fresh decision for the next question.
+			await screen.findByTestId('ask-status');
+			expect(screen.getByTestId('also-ask-j-alan')).not.toBeChecked();
+		});
+
+		it('hides the list while asking about a story', async () => {
+			await seedTwo();
+			await db.entries.put({
+				...makeEntry({ id: 'e1', journal_id: 'j-mary', title: 'The wedding' }),
+				is_deleted: 0,
+				is_conflict: 0
+			});
+			await setUrl('?about=e1');
+
+			mount(AskPage);
+
+			await screen.findByTestId('ask-about');
+			expect(screen.queryByTestId('also-ask')).toBeNull();
+		});
+
+		it('the privacy option names every recipient', async () => {
+			await seedTwo();
+
+			mount(AskPage);
+			await fireEvent.click(await screen.findByTestId('also-ask-j-alan'));
+
+			expect(screen.getByTestId('ask-visibility')).toHaveTextContent(
+				strings.viewer.askWhoPrivate('Mary and Alan')
+			);
+		});
 	});
 
 	it('keeps the words on screen and reports a retryable failure when the send rejects', async () => {

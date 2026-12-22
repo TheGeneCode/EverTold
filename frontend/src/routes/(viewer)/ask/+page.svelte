@@ -3,6 +3,7 @@
 	import { listAsks } from '#lib/api/asks.ts';
 	import type { PromptVisibility } from '#lib/api/prompts.ts';
 	import AskRow from '#lib/components/AskRow.svelte';
+	import AlsoAskChoice from '#lib/components/AlsoAskChoice.svelte';
 	import AskVisibilityChoice from '#lib/components/AskVisibilityChoice.svelte';
 	import PromptComposer from '#lib/components/PromptComposer.svelte';
 	import { entryHeading } from '#lib/journaler/entryDisplay.ts';
@@ -12,8 +13,10 @@
 	import { getEntry } from '#lib/sync/entries.ts';
 	import { cachedJournals } from '#lib/sync/journals.ts';
 	import { myAsks, publicQuestionsFor } from '#lib/sync/mirror.ts';
+	import { uuidv7 } from '#lib/sync/ids.ts';
 	import { askQuestion, editAsk, setAskWithdrawn } from '#lib/sync/prompts.ts';
 	import { readAuth } from '#lib/sync/session.ts';
+	import { alsoAskCandidates } from '#lib/tellings.ts';
 	import { mergeAsks, type AskListItem } from '#lib/viewer/asks.ts';
 	import { familyQuestions, type FamilyQuestion } from '#lib/viewer/publicQuestions.ts';
 	import { readableJournals } from '#lib/viewer/selection.ts';
@@ -32,6 +35,11 @@
 	 * Two responsibilities on one screen, so §7's one-primary-action rule is honoured by layout:
 	 * the composer is first and above the fold, and the list sits below a separator as a place
 	 * to look rather than a competing thing to do.
+	 *
+	 * Extra recipients: ticking other Journalers beneath the composer sends the same words to each
+	 * as a separate linked prompt (one shared `telling_group_id`), one `askQuestion` per journal so
+	 * it stays offline-safe. The list is hidden while asking about a story, which lives in one
+	 * journal only.
 	 */
 
 	let personId = $state<string | null>(null);
@@ -65,6 +73,22 @@
 	 * Dropping it in both cases keeps the heading and the send telling the same story.
 	 */
 	const about = $derived(aboutEntry?.journal_id === journalId ? aboutEntry : null);
+
+	let alsoAsk = $state<string[]>([]);
+	const candidates = $derived(
+		about === null && personId !== null ? alsoAskCandidates(journals, journalId, personId) : []
+	);
+	// Filtering through `candidates` drops a ticked journal that has just become the selected one
+	// via the header switcher, so nobody is asked twice.
+	const extraRecipients = $derived(candidates.filter((c) => alsoAsk.includes(c.journalId)));
+	const visibilityName = $derived(
+		journal === null
+			? ''
+			: strings.tellings.joinNames([
+					journal.journaler_display_name,
+					...extraRecipients.map((c) => c.name)
+				])
+	);
 
 	$effect(() => {
 		const requested = page.url.searchParams.get('about');
@@ -156,7 +180,13 @@
 		const person = personId;
 		const target = journalId;
 		if (person === null || target === null) return;
-		await askQuestion(target, person, text, about?.id ?? null, askVisibility);
+		const extra = extraRecipients.map((c) => c.journalId);
+		const group = extra.length > 0 ? uuidv7() : null;
+		// Sequential on purpose: the outbox must hold the ops in this order so the server sees
+		// the group's first prompt before the rest.
+		await askQuestion(target, person, text, about?.id ?? null, askVisibility, group);
+		for (const other of extra) await askQuestion(other, person, text, null, askVisibility, group);
+		alsoAsk = [];
 		sent = true;
 		// A second question is a fresh decision, not a continuation of the first.
 		askVisibility = 'public';
@@ -223,9 +253,10 @@
 		/>
 		<AskVisibilityChoice
 			value={askVisibility}
-			journalerName={journal.journaler_display_name}
+			journalerName={visibilityName}
 			onchange={(next) => (askVisibility = next)}
 		/>
+		<AlsoAskChoice {candidates} selected={alsoAsk} onchange={(next) => (alsoAsk = next)} />
 		{#if sent}
 			<p class="mt-3 text-lg" role="status" data-testid="ask-status">{strings.viewer.askSent}</p>
 		{/if}

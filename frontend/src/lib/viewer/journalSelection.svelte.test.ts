@@ -158,7 +158,8 @@ describe('the viewer’s chosen journal, across the shell and the ask screen', (
 				VIEWER,
 				'Were you there too?',
 				null,
-				'public'
+				'public',
+				null
 			)
 		);
 	});

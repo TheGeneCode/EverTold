@@ -1,11 +1,19 @@
-import { fireEvent, render as mount, screen } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptsPage from '../../routes/admin/journals/[id]/prompts/+page.svelte';
 import { listPeople } from '#lib/api/admin.ts';
-import { getJournal, listJournalPrompts, retirePrompt } from '#lib/api/adminPrompts.ts';
+import {
+	composeJournalPrompt,
+	composeSharedQuestion,
+	getJournal,
+	listJournalPrompts,
+	retirePrompt
+} from '#lib/api/adminPrompts.ts';
+import { ApiError } from '#lib/api/client.ts';
 import { listJournalFacts } from '#lib/api/facts.ts';
 import type { Prompt } from '#lib/api/prompts.ts';
 import { strings } from '#lib/strings.ts';
+import { makeFact } from '#lib/sync/test-helpers.ts';
 
 /**
  * The Steward's prompt panel is the one online screen that reads a genuinely growing REST
@@ -21,6 +29,7 @@ vi.mock('#lib/api/adminPrompts.ts', () => ({
 	listJournalPrompts: vi.fn(),
 	composeJournalPrompt: vi.fn(),
 	composeJournalFanout: vi.fn(),
+	composeSharedQuestion: vi.fn(),
 	reorderPrompt: vi.fn(),
 	retirePrompt: vi.fn(),
 	setCadence: vi.fn()
@@ -76,6 +85,7 @@ beforeEach(() => {
 			display_name: 'Marjorie',
 			role: 'journaler',
 			journal_id: 'journal-1',
+			journals: [],
 			email: null,
 			phone: null,
 			device_count: 1,
@@ -151,6 +161,92 @@ describe('the prompt panel and a truncated pile', () => {
 			strings.admin.promptsTruncated(0)
 		);
 		expect(screen.getByTestId('admin-prompts-empty')).toBeInTheDocument();
+	});
+});
+
+describe('sending one question to several journals', () => {
+	const piles = { items: [prompt({ id: 'p-1' })], has_more: false, next_offset: null };
+
+	function twoWriters(): Awaited<ReturnType<typeof listPeople>> {
+		const person = (id: string, name: string, journalId: string): unknown => ({
+			id,
+			display_name: name,
+			role: 'journaler',
+			journals: [
+				{
+					journal_id: journalId,
+					journal_title: `${name}'s journal`,
+					journaler_display_name: name,
+					relation: 'writes',
+					retired: false
+				}
+			]
+		});
+		return [
+			person('person-jo', 'Marjorie', 'journal-1'),
+			person('person-al', 'Alan', 'journal-2')
+		] as unknown as Awaited<ReturnType<typeof listPeople>>;
+	}
+
+	async function typeAndSend(text: string): Promise<void> {
+		const box = await screen.findByTestId('admin-prompt-composer-text');
+		await fireEvent.input(box, { target: { value: text } });
+		await fireEvent.submit(screen.getByTestId('admin-prompt-composer'));
+	}
+
+	it('uses the shared endpoint when a journal is ticked', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue(piles);
+		vi.mocked(listPeople).mockResolvedValue(twoWriters());
+		vi.mocked(composeSharedQuestion).mockResolvedValue({ prompts: [] });
+
+		mount(PromptsPage);
+		await fireEvent.click(await screen.findByTestId('admin-also-ask-journal-2'));
+		await typeAndSend('Tell me about the farm');
+
+		await waitFor(() =>
+			expect(composeSharedQuestion).toHaveBeenCalledWith(
+				['journal-1', 'journal-2'],
+				'Tell me about the farm'
+			)
+		);
+		expect(composeJournalPrompt).not.toHaveBeenCalled();
+	});
+
+	it('leaves the composer working when the people list cannot load', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue(piles);
+		vi.mocked(listPeople).mockRejectedValue(new Error('boom'));
+		vi.mocked(composeJournalPrompt).mockResolvedValue(prompt({ id: 'p-2' }));
+
+		mount(PromptsPage);
+		await typeAndSend('Plain question');
+
+		await waitFor(() =>
+			expect(composeJournalPrompt).toHaveBeenCalledWith('journal-1', 'Plain question')
+		);
+		expect(screen.queryByTestId('admin-also-ask')).toBeNull();
+	});
+
+	it('shows the server refusal and keeps the text when a fan-out is ticked', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue(piles);
+		vi.mocked(listPeople).mockResolvedValue(twoWriters());
+		// A real child, so the composer treats the words as a fan-out and routes to `onfanout`.
+		vi.mocked(listJournalFacts).mockResolvedValue([
+			makeFact({ relation: 'child', name: 'Sam' })
+		] as unknown as Awaited<ReturnType<typeof listJournalFacts>>);
+		vi.mocked(composeSharedQuestion).mockRejectedValue(
+			new ApiError(422, 'A shared question cannot name a group.')
+		);
+
+		mount(PromptsPage);
+		await fireEvent.click(await screen.findByTestId('admin-also-ask-journal-2'));
+		await typeAndSend('Hello {each child}');
+
+		expect(await screen.findByTestId('admin-prompts-error')).toHaveTextContent(
+			'A shared question cannot name a group.'
+		);
+		expect((screen.getByTestId('admin-prompt-composer-text') as HTMLTextAreaElement).value).toBe(
+			'Hello {each child}'
+		);
 	});
 });
 

@@ -4,6 +4,7 @@
 	import {
 		composeJournalFanout,
 		composeJournalPrompt,
+		composeSharedQuestion,
 		getJournal,
 		listJournalPrompts,
 		reorderPrompt,
@@ -14,12 +15,20 @@
 	import { listJournalFacts } from '#lib/api/facts.ts';
 	import type { Journal } from '#lib/api/journals.ts';
 	import type { Prompt } from '#lib/api/prompts.ts';
-	import { groupByState, movePrompt, reorderable, sourceLabel } from '#lib/admin/prompts.ts';
+	import {
+		groupByState,
+		movePrompt,
+		reorderable,
+		sourceLabel,
+		stewardAlsoAskCandidates
+	} from '#lib/admin/prompts.ts';
 	import { reseedValue } from '#lib/admin/reseed.ts';
+	import AlsoAskChoice from '#lib/components/AlsoAskChoice.svelte';
 	import PromptComposer from '#lib/components/PromptComposer.svelte';
 	import { buildContext, RELATIONS, type FactContext } from '#lib/prompts/facts.ts';
 	import { joinLabels, relationLabel } from '#lib/prompts/labels.ts';
 	import { strings } from '#lib/strings.ts';
+	import type { AskCandidate } from '#lib/tellings.ts';
 
 	// `VariableHelper` only offers a button for `child`/`sibling` (the two groups a family
 	// reliably has words for -- see its own comment), and a `{spouse}` scalar chip covers
@@ -57,6 +66,10 @@
 	let announcement = $state('');
 	let busy = $state('');
 	let confirmingRetire = $state('');
+	// Other journals the composer can also send to; empty (so the box is hidden) when the people
+	// list cannot be read, because the composer still works for this one journal.
+	let candidates = $state<AskCandidate[]>([]);
+	let alsoAsk = $state<string[]>([]);
 
 	// Bound to the cadence form. Reseeded from the journal only where the field still shows
 	// what the server last said, so an in-flight edit is never clobbered by a reload the
@@ -85,7 +98,9 @@
 		try {
 			const [loadedJournal, people, loadedPrompts, facts] = await Promise.all([
 				getJournal(journalId),
-				listPeople(),
+				// A people failure must not take the page down: it only costs the heading name and
+				// the "also ask" list.
+				listPeople().catch((): AdminPerson[] | null => null),
 				listJournalPrompts(journalId),
 				listJournalFacts(journalId)
 			]);
@@ -99,7 +114,9 @@
 			);
 			timezone = reseedValue(timezone, journal?.timezone, loadedJournal.timezone);
 			journal = loadedJournal;
-			journalerName = nameOf(people, loadedJournal.journaler_person_id);
+			journalerName = nameOf(people ?? [], loadedJournal.journaler_person_id);
+			candidates = people === null ? [] : stewardAlsoAskCandidates(people, journalId);
+			alsoAsk = alsoAsk.filter((id) => candidates.some((c) => c.journalId === id));
 			prompts = loadedPrompts.items;
 			promptsTruncated = loadedPrompts.has_more;
 			context = buildContext(facts);
@@ -147,12 +164,24 @@
 		}
 	}
 
+	/**
+	 * With a box ticked the words go to the shared endpoint — also for a fan-out template, so
+	 * the server's refusal copy is the single source of truth and the typed words stay put.
+	 * The ticks clear only on success.
+	 */
+	async function sendShared(text: string): Promise<void> {
+		await submitQuestion('compose', () => composeSharedQuestion([journalId, ...alsoAsk], text));
+		alsoAsk = [];
+	}
+
 	function compose(text: string): Promise<void> {
+		if (alsoAsk.length > 0) return sendShared(text);
 		return submitQuestion('compose', () => composeJournalPrompt(journalId, text));
 	}
 
 	/** One question per member of the named collection, in one transaction. Online-only. */
 	function fanout(text: string): Promise<void> {
+		if (alsoAsk.length > 0) return sendShared(text);
 		return submitQuestion('compose', () => composeJournalFanout(journalId, text));
 	}
 
@@ -235,6 +264,12 @@
 				placeholder={strings.adminPrompts.composePlaceholder}
 				submitLabel={strings.adminPrompts.composeSubmit}
 				testId="admin-prompt-composer"
+			/>
+			<AlsoAskChoice
+				{candidates}
+				selected={alsoAsk}
+				onchange={(next) => (alsoAsk = next)}
+				testId="admin-also-ask"
 			/>
 			<p class="text-neutral-600" data-testid="admin-prompts-variables-help">
 				<strong>{strings.adminPrompts.variablesHelpTitle}:</strong>
