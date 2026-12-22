@@ -20,7 +20,7 @@ describe('the forgot-password page', () => {
 		const input = await screen.findByTestId('forgot-name');
 		const submit = screen.getByTestId('forgot-submit');
 
-		await fireEvent.change(input, { target: { value: 'Sam' } });
+		await fireEvent.input(input, { target: { value: 'Sam' } });
 		await fireEvent.click(submit);
 
 		expect(screen.getByTestId('forgot-confirmation')).toBeInTheDocument();
@@ -35,7 +35,7 @@ describe('the forgot-password page', () => {
 		const input = await screen.findByTestId('forgot-name');
 		const submit = screen.getByTestId('forgot-submit');
 
-		await fireEvent.change(input, { target: { value: 'Sam' } });
+		await fireEvent.input(input, { target: { value: 'Sam' } });
 		await fireEvent.click(submit);
 
 		expect(screen.getByTestId('forgot-confirmation')).toHaveTextContent(
@@ -55,7 +55,7 @@ describe('the forgot-password page', () => {
 		const input = await screen.findByTestId('forgot-name');
 		const submit = screen.getByTestId('forgot-submit');
 
-		await fireEvent.change(input, { target: { value: 'Sam' } });
+		await fireEvent.input(input, { target: { value: 'Sam' } });
 		await fireEvent.click(submit);
 
 		expect(screen.getByText(strings.forgotPassword.noEmailTitle)).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe('the forgot-password page', () => {
 		const input = await screen.findByTestId('forgot-name');
 		const submit = screen.getByTestId('forgot-submit');
 
-		await fireEvent.change(input, { target: { value: 'Sam' } });
+		await fireEvent.input(input, { target: { value: 'Sam' } });
 		await fireEvent.click(submit);
 
 		expect(screen.getByTestId('forgot-confirmation')).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe('the forgot-password page', () => {
 		const input = await screen.findByTestId('forgot-name');
 		const submit = screen.getByTestId('forgot-submit') as HTMLButtonElement;
 
-		await fireEvent.change(input, { target: { value: 'Sam' } });
+		await fireEvent.input(input, { target: { value: 'Sam' } });
 		await fireEvent.click(submit);
 
 		expect(submit).toBeDisabled();
@@ -107,5 +107,55 @@ describe('the forgot-password page', () => {
 		await vi.waitFor(() => {
 			expect(screen.getByTestId('forgot-confirmation')).toBeInTheDocument();
 		});
+	});
+});
+
+describe('the forgot-password page — inline errors', () => {
+	it('shows no error before the first press', async () => {
+		mount(ForgotPasswordPage);
+
+		const input = await screen.findByTestId('forgot-name');
+
+		expect(screen.queryByTestId('forgot-name-error')).toBeNull();
+		expect(input).not.toHaveAttribute('aria-invalid', 'true');
+	});
+
+	it('a blank submit shows the inline error, focuses the field and never calls forgotPassword', async () => {
+		mount(ForgotPasswordPage);
+
+		const input = await screen.findByTestId('forgot-name');
+		await fireEvent.click(screen.getByTestId('forgot-submit'));
+
+		const error = await screen.findByTestId('forgot-name-error');
+		expect(error).toHaveTextContent(strings.formErrors.nameMissing);
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		expect(forgotPassword).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('forgot-confirmation')).toBeNull();
+		await vi.waitFor(() => {
+			expect(input).toHaveFocus();
+		});
+	});
+
+	it('typing a name clears the error live and the next press submits once', async () => {
+		vi.mocked(forgotPassword).mockResolvedValue(undefined);
+		mount(ForgotPasswordPage);
+
+		const input = await screen.findByTestId('forgot-name');
+		await fireEvent.click(screen.getByTestId('forgot-submit'));
+		await screen.findByTestId('forgot-name-error');
+
+		await fireEvent.input(input, { target: { value: 'Sam' } });
+		await vi.waitFor(() => {
+			expect(screen.queryByTestId('forgot-name-error')).toBeNull();
+		});
+		expect(forgotPassword).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByTestId('forgot-submit'));
+
+		await vi.waitFor(() => {
+			expect(screen.getByTestId('forgot-confirmation')).toBeInTheDocument();
+		});
+		expect(forgotPassword).toHaveBeenCalledTimes(1);
+		expect(forgotPassword).toHaveBeenCalledWith('Sam');
 	});
 });

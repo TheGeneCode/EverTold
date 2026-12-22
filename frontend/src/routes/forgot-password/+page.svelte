@@ -2,13 +2,34 @@
 	import { resolve } from '$app/paths';
 	import { forgotPassword } from '#lib/api/auth.ts';
 	import { strings } from '#lib/strings.ts';
+	import TextField from '#lib/components/TextField.svelte';
+	import {
+		blankError,
+		focusFirstInvalid,
+		hasErrors,
+		type FieldErrors
+	} from '#lib/forms/validation.ts';
 
 	let displayName = $state('');
 	let working = $state(false);
 	let submitted = $state(false);
+	let attempted = $state(false);
+
+	const errors = $derived<FieldErrors<'name'>>(
+		attempted ? { name: blankError(displayName, strings.formErrors.nameMissing) } : {}
+	);
 
 	async function submit(event: SubmitEvent) {
+		// Captured before any await: `currentTarget` is null afterwards.
+		const form = event.currentTarget as HTMLFormElement;
 		event.preventDefault();
+		attempted = true;
+		// A blank name is the one thing this form can say without enumerating accounts: it
+		// never reaches the server, so it reveals nothing about who exists.
+		if (hasErrors(errors)) {
+			await focusFirstInvalid(form);
+			return;
+		}
 		working = true;
 		try {
 			await forgotPassword(displayName);
@@ -30,18 +51,14 @@
 		<h1 class="text-2xl font-semibold">{strings.forgotPassword.title}</h1>
 		<p>{strings.forgotPassword.intro}</p>
 
-		<form class="flex flex-col gap-5" onsubmit={submit}>
-			<label class="flex flex-col gap-2">
-				<span>{strings.forgotPassword.nameLabel}</span>
-				<input
-					class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
-					type="text"
-					autocomplete="username"
-					bind:value={displayName}
-					data-testid="forgot-name"
-					required
-				/>
-			</label>
+		<form class="flex flex-col gap-5" onsubmit={submit} novalidate>
+			<TextField
+				label={strings.forgotPassword.nameLabel}
+				bind:value={displayName}
+				autocomplete="username"
+				testid="forgot-name"
+				error={errors.name}
+			/>
 
 			<button
 				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
