@@ -29,6 +29,8 @@ STATUS_FILE="$STATUS_DIR/restic.json"
 # 24h so the daily slot can drift earlier (host on at 08:00 after yesterday's 09:00 run),
 # not only ever later.
 DUE_AFTER_MINUTES=1200
+# The host name recorded in every snapshot, whichever container took it.
+SNAPSHOT_HOST=evertold
 
 IF_DUE=0
 case "${1:-}" in
@@ -169,8 +171,10 @@ export RESTIC_PASSWORD_FILE=/run/secrets/restic-password
 # Exit 10 = "repository does not exist" (restic >= 0.17; the image ships newer): only then
 # init. Any other failure (wrong password, unreachable, bad credentials) must NOT fall
 # through to init, whose "already exists" would bury the real reason.
+#
+# --no-lock: a locking `cat` exits 11 on a leftover exclusive lock, before `unlock` below.
 rc=0
-open_err=$(restic cat config 2>&1 >/dev/null) || rc=$?
+open_err=$(restic cat config --no-lock 2>&1 >/dev/null) || rc=$?
 case "$rc" in
     0) ;;
     10) run_restic "could not create the repository" init ;;
@@ -180,10 +184,21 @@ case "$rc" in
         ;;
 esac
 
+# A run killed during forget/prune or check (host switched off, out of memory) leaves an
+# exclusive lock that fails every later run. Plain `unlock` removes only stale locks: older
+# than 30 minutes, or from this host by a process that has exited. A live restic keeps
+# refreshing its lock, so this is safe beside another writer (the restore drill's sidecar).
+# Never add --remove-all, which would take live locks too.
+run_restic "could not remove stale locks" unlock
+
 # Off-site backup storage is for memories. pre-migration copies and checkpoints are both
 # locally-reproducible operational artifacts, and paying to replicate a test fixture offsite
 # forever is the kind of quiet cost that is never noticed until the bill.
+#
+# --host is fixed because the default is the container's random hostname, which changes on
+# every recreate; restic would then treat each container as a different machine.
 run_restic "restic backup failed" backup /data /backup/litestream \
+    --host "$SNAPSHOT_HOST" \
     --tag evertold \
     --exclude '/data/backup-status' \
     --exclude '/data/logs' \
@@ -194,13 +209,18 @@ run_restic "restic backup failed" backup /data /backup/litestream \
 # Retention. `forget` marks snapshots unreachable, `--prune` reclaims the space. The window
 # is deliberately long at the low-frequency end: the failure this guards against is nobody
 # noticing corruption for months, which a 7-day-only policy cannot survive.
+#
+# --group-by tags: the keep rules count within a group, and the default grouping (host,
+# paths) would keep the last snapshots of every retired host forever. Repositories older
+# than the fixed --host above hold such snapshots.
 run_restic "restic forget/prune failed" forget \
-    --tag evertold \
+    --tag evertold --group-by tags \
     --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --keep-yearly 3 \
     --prune
 
 run_restic "restic check failed" check --read-data-subset=5%
 
-SNAPSHOT=$(restic snapshots --latest 1 --json | sed -n 's/.*"short_id":"\([^"]*\)".*/\1/p' | head -1)
+# --latest is per host and paths, so without the host filter this lists retired hosts too.
+SNAPSHOT=$(restic snapshots --host "$SNAPSHOT_HOST" --tag evertold --latest 1 --json | sed -n 's/.*"short_id":"\([^"]*\)".*/\1/p' | head -1)
 write_status true null "\"${SNAPSHOT:-unknown}\""
 echo "restic backup OK (snapshot ${SNAPSHOT:-unknown})"

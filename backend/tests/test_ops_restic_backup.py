@@ -35,10 +35,19 @@ restic() {
         cat) rc="${FAKE_RESTIC_CAT_EXIT:-0}" ;;
         init) rc="${FAKE_RESTIC_INIT_EXIT:-0}" ;;
         backup) rc="${FAKE_RESTIC_BACKUP_EXIT:-0}" ;;
+        unlock) rc="${FAKE_RESTIC_UNLOCK_EXIT:-0}" ;;
         *) rc=0 ;;
     esac
+    # A leftover exclusive lock: every locking call exits 11 until `unlock` removes it.
+    if [ -n "${FAKE_STALE_LOCK:-}" ] && [ -f "$FAKE_STALE_LOCK" ]; then
+        case "$*" in
+            unlock) rm -f "$FAKE_STALE_LOCK" ;;
+            *--no-lock*) ;;
+            *) return 11 ;;
+        esac
+    fi
     case "$1" in
-        cat|init|backup)
+        cat|init|backup|unlock)
             # %b expands \\t \\r \\n from the env var; text only appears on failure.
             if [ "$rc" != 0 ] && [ -n "${FAKE_RESTIC_STDERR:-}" ]; then
                 printf '%b' "$FAKE_RESTIC_STDERR" >&2
@@ -242,6 +251,47 @@ def _restic_verbs(ctx: Ctx) -> list[str]:
     return [line.split()[1] for line in ctx.restic_log.read_text().splitlines()]
 
 
+def _restic_args(ctx: Ctx, verb: str) -> list[str]:
+    calls = [line.split()[1:] for line in ctx.restic_log.read_text().splitlines()]
+    matching = [args for args in calls if args[0] == verb]
+    assert len(matching) == 1, calls
+    return matching[0]
+
+
+def _option(args: list[str], name: str) -> str:
+    assert args.count(name) == 1, args
+    return args[args.index(name) + 1]
+
+
+def test_retention_survives_a_recreated_container(ctx: Ctx) -> None:
+    """A container's hostname is random, and restic counts keep rules per host by default."""
+    result = ctx.run([])
+    assert result.returncode == 0, result.stderr
+    assert _option(_restic_args(ctx, "backup"), "--host") == "evertold"
+    forget = _restic_args(ctx, "forget")
+    assert _option(forget, "--group-by") == "tags"
+    # Grouping ignores hosts, so the tag filter is what protects unrelated snapshots.
+    assert _option(forget, "--tag") == "evertold"
+    assert "--host" not in forget
+    # The reported id must be this backup's, not a retired host's latest.
+    assert _option(_restic_args(ctx, "snapshots"), "--host") == "evertold"
+
+
+def test_forget_keeps_the_documented_retention_window_and_prunes(ctx: Ctx) -> None:
+    """A dropped keep rule deletes off-site history for good (docs/ops/BACKUPS.md)."""
+    result = ctx.run([])
+    assert result.returncode == 0, result.stderr
+    forget = _restic_args(ctx, "forget")
+    rules = {arg: _option(forget, arg) for arg in forget if arg.startswith("--keep-")}
+    assert rules == {
+        "--keep-daily": "7",
+        "--keep-weekly": "5",
+        "--keep-monthly": "12",
+        "--keep-yearly": "3",
+    }
+    assert "--prune" in forget
+
+
 def test_missing_repository_exit_10_runs_init_then_backs_up(ctx: Ctx) -> None:
     result = ctx.run([], env={"FAKE_RESTIC_CAT_EXIT": "10"})
     assert result.returncode == 0, result.stderr
@@ -249,6 +299,45 @@ def test_missing_repository_exit_10_runs_init_then_backs_up(ctx: Ctx) -> None:
     assert verbs[:2] == ["cat", "init"]
     assert "backup" in verbs
     assert json.loads(ctx.status_file.read_text())["ok"] is True
+
+
+def test_leftover_lock_from_a_killed_run_is_cleared_and_backup_succeeds(
+    ctx: Ctx, tmp_path: Path
+) -> None:
+    lock = tmp_path / "stale-lock"
+    lock.touch()
+    result = ctx.run(["--if-due"], env={"FAKE_STALE_LOCK": posix_path(lock)})
+    assert result.returncode == 0, result.stderr
+    assert not lock.exists()
+    assert json.loads(ctx.status_file.read_text())["ok"] is True
+    assert _restic_verbs(ctx)[:3] == ["cat", "unlock", "backup"]
+    # --remove-all would also delete the lock of a run that is still working.
+    assert _restic_args(ctx, "unlock") == ["unlock"]
+
+
+@pytest.mark.parametrize(
+    ("exit_var", "step", "verbs"),
+    [
+        ("FAKE_RESTIC_UNLOCK_EXIT", "could not remove stale locks", ["cat", "unlock"]),
+        # A young lock from another container survives `unlock`, so `backup` hits it.
+        ("FAKE_RESTIC_BACKUP_EXIT", "restic backup failed", ["cat", "unlock", "backup"]),
+    ],
+)
+def test_lock_failure_stops_the_run_and_reports_restic_reason(
+    ctx: Ctx, exit_var: str, step: str, verbs: list[str]
+) -> None:
+    reason = "Fatal: unable to create lock in backend: repository is already locked"
+    result = ctx.run(
+        ["--if-due"],
+        env={exit_var: "11", "FAKE_RESTIC_STDERR": rf"{reason}\nstorage ID abc123\n"},
+    )
+    assert result.returncode == 1
+    # No init, no forced unlock, no retry.
+    assert _restic_verbs(ctx) == verbs
+    assert _restic_args(ctx, "unlock") == ["unlock"]
+    status = json.loads(ctx.status_file.read_text())
+    assert status["ok"] is False
+    assert status["error"] == f"{step}: {reason}"
 
 
 @pytest.mark.parametrize("cat_exit", ["1", "12"])

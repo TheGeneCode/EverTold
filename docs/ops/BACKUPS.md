@@ -145,6 +145,8 @@ then [what to put in `.env`](#what-to-put-in-env-both-routes).
 - The Steward screen warns after 36 hours without a success
   (`EVERTOLD_BACKUP_RESTIC_STALE_HOURS`).
 - Running the script by hand always backs up.
+- A run that is cut off can leave a lock in the repository. A later run removes it. If the
+  container was recreated in between, that happens once the lock is 30 minutes old.
 
 ### The repository password and RESTIC_REPOSITORY (both routes)
 
@@ -256,6 +258,7 @@ Three mitigations ship with it:
 The daily job (`ops/backup/restic-backup.sh`) runs `restic forget` with:
 
 ```
+--tag evertold --group-by tags
 --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --keep-yearly 3
 ```
 
@@ -269,6 +272,10 @@ Worked example, one year in: roughly 7 dailies (this week) + 5 weeklies (this mo
 change) + 11 monthlies (older than 5 weeks, within the year) + 1 yearly (the year mark) —
 about 24 snapshots kept, not 365. `--prune` reclaims the disk space of everything `forget`
 marked unreachable, so the repository's size tracks the kept set, not the daily count.
+
+The rules apply to all snapshots tagged `evertold` together, whichever host name they carry.
+New snapshots always use the host name `evertold`. Older ones may show a random container name;
+they age out under the same rules.
 
 ### Cost
 

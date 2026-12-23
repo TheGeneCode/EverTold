@@ -22,6 +22,11 @@ All notable changes to Evertold are recorded here. The format follows
   anything for a while.
 - Litestream's 24-hour retention setting is now in the form Litestream 0.5 reads; it was being
   ignored with a startup warning (the default happened to match).
+- Old off-site snapshots are now removed on schedule after the backup container is recreated.
+  Each new container used to count as a separate machine, so its last snapshots were kept
+  forever and the repository kept growing.
+- An off-site backup that was cut off (backup machine switched off, or out of memory) no longer
+  blocks every later backup. The leftover repository lock is now removed automatically.
 
 ### Added
 
