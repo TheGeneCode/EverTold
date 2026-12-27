@@ -7,6 +7,7 @@ from pathlib import Path
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from genekit.same_origin import SameOriginWriteGuard
 from sqlalchemy.exc import OperationalError
 
 from evertold import __version__, db
@@ -38,7 +39,6 @@ from evertold.journals.service import (
 from evertold.logging_config import configure_logging
 from evertold.mail.worker import run_email_tick
 from evertold.middleware.body_limit import BodyLimitMiddleware
-from evertold.middleware.cross_origin import CrossOriginGuardMiddleware
 from evertold.middleware.security_headers import SecurityHeadersMiddleware
 from evertold.models import utcnow
 from evertold.people.service import (
@@ -56,6 +56,8 @@ from evertold.prompts.reservoir import load_reservoir
 from evertold.reactions.service import InvalidEmojiError, TooManyReactionsError
 
 logger = logging.getLogger(__name__)
+
+_CROSS_SITE_REFUSED = "That request came from another website, so we did not carry it out."
 
 # Python's mimetypes registry does not know `.webmanifest`, so `FileResponse` would guess and
 # serve the web manifest as text/plain — which Chrome rejects, leaving the app uninstallable.
@@ -334,12 +336,18 @@ def create_app() -> FastAPI:
     )
     # `add_middleware` inserts at the front of Starlette's list, so the LAST call here ends
     # up OUTERMOST. Order, innermost first: BodyLimitMiddleware, then
-    # CrossOriginGuardMiddleware (so a cross-site write is refused with a 403 before the
+    # SameOriginWriteGuard (so a cross-site write is refused with a 403 before the
     # body limit reads a single byte), then SecurityHeadersMiddleware outermost (so its
     # headers land on both the guard's 403 and the cap's 413). All three are raw ASGI
     # middleware, so there is no BaseHTTPMiddleware task group to worry about here.
     app.add_middleware(BodyLimitMiddleware)
-    app.add_middleware(CrossOriginGuardMiddleware)
+    app.add_middleware(
+        SameOriginWriteGuard,
+        # The transcriber worker and curl send neither header, and hold no cookie to abuse.
+        allow_missing=True,
+        guards=is_api_path,
+        refuse=JSONResponse(status_code=403, content={"detail": _CROSS_SITE_REFUSED}),
+    )
     app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(api_router)
     _register_error_handlers(app)

@@ -1,91 +1,10 @@
-"""CrossOriginGuardMiddleware: unsafe /api/ requests from another site are refused."""
-
-import asyncio
-import json
-from typing import Any
+"""This app's wiring of `genekit.same_origin`; the header matrix is tested in genekit."""
 
 import pytest
 from factories import steward_client
 from fastapi.testclient import TestClient
-from starlette.types import Message, Receive, Scope, Send
 
-from evertold.middleware.cross_origin import CrossOriginGuardMiddleware
-
-
-class _Probe:
-    """Stub downstream app recording whether it was reached."""
-
-    def __init__(self) -> None:
-        self.called = False
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        self.called = True
-        await send({"type": "http.response.start", "status": 204, "headers": []})
-        await send({"type": "http.response.body", "body": b""})
-
-
-def _drive(method: str, path: str, site: str | None) -> tuple[_Probe, list[Message], int]:
-    probe = _Probe()
-    headers = [(b"sec-fetch-site", site.encode())] if site is not None else []
-    scope: Scope = {"type": "http", "method": method, "path": path, "headers": headers}
-    received = 0
-    sent: list[Message] = []
-
-    async def receive() -> Message:
-        nonlocal received
-        received += 1
-        return {"type": "http.request", "body": b"", "more_body": False}
-
-    async def send(message: Message) -> None:
-        sent.append(message)
-
-    asyncio.run(CrossOriginGuardMiddleware(probe)(scope, receive, send))
-    return probe, sent, received
-
-
-@pytest.mark.parametrize("site", ["cross-site", "same-site", "Cross-Site"])
-def test_cross_and_same_site_post_refused(site: str) -> None:
-    probe, sent, received = _drive("POST", "/api/x", site)
-
-    assert not probe.called
-    assert received == 0
-    assert sent[0]["status"] == 403
-    body: dict[str, Any] = json.loads(sent[1]["body"])
-    assert "detail" in body
-
-
-@pytest.mark.parametrize("site", ["same-origin", "none", None])
-def test_same_origin_none_and_absent_pass(site: str | None) -> None:
-    probe, _, _ = _drive("POST", "/api/x", site)
-
-    assert probe.called
-
-
-@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
-def test_safe_methods_pass_even_cross_site(method: str) -> None:
-    probe, _, _ = _drive(method, "/api/x", "cross-site")
-
-    assert probe.called
-
-
-def test_non_api_path_passes() -> None:
-    probe, _, _ = _drive("POST", "/join", "cross-site")
-
-    assert probe.called
-
-
-def test_non_http_scope_passes() -> None:
-    probe = _Probe()
-
-    async def receive() -> Message:
-        return {"type": "lifespan.startup"}
-
-    async def send(message: Message) -> None:
-        return None
-
-    asyncio.run(CrossOriginGuardMiddleware(probe)({"type": "lifespan"}, receive, send))
-
-    assert probe.called
+from evertold.config import get_settings
 
 
 def test_cross_site_logout_refused_through_app(client: TestClient) -> None:
@@ -96,3 +15,44 @@ def test_cross_site_logout_refused_through_app(client: TestClient) -> None:
     assert refused.status_code == 403
     assert "x-content-type-options" in refused.headers
     assert client.get("/api/auth/me").status_code == 200
+
+
+@pytest.mark.parametrize("site", ["same-site", "cross-site"])
+def test_refused_write_explains_itself(client: TestClient, site: str) -> None:
+    refused = client.post("/api/auth/logout", headers={"Sec-Fetch-Site": site})
+
+    assert refused.status_code == 403
+    assert refused.json() == {
+        "detail": "That request came from another website, so we did not carry it out."
+    }
+
+
+def test_headerless_client_reaches_the_api(client: TestClient) -> None:
+    response = client.post("/api/auth/logout")
+
+    assert response.status_code != 403
+
+
+def test_foreign_origin_without_metadata_refused(client: TestClient) -> None:
+    refused = client.post("/api/auth/logout", headers={"Origin": "https://evil.example"})
+
+    assert refused.status_code == 403
+
+
+def test_non_api_write_is_not_guarded(client: TestClient) -> None:
+    response = client.post("/join", headers={"Sec-Fetch-Site": "cross-site"})
+
+    assert response.status_code != 403
+
+
+def test_cross_site_oversized_write_refused_before_body_limit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EVERTOLD_MAX_REQUEST_BYTES", "1024")
+    get_settings.cache_clear()
+
+    refused = client.post(
+        "/api/auth/logout", content=b"x" * 2048, headers={"Sec-Fetch-Site": "cross-site"}
+    )
+
+    assert refused.status_code == 403

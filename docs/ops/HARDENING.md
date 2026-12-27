@@ -221,12 +221,14 @@ supported for now.
 Session cookies are `SameSite=Lax`, which stops a page on another *site* from sending them on
 a POST. It does not stop a sibling subdomain: `evil.example.com` and `evertold.example.com`
 are "same-site", so a page there could POST `multipart/form-data` (attachment upload, import)
-with the cookie attached. `middleware/cross_origin.py` closes that: an unsafe method
-(anything but GET, HEAD, OPTIONS) on `/api/*` whose `Sec-Fetch-Site` is `cross-site` or
-`same-site` is refused with 403. `same-origin` and `none` pass. A missing header passes too:
-every current browser sends it, so absence means a non-browser client (curl, the transcriber
-worker), which holds no ambient cookie to abuse. New unsafe `/api` routes are covered
-automatically.
+with the cookie attached. `genekit.same_origin`, wired in `main.py`, closes that: an unsafe
+method (anything but GET, HEAD, OPTIONS) on `/api/*` whose `Sec-Fetch-Site` is `cross-site` or
+`same-site` is refused with 403. `same-origin` and `none` pass. When `Sec-Fetch-Site` is missing
+but `Origin` is present (an older browser, or plain HTTP on the LAN), `Origin` must match `Host`,
+so a reverse proxy should pass `Host` through unchanged. A request with neither header passes:
+every current browser sends at least one, so absence means a non-browser client (curl, the
+transcriber worker), which holds no ambient cookie to abuse. New unsafe `/api` routes are
+covered automatically.
 
 ## What a stranger can learn without signing in
 
