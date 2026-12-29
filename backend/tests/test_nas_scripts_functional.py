@@ -709,6 +709,115 @@ def test_nas_update_aborts_on_unknown_ingress(
     assert "Evertold auto-update stopped" in (tmp_path / "curl.log").read_text(encoding="utf-8")
 
 
+# --- nas-update.sh: shared global git config ------------------------------------------------
+
+
+def _hold_gitconfig_lock(tmp_path: Path) -> None:
+    """What another updater mid-write looks like to git: any `--global` write now fails with
+    "could not lock config file", while reads still work."""
+    (tmp_path / "gitconfig.lock").touch()
+
+
+def test_listed_safe_directory_needs_no_gitconfig_write(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Every updater scheduled under one account shares ~/.gitconfig, so an unconditional
+    `--add` lost the lock race and stopped the run before its fetch (2026-12-27). The list is
+    longer than a pipe buffer on purpose: `git ... | grep -q` under pipefail would read the
+    early match as "missing" and write anyway."""
+    _, repo = origin_and_clone
+    entry = f"[safe]\n\tdirectory = {posix_path(repo)}\n"
+    (tmp_path / "gitconfig").write_text(entry * 5000, encoding="utf-8", newline="\n")
+    _hold_gitconfig_lock(tmp_path)
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert _read_status(tmp_path)["result"] == "ok"
+    assert (tmp_path / "gitconfig").read_text(encoding="utf-8") == entry * 5000
+
+
+def test_failure_before_fetch_reports_the_deployed_commit(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """The stamp was read only after the reset, so any earlier failure logged "stamp left at
+    'none'" and "an unknown commit" while a valid stamp sat on disk. Also pins that a first
+    write that does fail still stops the run, instead of going on to a refused fetch."""
+    _, repo = origin_and_clone
+    (tmp_path / "stamp").write_text("abc1234\n", encoding="utf-8")
+    _hold_gitconfig_lock(tmp_path)
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode != 0
+    log = (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "could not lock config file" in log
+    assert "deploy stamp left at 'abc1234'" in log
+    status = _read_status(tmp_path)
+    assert status["result"] == "failed"
+    assert status["deployed_commit"] == "abc1234"
+    assert "stack still running abc1234" in status["detail"]
+
+
+def test_near_match_safe_directory_entries_still_add_the_repo(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """Only a whole-line match counts: a parent of the clone, or a sibling whose path merely
+    contains it, gives git no permission on the clone itself."""
+    _, repo = origin_and_clone
+    near = [posix_path(tmp_path), f"{posix_path(repo)}-old"]
+    (tmp_path / "gitconfig").write_text(
+        "[safe]\n" + "".join(f"\tdirectory = {path}\n" for path in near),
+        encoding="utf-8",
+        newline="\n",
+    )
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode == 0, (tmp_path / "update.log").read_text(encoding="utf-8")
+    listed = _git(["config", "--global", "--get-all", "safe.directory"], cwd=repo, env=git_env)
+    entries = listed.stdout.splitlines()
+    # Git Bash rewrites the added value to C:/..., so compare the tail, not $REPO_DIR itself.
+    assert entries[:2] == near
+    assert len(entries) == 3
+    assert entries[2].endswith("/repo")
+
+
+def test_unreachable_docker_reports_the_deployed_commit(
+    tmp_path: Path,
+    bash_env_stubs: Path,
+    git_env: dict[str, str],
+    origin_and_clone: tuple[Path, Path],
+) -> None:
+    """The daemon probe stops the run through `abort_run`, not the ERR trap, and is the
+    earliest failure there is: the stamp has to be read before it."""
+    _, repo = origin_and_clone
+    (tmp_path / "stamp").write_text("abc1234\n", encoding="utf-8")
+    with bash_env_stubs.open("a", encoding="utf-8", newline="\n") as stubs:
+        stubs.write("docker() { return 1; }\nexport -f docker\n")
+    env = _nas_update_env(tmp_path, bash_env_stubs, git_env, repo)
+
+    result = _run_nas_update(env)
+
+    assert result.returncode != 0
+    status = _read_status(tmp_path)
+    assert status["result"] == "failed"
+    assert "Docker daemon" in status["detail"] or "docker is not on PATH" in status["detail"]
+    assert status["deployed_commit"] == "abc1234"
+
+
 # --- nas-update.sh: build / health-gate failure boundaries --------------------------------
 
 

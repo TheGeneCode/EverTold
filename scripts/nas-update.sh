@@ -128,6 +128,12 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
 fi
 trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
 
+# Read before any step that can fail, so an early failure still names the commit being served
+# instead of "none". Under the lock, so a run that is just finishing cannot change it after.
+if [ -f "$STAMP_FILE" ]; then
+    DEPLOYED=$(cat "$STAMP_FILE")
+fi
+
 log "=== auto-update started ==="
 
 # Probe the daemon once, before anything else, because the alternative is a wall of Go
@@ -150,8 +156,16 @@ fi
 
 cd "$REPO_DIR"
 
-log "marking repo as safe directory..."
-git config --global --add safe.directory "$REPO_DIR" 2>&1 | tee -a "$LOG_FILE"
+# Write only when the entry is missing. An unconditional --add appends a duplicate every run and
+# needs the lock on ~/.gitconfig, which every updater scheduled under this account shares: two
+# starting in the same minute failed the run before its fetch ("could not lock config file").
+# Captured first, not piped into `grep -q`: grep exits at the first match, and with pipefail the
+# SIGPIPE that gives git on a long list would read as "missing".
+SAFE_DIRS=$(git config --global --get-all safe.directory || true)
+if ! grep -qxF -- "$REPO_DIR" <<<"$SAFE_DIRS"; then
+    log "marking repo as safe directory..."
+    git config --global --add safe.directory "$REPO_DIR" 2>&1 | tee -a "$LOG_FILE"
+fi
 
 # This updater deploys by building the checkout. With EVERTOLD_IMAGE set, compose would tag
 # that build with a release's registry name, and a later `docker compose pull` would swap it
@@ -218,9 +232,6 @@ log "hard-resetting the deploy clone to origin/$DEPLOY_BRANCH..."
 git reset --hard "origin/$DEPLOY_BRANCH" 2>&1 | tee -a "$LOG_FILE"
 
 TARGET=$(git rev-parse HEAD)
-if [ -f "$STAMP_FILE" ]; then
-    DEPLOYED=$(cat "$STAMP_FILE")
-fi
 
 # Explicit -f files: base + shared prod overlay + the ingress overlay EVERTOLD_INGRESS picks
 # (scripts/prod-compose-args.sh). A bare `docker compose` would auto-merge
