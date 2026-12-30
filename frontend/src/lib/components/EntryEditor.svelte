@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { online as browserOnline } from 'svelte/reactivity/window';
 	import { beforeNavigate } from '$app/navigation';
 	import { liveQuery } from 'dexie';
 	import { attachmentsOfKind, type Attachment } from '#lib/api/attachments.ts';
@@ -183,19 +184,7 @@
 	});
 
 	// Fix/Try again/Remove are direct REST calls, so they say so before the tap when offline.
-	let online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
-	$effect(() => {
-		const update = (): void => {
-			online = navigator.onLine;
-		};
-		update();
-		window.addEventListener('online', update);
-		window.addEventListener('offline', update);
-		return () => {
-			window.removeEventListener('online', update);
-			window.removeEventListener('offline', update);
-		};
-	});
+	const online = $derived(browserOnline.current ?? true);
 
 	/** An ordinary edit: `change()` is the autosave path, so this is conflict-safe by construction. */
 	function insertWords(words: string): void {

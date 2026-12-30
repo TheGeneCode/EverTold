@@ -139,6 +139,30 @@ describe('the Steward voice switch in the editor', () => {
 		);
 	});
 
+	it('recording actions follow the connection while the editor stays open', async () => {
+		const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+		try {
+			const entry = makeEntry({
+				id: 'entry-1',
+				attachments: [makeAttachment({ id: 'a1', kind: 'audio' })]
+			});
+			await db.entries.put(toMirrorEntry(entry));
+			mount(EntryEditor, { props: { entry, journalId: 'journal-1' } });
+			const remove = await screen.findByTestId('audio-remove');
+			expect(remove).toBeEnabled();
+
+			onLine.mockReturnValue(false);
+			await fireEvent(window, new Event('offline'));
+			expect(remove).toBeDisabled();
+
+			onLine.mockReturnValue(true);
+			await fireEvent(window, new Event('online'));
+			expect(remove).toBeEnabled();
+		} finally {
+			onLine.mockRestore();
+		}
+	});
+
 	it('creates exactly one entry when recording before any typing', async () => {
 		mount(EntryEditor, { props: { entry: null, journalId: 'journal-1' } });
 		await fireEvent.click(screen.getByTestId('voice-record'));

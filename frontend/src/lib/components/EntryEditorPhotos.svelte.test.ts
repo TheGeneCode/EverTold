@@ -2,8 +2,8 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EntryEditor from '#lib/components/EntryEditor.svelte';
 import { preparePhoto } from '#lib/photos/prepare.ts';
-import { db } from '#lib/sync/db.ts';
-import { makeEntry } from '#lib/sync/test-helpers.ts';
+import { db, toMirrorEntry } from '#lib/sync/db.ts';
+import { makeAttachment, makeEntry } from '#lib/sync/test-helpers.ts';
 
 /** Photo capture inside the editor: the EXIF date is offered, never applied silently. */
 
@@ -71,6 +71,23 @@ describe('photos in the editor', () => {
 		});
 
 		await vi.waitFor(() => expect(screen.queryByTestId('photo-date-suggestion')).toBeNull());
+	});
+
+	it('photo actions start disabled when opened offline and enable on reconnect', async () => {
+		const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		try {
+			const entry = makeEntry({ id: 'entry-1', attachments: [makeAttachment()] });
+			await db.entries.put(toMirrorEntry(entry));
+			mount(EntryEditor, { props: { entry, journalId: 'journal-1' } });
+			const remove = await screen.findByTestId('photo-remove');
+			expect(remove).toBeDisabled();
+
+			onLine.mockReturnValue(true);
+			await fireEvent(window, new Event('online'));
+			expect(remove).toBeEnabled();
+		} finally {
+			onLine.mockRestore();
+		}
 	});
 
 	it('makes no suggestion for an already-dated memory', async () => {

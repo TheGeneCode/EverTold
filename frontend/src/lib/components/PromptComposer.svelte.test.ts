@@ -202,6 +202,28 @@ describe('submit routing', () => {
 		expect(onsubmit).not.toHaveBeenCalled();
 	});
 
+	it('blocks a fan-out while offline and allows it again on reconnect', async () => {
+		const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+		try {
+			mount(PromptComposer, {
+				props: { onsubmit: vi.fn(), onfanout: vi.fn(), context: contextWithSiblings(2) }
+			});
+			await type('A memory of {each sibling}?');
+			expect(submitButton()).toBeEnabled();
+
+			onLine.mockReturnValue(false);
+			await fireEvent(window, new Event('offline'));
+			expect(submitButton()).toBeDisabled();
+			expect(screen.getByText(strings.prompts.fanoutNeedsConnection)).toBeInTheDocument();
+
+			onLine.mockReturnValue(true);
+			await fireEvent(window, new Event('online'));
+			expect(submitButton()).toBeEnabled();
+		} finally {
+			onLine.mockRestore();
+		}
+	});
+
 	it('composer keeps the text when submit fails', async () => {
 		const onsubmit = vi.fn().mockRejectedValue(new Error('offline'));
 		mount(PromptComposer, { props: { onsubmit, context: contextWithSiblings(0) } });

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import { online as browserOnline } from 'svelte/reactivity/window';
 	import VariableHelper from '#lib/components/VariableHelper.svelte';
 	import type { FactContext } from '#lib/prompts/facts.ts';
 	import { joinLabels, missingLabel, relationLabel } from '#lib/prompts/labels.ts';
@@ -76,20 +77,7 @@
 	// A fan-out expands against the collection as it stands on the server right now and writes
 	// N rows in one transaction, so it has no offline queue verb by design (phase 6). Tracking
 	// the connection lets the button say so *before* the tap rather than after a failed request.
-	let online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
-
-	$effect(() => {
-		const update = (): void => {
-			online = navigator.onLine;
-		};
-		update();
-		window.addEventListener('online', update);
-		window.addEventListener('offline', update);
-		return () => {
-			window.removeEventListener('online', update);
-			window.removeEventListener('offline', update);
-		};
-	});
+	const online = $derived(browserOnline.current ?? true);
 
 	type Preview =
 		| { readonly kind: 'plain'; readonly result: RenderResult }
