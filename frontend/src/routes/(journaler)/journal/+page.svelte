@@ -187,12 +187,23 @@
 						{strings.journal.restore}
 					</button>
 				{:else}
-					<a
-						class="mt-3 inline-flex min-h-touch items-center underline"
-						href={resolve('/(journaler)/entries/[id]', { id: entry.id })}
-					>
-						{strings.journal.open}
-					</a>
+					<!-- Opposite edges of the card, not side by side (§4): a tremor aiming for one must
+						 not land on the other. Wraps rather than overflows at the largest text sizes. -->
+					<div class="mt-3 flex flex-wrap justify-between gap-x-8 gap-y-3">
+						<a
+							class="inline-flex min-h-touch items-center underline"
+							href={resolve('/(journaler)/entries/[id]', { id: entry.id })}
+						>
+							{strings.journal.open}
+						</a>
+						<a
+							class="inline-flex min-h-touch items-center underline"
+							href={resolve('/(journaler)/entries/[id]/edit', { id: entry.id })}
+							data-testid="journal-entry-edit"
+						>
+							{strings.journal.edit}
+						</a>
+					</div>
 				{/if}
 			</li>
 		{/each}

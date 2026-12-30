@@ -122,6 +122,10 @@ page. **Start a new story instead** is there if they want a fresh one.
 When they tap **Save**, the story is shared with the family and the screen says so: *Saved.
 Your family can read this.* One tap underneath, **Keep this private**, changes that.
 
+**Changing a story.** Each story in **My Journal** has two links: **Read** opens it, and
+**Change this** goes straight to the writing screen. The reading screen has a **Change this**
+button too.
+
 <img src="images/journaler-write.png" alt="The writing screen on a phone with a Your story box holding two sentences about walking to the lake, and a Safe check mark above" width="300">
 
 **No signal.** Everything keeps working. The chip says **Saved on this device — will be safe
