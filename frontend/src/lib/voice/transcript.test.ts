@@ -13,7 +13,7 @@ describe('transcriptView', () => {
 		const view = (
 			transcript: string | null,
 			transcript_status: 'none' | 'pending' | 'done' | 'failed'
-		) => transcriptView({ transcript, transcript_status }, true);
+		) => transcriptView({ transcript, transcript_status }, true, false);
 		expect(view(null, 'none')).toBe('none');
 		expect(view(null, 'pending')).toBe('working');
 		expect(view('Hello', 'done')).toBe('words');
@@ -23,9 +23,25 @@ describe('transcriptView', () => {
 	});
 
 	it('parks pending but never hides existing words when transcription is off', () => {
-		expect(transcriptView({ transcript: null, transcript_status: 'pending' }, false)).toBe('none');
-		expect(transcriptView({ transcript: 'Hello', transcript_status: 'done' }, false)).toBe('words');
-		expect(transcriptView({ transcript: null, transcript_status: 'failed' }, false)).toBe('failed');
+		expect(transcriptView({ transcript: null, transcript_status: 'pending' }, false, false)).toBe(
+			'none'
+		);
+		expect(transcriptView({ transcript: 'Hello', transcript_status: 'done' }, false, false)).toBe(
+			'words'
+		);
+		expect(transcriptView({ transcript: null, transcript_status: 'failed' }, false, false)).toBe(
+			'failed'
+		);
+	});
+
+	it('only a pending recording changes when no Transcriber is around', () => {
+		const view = (transcript_status: 'none' | 'pending' | 'done' | 'failed', on = true) =>
+			transcriptView({ transcript: 'Hello', transcript_status }, on, true);
+		expect(view('pending')).toBe('waiting');
+		expect(view('pending', false)).toBe('none');
+		expect(view('done')).toBe('words');
+		expect(view('failed')).toBe('failed');
+		expect(view('none')).toBe('none');
 	});
 });
 

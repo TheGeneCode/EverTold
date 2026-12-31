@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from evertold import features
 from evertold.api.schemas import AdminFeaturesOut, AdminFeaturesPatch
+from evertold.attachments.transcriber_presence import get_presence
 from evertold.db import get_session
 
 router = APIRouter()
@@ -14,17 +15,21 @@ router = APIRouter()
 DbDep = Annotated[Session, Depends(get_session)]
 
 
-def _out(state: features.Features) -> AdminFeaturesOut:
+def _out(db: Session, state: features.Features) -> AdminFeaturesOut:
+    presence = get_presence(db)
     return AdminFeaturesOut(
         voice_recording=state.voice_recording,
         transcription_switch=state.transcription_switch,
         transcription_host_ready=state.transcription_host_ready,
+        transcriber_missing=presence.missing,
+        transcriber_last_contact_at=presence.last_contact_at,
+        recordings_waiting=presence.waiting,
     )
 
 
 @router.get("/features")
 def get_admin_features(db: DbDep) -> AdminFeaturesOut:
-    return _out(features.get_features(db))
+    return _out(db, features.get_features(db))
 
 
 @router.patch("/features")
@@ -36,4 +41,4 @@ def patch_admin_features(payload: AdminFeaturesPatch, db: DbDep) -> AdminFeature
         voice_recording=payload.voice_recording if "voice_recording" in sent else None,
         transcription=payload.transcription_switch if "transcription_switch" in sent else None,
     )
-    return _out(state)
+    return _out(db, state)

@@ -257,6 +257,10 @@ Both start switched on. Recording works on its own. Writing down the words needs
 computer at home. Setting that up is in [Voice transcription](ops/TRANSCRIPTION.md). Turning
 either switch off never removes recordings already made.
 
+The same screen shows when the helper program last checked in and how many recordings are
+waiting. If it says that no helper program is running, the recordings are safe: they are written
+down once it runs again.
+
 ## Backups
 
 The family's memories live in one file on your server. **Set up backups before you invite

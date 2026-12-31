@@ -86,6 +86,14 @@ Measured 2026-12-09 (Ryzen 7 3700X, RTX 3070 8 GB; synthetic speech samples):
 
 The GPU's win is the larger model at the same speed, not raw speed.
 
+## Is a worker running?
+
+The **Voice answers** admin screen shows when a worker last checked in and how many recordings are
+waiting. When recordings wait and no worker has called for 36 hours (or none ever has), the screen
+says so, the app logs one warning, and the Journaler reads that the words will be added later. The
+36 hours leave room for a home PC that is off at night. Nothing is given up: the recordings stay
+queued, and the next worker run, `--once` included, picks them up.
+
 ## Checking the image
 
 Run `just smoke-worker` (needs Docker) after changing the worker, its Dockerfile or its
@@ -124,7 +132,7 @@ suggestion the Journaler accepts.
 - **401** — token mismatch between `.env` on the app and the worker.
 - **404** — token unset on the app, or the Steward turned transcription off in the admin screen.
 - **Recordings stuck `pending`** — no worker is running (`COMPOSE_PROFILES` unset, or the
-  worker is on the 404 idle loop).
+  worker is on the 404 idle loop). See [Is a worker running?](#is-a-worker-running).
 - **`Library cublas64_12.dll is not found or cannot be loaded`** (Windows GPU) — the NVIDIA libs
   are installed but not on PATH; run the `$env:PATH` step in *Desktop GPU run*, or they were
   removed by a `uv sync` (reinstall them).

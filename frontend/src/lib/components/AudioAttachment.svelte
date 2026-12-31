@@ -27,7 +27,9 @@
 
 	let { attachment, actions }: Props = $props();
 
-	const view = $derived(transcriptView(attachment, features.transcription));
+	const view = $derived(
+		transcriptView(attachment, features.transcription, features.transcriberMissing)
+	);
 	const duration = $derived(formatDuration(attachment.duration_ms));
 	const transcript = $derived(attachment.transcript ?? '');
 	const inBody = $derived(
@@ -88,6 +90,8 @@
 			</p>
 		{:else if view === 'working'}
 			<p class="mt-3 text-neutral-600" data-testid="audio-working">{strings.voice.wordsComing}</p>
+		{:else if view === 'waiting'}
+			<p class="mt-3 text-neutral-600" data-testid="audio-waiting">{strings.voice.wordsLater}</p>
 		{:else if view === 'silent'}
 			<p class="mt-3 text-neutral-600" data-testid="audio-silent">{strings.voice.noWordsHeard}</p>
 		{:else if view === 'failed'}

@@ -190,3 +190,26 @@ def test_transcriber_fail_then_stale_lease_409(
     # The failure releases the lease; reusing it is fenced off.
     again = client.post(url, json={"lease_id": lease, "reason": "again"}, headers=AUTH)
     assert again.status_code == 409
+
+
+def test_authenticated_call_ends_missing_and_refused_call_does_not(
+    client: TestClient, app_db: Session, worker_token: None
+) -> None:
+    _upload_recording(client, app_db)
+    assert client.get("/api/features").json()["transcriber_missing"] is True
+
+    assert client.post(CLAIM, headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert client.get("/api/features").json()["transcriber_missing"] is True
+
+    # The blob route, with a lease nobody holds: any authenticated call proves a worker lives.
+    refused = client.get(
+        "/api/transcriber/jobs/unknown/blob", params={"lease_id": "x" * 36}, headers=AUTH
+    )
+    assert refused.status_code == 409
+    assert client.get("/api/features").json()["transcriber_missing"] is False
+
+    login_as(client, app_db, make_steward(app_db))
+    admin = client.get("/api/admin/features").json()
+    assert admin["transcriber_missing"] is False
+    assert admin["transcriber_last_contact_at"] is not None
+    assert admin["recordings_waiting"] == 1

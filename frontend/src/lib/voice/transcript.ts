@@ -2,22 +2,25 @@ import { attachmentsOfKind, type Attachment } from '#lib/api/attachments.ts';
 import type { Entry } from '#lib/api/entries.ts';
 import { formatClock } from '#lib/voice/clock.ts';
 
-export type TranscriptView = 'none' | 'working' | 'words' | 'silent' | 'failed';
+export type TranscriptView = 'none' | 'working' | 'waiting' | 'words' | 'silent' | 'failed';
 
 /**
  * What the words area of a recording should say.
  *
  * `pending` only reads as "working" while the Steward's transcription switch is on: with it off
  * the job is parked, not running, so promising "we're writing it down" would be a lie that never
- * resolves. Existing words are shown whatever the switch says — they are never hidden.
+ * resolves. With the switch on but no Transcriber around, it reads as "waiting": the words will
+ * come, but not soon. Existing words are shown whatever either says — they are never hidden.
  */
 export function transcriptView(
 	a: Pick<Attachment, 'transcript' | 'transcript_status'>,
-	transcriptionOn: boolean
+	transcriptionOn: boolean,
+	transcriberMissing: boolean
 ): TranscriptView {
 	switch (a.transcript_status) {
 		case 'pending':
-			return transcriptionOn ? 'working' : 'none';
+			if (!transcriptionOn) return 'none';
+			return transcriberMissing ? 'waiting' : 'working';
 		case 'done':
 			return (a.transcript ?? '').trim() === '' ? 'silent' : 'words';
 		case 'failed':

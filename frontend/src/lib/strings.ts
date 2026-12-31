@@ -960,6 +960,8 @@ export const strings = {
 		recordingHeading: 'Recording',
 		recordingsLabel: 'Recordings',
 		wordsComing: "We're writing down the words. This can take a little while.",
+		// Read by Viewers too, so never "your recording".
+		wordsLater: 'This recording is safe. The words will be added later.',
 		noWordsHeard: "We couldn't hear any words in this recording.",
 		wordsFailed: "We couldn't write down the words for this one.",
 		addWords: 'Add these words to my memory',
@@ -1029,6 +1031,17 @@ export const strings = {
 			'Turns spoken answers into words you can read and search. Needs a helper program running at home.',
 		hostNotReady:
 			"This computer isn't set up to write down recordings yet — the switch will take effect once it is. See docs/ops/TRANSCRIPTION.md.",
+		helperMissing:
+			'No helper program is running to write down recordings. They are safe, and will be written down once it runs again.',
+		helperNeverSeen: 'The helper program has never checked in.',
+		helperSeenToday: 'The helper program last checked in today.',
+		helperSeenYesterday: 'The helper program last checked in yesterday.',
+		helperSeenOn: (date: string) => `The helper program last checked in on ${date}.`,
+		recordingsWaiting: (count: number) =>
+			count === 1
+				? '1 recording is waiting to be written down.'
+				: `${count} recordings are waiting to be written down.`,
+		helperGuide: 'How to set up the helper program',
 		saved: 'Saved',
 		saveFailed: "We couldn't save that change. The switch is back where it was — please try again.",
 		loadFailed: "We couldn't load these settings. Please try again in a moment."

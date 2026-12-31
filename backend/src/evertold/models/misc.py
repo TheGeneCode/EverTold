@@ -129,11 +129,12 @@ class EmailJob(Base):
 
 
 class AppSetting(Base):
-    """One Steward-chosen instance setting (key/value).
+    """One instance setting (key/value): a Steward's choice, or a fact the server must remember
+    across restarts (`attachments/transcriber_presence.py`).
 
     Not `SyncMixin`: these are instance settings, not memories, and never travel in sync pull.
-    An absent key means the code default in `evertold/features.py`, so a fresh install and an
-    upgraded one behave the same.
+    An absent key means the reading module's default, so a fresh install and an upgraded one
+    behave the same. Read and written only through `evertold/app_settings.py`.
     """
 
     __tablename__ = "app_setting"

@@ -13,11 +13,12 @@ pressed Record must not lose their voice). Pending jobs wait and resume if the s
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from evertold.app_settings import read_setting, setting_written_at, write_setting
 from evertold.config import get_settings
-from evertold.models import AppSetting
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +37,8 @@ class Features:
 
 
 def _read(session: Session, key: str) -> bool:
-    row = session.get(AppSetting, key)
-    if row is None:
-        return DEFAULTS[key]
-    return row.value == "1"
+    value = read_setting(session, key)
+    return DEFAULTS[key] if value is None else value == "1"
 
 
 def get_features(session: Session) -> Features:
@@ -61,6 +60,11 @@ def transcription_enabled(session: Session) -> bool:
     return get_features(session).transcription
 
 
+def transcription_switched_at(session: Session) -> datetime | None:
+    """When the Steward last set the transcription switch; None if it was never touched."""
+    return setting_written_at(session, _TRANSCRIPTION_KEY)
+
+
 def set_features(
     session: Session,
     *,
@@ -71,12 +75,8 @@ def set_features(
     for key, value in ((_VOICE_KEY, voice_recording), (_TRANSCRIPTION_KEY, transcription)):
         if value is None:
             continue
-        row = session.get(AppSetting, key)
         text = "1" if value else "0"
-        if row is None:
-            session.add(AppSetting(key=key, value=text))
-        else:
-            row.value = text
+        write_setting(session, key, text)
         logger.info("feature switch %s set to %s", key, text)
     session.commit()
     return get_features(session)

@@ -28,14 +28,22 @@ describe('feature cache', () => {
 	});
 
 	it('round-trips a cached value', () => {
-		const off = { voiceRecording: false, transcription: true };
+		const off = { voiceRecording: false, transcription: true, transcriberMissing: true };
 		expect(parseFeatures(serialiseFeatures(off))).toEqual(off);
+	});
+
+	it('reads a cache written before the Transcriber state existed', () => {
+		expect(parseFeatures('{"voiceRecording":false,"transcription":true}')).toEqual({
+			voiceRecording: false,
+			transcription: true,
+			transcriberMissing: false
+		});
 	});
 });
 
 describe('refreshFeatureState', () => {
 	it('keeps the current (cached) value when the fetch fails', async () => {
-		const cached = { voiceRecording: false, transcription: false };
+		const cached = { voiceRecording: false, transcription: false, transcriberMissing: true };
 		const storage = memoryStorage({ [FEATURES_CACHE_KEY]: serialiseFeatures(cached) });
 		const next = await refreshFeatureState(
 			() => Promise.reject(new Error('offline')),
@@ -48,11 +56,20 @@ describe('refreshFeatureState', () => {
 	it('adopts and caches the server answer', async () => {
 		const storage = memoryStorage();
 		const next = await refreshFeatureState(
-			() => Promise.resolve({ voice_recording: false, transcription: true }),
+			() =>
+				Promise.resolve({
+					voice_recording: false,
+					transcription: true,
+					transcriber_missing: true
+				}),
 			storage,
 			DEFAULT_FEATURES
 		);
-		expect(next).toEqual({ voiceRecording: false, transcription: true });
+		expect(next).toEqual({
+			voiceRecording: false,
+			transcription: true,
+			transcriberMissing: true
+		});
 		expect(parseFeatures(storage.getItem(FEATURES_CACHE_KEY))).toEqual(next);
 	});
 });

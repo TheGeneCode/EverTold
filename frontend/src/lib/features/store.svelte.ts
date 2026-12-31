@@ -37,6 +37,9 @@ export const features = {
 	},
 	get transcription(): boolean {
 		return state.transcription;
+	},
+	get transcriberMissing(): boolean {
+		return state.transcriberMissing;
 	}
 };
 

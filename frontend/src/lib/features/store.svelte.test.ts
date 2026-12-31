@@ -14,7 +14,7 @@ describe('refreshFeatures inside an $effect', () => {
 		// A fresh object each call: if the read were tracked, every write would re-run the effect
 		// (the layout's engine-restart loop) and fetchFeatures would be called without bound.
 		vi.mocked(fetchFeatures).mockImplementation(() =>
-			Promise.resolve({ voice_recording: false, transcription: true })
+			Promise.resolve({ voice_recording: false, transcription: true, transcriber_missing: true })
 		);
 		let runs = 0;
 		const stop = $effect.root(() => {
@@ -32,6 +32,7 @@ describe('refreshFeatures inside an $effect', () => {
 			expect(runs).toBe(1);
 			expect(fetchFeatures).toHaveBeenCalledTimes(1);
 			expect(features.transcription).toBe(true);
+			expect(features.transcriberMissing).toBe(true);
 		} finally {
 			stop();
 		}

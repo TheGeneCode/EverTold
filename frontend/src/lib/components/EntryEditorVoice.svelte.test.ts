@@ -41,7 +41,11 @@ class FakeMediaRecorder extends EventTarget {
 }
 
 async function setSwitch(on: boolean): Promise<void> {
-	vi.mocked(fetchFeatures).mockResolvedValue({ voice_recording: on, transcription: true });
+	vi.mocked(fetchFeatures).mockResolvedValue({
+		voice_recording: on,
+		transcription: true,
+		transcriber_missing: false
+	});
 	await refreshFeatures();
 }
 

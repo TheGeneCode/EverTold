@@ -10,6 +10,7 @@ be asserted without a live background thread.
 """
 
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -143,6 +144,35 @@ def test_db_optimize_only_boot_builds_a_scheduler_with_the_right_interval(
         # first boot, so firing the periodic form immediately too would just re-ANALYZE.
         assert "next_run_time" not in job
         assert scheduler.started is True
+
+
+def test_transcriber_check_runs_only_on_a_host_with_a_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Not at boot either: a worker starting with the app has not had time to call yet. The
+    no-token half is `test_both_jobs_disabled_never_builds_a_scheduler`."""
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("EVERTOLD_TRANSCRIBER_TOKEN", "s" * 40)
+
+    with _app_client():
+        [job] = _RecordingScheduler.instances[0].jobs
+        assert job["id"] == "transcriber_check"
+        assert job["func"] is main_module._transcriber_check_job
+        assert "next_run_time" not in job
+
+
+def test_transcriber_check_job_never_lets_an_exception_escape(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def boom(_session: object) -> None:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(main_module, "warn_if_missing", boom)
+    monkeypatch.setattr(main_module.db, "session_scope", lambda: nullcontext(object()))
+
+    main_module._transcriber_check_job()
+
+    assert "Transcriber check crashed" in caplog.text
 
 
 def test_db_optimize_job_shares_the_scheduler_with_cadence_and_email(

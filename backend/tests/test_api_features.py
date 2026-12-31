@@ -33,7 +33,11 @@ def test_features_default_on_for_any_role(
         login_as(client, app_db, person)
         response = client.get("/api/features")
         assert response.status_code == 200
-        assert response.json() == {"voice_recording": True, "transcription": True}
+        assert response.json() == {
+            "voice_recording": True,
+            "transcription": True,
+            "transcriber_missing": False,
+        }
 
 
 def test_features_effective_transcription_false_without_token(
@@ -43,6 +47,7 @@ def test_features_effective_transcription_false_without_token(
     assert client.get("/api/features").json() == {
         "voice_recording": True,
         "transcription": False,
+        "transcriber_missing": False,
     }
 
 
@@ -62,6 +67,9 @@ def test_admin_patch_changes_only_sent_keys(
         "voice_recording": False,
         "transcription_switch": True,
         "transcription_host_ready": True,
+        "transcriber_missing": False,
+        "transcriber_last_contact_at": None,
+        "recordings_waiting": 0,
     }
     assert client.get("/api/features").json()["voice_recording"] is False
     assert client.get("/api/admin/features").json()["transcription_switch"] is True

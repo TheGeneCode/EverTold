@@ -30,7 +30,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from evertold.api.schemas import TranscriberFailIn, TranscriberJobOut, TranscriberResultIn
-from evertold.attachments import blobs, transcripts
+from evertold.attachments import blobs, transcriber_presence, transcripts
 from evertold.attachments import service as attachments_service
 from evertold.attachments.mime import media_for_mime
 from evertold.auth.ratelimit import RateLimit, client_bucket, limiter
@@ -86,6 +86,10 @@ def require_transcriber(request: Request, db: SessionDep) -> None:
     if not limiter.check(client_bucket(request, "transcriber"), _CALLS):
         logger.warning("Rate-limited a transcriber worker")
         raise HTTPException(status_code=429, detail=_TOO_MANY_ATTEMPTS)
+
+    # Here rather than in `claim`: every route proves a worker is alive, and only a caller that
+    # got past the token check may say so.
+    transcriber_presence.record_contact(db)
 
 
 # Router-level, not per-route: a route added later cannot forget the guard. FastAPI resolves

@@ -15,6 +15,7 @@ from evertold.api import api_router
 from evertold.attachments.blobs import BlobError, BlobTooLargeError
 from evertold.attachments.mime import UnsupportedMediaError
 from evertold.attachments.service import InvalidAttachmentIdError, TooManyAttachmentsError
+from evertold.attachments.transcriber_presence import warn_if_missing
 from evertold.attachments.transcripts import (
     LeaseLostError,
     NotARecordingError,
@@ -162,6 +163,16 @@ def _optimize_job() -> None:
         logger.exception("Optimize job crashed; the scheduler thread survives for the next tick")
 
 
+def _transcriber_check_job() -> None:
+    """The missing-Transcriber check's entry point, same shape as `_cadence_job`: its own
+    session per run, and no exception is ever allowed to escape and kill the background thread."""
+    try:
+        with db.session_scope() as session:
+            warn_if_missing(session)
+    except Exception:
+        logger.exception("Transcriber check crashed; the scheduler thread survives")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup work: seed the reservoir (always), the flag-gated dev fixture, then start the
@@ -253,6 +264,21 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             coalesce=True,
         )
         logger.info("Database optimize job scheduled (every %d h)", settings.db_optimize_tick_hours)
+
+    if settings.transcription_available:
+        # No `next_run_time`: a worker that starts together with the app needs a moment to make
+        # its first call, and a check at boot would warn about it wrongly.
+        scheduler = scheduler or BackgroundScheduler(timezone="UTC")
+        scheduler.add_job(
+            _transcriber_check_job,
+            "interval",
+            hours=1,
+            id="transcriber_check",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        logger.info("Transcriber check scheduled (every hour)")
 
     if scheduler is not None:
         scheduler.start()

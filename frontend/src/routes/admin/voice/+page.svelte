@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { UPSTREAM_SOURCE_URL } from '#lib/about.ts';
+	import { helperSeenLabel } from '#lib/admin/transcriber.ts';
 	import {
 		fetchAdminFeatures,
 		patchAdminFeatures,
@@ -7,6 +9,8 @@
 	} from '#lib/api/features.ts';
 	import { refreshFeatures } from '#lib/features/store.svelte.ts';
 	import { strings } from '#lib/strings.ts';
+
+	const GUIDE_URL = `${UPSTREAM_SOURCE_URL}/blob/main/docs/ops/TRANSCRIPTION.md`;
 
 	type SwitchKey = 'voice_recording' | 'transcription_switch';
 
@@ -84,6 +88,32 @@
 				<p class="text-neutral-700" data-testid="host-not-ready">
 					{strings.adminVoice.hostNotReady}
 				</p>
+			{:else if server.transcription_switch}
+				{#if server.transcriber_missing}
+					<p class="font-semibold text-red-800" data-testid="helper-missing">
+						{strings.adminVoice.helperMissing}
+					</p>
+				{/if}
+				<p class="text-neutral-700" data-testid="helper-seen">
+					{helperSeenLabel(server.transcriber_last_contact_at)}
+				</p>
+				{#if server.recordings_waiting > 0}
+					<p class="text-neutral-700" data-testid="recordings-waiting">
+						{strings.adminVoice.recordingsWaiting(server.recordings_waiting)}
+					</p>
+				{/if}
+				{#if server.transcriber_missing}
+					<!-- eslint-disable svelte/no-navigation-without-resolve -- external guide URL, not a SvelteKit route -->
+					<a
+						class="flex min-h-touch items-center underline"
+						href={GUIDE_URL}
+						rel="noopener noreferrer"
+						data-testid="helper-guide"
+					>
+						{strings.adminVoice.helperGuide}
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				{/if}
 			{/if}
 		</section>
 

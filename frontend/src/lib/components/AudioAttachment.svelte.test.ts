@@ -18,8 +18,12 @@ vi.mock('#lib/api/attachments.ts', async (importOriginal) => ({
 	trashAttachment: vi.fn()
 }));
 
-async function setFeatures(voice: boolean, transcription: boolean): Promise<void> {
-	vi.mocked(fetchFeatures).mockResolvedValue({ voice_recording: voice, transcription });
+async function setFeatures(voice: boolean, transcription: boolean, missing = false): Promise<void> {
+	vi.mocked(fetchFeatures).mockResolvedValue({
+		voice_recording: voice,
+		transcription,
+		transcriber_missing: missing
+	});
 	await refreshFeatures();
 }
 
@@ -68,6 +72,18 @@ describe('AudioAttachment', () => {
 		expect(screen.queryByTestId('audio-retry')).toBeNull();
 		expect(screen.getByTestId('audio-player')).toBeInTheDocument();
 		expect(screen.getByTestId('audio-remove')).toBeInTheDocument();
+	});
+
+	it('promises the words later, not soon, when no Transcriber is around', async () => {
+		const pending = { attachment: audio({ transcript_status: 'pending' }) };
+		const { unmount } = mount(AudioAttachment, { props: pending });
+		expect(screen.getByTestId('audio-working')).toHaveTextContent(strings.voice.wordsComing);
+		unmount();
+
+		await setFeatures(true, true, true);
+		mount(AudioAttachment, { props: pending });
+		expect(screen.getByTestId('audio-waiting')).toHaveTextContent(strings.voice.wordsLater);
+		expect(screen.queryByTestId('audio-working')).toBeNull();
 	});
 
 	it('offers Add words, then the quiet note once the words are in the body', async () => {

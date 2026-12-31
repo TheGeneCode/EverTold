@@ -250,6 +250,11 @@ job to the queue. The Journaler wins: the server only stores the transcript besi
 attachment and never writes `Entry.body`. Optional at three levels (Steward switches, token,
 compose profile) — see [`docs/ops/TRANSCRIPTION.md`](ops/TRANSCRIPTION.md).
 
+The server remembers when a worker last called (`attachments/transcriber_presence.py`, in
+`app_setting`). When recordings wait and none has called for 36 hours, the Steward's voice screen
+says so, one warning is logged, and Journalers stop being told the words are on their way. This
+only reports: the recordings stay `pending`.
+
 ### Feature switches
 
 Optional capabilities are gated by Steward-controlled switches in the `app_setting` key/value

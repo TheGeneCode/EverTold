@@ -1,14 +1,20 @@
 import type { Features } from '#lib/api/features.ts';
 
-/** What a device believes about the Steward's switches. Defaults ON, like the server. */
+/** What a device believes about the Steward's switches (default ON, like the server) and
+ * whether anything is around to write recordings down. */
 export interface FeatureState {
 	voiceRecording: boolean;
 	transcription: boolean;
+	transcriberMissing: boolean;
 }
 
 export const FEATURES_CACHE_KEY = 'evertold.features.v1';
 
-export const DEFAULT_FEATURES: FeatureState = { voiceRecording: true, transcription: true };
+export const DEFAULT_FEATURES: FeatureState = {
+	voiceRecording: true,
+	transcription: true,
+	transcriberMissing: false
+};
 
 /** Minimal slice of `Storage`, so tests need no DOM. */
 export interface FeatureStorage {
@@ -16,7 +22,7 @@ export interface FeatureStorage {
 	setItem(key: string, value: string): void;
 }
 
-/** Parses the cached string. Anything missing or corrupt falls back to the default (on). */
+/** Parses the cached string. Anything missing or corrupt falls back to its default. */
 export function parseFeatures(raw: string | null): FeatureState {
 	if (raw === null) return { ...DEFAULT_FEATURES };
 	try {
@@ -31,7 +37,11 @@ export function parseFeatures(raw: string | null): FeatureState {
 			transcription:
 				typeof record.transcription === 'boolean'
 					? record.transcription
-					: DEFAULT_FEATURES.transcription
+					: DEFAULT_FEATURES.transcription,
+			transcriberMissing:
+				typeof record.transcriberMissing === 'boolean'
+					? record.transcriberMissing
+					: DEFAULT_FEATURES.transcriberMissing
 		};
 	} catch {
 		return { ...DEFAULT_FEATURES };
@@ -43,7 +53,11 @@ export function serialiseFeatures(state: FeatureState): string {
 }
 
 export function fromWire(wire: Features): FeatureState {
-	return { voiceRecording: wire.voice_recording, transcription: wire.transcription };
+	return {
+		voiceRecording: wire.voice_recording,
+		transcription: wire.transcription,
+		transcriberMissing: wire.transcriber_missing
+	};
 }
 
 /**
