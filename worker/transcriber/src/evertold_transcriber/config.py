@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from importlib.metadata import version
 from urllib.parse import urlparse
 
 _MIN_TOKEN_CHARS = 32
@@ -24,14 +25,26 @@ class WorkerConfig:
     language: str | None = "en"  # WHISPER_LANGUAGE; "" -> None (auto-detect)
     idle_seconds: float = 30.0  # TRANSCRIBER_IDLE_SECONDS
     once: bool = False  # --once: drain the queue then exit (desktop batch)
+    #: TRANSCRIBER_BUSY_PERCENT, home PC only: graphics load (utilisation x clock share) at which
+    #: the worker waits. Measured on an RTX 3070, 2026-12-30: idle desktop 3-4, transcribing 21-74.
+    busy_percent: float = 15.0
 
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="evertold-transcriber",
         description="Pull recordings from an Evertold app, transcribe locally, post words back.",
-        epilog="The token is read only from EVERTOLD_TRANSCRIBER_TOKEN (never a flag).",
+        epilog=("The token is never a flag: setup asks for it, or set EVERTOLD_TRANSCRIBER_TOKEN."),
     )
+    p.add_argument(
+        "command",
+        nargs="?",
+        choices=("run", "setup", "check"),
+        default="run",
+        help="run (default): transcribe; setup: save this PC's settings; check: test them",
+    )
+    p.add_argument("--if-needed", action="store_true", help="setup: ask only if nothing is saved")
+    p.add_argument("--version", action="version", version=version("evertold-transcriber"))
     p.add_argument("--url", help="app base URL (env EVERTOLD_TRANSCRIBER_URL)")
     p.add_argument("--model", help="Whisper model name (env WHISPER_MODEL)")
     p.add_argument("--device", help="cpu | cuda | auto (env WHISPER_DEVICE)")
@@ -39,6 +52,15 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--model-dir", help="local model directory (env WHISPER_MODEL_DIR)")
     p.add_argument("--once", action="store_true", help="drain the queue, then exit")
     return p
+
+
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    """The command line. No command word means `run`.
+
+    >>> parse_args(["--once"]).command
+    'run'
+    """
+    return _parser().parse_args(list(argv))
 
 
 def _int(env: Mapping[str, str], key: str, default: int) -> int:
@@ -72,7 +94,7 @@ def load_config(argv: Sequence[str], env: Mapping[str, str]) -> WorkerConfig:
     >>> cfg.model
     'large-v3'
     """
-    args = _parser().parse_args(list(argv))
+    args = parse_args(argv)
 
     base_url = (args.url or env.get("EVERTOLD_TRANSCRIBER_URL", "")).strip().rstrip("/")
     if not base_url:
@@ -86,7 +108,18 @@ def load_config(argv: Sequence[str], env: Mapping[str, str]) -> WorkerConfig:
             f"EVERTOLD_TRANSCRIBER_TOKEN must be set to at least {_MIN_TOKEN_CHARS} characters."
         )
 
-    parsed = urlparse(base_url)
+    # A header cannot carry anything else, and the HTTP library's error would quote the
+    # offending character into the log.
+    if not (token.isascii() and token.isprintable()):
+        raise SystemExit(
+            "EVERTOLD_TRANSCRIBER_TOKEN may hold only plain letters, digits and symbols, "
+            "on one line."
+        )
+
+    try:
+        parsed = urlparse(base_url)
+    except ValueError:  # an unclosed "[", for one
+        raise SystemExit("The app URL is not a valid address.") from None
     if parsed.scheme == "http" and parsed.hostname not in _PLAIN_HTTP_OK_HOSTS:
         print(
             f"warning: {base_url} is plain http; the token and recordings cross the network "
@@ -97,6 +130,10 @@ def load_config(argv: Sequence[str], env: Mapping[str, str]) -> WorkerConfig:
     language_raw = env.get("WHISPER_LANGUAGE")
     language = "en" if language_raw is None else (language_raw.strip() or None)
     model_dir = args.model_dir or env.get("WHISPER_MODEL_DIR", "").strip() or None
+
+    busy_percent = _float(env, "TRANSCRIBER_BUSY_PERCENT", 15.0)
+    if not 1 <= busy_percent <= 100:  # `nan` fails both comparisons
+        raise SystemExit("TRANSCRIBER_BUSY_PERCENT must be between 1 and 100.")
 
     return WorkerConfig(
         base_url=base_url,
@@ -109,4 +146,5 @@ def load_config(argv: Sequence[str], env: Mapping[str, str]) -> WorkerConfig:
         language=language,
         idle_seconds=_float(env, "TRANSCRIBER_IDLE_SECONDS", 30.0),
         once=args.once,
+        busy_percent=busy_percent,
     )

@@ -28,6 +28,7 @@ _OPS_MODULES = frozenset(
         "test_git_hooks.py",
         "test_prod_compose_args.py",
         "test_publish_rewrite.py",
+        "test_transcriber_pc_script.py",
     }
 )
 

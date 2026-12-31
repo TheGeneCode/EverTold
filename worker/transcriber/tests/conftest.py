@@ -37,6 +37,9 @@ class FakeApp:
     result_status: int = 204
     fail_status: int = 204
     blob_status: int = 200
+    health: httpx.Response = field(
+        default_factory=lambda: httpx.Response(200, json={"status": "ok", "database": {}})
+    )
     calls: list[httpx.Request] = field(default_factory=list)
 
     def job(self, n: int = 1) -> httpx.Response:
@@ -57,6 +60,8 @@ class FakeApp:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
         path = request.url.path
+        if path == "/api/health":
+            return self.health
         if path.endswith("/claim"):
             item = self.claims.pop(0) if self.claims else httpx.Response(204)
             if isinstance(item, Exception):

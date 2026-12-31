@@ -5,12 +5,15 @@ Never logs the token or transcript text.
 
 from __future__ import annotations
 
+import enum
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 
 _API = "/api/transcriber"
+_NO_LEASE = "0" * 36  # the server requires a lease id of exactly 36 characters
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,17 @@ class LeaseLost(Exception):
 
 class TranscriptionOff(Exception):
     """404: transcription is off on the server (switch off, or no token configured)."""
+
+
+class Probe(enum.Enum):
+    """What a connection check found."""
+
+    ACCEPTED = "accepted"
+    OFF = "off"
+    REJECTED = "rejected"
+    THROTTLED = "throttled"
+    NOT_EVERTOLD = "not_evertold"
+    UNREACHABLE = "unreachable"
 
 
 class AppClient:
@@ -48,6 +62,43 @@ class AppClient:
         if resp.status_code == 409:
             raise LeaseLost
         resp.raise_for_status()
+
+    def probe(self) -> Probe:
+        """Does the server take this token? Nothing is claimed.
+
+        Asks for the audio of a job that does not exist: the server checks the token first and
+        only then answers 409. A test `claim` would instead take a real recording and spend one
+        of its attempts. An accepted probe does count as a worker having called.
+        """
+        try:
+            resp = self._http.get(
+                f"{_API}/jobs/connection-check/blob", params={"lease_id": _NO_LEASE}
+            )
+            status = resp.status_code
+            if status == 409:
+                return Probe.ACCEPTED
+            if status == 401:
+                return Probe.REJECTED
+            if status == 429:
+                return Probe.THROTTLED
+            if status >= 500:
+                return Probe.UNREACHABLE
+            # 404 is also what any other web site says, so ask for something only we have.
+            if status == 404 and self._is_evertold():
+                return Probe.OFF
+            return Probe.NOT_EVERTOLD
+        except httpx.TransportError:
+            return Probe.UNREACHABLE
+
+    def _is_evertold(self) -> bool:
+        resp = self._http.get("/api/health")
+        if resp.status_code != 200:
+            return False
+        try:
+            body = resp.json()
+        except ValueError:
+            return False
+        return isinstance(body, dict) and "database" in body
 
     def claim(self) -> Job | None:
         resp = self._http.post(f"{_API}/claim")
@@ -93,3 +144,17 @@ class AppClient:
             json={"lease_id": job.lease_id, "reason": reason},
         )
         self._check(resp)
+
+
+def probe_server(base_url: str, token: str) -> Probe:
+    """Open a client, probe, close. An address that cannot be parsed is unreachable.
+
+    >>> probe_server("https://[bad", "t" * 40)
+    <Probe.UNREACHABLE: 'unreachable'>
+    """
+    try:
+        with closing(AppClient(base_url, token)) as client:
+            return client.probe()
+    # `UnicodeError`: a host name such as "family..example" fails in the IDNA encoding.
+    except (httpx.InvalidURL, UnicodeError):
+        return Probe.UNREACHABLE

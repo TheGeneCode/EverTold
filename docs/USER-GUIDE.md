@@ -253,9 +253,12 @@ switches:
 - **Write down what's said in recordings** turns speech into words people can read and
   search.
 
-Both start switched on. Recording works on its own. Writing down the words needs a helper program running on a
-computer at home. Setting that up is in [Voice transcription](ops/TRANSCRIPTION.md). Turning
-either switch off never removes recordings already made.
+Both start switched on. Recording works on its own. Writing down the words needs a helper program, which can
+run on your server or on a Windows PC with an NVIDIA graphics card. A PC writes the words down when
+it is on, plugged in, signed in and not busy. Not every home has a computer that can do this, and
+that is fine: recording works without it. Setting it up is in
+[Voice transcription](ops/TRANSCRIPTION.md). Turning either switch off never removes recordings
+already made.
 
 The same screen shows when the helper program last checked in and how many recordings are
 waiting. If it says that no helper program is running, the recordings are safe: they are written

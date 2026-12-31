@@ -134,7 +134,7 @@ These only change when the Steward's screen warns. The backups themselves are se
 
 ## Voice transcription
 
-Optional. Setup is in [docs/ops/TRANSCRIPTION.md](ops/TRANSCRIPTION.md). The first three rows are read by the app. The rest are read by the worker (or by compose, for `COMPOSE_PROFILES`).
+Optional. Setup is in [docs/ops/TRANSCRIPTION.md](ops/TRANSCRIPTION.md). The first three rows are read by the app. The rest are read by the worker (or by compose, for `COMPOSE_PROFILES`). On a home PC you do not set the worker's variables by hand: the installer saves them in `settings.json` (the token in its own file).
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
@@ -143,12 +143,13 @@ Optional. Setup is in [docs/ops/TRANSCRIPTION.md](ops/TRANSCRIPTION.md). The fir
 | `EVERTOLD_TRANSCRIPTION_MAX_ATTEMPTS` | optional | `3` | Attempts before a recording is marked failed instead of retried (1–10). |
 | `EVERTOLD_TRANSCRIBER_URL` | required (worker) | — | Worker only. Base URL of your Evertold server, for example `https://evertold.example.org`. Plain http triggers a warning because the token and recordings would cross the network unencrypted. |
 | `WHISPER_MODEL` | optional | `small` | Worker only. Whisper model: `tiny`, `base`, `small`, `medium` or `large-v3`. Compose also bakes it into the worker image at build time. |
-| `WHISPER_MODEL_DIR` | optional | unset | Worker only. Local folder to load the model from instead of downloading it. |
+| `WHISPER_MODEL_DIR` | optional | unset | Worker only. Local folder to load the model from instead of downloading it. The home-PC installer sets it. |
 | `WHISPER_DEVICE` | optional | `cpu` | Worker only. `cpu`, `cuda` or `auto`. |
-| `WHISPER_COMPUTE_TYPE` | optional | `int8` | Worker only. Numeric precision, for example `int8` or `float16`. |
+| `WHISPER_COMPUTE_TYPE` | optional | `int8` | Worker only. Numeric precision, for example `int8`, `int8_float16` (what the home-PC installer picks on most cards) or `float16`. |
 | `WHISPER_CPU_THREADS` | optional | `2` in `.env.example` (`0` if unset in the worker) | Worker only. CPU threads it may use. Keep it below your server's core count so the app stays responsive. `0` means the library default. |
 | `WHISPER_LANGUAGE` | optional | `en` | Worker only. Spoken language code. Set it blank to auto-detect. |
 | `TRANSCRIBER_IDLE_SECONDS` | optional | `30` | Worker only. How long it waits between checks when there is no recording to transcribe. |
+| `TRANSCRIBER_BUSY_PERCENT` | optional | `15` | Worker on a home PC only. How busy the graphics card may be, in percent, before the worker waits. Raise it if the worker always says the card is busy. |
 | `COMPOSE_PROFILES` | optional | blank | Set to `transcribe` to run the transcription worker alongside the app. Needs `EVERTOLD_TRANSCRIBER_TOKEN`. |
 
 ## Deploy and compose

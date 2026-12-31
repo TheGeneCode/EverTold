@@ -9,6 +9,8 @@ All notable changes to Evertold are recorded here. The format follows
 ### Changed
 
 - New installs now clone and follow the `stable` branch (tested releases) instead of `main`.
+- The manual GPU setup for transcription on Windows no longer needs a hand-installed NVIDIA
+  package or a `PATH` change.
 
 ### Fixed
 
@@ -33,6 +35,9 @@ All notable changes to Evertold are recorded here. The format follows
 - Each release now publishes the app image to `ghcr.io/thegenecode/evertold` (amd64 and
   arm64). Set `EVERTOLD_IMAGE` to run it instead of building on your server; see
   docs/ops/DEPLOY.md. Building from source still works, and the scheduled updater still uses it.
+- Voice transcription can be installed on a Windows PC with an NVIDIA card with one command. It
+  starts by itself when you sign in and waits while the PC is busy. See
+  docs/ops/TRANSCRIPTION.md.
 
 ## [1.1.0] - 2026-12-21
 

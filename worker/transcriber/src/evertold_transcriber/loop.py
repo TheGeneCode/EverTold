@@ -4,7 +4,10 @@ Lease discipline: every claimed job ends in exactly one of `complete`, `fail`, o
 drop (the app answered 409, or it cannot be reached / was interrupted, so the job is left to
 its lease and the app hands it out again once the lease expires). The downloaded recording is
 always deleted. An operator stop (SIGTERM, Ctrl-C) never calls `fail`: that would burn one of
-the recording's attempts for a restart that is not the recording's fault.
+the recording's attempts for a restart that is not the recording's fault. A job stopped
+because something else needs the graphics card (`EngineInterrupted`) does call `fail`: the
+claim already spent the attempt, and `fail` frees the lease so the recording is offered
+again at once.
 
 Never logs the token or transcript text.
 """
@@ -16,6 +19,7 @@ import shutil
 import tempfile
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -23,7 +27,7 @@ from genekit.backoff import backoff_seconds
 
 from evertold_transcriber.client import AppClient, Job, LeaseLost, TranscriptionOff
 from evertold_transcriber.config import WorkerConfig
-from evertold_transcriber.engine import Engine
+from evertold_transcriber.engine import Engine, EngineInterrupted
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +40,31 @@ _OFF_IDLE_MULTIPLIER = 10
 _OFF_MESSAGE = (
     "transcription is off on the server (switched off by the Steward, or no token configured there)"
 )
+
+
+@dataclass(frozen=True)
+class Hooks:
+    """What a home PC adds to the loop. The defaults are the server worker's behaviour."""
+
+    #: Asked before every claim. A reason means "do not claim now": a claim spends one of the
+    #: recording's attempts, so the PC must be ready first. Keep the texts constant: a change is
+    #: logged.
+    hold: Callable[[], str | None] = lambda: None
+    #: Called when there is nothing to do now (empty queue, held, off, refused, unreachable).
+    on_empty: Callable[[], None] = lambda: None
+    #: None: a refused call ends the program. A number: stay and ask again after this long.
+    refused_retry_seconds: float | None = None
+
+
+def refused_message(exc: httpx.HTTPStatusError) -> str:
+    """What to tell the operator when the app refuses a call for good."""
+    status = exc.response.status_code
+    if status == 401:
+        return (
+            "The app rejected the worker's token. Check that EVERTOLD_TRANSCRIBER_TOKEN "
+            "matches the app's setting."
+        )
+    return f"The app answered HTTP {status} unexpectedly."
 
 
 def is_transient(exc: BaseException) -> bool:
@@ -66,6 +95,12 @@ def _work(client: AppClient, engine: Engine, job: Job, dest: Path) -> None:
         client.complete(job, result.text, result.duration_ms, engine.name)
     except LeaseLost:
         raise
+    except EngineInterrupted as exc:
+        # The claim already spent the attempt. `fail` frees the lease now; dropping the job would
+        # keep the recording out of reach until the lease runs out.
+        log.info("Stopped %s (%s); it will be offered again", job.attachment_id, exc)
+        client.fail(job, f"interrupted: {exc}"[:_REASON_MAX_CHARS])
+        return
     except Exception as exc:
         if is_transient(exc):
             # The app is unreachable, so `fail` would not get through either: leave the job to
@@ -114,12 +149,16 @@ def run(
     *,
     sleep: Callable[[float], None] | None = None,
     stop: threading.Event | None = None,
+    hooks: Hooks | None = None,
+    workdir: Path | None = None,
 ) -> None:
     """Work the queue until `stop` is set (or, with `cfg.once`, until it is empty).
 
     `sleep` defaults to waiting on `stop`, so a SIGTERM ends an idle or back-off pause at once
     instead of after up to five minutes. A job in progress always runs to its end first.
-    Non-transient HTTP errors (e.g. 401, a wrong token) propagate to the caller.
+    Non-transient HTTP errors (e.g. 401, a wrong token) propagate to the caller, unless
+    `hooks.refused_retry_seconds` is set. A given `workdir` is emptied first (a worker
+    killed mid-job leaves a recording there) and removed on the way out.
     """
     stop_event = stop if stop is not None else threading.Event()
 
@@ -128,9 +167,27 @@ def run(
 
     pause = sleep if sleep is not None else _wait_on_stop
     failures = 0  # consecutive transient errors, zero-based for backoff_seconds
-    workdir = Path(tempfile.mkdtemp(prefix="evertold-transcriber-"))
+    hooks = hooks if hooks is not None else Hooks()
+    held: str | None = None  # the last hold reason logged
+    if workdir is None:
+        workdir = Path(tempfile.mkdtemp(prefix="evertold-transcriber-"))
+    else:
+        shutil.rmtree(workdir, ignore_errors=True)
+        # `exist_ok`: a leftover that could not be removed must not stop the worker for good.
+        workdir.mkdir(parents=True, exist_ok=True)
     try:
         while not stop_event.is_set():
+            reason = hooks.hold()
+            if reason != held:
+                if reason is None:
+                    log.info("Asking for recordings again")
+                else:
+                    log.info("Not asking for recordings: %s", reason)
+                held = reason
+            if reason is not None:
+                hooks.on_empty()
+                pause(cfg.idle_seconds)
+                continue
             try:
                 handled = process_one(client, engine, workdir)
             except TranscriptionOff:
@@ -138,11 +195,20 @@ def run(
                 log.warning(_OFF_MESSAGE)
                 if cfg.once:
                     return
+                hooks.on_empty()
                 pause(cfg.idle_seconds * _OFF_IDLE_MULTIPLIER)
                 continue
             except (httpx.TransportError, httpx.HTTPStatusError) as exc:
                 if not is_transient(exc):
-                    raise
+                    # Only a status error can be non-transient here.
+                    if hooks.refused_retry_seconds is None or not isinstance(
+                        exc, httpx.HTTPStatusError
+                    ):
+                        raise
+                    log.error(refused_message(exc))
+                    hooks.on_empty()
+                    pause(hooks.refused_retry_seconds)
+                    continue
                 delay = backoff_seconds(
                     failures, base=_BACKOFF_BASE_SECONDS, cap=_BACKOFF_CAP_SECONDS
                 )
@@ -150,6 +216,7 @@ def run(
                 log.warning(
                     "Could not reach the app (%s); trying again in %.0f s", _describe(exc), delay
                 )
+                hooks.on_empty()
                 pause(delay)
                 continue
 
@@ -158,6 +225,7 @@ def run(
                 if cfg.once:
                     log.info("Nothing left to transcribe; exiting (--once)")
                     return
+                hooks.on_empty()
                 pause(cfg.idle_seconds)
         log.info("Stop requested; exiting")
     except KeyboardInterrupt:

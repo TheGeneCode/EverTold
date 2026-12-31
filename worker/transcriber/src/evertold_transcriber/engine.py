@@ -5,8 +5,10 @@ Never logs transcript text.
 
 from __future__ import annotations
 
+import importlib.util
 import os
-from collections.abc import MutableMapping
+import sys
+from collections.abc import MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -21,6 +23,14 @@ if TYPE_CHECKING:
 class Transcription:
     text: str
     duration_ms: int | None
+
+
+class EngineInterrupted(Exception):
+    """Something else needs the graphics card: the job was stopped, not failed by the recording."""
+
+
+class EngineUnavailable(Exception):
+    """The model could not be started at all. No recording is to blame."""
 
 
 class Engine(Protocol):
@@ -46,6 +56,25 @@ def disable_vendor_telemetry(env: MutableMapping[str, str] = os.environ) -> None
     env["ORT_DISABLE_TELEMETRY"] = "1"
 
 
+def cuda_library_dirs() -> list[Path]:
+    """Folders of the pip-installed cuBLAS (the `cuda` extra); empty when it is not installed."""
+    spec = importlib.util.find_spec("nvidia")
+    if spec is None or spec.submodule_search_locations is None:
+        return []
+    candidates = [Path(root) / "cublas" / "bin" for root in spec.submodule_search_locations]
+    return [path for path in candidates if path.is_dir()]
+
+
+def add_cuda_libraries_to_path(
+    dirs: Sequence[Path], env: MutableMapping[str, str] = os.environ
+) -> None:
+    """Put cuBLAS first on PATH. CTranslate2 finds it there only; `os.add_dll_directory` is not
+    enough. Must run before the first inference."""
+    current = env.get("PATH", "").split(os.pathsep)
+    new = [str(path) for path in dirs if str(path) not in current]
+    env["PATH"] = os.pathsep.join([*new, *current])
+
+
 class WhisperEngine:
     """faster-whisper, loaded once at start-up (the model load is the slow part)."""
 
@@ -54,6 +83,8 @@ class WhisperEngine:
     def __init__(self, cfg: WorkerConfig) -> None:
         # Before the import: onnxruntime reads the switch when it initialises.
         disable_vendor_telemetry()
+        if sys.platform == "win32" and cfg.device != "cpu":
+            add_cuda_libraries_to_path(cuda_library_dirs())
         # Lazy: faster-whisper is the optional `engine` extra, so the unit tests and
         # `--help` work without the heavy wheels installed.
         try:
@@ -76,6 +107,15 @@ class WhisperEngine:
             local_files_only=cfg.model_dir is not None,
         )
         self.name = f"faster-whisper/{cfg.model}/{cfg.compute_type}"
+
+    def warm_up(self) -> None:
+        """Transcribe one second of silence. A missing CUDA library does not stop the model from
+        loading; it fails here, before a recording is at stake."""
+        import numpy as np
+
+        silence = np.zeros(16_000, dtype=np.float32)
+        segments, _ = self._model.transcribe(silence, language="en", beam_size=1)
+        list(segments)  # lazy generator: this is what runs the model
 
     def transcribe(self, path: Path) -> Transcription:
         segments, info = self._model.transcribe(

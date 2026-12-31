@@ -24,8 +24,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.ops
 
 _SCRIPTS = ("scripts/sync-env-to-nas.ps1", "scripts/nas-deploy.ps1", "scripts/nas-checkpoint.ps1")
-# Dot-sourced by the three scripts above; parsed too, but it has no param block to inspect.
-_LIB_SCRIPTS = ("scripts/lib/NasConfig.ps1",)
+# Parsed too, but outside the NAS-parameter checks: the dot-sourced library of the three
+# scripts above, and the PC Transcriber installer.
+_LIB_SCRIPTS = ("scripts/lib/NasConfig.ps1", "scripts/transcriber-pc.ps1")
 
 
 def test_deploy_scripts_exist() -> None:

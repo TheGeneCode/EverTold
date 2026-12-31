@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -10,7 +12,8 @@ from conftest import TOKEN, FakeApp, FakeEngine
 
 from evertold_transcriber.client import AppClient, TranscriptionOff
 from evertold_transcriber.config import WorkerConfig
-from evertold_transcriber.loop import process_one, run
+from evertold_transcriber.engine import EngineInterrupted
+from evertold_transcriber.loop import Hooks, process_one, run
 
 CFG = WorkerConfig(base_url="http://app:8000", token=TOKEN, once=True)
 
@@ -121,8 +124,6 @@ def test_run_sleeps_long_when_off_then_resumes(app: FakeApp, client: AppClient) 
     app.claims = [httpx.Response(404)]
     slept: list[float] = []
     cfg = WorkerConfig(base_url="http://app:8000", token=TOKEN, once=False, idle_seconds=3.0)
-
-    import threading
 
     stop = threading.Event()
 
@@ -240,8 +241,6 @@ def test_run_backoff_resets_after_a_handled_job(app: FakeApp, client: AppClient)
 
 
 def test_run_stop_already_set_claims_nothing(app: FakeApp, client: AppClient) -> None:
-    import threading
-
     stop = threading.Event()
     stop.set()
     app.claims = [app.job()]
@@ -278,3 +277,77 @@ def test_bearer_header_sent_and_token_never_logged(
     assert all(c.headers["authorization"] == f"Bearer {TOKEN}" for c in app.calls)
     assert TOKEN not in caplog.text
     assert "hello" not in caplog.text
+
+
+def test_run_hold_claims_nothing(
+    app: FakeApp, client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasons = ["a game is running", "a game is running", None]
+    calls_while_held: list[int] = []
+    emptied: list[int] = []
+    hooks = Hooks(hold=lambda: reasons.pop(0), on_empty=lambda: emptied.append(1))
+    caplog.set_level(logging.INFO)
+
+    run(
+        CFG,
+        client,
+        FakeEngine(),
+        sleep=lambda _s: calls_while_held.append(len(app.calls)),
+        hooks=hooks,
+    )
+
+    assert calls_while_held == [0, 0]
+    assert len(emptied) == 2  # once per held pass; --once returns without pausing
+    assert caplog.text.count("Not asking for recordings: a game is running") == 1
+    assert caplog.text.count("Asking for recordings again") == 1
+
+
+def test_run_refused_keeps_running_when_asked(app: FakeApp, client: AppClient) -> None:
+    app.claims = [httpx.Response(401), httpx.Response(204)]
+    stop = threading.Event()
+    slept: list[float] = []
+
+    def _sleep(seconds: float) -> None:
+        slept.append(seconds)
+        if len(slept) == 2:
+            stop.set()
+
+    run(
+        replace(CFG, once=False),
+        client,
+        FakeEngine(),
+        sleep=_sleep,
+        stop=stop,
+        hooks=Hooks(refused_retry_seconds=3600),
+    )
+
+    assert slept == [3600, CFG.idle_seconds]
+    assert len(app.paths("/claim")) == 2
+
+
+def test_run_empties_a_given_workdir(app: FakeApp, client: AppClient, tmp_path: Path) -> None:
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    leftover = workdir / "att0.audio"
+    leftover.write_bytes(b"OggS")
+    seen_before_first_claim: list[bool] = []
+
+    def _hold() -> str | None:
+        seen_before_first_claim.append(leftover.exists())
+        return None
+
+    run(CFG, client, FakeEngine(), hooks=Hooks(hold=_hold), workdir=workdir)
+
+    assert seen_before_first_claim == [False]
+
+
+def test_interrupted_job_reports_fail(app: FakeApp, client: AppClient, tmp_path: Path) -> None:
+    app.claims = [app.job()]
+    engine = FakeEngine(exc=EngineInterrupted("a game is running"))
+
+    assert process_one(client, engine, tmp_path) is True
+
+    assert app.paths("/result") == []
+    [request] = app.paths("/fail")
+    assert json.loads(request.content)["reason"] == "interrupted: a game is running"
+    assert list(tmp_path.iterdir()) == []

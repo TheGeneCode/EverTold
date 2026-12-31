@@ -250,6 +250,12 @@ job to the queue. The Journaler wins: the server only stores the transcript besi
 attachment and never writes `Entry.body`. Optional at three levels (Steward switches, token,
 compose profile) — see [`docs/ops/TRANSCRIPTION.md`](ops/TRANSCRIPTION.md).
 
+The same worker also runs on a Windows PC with an NVIDIA card, as a polite guest. A small windowless
+parent process does the polling; the model lives in a child process that exists only while there is
+work, because ending a process is the one way to give all the graphics memory back, even mid-job.
+The parent checks that the PC is free (mains power, no full-screen program, a quiet card with room)
+**before** it claims, because a claim spends one of the recording's attempts.
+
 The server remembers when a worker last called (`attachments/transcriber_presence.py`, in
 `app_setting`). When recordings wait and none has called for 36 hours, the Steward's voice screen
 says so, one warning is logged, and Journalers stop being told the words are on their way. This

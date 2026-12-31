@@ -40,8 +40,8 @@ Terms used throughout docs, plans, code, and UI copy. UI copy may soften these
   searchable.
 - **Transcript** — the words written down from a Recording, by the Transcriber or fixed by the
   Journaler; never written into the Entry body by the server.
-- **Transcriber** — the pull worker that turns Recordings into Transcripts
-  (`docs/ops/TRANSCRIPTION.md`).
+- **Transcriber** — the pull worker that turns Recordings into Transcripts. It runs on the
+  server or on a home PC (`docs/ops/TRANSCRIPTION.md`).
 - **Feature switch** — a Steward-controlled on/off for an optional capability.
 - **Blob** — the file itself: named by the sha256 of its own contents, sharded two levels deep
   under `data/attachments/`, deduplicated across rows that share the same bytes, and never

@@ -14,7 +14,7 @@ Start with the [project README](../README.md) for what Evertold is and a quick w
 - [ops/BACKUPS.md](ops/BACKUPS.md) — how your family's memories are backed up, and how to check.
 - [ops/UPDATE.md](ops/UPDATE.md) — how to move to a new version safely.
 - [ops/RESTORE-DRILL.md](ops/RESTORE-DRILL.md) — how to prove a backup restores, plus the drill log.
-- [ops/TRANSCRIPTION.md](ops/TRANSCRIPTION.md) — optional private voice transcription on your server.
+- [ops/TRANSCRIPTION.md](ops/TRANSCRIPTION.md) — optional private voice transcription, on your server or a home PC.
 - [ops/VPS-MIGRATION.md](ops/VPS-MIGRATION.md) — moving from a home machine to a rented server.
 - [ops/HARDENING.md](ops/HARDENING.md) — the security record: threat model, trust boundaries and what was reviewed.
 - [../SECURITY.md](../SECURITY.md) — how to report a vulnerability privately.

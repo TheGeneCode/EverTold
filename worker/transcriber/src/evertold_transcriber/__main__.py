@@ -12,16 +12,26 @@ from types import FrameType
 import httpx
 
 from evertold_transcriber.client import AppClient
-from evertold_transcriber.config import load_config
+from evertold_transcriber.config import load_config, parse_args
 from evertold_transcriber.engine import WhisperEngine
-from evertold_transcriber.loop import run
+from evertold_transcriber.loop import refused_message, run
+from evertold_transcriber.pc_setup import check, setup
+from evertold_transcriber.saved import home_dir, load_saved
 
 log = logging.getLogger("evertold_transcriber")
 
 
 def main() -> None:
+    args = parse_args(sys.argv[1:])
+    home = home_dir(os.environ)
+    if args.command == "setup":
+        raise SystemExit(setup(args, home))
+    if args.command == "check":
+        raise SystemExit(check(home, os.environ))
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    cfg = load_config(sys.argv[1:], os.environ)
+    # What `setup` saved, overridden by the environment. Nothing is saved in the container.
+    cfg = load_config(sys.argv[1:], {**load_saved(home), **os.environ})
 
     stop = threading.Event()
 
@@ -42,13 +52,7 @@ def main() -> None:
     try:
         run(cfg, client, engine, stop=stop)
     except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        if status == 401:
-            raise SystemExit(
-                "The app rejected the worker's token. Check that EVERTOLD_TRANSCRIBER_TOKEN "
-                "matches the app's setting."
-            ) from None
-        raise SystemExit(f"The app answered HTTP {status} unexpectedly; stopping.") from None
+        raise SystemExit(refused_message(exc)) from None
     finally:
         client.close()
 

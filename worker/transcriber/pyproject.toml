@@ -1,6 +1,6 @@
 [project]
 name = "evertold-transcriber"
-version = "0.1.0"
+version = "0.2.0"
 description = "Evertold voice-transcription pull worker (speaks the documented /api/transcriber HTTP contract)"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.13"
@@ -15,9 +15,17 @@ dependencies = [
 # av<19: PyAV 19.0.0 removed av.open(metadata_errors=...), which faster-whisper 1.2.1 still
 # passes, so every decode fails with TypeError. Lift once a faster-whisper release drops it.
 engine = ["faster-whisper>=1.2", "av>=11,<19"]
+# The home-PC install (Windows + NVIDIA). cuBLAS only: the Windows CTranslate2 wheel bundles cuDNN.
+# <12.9.3: 12.9.3.13 was published without a Windows wheel, and `uv lock` picks it silently.
+# tests/test_lockfile.py fails if the locked version has none.
+cuda = ["nvidia-cublas-cu12>=12.9,<12.9.3; sys_platform == 'win32'"]
 
 [project.scripts]
 evertold-transcriber = "evertold_transcriber.__main__:main"
+
+# No console window: what Task Scheduler starts on a home PC.
+[project.gui-scripts]
+evertold-transcriberw = "evertold_transcriber.background:main"
 
 [dependency-groups]
 dev = ["pytest", "ruff"]

@@ -194,6 +194,10 @@ the Steward's off switch and an unset token both make the API answer 404. Bad to
 rate-limited per IP. Rotation: change the value in `.env` on the app and on the worker, then
 restart both. See `docs/ops/TRANSCRIPTION.md`.
 
+On a home PC the token is a file (`token.txt`) in the signed-in user's local profile, readable by
+that user and by administrators. It is never in the scheduled task, a flag or the log. Rotation
+there is `scripts/transcriber-pc.ps1 -Setup`.
+
 ## Emailed links
 
 Claim, invite and password-reset links sent by email are **derived, never stored**. A link
