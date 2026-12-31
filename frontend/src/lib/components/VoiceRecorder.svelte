@@ -230,9 +230,10 @@
 			class="mt-2 min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
 			onclick={tryAgain}
 			disabled={phase === 'saving'}
+			data-busy={phase === 'saving' ? '' : undefined}
 			data-testid="voice-try-again"
 		>
-			{strings.voice.tryAgain}
+			{phase === 'saving' ? strings.busy.saving : strings.voice.tryAgain}
 		</button>
 		{#if copyUrl !== null}
 			<!-- A `blob:` object URL for a download, not a route: `resolve()` does not apply.
@@ -279,6 +280,7 @@
 			class="flex min-h-touch w-full items-center justify-center gap-2 rounded-xl border border-neutral-400 px-4 text-lg"
 			onclick={() => void start()}
 			disabled={phase !== 'idle'}
+			data-busy={phase !== 'idle' ? '' : undefined}
 			data-testid="voice-record"
 		>
 			<svg
@@ -296,7 +298,13 @@
 				<path d="M5 11a7 7 0 0 0 14 0" />
 				<path d="M12 18v3" />
 			</svg>
-			<span>{strings.voice.record}</span>
+			<span>
+				{phase === 'starting'
+					? strings.busy.gettingReady
+					: phase === 'saving'
+						? strings.busy.saving
+						: strings.voice.record}
+			</span>
 		</button>
 		{#if error !== null}
 			<p

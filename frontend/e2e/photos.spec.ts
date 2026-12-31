@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { signInAsNewJournaler, writeBody } from './journaler';
+import { tapWhile } from './midTap';
 import { uniqueName } from './steward';
 import { aFamily, reloadUntil } from './viewer';
 import { withExif } from '../src/lib/photos/exifFixture';
@@ -121,6 +122,48 @@ test('a Journaler takes a photo off and puts it back', async ({ browser, page })
 		await app.getByTestId('photo-put-back').click();
 		await expect(app.getByTestId('photo-removed')).toHaveCount(0);
 		await expect(app.getByTestId('photo-attachment')).toBeVisible();
+	} finally {
+		await journaler.dispose();
+	}
+});
+
+test('a photo upload finishing mid-tap does not move the privacy button away', async ({
+	browser,
+	page
+}) => {
+	test.slow();
+	const journaler = await signInAsNewJournaler(browser, page, 'PhotoTap');
+	try {
+		const app = journaler.page;
+		await app.goto('/write?new=1');
+		await writeBody(app, 'A photo landing under a finger.');
+
+		// Hold the upload so the moment it lands is ours to choose.
+		let release = (): void => {};
+		const held = new Promise<void>((done) => (release = done));
+		await app.route('**/api/entries/*/attachments', async (route) => {
+			await held;
+			await route.continue();
+		});
+		await choosePhoto(app);
+		await expect(app.getByTestId('pending-photo')).toBeVisible();
+		await expect(app.getByTestId('photo-date-suggestion')).toBeVisible();
+
+		const toggle = app.getByTestId('visibility-toggle');
+		await expect(toggle).toHaveText(strings.publish.keepPrivate);
+		await tapWhile(app, toggle, async () => {
+			// The pull after the upload is what brings the finished photo in; the wait after it gives
+			// a moved layout time to happen, since "nothing moved" has no event of its own.
+			const pulled = app.waitForResponse('**/api/sync/pull*');
+			release();
+			await pulled;
+			await app.waitForTimeout(500);
+		});
+
+		await expect(toggle).toHaveText(strings.publish.makeShared);
+		// Held back only while the finger was down, then shown.
+		await expect(app.getByTestId('photo-attachment')).toBeVisible();
+		await expect(app.getByTestId('pending-photo')).toHaveCount(0);
 	} finally {
 		await journaler.dispose();
 	}

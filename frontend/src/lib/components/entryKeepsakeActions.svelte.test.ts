@@ -14,6 +14,25 @@ describe('EntryKeepsakeActions', () => {
 		vi.mocked(downloadArchive).mockReset();
 	});
 
+	it('a second tap while preparing does not download twice', async () => {
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		vi.mocked(downloadArchive).mockReturnValue(held);
+		render(EntryKeepsakeActions, { props: { entryId: 'e1' } });
+		const button = screen.getByTestId('entry-export');
+
+		await fireEvent.click(button);
+		await fireEvent.click(button);
+
+		expect(downloadArchive).toHaveBeenCalledTimes(1);
+		expect(button).toHaveAttribute('data-busy');
+		expect(button).toHaveTextContent(strings.exportArchive.working);
+
+		release();
+		await waitFor(() => expect(button).toHaveTextContent(strings.exportArchive.entrySave));
+		expect(button).not.toHaveAttribute('data-busy');
+	});
+
 	it('saves the single entry as a file', async () => {
 		vi.mocked(downloadArchive).mockResolvedValue(undefined);
 		render(EntryKeepsakeActions, { props: { entryId: 'e1' } });

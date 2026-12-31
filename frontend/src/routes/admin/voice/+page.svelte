@@ -56,7 +56,7 @@
 	{/if}
 
 	{#if server === null}
-		{#if !error}<p>{strings.adminVoice.loading}</p>{/if}
+		{#if !error}<p data-busy>{strings.adminVoice.loading}</p>{/if}
 	{:else}
 		<section class="flex flex-col gap-2">
 			<label class="flex min-h-touch items-center gap-3 text-lg">

@@ -50,6 +50,63 @@
 		outline: 3px solid #1d4ed8;
 		outline-offset: 2px;
 	}
+
+	/* Pointer and touch feedback. Global for the same reason as the focus ring above: a cue every
+	   control has to opt into is a cue the next control forgets. Hover only decorates; nothing may
+	   be revealed by it (UX-PRINCIPLES §5). */
+	button,
+	summary,
+	select,
+	a[href],
+	label:has(input:is([type='checkbox'], [type='radio'])) {
+		cursor: pointer;
+		/* Tailwind's reset makes this transparent, which leaves a phone with no sign of a tap. It is
+		   also the press cue on iOS, where `:active` needs a touch listener that §6's guard bans. */
+		-webkit-tap-highlight-color: rgb(115 115 115 / 0.35);
+	}
+
+	button:disabled,
+	select:disabled,
+	label:has(input:disabled) {
+		cursor: default;
+	}
+
+	summary,
+	label:has(input:is([type='checkbox'], [type='radio'])) {
+		border-radius: 0.5rem;
+	}
+
+	/* The tint is the control's own text colour, so one rule darkens white buttons and lightens
+	   black ones. An inset shadow and not a background-image: e2e/ux-rules.spec.ts reads any
+	   background-image behind text as "text over an image" (§3). 14% is the ceiling: past it, the
+	   red "remove" buttons drop below AA contrast. No transition, so there is no motion to reduce. */
+	@media (hover: hover) {
+		:is(
+				button:not(:disabled),
+				a[href],
+				summary,
+				label:has(input:is([type='checkbox'], [type='radio']):not(:disabled))
+			):not(.underline):hover {
+			box-shadow: inset 0 0 0 100vmax color-mix(in srgb, currentColor 8%, transparent);
+		}
+
+		:is(button:not(:disabled), a[href]).underline:hover {
+			text-decoration-thickness: 3px;
+		}
+	}
+
+	:is(
+			button:not(:disabled),
+			a[href],
+			summary,
+			label:has(input:is([type='checkbox'], [type='radio']):not(:disabled))
+		):not(.underline):active {
+		box-shadow: inset 0 0 0 100vmax color-mix(in srgb, currentColor 14%, transparent);
+	}
+
+	:is(button:not(:disabled), a[href]):active {
+		translate: 0 1px;
+	}
 }
 
 /* The shell header, while `#lib/shell/stickyHeader.ts` has measured room to keep it on screen.
@@ -71,9 +128,55 @@
 	border-bottom: 1px solid #d4d4d4; /* neutral-300, the bar's own border */
 }
 
+/* `data-busy` marks the thing that is working: a button (`data-busy={saving ? '' : undefined}`) or a
+   "Loading…" line. The words must change too, because under reduced motion there is no spinner at
+   all. A data attribute and not `aria-busy`: assistive tech may hold back the content of a busy
+   element, which would hide the very words that explain the wait. */
+
+/* Outside every layer so it beats `disabled:opacity-*`: working must not look like unavailable. */
+button[data-busy]:disabled {
+	opacity: 1;
+	cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-busy]::before {
+		content: '';
+		display: inline-block;
+		flex: none;
+		width: 1em;
+		height: 1em;
+		margin-inline-end: 0.5em;
+		vertical-align: -0.125em;
+		border: 3px solid currentColor;
+		border-right-color: transparent;
+		border-radius: 50%;
+		/* The second animation keeps the ring hidden for 200ms, so quick local work never flashes it. */
+		animation:
+			busy-spin 0.9s linear infinite,
+			busy-appear 1ms linear 200ms backwards;
+	}
+}
+
+@keyframes busy-spin {
+	to {
+		rotate: 1turn;
+	}
+}
+
+@keyframes busy-appear {
+	from {
+		visibility: hidden;
+	}
+	to {
+		visibility: visible;
+	}
+}
+
 /* UX-PRINCIPLES §20: animations here are decorative by rule, so honouring the preference is an
-   unconditional override rather than a per-component opt-in. Nothing in the app animates today
-   (e2e/a11y.spec.ts's "the app has no motion to reduce" asserts it), and this makes the first
+   unconditional override rather than a per-component opt-in. The one animation in the app, the
+   `[data-busy]` spinner above, is declared only for `no-preference`, so under `reduce` nothing
+   animates (e2e/a11y.spec.ts's "the app has no motion to reduce" asserts it). This makes the next
    animation somebody adds respect the preference without them having to remember to.
 
    `0.01ms` rather than `0` is the standard form of this override: a zero-length transition

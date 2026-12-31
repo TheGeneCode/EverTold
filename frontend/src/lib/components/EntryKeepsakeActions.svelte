@@ -5,13 +5,18 @@
 	let { entryId }: { entryId: string } = $props();
 
 	let exportError = $state('');
+	let saving = $state(false);
 
 	async function saveAsFile(): Promise<void> {
+		if (saving) return;
+		saving = true;
 		exportError = '';
 		try {
 			await downloadArchive(entryExportUrl(entryId), 'memory.zip');
 		} catch {
 			exportError = strings.errors.generic;
+		} finally {
+			saving = false;
 		}
 	}
 </script>
@@ -29,11 +34,13 @@
 	</button>
 	<button
 		type="button"
-		class="min-h-touch w-full rounded-xl border border-neutral-400"
+		class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 		onclick={saveAsFile}
+		disabled={saving}
+		data-busy={saving ? '' : undefined}
 		data-testid="entry-export"
 	>
-		{strings.exportArchive.entrySave}
+		{saving ? strings.exportArchive.working : strings.exportArchive.entrySave}
 	</button>
 	{#if exportError}
 		<p class="text-neutral-700" role="status">{exportError}</p>

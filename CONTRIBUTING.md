@@ -19,7 +19,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) (manages Python 3.13 itself), No
 ```sh
 uv tool install rust-just
 just setup          # backend + frontend deps, Playwright browsers, git hooks
-just dev-api        # FastAPI on :8000
+just dev-api        # FastAPI on :8010
 just dev-web        # Vite on :5173, proxying /api to the backend
 ```
 

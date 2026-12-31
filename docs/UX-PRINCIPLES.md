@@ -17,6 +17,7 @@ These rules bind all UI work; `docs/UX-AUDIT.md` audits the app against them. Re
    spacing between adjacent tappables (tremor/arthritis tolerance).
 5. No hover-only affordances, no long-press-only actions, no drag-and-drop requirements,
    no double-tap semantics. Everything reachable by single deliberate taps.
+   Hover and press styling may decorate a control, never reveal one.
 6. Scrolling is vertical only; no carousels or swipe-to-act on elder-facing screens.
 
 ## Cognitive load
@@ -28,7 +29,8 @@ These rules bind all UI work; `docs/UX-AUDIT.md` audits the app against them. Re
 9. Plain, warm language. No jargon: "your family can read this" not "shared with audience";
    "question" not "prompt" in elder-facing copy (code keeps glossary terms).
 10. Consistent placement: same button, same place, every screen. No layout that reflows
-    controls between visits.
+    controls between visits. Nothing moves under a finger either: content that arrives by itself
+    waits for the lift (`holdDuringPress`, `frontend/src/lib/shell/pressHold.svelte.ts`).
 
 ## Trust & forgiveness
 
@@ -38,6 +40,8 @@ These rules bind all UI work; `docs/UX-AUDIT.md` audits the app against them. Re
     trash (restorable 30 days), and even that lives one level down, never beside Save.
 13. Loud, warm success feedback: "Saved. Your family can read this now." Quiet failure
     handling: offline is a status chip, never an error dialog.
+    Anything that is not instant says so on the control that was tapped: its words change, and a
+    spinner joins them where motion is allowed.
 14. Error copy is kind, plain, and actionable, and always offers a way out — including the
     configurable footer: **"Need help? Call ⟨Steward⟩"** (tel: link).
 15. **No session expiry on elder devices.** No re-login, no timeout screens, no password

@@ -138,7 +138,7 @@
 {/if}
 
 {#if loading}
-	<p class="mt-4" data-testid="journal-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="journal-loading" data-busy>{strings.errors.loading}</p>
 {:else if failed}
 	<p class="mt-4" data-testid="journal-error">{strings.errors.offline}</p>
 {:else if entries.length === 0}

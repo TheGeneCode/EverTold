@@ -13,6 +13,11 @@ set positional-arguments := true
 # sh does, so drop the variable and let each PowerShell rebuild its own default path.
 unexport PSModulePath
 
+# Host port for the local API (dev-api, dev-api-lan, serve-prod). Not 8000: docs/ops/BACKUPS.md
+# puts the family's backup rest-server there, often on this same PC. scripts/demo.ps1 and
+# frontend/vite.config.ts hold the same number (backend/tests/test_dev_server_ports.py).
+dev_api_port := "8010"
+
 # Wraps the gate recipes' commands: a passing run prints its last 3 lines, a failing run prints
 # everything. Output stays in the conversation and is re-read every turn, so dots are not free.
 # Underscore-prefixed so test_ci_workflow.py's recipe regex does not read it as a recipe.
@@ -46,7 +51,7 @@ install-hooks:
 # Run the API with auto-reload (dev). Claim links point at the Vite dev server (:5173),
 # not the API's own port, since that's where the SPA's /join route actually lives.
 dev-api:
-    cd backend && EVERTOLD_PUBLIC_BASE_URL=http://localhost:5173 uv run uvicorn evertold.main:app --reload --port 8000
+    cd backend && EVERTOLD_PUBLIC_BASE_URL=http://localhost:5173 uv run uvicorn evertold.main:app --reload --port {{dev_api_port}}
 
 # Same as dev-api, but bound to the LAN and pointing claim links at a real IP instead of
 # localhost, so a QR code scanned from another device (e.g. testing the join flow on a
@@ -59,7 +64,7 @@ dev-api:
 # unlike localhost), so the Secure cookie flag has to come off here too — otherwise the
 # session cookie from /api/claim is silently dropped and the second device never signs in.
 dev-api-lan ip:
-    cd backend && EVERTOLD_PUBLIC_BASE_URL=http://{{ip}}:5173 EVERTOLD_COOKIE_SECURE=0 uv run uvicorn evertold.main:app --reload --host 0.0.0.0 --port 8000
+    cd backend && EVERTOLD_PUBLIC_BASE_URL=http://{{ip}}:5173 EVERTOLD_COOKIE_SECURE=0 uv run uvicorn evertold.main:app --reload --host 0.0.0.0 --port {{dev_api_port}}
 
 # Backend tests
 test-api:
@@ -176,7 +181,7 @@ revision message:
 rebuild-index:
     cd backend && uv run python -m evertold.search.maintenance
 
-# Run the SPA dev server (Vite, proxies /api to :8000)
+# Run the SPA dev server (Vite, proxies /api to dev-api)
 dev-web:
     cd frontend && npm run dev
 
@@ -297,7 +302,7 @@ build: build-web
 
 # Build the SPA and serve it from FastAPI (production shape, no Vite)
 serve-prod: build-web
-    cd backend && EVERTOLD_STATIC_DIR=../frontend/build uv run uvicorn evertold.main:app --port 8000
+    cd backend && EVERTOLD_STATIC_DIR=../frontend/build EVERTOLD_PUBLIC_BASE_URL=http://localhost:{{dev_api_port}} uv run uvicorn evertold.main:app --port {{dev_api_port}}
 
 # Playwright e2e against the built app (desktop + iPhone projects)
 #

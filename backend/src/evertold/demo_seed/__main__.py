@@ -20,7 +20,12 @@ from evertold.demo_seed.facts import seed_facts
 from evertold.demo_seed.people import seed_people
 from evertold.demo_seed.prompts import seed_prompts
 from evertold.demo_seed.report import print_report, write_manifest
-from evertold.demo_seed.reset import RefusedToResetError, prepare_schema, reset_database
+from evertold.demo_seed.reset import (
+    RefusedToResetError,
+    check_resumable,
+    prepare_schema,
+    reset_database,
+)
 from evertold.models import Entry, LifeFact, Prompt, PromptState
 
 logger = logging.getLogger(__name__)
@@ -39,6 +44,11 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--force", action="store_true", help="reset even without the .demo-seed marker"
+    )
+    parser.add_argument(
+        "--check-resumable",
+        action="store_true",
+        help="only check that there is a database to resume; change nothing",
     )
     parser.add_argument("--json", metavar="PATH", help="also write the manifest to PATH")
     parser.add_argument(
@@ -72,6 +82,13 @@ def _collect_counts(session: Session) -> dict[str, int]:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     args = _parse_args()
+
+    if args.check_resumable:
+        problem = check_resumable()
+        if problem is not None:
+            print(problem, file=sys.stderr)
+            sys.exit(1)
+        return
 
     # Must happen before any get_settings() call: reading the base URL after would silently
     # build claim URLs against the default origin and every opened link would 404 in the SPA.

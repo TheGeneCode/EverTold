@@ -84,5 +84,5 @@
 {:else if failed}
 	<p class="mt-4" data-testid="entry-read-error">{strings.errors.generic}</p>
 {:else}
-	<p class="mt-4" data-testid="entry-read-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="entry-read-loading" data-busy>{strings.errors.loading}</p>
 {/if}

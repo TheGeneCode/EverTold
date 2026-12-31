@@ -39,7 +39,7 @@ names the applied schema revision:
 
 ```sh
 just dev-api
-curl http://localhost:8000/api/health
+curl http://localhost:8010/api/health
 # {"status":"ok","version":"1.0.0","database":{"connected":true,"journal_mode":"wal",
 #  "schema_revision":"1312f37a0f4b"}}
 ```
@@ -79,7 +79,7 @@ at `0`**. When enabled it creates a live Steward session for the cookie value in
 | `GET` | `/api/auth/help-contact` | session | `{"steward_name", "phone"}` for the "Need help? Call ⟨Steward⟩" footer. Signed-in, **not** Steward-only — the Journaler who sees the footer has no admin scope. |
 
 ```sh
-curl -i -X POST http://localhost:8000/api/auth/bootstrap \
+curl -i -X POST http://localhost:8010/api/auth/bootstrap \
   -H 'content-type: application/json' \
   -d '{"display_name":"Sam","password":"correct-horse-battery","setup_code":"ABCD-EFGH-JKMN"}'
 ```
@@ -163,14 +163,14 @@ gets the usual `401`.
 
 ```sh
 # create Grandma and get her claim link (cookie jar from the bootstrap call above)
-curl -s -b jar -X POST http://localhost:8000/api/admin/people/journaler \
+curl -s -b jar -X POST http://localhost:8010/api/admin/people/journaler \
   -H 'content-type: application/json' -d '{"display_name":"Grandma"}'
 # {"person":{...},"link":{"id":"...","purpose":"claim",
 #  "url":"http://localhost:5173/join#<token>","expires_at":"..."}}
 ```
 
 Under `just dev-api`, `link.url` points at :5173 (the Vite dev server, where `/join` lives),
-not the API's own :8000 — see `EVERTOLD_PUBLIC_BASE_URL` above.
+not the API's own :8010 — see `EVERTOLD_PUBLIC_BASE_URL` above.
 
 The claim URL is returned **once**, by the endpoint that issues it. It is never in the link
 listing: a raw token exists exactly at issue time, and a Steward who loses it re-issues.
@@ -250,7 +250,7 @@ fullness, so a caller can tell "exactly one page" from "the first of many" apart
 curl -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"body":"the day we moved house","occurred_start":"1962-04-01"}' \
-  http://localhost:8000/api/journals/YOUR_JOURNAL_ID/entries
+  http://localhost:8010/api/journals/YOUR_JOURNAL_ID/entries
 ```
 
 Status codes follow one rule: an entry you cannot **see** is `404` (never `403`, which would
@@ -287,11 +287,11 @@ broken image.
 # with EVERTOLD_DEV_SEED=1 and an entry owned by the signed-in person
 curl -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   -F 'file=@grandma.jpg' -F 'caption=At the lake, 1962' \
-  http://localhost:8000/api/entries/YOUR_ENTRY_ID/attachments
+  http://localhost:8010/api/entries/YOUR_ENTRY_ID/attachments
 # {"id":"…","kind":"photo","mime":"image/jpeg","sha256":"…","size_bytes":482113,"caption":"At the lake, 1962",…}
 
 curl -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
-  http://localhost:8000/api/attachments/YOUR_ATTACHMENT_ID/blob -o grandma.jpg
+  http://localhost:8010/api/attachments/YOUR_ATTACHMENT_ID/blob -o grandma.jpg
 ```
 
 `GET /api/entries/{entry_id}` now includes an `attachments` array (live ones only, in
@@ -398,7 +398,7 @@ the head of the queue retrying forever and block every write behind it.
 curl -s -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"cursor":0}' \
-  http://localhost:8000/api/sync/pull
+  http://localhost:8010/api/sync/pull
 ```
 
 A **tombstone is a hard delete on the client** ("drop this id from your mirror"), so `pull`
@@ -451,7 +451,7 @@ query then decides which of those become results. Drafts are findable by their o
 
 ```sh
 curl -s -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
-  'http://localhost:8000/api/search?q=ruth'
+  'http://localhost:8010/api/search?q=ruth'
 ```
 
 ```jsonc
@@ -548,7 +548,7 @@ mid-download.
 
 ```sh
 curl -s -b "evertold_session=$EVERTOLD_DEV_SESSION_TOKEN" \
-  'http://localhost:8000/api/journals/YOUR_JOURNAL_ID/export' -O -J
+  'http://localhost:8010/api/journals/YOUR_JOURNAL_ID/export' -O -J
 unzip -l evertold-mary-2026-08-04.zip
 # manifest.json, journal.md, then data/*.json in FK-safe load order
 # (journal, people, grants, audiences, audience_members, life_facts, entries, prompts,

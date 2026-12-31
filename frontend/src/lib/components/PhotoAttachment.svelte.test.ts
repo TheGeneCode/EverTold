@@ -25,6 +25,26 @@ const actions = (over = {}) => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe('PhotoAttachment', () => {
+	it('taking a photo off marks that button only', async () => {
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		vi.mocked(trashAttachment).mockReturnValue(
+			held as unknown as ReturnType<typeof trashAttachment>
+		);
+		mount(PhotoAttachment, { props: { attachment: photo(), actions: actions() } });
+		const remove = screen.getByTestId('photo-remove');
+
+		await fireEvent.click(remove);
+
+		expect(remove).toHaveAttribute('data-busy');
+		expect(remove).toHaveTextContent(strings.busy.removing);
+		expect(screen.getByTestId('photo-caption-start')).toBeDisabled();
+		expect(screen.getByTestId('photo-caption-start')).not.toHaveAttribute('data-busy');
+
+		release();
+		await waitFor(() => expect(remove).not.toHaveAttribute('data-busy'));
+	});
+
 	it('shows a Viewer the image box and caption with no buttons', () => {
 		mount(PhotoAttachment, { props: { attachment: photo() } });
 

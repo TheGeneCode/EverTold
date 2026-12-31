@@ -16,18 +16,25 @@
 	 * it untouched — this is the only check left to stop them.
 	 */
 	let allowed = $state(false);
+	let signingOut = $state(false);
 
 	$effect(() => {
 		void guardShell((facts) => facts.is_steward).then((ok) => (allowed = ok));
 	});
 
 	async function signOut() {
+		if (signingOut) return;
+		signingOut = true;
 		try {
-			await logout();
-		} catch {
-			// Already signed out server-side is the same outcome the Steward wanted.
+			try {
+				await logout();
+			} catch {
+				// Already signed out server-side is the same outcome the Steward wanted.
+			}
+			await goto(resolve('/login'), { replaceState: true });
+		} finally {
+			signingOut = false;
 		}
-		await goto(resolve('/login'), { replaceState: true });
 	}
 </script>
 
@@ -47,11 +54,13 @@
 			<div class="ml-auto flex flex-wrap items-center justify-end gap-4">
 				<ShellSwitch current="admin" />
 				<button
-					class="min-h-touch rounded-xl border border-neutral-400 px-4"
+					class="min-h-touch rounded-xl border border-neutral-400 px-4 disabled:opacity-60"
 					onclick={signOut}
+					disabled={signingOut}
+					data-busy={signingOut ? '' : undefined}
 					data-testid="admin-sign-out"
 				>
-					{strings.admin.signOut}
+					{signingOut ? strings.busy.signingOut : strings.admin.signOut}
 				</button>
 			</div>
 		</div>

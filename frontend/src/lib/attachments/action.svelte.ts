@@ -5,6 +5,8 @@ import { ApiError } from '#lib/api/client.ts';
 export class AttachmentAction {
 	busy = $state(false);
 	error = $state('');
+	/** Which action is in flight, so only the button that was pressed says so. */
+	running = $state('');
 	#fallback: string;
 	#onchanged: () => void;
 
@@ -13,8 +15,9 @@ export class AttachmentAction {
 		this.#onchanged = onchanged;
 	}
 
-	async run(call: () => Promise<unknown>): Promise<boolean> {
+	async run(call: () => Promise<unknown>, key = ''): Promise<boolean> {
 		this.busy = true;
+		this.running = key;
 		this.error = '';
 		try {
 			await call();
@@ -26,6 +29,7 @@ export class AttachmentAction {
 			return false;
 		} finally {
 			this.busy = false;
+			this.running = '';
 		}
 	}
 }

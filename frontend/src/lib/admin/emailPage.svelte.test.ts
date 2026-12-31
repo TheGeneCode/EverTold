@@ -103,3 +103,20 @@ describe('the email screen', () => {
 		await vi.waitFor(() => expect(screen.getByTestId('email-empty')).toBeInTheDocument());
 	});
 });
+
+describe('retrying one of several failed emails', () => {
+	it('retrying one email marks only its row', async () => {
+		vi.mocked(fetchEmailStatus).mockResolvedValue(status({ dead: 2 }));
+		vi.mocked(listEmailJobs).mockImplementation(async (filter) =>
+			filter === 'dead' ? [job({ id: 'j1' }), job({ id: 'j2' })] : []
+		);
+		vi.mocked(retryEmailJob).mockReturnValue(new Promise(() => {}));
+		mount(EmailPage);
+		const [first, second] = await screen.findAllByTestId('email-retry');
+
+		await fireEvent.click(first!);
+
+		expect(first).toHaveAttribute('data-busy');
+		expect(second).not.toHaveAttribute('data-busy');
+	});
+});

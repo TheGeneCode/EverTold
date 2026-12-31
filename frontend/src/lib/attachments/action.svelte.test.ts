@@ -34,3 +34,23 @@ describe('AttachmentAction', () => {
 		expect(action.error).toBe('');
 	});
 });
+
+describe('AttachmentAction running', () => {
+	it.each(['succeeds', 'fails'])(
+		'names the action while held, then clears it (%s)',
+		async (end) => {
+			const action = new AttachmentAction('fallback', vi.fn());
+			let release!: () => void;
+			const held = new Promise<void>((resolve, reject) => {
+				release = end === 'succeeds' ? () => resolve() : () => reject(new Error('boom'));
+			});
+
+			const done = action.run(() => held, 'save');
+			expect(action.running).toBe('save');
+
+			release();
+			await done;
+			expect(action.running).toBe('');
+		}
+	);
+});

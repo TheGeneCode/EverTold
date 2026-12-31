@@ -194,11 +194,17 @@ async function assertTabsFitHere(page: Page, scope: string): Promise<void> {
 			return problems;
 		});
 
-	// Polled, because the space `<main>` reserves is republished by a ResizeObserver: after a
-	// viewport change the bar's new height is a frame away, and a synchronous read would fail on
-	// a layout nobody was ever shown. Anything that is still wrong a second later is real.
-	await expect.poll(measure, { timeout: 2_000 }).toEqual([]);
-	expect(await measure(), `${scope} — every tab must stay reachable`).toEqual([]);
+	// The help footer arrives after its own fetch and makes the bar a row taller. Measuring before
+	// it is there would pass on the shorter bar and never check the one the reader is left with.
+	await expect(page.getByTestId('help-footer')).toBeVisible();
+
+	// Polled, because the space `<main>` reserves is republished by a ResizeObserver: whenever the
+	// bar's height changes there is a moment before the next paint when the two disagree, and a
+	// synchronous read would fail on a layout nobody was ever shown. So no second, unpolled read
+	// after this one either. Anything that is still wrong two seconds later is real.
+	await expect
+		.poll(measure, { message: `${scope} — every tab must stay reachable`, timeout: 2_000 })
+		.toEqual([]);
 }
 
 /**
@@ -222,6 +228,9 @@ async function assertHeaderStaysReachable(
 ): Promise<void> {
 	await page.goto(path);
 	for (const control of controls) await expect(page.getByTestId(control)).toBeVisible();
+	// The help footer makes the bar a row taller when its fetch lands, which counts against the
+	// chrome budget above — so judge the header against the bar the reader is left with.
+	await expect(page.getByTestId('help-footer')).toBeVisible();
 
 	// A page long enough to scroll, without publishing the 500 entries §19 is written about: the
 	// defect is about scroll offset, and any overflowing page produces the same offset. The
@@ -275,8 +284,12 @@ async function assertHeaderStaysReachable(
 
 	// Polled for the same reason `assertTabsFitHere` polls: the sticky decision is republished by
 	// a ResizeObserver, so a synchronous read can land a frame before the answer.
-	await expect.poll(verdict, { timeout: 2_000 }).toBe('reachable');
-	expect(await verdict(), `${path} — the header's controls must stay reachable`).toBe('reachable');
+	await expect
+		.poll(verdict, {
+			message: `${path} — the header's controls must stay reachable`,
+			timeout: 2_000
+		})
+		.toBe('reachable');
 }
 
 /** UX-PRINCIPLES §5: nothing whose only cue is a tooltip or a mouseover-only handler. */

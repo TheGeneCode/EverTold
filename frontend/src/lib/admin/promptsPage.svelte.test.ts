@@ -7,6 +7,7 @@ import {
 	composeSharedQuestion,
 	getJournal,
 	listJournalPrompts,
+	reorderPrompt,
 	retirePrompt
 } from '#lib/api/adminPrompts.ts';
 import { ApiError } from '#lib/api/client.ts';
@@ -432,5 +433,26 @@ describe('the cadence form and an unrelated refresh', () => {
 		// Confirmation should be hidden and initial button should be visible again
 		expect(screen.queryByTestId('admin-prompt-retire-confirm')).not.toBeInTheDocument();
 		expect(screen.getByTestId('admin-prompt-retire')).toBeInTheDocument();
+	});
+});
+
+describe('reordering the pile', () => {
+	it('moving down marks only that arrow', async () => {
+		vi.mocked(listJournalPrompts).mockResolvedValue({
+			items: [prompt({ id: 'p-1', position: 0 }), prompt({ id: 'p-2', position: 1 })],
+			has_more: false,
+			next_offset: null
+		});
+		vi.mocked(reorderPrompt).mockReturnValue(new Promise(() => {}));
+		mount(PromptsPage);
+		const [down] = await screen.findAllByTestId('admin-prompt-down');
+
+		await fireEvent.click(down!);
+
+		expect(down).toHaveAttribute('data-busy');
+		expect(down).toHaveTextContent(strings.busy.working);
+		for (const up of screen.getAllByTestId('admin-prompt-up')) {
+			expect(up).not.toHaveAttribute('data-busy');
+		}
 	});
 });

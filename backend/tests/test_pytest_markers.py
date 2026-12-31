@@ -18,6 +18,7 @@ PYPROJECT = BACKEND_ROOT / "pyproject.toml"
 
 _OPS_MODULES = frozenset(
     {
+        "test_demo_script.py",
         "test_nas_scripts_functional.py",
         "test_ops_compose.py",
         "test_ops_compose_ingress.py",

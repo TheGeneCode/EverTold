@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import ConflictNotice from '#lib/components/ConflictNotice.svelte';
 import { pendingConflicts, type ConflictPair } from '#lib/sync/conflicts.ts';
 import type { MirrorEntry } from '#lib/sync/db.ts';
+import { engine } from '#lib/sync/engine.ts';
+import { pointer } from '#lib/testing/pointer.ts';
 
 /**
  * The banner is ambient status chrome, same class as the header and tab bar around it — it
@@ -59,5 +61,22 @@ describe('the conflict notice', () => {
 
 		const notice = await screen.findByTestId('conflict-notice');
 		expect(notice.className.split(/\s+/)).toContain('no-print');
+	});
+
+	it('waits for the finger to lift before pushing the screen down', async () => {
+		vi.mocked(pendingConflicts).mockResolvedValue([]);
+		mount(ConflictNotice);
+		await vi.waitFor(() => expect(engine.subscribe).toHaveBeenCalled());
+		const synced = vi.mocked(engine.subscribe).mock.lastCall![0] as () => void;
+
+		pointer('pointerdown');
+		vi.mocked(pendingConflicts).mockResolvedValue([pair()]);
+		synced();
+		await new Promise((done) => setTimeout(done, 20));
+		expect(screen.queryByTestId('conflict-notice')).toBeNull();
+
+		pointer('pointerup');
+		pointer('click');
+		expect(await screen.findByTestId('conflict-notice')).toBeInTheDocument();
 	});
 });

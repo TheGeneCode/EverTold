@@ -118,7 +118,7 @@
 	</button>
 
 	{#if working}
-		<p class="mt-3 text-neutral-700" role="status">{strings.conflicts.working}</p>
+		<p class="mt-3 text-neutral-700" role="status" data-busy>{strings.conflicts.working}</p>
 	{/if}
 	{#if error !== null}
 		<p class="mt-3 text-neutral-700" role="status" data-testid="conflict-error">{error}</p>
@@ -132,5 +132,5 @@
 		{strings.conflicts.back}
 	</a>
 {:else}
-	<p class="mt-6" data-testid="conflict-loading">{strings.errors.loading}</p>
+	<p class="mt-6" data-testid="conflict-loading" data-busy>{strings.errors.loading}</p>
 {/if}

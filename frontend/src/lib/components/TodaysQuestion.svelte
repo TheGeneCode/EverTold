@@ -16,10 +16,12 @@
 	const SNOOZE_DAYS = 3;
 
 	let prompt = $state<MirrorPrompt | null>(null);
-	// True once a draw has come back with nothing to offer — distinct from "still loading",
-	// which renders nothing rather than a premature "no question" flash.
+	// True once a draw has come back with nothing to offer. Before a draw starts the card still
+	// renders nothing, rather than a premature "no question" flash.
 	let noQuestion = $state(false);
-	let working = $state(false);
+	type Step = 'skip' | 'snooze' | 'shuffle' | 'new';
+	/** Which control is working, so only that one says so. */
+	let working = $state<Step | ''>('');
 	const alsoAsked = $derived(prompt === null ? null : promptAlsoAskedNote(prompt));
 
 	async function loadOffered(): Promise<MirrorPrompt | null> {
@@ -46,35 +48,45 @@
 		} while (Date.now() < deadline);
 	}
 
-	/** Mirror-first: the network is only asked when the mirror has nothing offered. */
-	async function ensureOffered(): Promise<void> {
-		const offered = await loadOffered();
-		if (offered !== null) {
-			prompt = offered;
-			noQuestion = false;
-			return;
+	async function during(step: Step, run: () => Promise<void>): Promise<void> {
+		if (working !== '') return;
+		working = step;
+		try {
+			await run();
+		} finally {
+			working = '';
 		}
-		await requestNew(false);
 	}
 
-	async function requestNew(shuffle: boolean): Promise<void> {
-		working = true;
+	/** Mirror-first: the network is only asked when the mirror has nothing offered. */
+	async function showOffered(): Promise<boolean> {
+		const offered = await loadOffered();
+		if (offered === null) return false;
+		prompt = offered;
+		noQuestion = false;
+		return true;
+	}
+
+	async function draw(shuffle: boolean): Promise<void> {
 		try {
 			const drawn = await drawPrompt(journalId, shuffle);
 			await putPrompt(db, drawn);
 			prompt = await loadOffered();
 			noQuestion = prompt === null;
 		} catch {
-			// Fails soft, never a dialog (UX-PRINCIPLES §13): offline or a server hiccup leaves
-			// whatever was already on screen, or falls back to the quiet "tap for one" state.
-			if (prompt === null) noQuestion = true;
-		} finally {
-			working = false;
+			// Fails soft, never a dialog (UX-PRINCIPLES §13): offline or a server hiccup keeps a
+			// question the mirror still offers (a failed shuffle), or falls back to the quiet "tap
+			// for one" state. Ask the mirror, not `prompt`: after a skip or snooze, `prompt` still
+			// holds the dismissed question so its busy button can stay on screen.
+			prompt = await loadOffered();
+			noQuestion = prompt === null;
 		}
 	}
 
 	onMount(() => {
-		void ensureOffered();
+		void (async () => {
+			if (!(await showOffered())) await during('new', () => draw(false));
+		})();
 		// A background sync can land a freshly-offered prompt with no tap from the reader — the
 		// same pattern EntryEditor uses to keep its status chip honest after a sync settles.
 		return engine.subscribe(() => {
@@ -93,39 +105,32 @@
 	}
 
 	async function skip(): Promise<void> {
-		if (prompt === null || working) return;
-		working = true;
-		try {
-			const id = prompt.id;
+		if (prompt === null) return;
+		const id = prompt.id;
+		await during('skip', async () => {
 			await skipPrompt(id);
-			// Wait for the push, not just the mirror write: `ensureOffered` may fall through to
-			// an online draw, and the server must see this prompt as no-longer-offered first or
-			// it hands the exact same one straight back.
+			// Wait for the push, not just the mirror write: an online draw may follow, and the
+			// server must see this prompt as no-longer-offered first or it hands the exact same
+			// one straight back.
 			await pushAndWait(id);
-			await ensureOffered();
-		} finally {
-			working = false;
-		}
+			if (!(await showOffered())) await draw(false);
+		});
 	}
 
 	async function saveForLater(): Promise<void> {
-		if (prompt === null || working) return;
-		working = true;
-		try {
-			const id = prompt.id;
+		if (prompt === null) return;
+		const id = prompt.id;
+		await during('snooze', async () => {
 			const until = new Date(Date.now() + SNOOZE_DAYS * 86_400_000).toISOString();
 			await snoozePrompt(id, until);
 			// Same race as `skip`: an online re-draw must not beat the snooze to the server.
 			await pushAndWait(id);
-			await ensureOffered();
-		} finally {
-			working = false;
-		}
+			if (!(await showOffered())) await draw(false);
+		});
 	}
 
 	async function shuffle(): Promise<void> {
-		if (working) return;
-		await requestNew(true);
+		await during('shuffle', () => draw(true));
 	}
 </script>
 
@@ -161,42 +166,59 @@
 	<div class="mt-4 flex flex-col gap-2">
 		<button
 			type="button"
-			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700"
+			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700 disabled:opacity-60"
 			onclick={() => void skip()}
-			disabled={working}
+			disabled={working !== ''}
+			data-busy={working === 'skip' ? '' : undefined}
 			data-testid="todays-question-skip"
 		>
-			{strings.prompts.skip}
+			{working === 'skip' ? strings.busy.findingQuestion : strings.prompts.skip}
 		</button>
 		<button
 			type="button"
-			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700"
+			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700 disabled:opacity-60"
 			onclick={() => void saveForLater()}
-			disabled={working}
+			disabled={working !== ''}
+			data-busy={working === 'snooze' ? '' : undefined}
 			data-testid="todays-question-snooze"
 		>
-			{strings.prompts.saveForLater}
+			{working === 'snooze' ? strings.busy.saving : strings.prompts.saveForLater}
 		</button>
 		<button
 			type="button"
-			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700"
+			class="min-h-touch w-full rounded-xl border border-neutral-300 text-neutral-700 disabled:opacity-60"
 			onclick={() => void shuffle()}
-			disabled={working}
+			disabled={working !== ''}
+			data-busy={working === 'shuffle' ? '' : undefined}
 			data-testid="todays-question-shuffle"
 		>
-			{strings.prompts.differentQuestion}
+			{working === 'shuffle' ? strings.busy.findingQuestion : strings.prompts.differentQuestion}
 		</button>
 	</div>
 {:else if noQuestion}
 	<!-- §13: a quiet status, not an error — tapping tries the same draw again. -->
 	<button
 		type="button"
-		class="flex min-h-touch-lg w-full flex-col items-center justify-center gap-1 text-center text-neutral-600"
-		onclick={() => void requestNew(false)}
-		disabled={working}
+		class="flex min-h-touch-lg w-full flex-col items-center justify-center gap-1 text-center text-neutral-600 disabled:opacity-60"
+		onclick={() => void during('new', () => draw(false))}
+		disabled={working !== ''}
+		data-busy={working === 'new' ? '' : undefined}
 		data-testid="todays-question-empty"
 	>
-		<span>{strings.prompts.noQuestionYet}</span>
-		<span class="underline">{strings.prompts.giveMeOne}</span>
+		{#if working === 'new'}
+			<span>{strings.busy.findingQuestion}</span>
+		{:else}
+			<span>{strings.prompts.noQuestionYet}</span>
+			<span class="underline">{strings.prompts.giveMeOne}</span>
+		{/if}
 	</button>
+{:else if working === 'new'}
+	<p
+		class="text-center text-neutral-700"
+		role="status"
+		data-testid="todays-question-loading"
+		data-busy
+	>
+		{strings.busy.findingQuestion}
+	</p>
 {/if}

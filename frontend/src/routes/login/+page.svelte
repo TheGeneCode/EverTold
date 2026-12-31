@@ -129,6 +129,7 @@
 			type="submit"
 			disabled={working}
 			data-testid="login-submit"
+			data-busy={working ? '' : undefined}
 		>
 			{working ? strings.login.working : strings.login.submit}
 		</button>

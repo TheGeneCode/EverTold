@@ -21,7 +21,7 @@ each screen.
 
 ## Local environment notes
 
-Day-to-day you run two terminals: `just dev-api` (FastAPI on :8000) and `just dev-web`
+Day-to-day you run two terminals: `just dev-api` (FastAPI on :8010) and `just dev-web`
 (Vite on :5173, proxying `/api` to the backend). Open http://localhost:5173.
 
 `just setup` also enables the tracked git hooks in [`.githooks/`](../.githooks) by setting
@@ -46,14 +46,14 @@ same `justfile` works on the dev machine and on the Linux NAS.
 | `just install-hooks` | Point git at the tracked `.githooks/` dir (`core.hooksPath`): format, gitleaks, denylist scan on commit |
 | `just secret-scan` | gitleaks over the full git history with `.gitleaks.toml` (what CI's `secrets` job runs; needs gitleaks installed) |
 | `just privacy-scan` | Maintainer-only: needs an untracked `.publish-denylist`; prints SKIPPED and exits 0 otherwise |
-| `just dev-api` | Run the API with auto-reload on http://localhost:8000 (claim links point at :5173, where the SPA's `/join` route lives) |
-| `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8000) |
+| `just dev-api` | Run the API with auto-reload on http://localhost:8010 (claim links point at :5173, where the SPA's `/join` route lives) |
+| `just dev-web` | Run the SPA dev server on http://localhost:5173 (proxies `/api` to :8010) |
 | `just dev-api-lan <ip>` / `just dev-web-lan` | Same as above, but bound to `0.0.0.0` with claim links pointing at `<ip>` instead of `localhost`, so a QR code scanned from another device (testing the join flow on a phone) can actually resolve — `localhost` in a link only ever means "this device". Pass your machine's LAN IP. |
 | `just test-api` | Backend tests (`pytest -x -q -n auto`, parallelized via pytest-xdist) |
 | `just test-web` | Frontend unit tests (Vitest) |
 | `just ci-api` | The backend gate the way CI runs it — Linux container, uv-managed CPython, 4-CPU quota (needs Docker). Reproduces CI-only failures without a push. See [Reproducing CI locally](#reproducing-ci-locally). |
 | `just test-e2e` | Playwright e2e against the built app (desktop Chrome + iPhone 13) |
-| `just serve-prod` | Build the SPA and serve it from FastAPI on :8000 (production shape) |
+| `just serve-prod` | Build the SPA and serve it from FastAPI on :8010 (production shape) |
 | `just lint-api` | `ruff check` + `ruff format --check` |
 | `just lint-web` | ESLint + Prettier check + `svelte-check` |
 | `just fix-api` | Auto-fix lint and reformat the backend |
@@ -158,8 +158,9 @@ read.
 2. Applies migrations and loads the prompt reservoir
 3. Seeds a full family — a Steward, two Journalers, four Viewers, entries in every
    share/trash/draft state, and a full prompt pile
-4. Starts the API (`:8000`) and the Vite dev server (`:5173`), each in its own PowerShell
-   window so `--reload` output stays readable
+4. Starts the API (`:8010`) and the Vite dev server (`:5173`), each in its own PowerShell
+   window so `--reload` output stays readable. If another program holds either port, the
+   command names it and stops before step 1
 5. Opens the default browser already signed in as the chosen persona (Marjorie by default)
 
 ```powershell
@@ -175,8 +176,8 @@ just demo-stop                     # stop both servers
 Every `just demo` run starts from a fresh fixture — step 1 wipes whatever was there. To come
 back to a state you built by hand or restored from a checkpoint, use `just demo-resume`
 (`scripts/demo.ps1 -NoSeed`): same two servers, same browser, but the database on disk is left
-exactly as it is. It refuses if there is no database yet, since there would be nothing to
-resume.
+exactly as it is. It refuses if there is no database yet, or only an empty file with no
+tables, since there would be nothing to resume.
 
 The seeded cast:
 
@@ -194,7 +195,9 @@ The seeded cast:
 claim link `just demo` prints is public by construction — never point the seeder at a real
 instance. `--reset` (on by default) refuses to touch a database that lacks the `.demo-seed`
 marker unless `--force` is passed, and always renames the old file to
-`evertold.db.pre-demo-reset.bak` rather than deleting it.
+`evertold.db.pre-demo-reset.bak` rather than deleting it. The exception is a file with no
+tables, which the API leaves behind when it starts before a migration: that is replaced without
+asking.
 
 Each claim link is single-use — re-run `just demo` for fresh ones. One browser holds one
 session, so open a second persona in a private window rather than a second tab.
@@ -229,6 +232,11 @@ from [docs/UX-PRINCIPLES.md](UX-PRINCIPLES.md) — 18px base type, 48px touch ta
 56px primary actions — live as Tailwind v4 `@theme` variables in `src/routes/layout.css`,
 so every future screen inherits them. All user-facing copy belongs in `src/lib/strings.ts`.
 
+Hover, press and focus styling is global in the same file, so new controls need no classes for
+it. A control that starts slow work sets `data-busy={flag ? '' : undefined}` and changes its
+label; a loading line carries a bare `data-busy`. The words matter most: with reduced motion
+there is no spinner. `src/lib/busyFeedback.test.ts` enforces this.
+
 Unit tests run under three Vitest projects (`frontend/vite.config.ts`), and a file's name is
 what routes it:
 
@@ -253,7 +261,7 @@ In production FastAPI serves the built SPA itself (see
 [ops/DEPLOY.md](ARCHITECTURE.md#deployment--ops)). To run that shape locally:
 
 ```sh
-just serve-prod     # builds the SPA, then serves everything from http://localhost:8000
+just serve-prod     # builds the SPA, then serves everything from http://localhost:8010
 just test-e2e       # Playwright drives that same server, desktop + iPhone viewports
 ```
 

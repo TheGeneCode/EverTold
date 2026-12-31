@@ -113,6 +113,7 @@
 			class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 			type="submit"
 			disabled={working}
+			data-busy={working ? '' : undefined}
 			data-testid="setup-submit"
 		>
 			{working ? strings.setup.working : strings.setup.submit}

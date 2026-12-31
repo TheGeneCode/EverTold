@@ -5,6 +5,7 @@ import EntryEditor from '#lib/components/EntryEditor.svelte';
 import { refreshFeatures } from '#lib/features/store.svelte.ts';
 import { db, toMirrorEntry } from '#lib/sync/db.ts';
 import { makeAttachment, makeEntry } from '#lib/sync/test-helpers.ts';
+import { pointer } from '#lib/testing/pointer.ts';
 
 /**
  * The editor honours the Steward's voice switch without ever hiding a recording that already
@@ -114,6 +115,19 @@ describe('the Steward voice switch in the editor', () => {
 		await vi.waitFor(async () => expect(await db.pendingUploads.count()).toBe(1));
 		// Once idle again, the recorder follows the switch and goes away.
 		await vi.waitFor(() => expect(screen.queryByTestId('voice-record')).toBeNull());
+	});
+
+	it('does not unmount the recorder when the switch flips off under the tap that starts it', async () => {
+		mount(EntryEditor, { props: { entry: null, journalId: 'journal-1' } });
+		const record = screen.getByTestId('voice-record');
+
+		pointer('pointerdown', {}, record);
+		await setSwitch(false);
+		pointer('pointerup', {}, record);
+		await fireEvent.click(record);
+		await new Promise((done) => setTimeout(done, 50));
+
+		expect(screen.getByTestId('voice-stop')).toBeInTheDocument();
 	});
 
 	it('Add these words goes through autosave as an ordinary edit', async () => {

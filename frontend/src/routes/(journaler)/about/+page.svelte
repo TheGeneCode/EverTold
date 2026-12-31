@@ -71,7 +71,7 @@
 <p class="mt-2 text-neutral-700">{strings.facts.intro}</p>
 
 {#if loading}
-	<p class="mt-4" data-testid="about-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="about-loading" data-busy>{strings.errors.loading}</p>
 {:else if failed}
 	<p class="mt-4" data-testid="about-error">{strings.errors.offline}</p>
 {:else if journalId}

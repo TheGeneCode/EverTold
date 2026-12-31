@@ -214,5 +214,5 @@
 		</a>
 	</div>
 {:else}
-	<p class="mt-4" data-testid="viewer-entry-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="viewer-entry-loading" data-busy>{strings.errors.loading}</p>
 {/if}

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PendingUploads from '#lib/components/PendingUploads.svelte';
 import { db, type PendingUpload } from '#lib/sync/db.ts';
 import { strings } from '#lib/strings.ts';
+import { pointer } from '#lib/testing/pointer.ts';
 
 /** A stuck recording is never deleted by anything but the person, and only after a saved copy. */
 
@@ -89,5 +90,35 @@ describe('PendingUploads', () => {
 		);
 		mount(PendingUploads, { props: { entryId: 'entry-1', refreshKey: 0 } });
 		expect(await screen.findByText(strings.photos.stuck.full)).toBeInTheDocument();
+	});
+
+	it('keeps an uploaded row in place until the finger lifts', async () => {
+		await db.pendingUploads.put(row({}));
+		mount(PendingUploads, { props: { entryId: 'entry-1', refreshKey: 0 } });
+		await screen.findByTestId('pending-recording');
+
+		pointer('pointerdown');
+		await db.pendingUploads.delete('upload-1');
+		await new Promise((done) => setTimeout(done, 50));
+		expect(screen.getByTestId('pending-recording')).toBeInTheDocument();
+
+		pointer('pointerup');
+		pointer('click');
+		await vi.waitFor(() => expect(screen.queryByTestId('pending-uploads')).toBeNull());
+	});
+
+	it("does not revoke a held row's blob URL while it is still on screen", async () => {
+		await db.pendingUploads.put(row({}));
+		mount(PendingUploads, { props: { entryId: 'entry-1', refreshKey: 0 } });
+		await screen.findByTestId('pending-recording');
+
+		pointer('pointerdown');
+		await db.pendingUploads.delete('upload-1');
+		await new Promise((done) => setTimeout(done, 50));
+		expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+
+		pointer('pointerup');
+		pointer('click');
+		await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:recording'));
 	});
 });

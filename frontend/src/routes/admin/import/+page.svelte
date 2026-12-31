@@ -33,6 +33,8 @@
 	let result = $state<ImportResult | null>(null);
 	let loadingPreview = $state(false);
 	let applying = $state(false);
+	/** The conflict copy being downloaded; '' while none is. */
+	let downloading = $state('');
 	let error = $state('');
 
 	function message(caught: unknown): string {
@@ -121,11 +123,15 @@
 	}
 
 	async function saveConflictCopy(entryId: string): Promise<void> {
+		if (downloading !== '') return;
+		downloading = entryId;
 		try {
 			await downloadArchive(entryExportUrl(entryId), 'memory.zip');
 		} catch {
 			// The rest of the result stays on screen either way; a failed single download here
 			// is not worth losing the Steward's place over.
+		} finally {
+			downloading = '';
 		}
 	}
 
@@ -157,7 +163,7 @@
 	</label>
 
 	{#if loadingPreview}
-		<p data-testid="import-preview-working">{strings.importArchive.previewWorking}</p>
+		<p data-testid="import-preview-working" data-busy>{strings.importArchive.previewWorking}</p>
 	{/if}
 
 	{#if plan}
@@ -292,6 +298,7 @@
 			class="min-h-touch-lg w-full rounded-2xl bg-neutral-900 text-xl font-semibold text-white disabled:opacity-60"
 			onclick={apply}
 			disabled={problem !== null || noOp || applying}
+			data-busy={applying ? '' : undefined}
 			data-testid="import-submit"
 		>
 			{noOp
@@ -323,11 +330,15 @@
 						<li>
 							<button
 								type="button"
-								class="min-h-touch rounded-xl border border-neutral-400 px-4"
+								class="min-h-touch rounded-xl border border-neutral-400 px-4 disabled:opacity-60"
 								onclick={() => saveConflictCopy(entryId)}
+								disabled={downloading !== ''}
+								data-busy={downloading === entryId ? '' : undefined}
 								data-testid="import-result-conflict-link"
 							>
-								{strings.importArchive.resultLink}
+								{downloading === entryId
+									? strings.exportArchive.working
+									: strings.importArchive.resultLink}
 							</button>
 						</li>
 					{/each}

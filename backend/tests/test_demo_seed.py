@@ -2,8 +2,10 @@
 
 import dataclasses
 import json
+import sqlite3
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -25,6 +27,7 @@ from evertold.demo_seed.report import print_report, write_manifest
 from evertold.demo_seed.reset import (
     RefusedToResetError,
     demo_marker_path,
+    is_unmigrated,
     prepare_schema,
     reset_database,
 )
@@ -271,6 +274,243 @@ def test_reset_refuses_without_the_marker(tmp_path: Path, monkeypatch: pytest.Mo
 
         assert db_path.exists()
         assert db_path.read_bytes() == b"fake db content"
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+@pytest.fixture
+def unmigrated_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """What an API start before any migration leaves: opening the engine creates the file."""
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    get_settings.cache_clear()
+    db.reset_engine()
+    db.get_engine()
+    db.reset_engine()
+    assert (data_dir / "evertold.db").exists()
+    yield data_dir
+    db.reset_engine()
+    get_settings.cache_clear()
+
+
+def test_reset_replaces_an_unmigrated_database_without_the_marker(
+    unmigrated_data_dir: Path,
+) -> None:
+    """The guard protects memories; a file with no schema holds none. It must not displace an
+    earlier backup either, since that one may hold something."""
+    earlier_backup = unmigrated_data_dir / "evertold.db.pre-demo-reset.bak"
+    earlier_backup.write_bytes(b"earlier backup")
+
+    assert reset_database() is None
+
+    assert not (unmigrated_data_dir / "evertold.db").exists()
+    assert earlier_backup.read_bytes() == b"earlier backup"
+
+
+def test_reset_refuses_an_unmarked_schema_that_is_only_in_the_wal(
+    unmigrated_data_dir: Path,
+) -> None:
+    """A live instance's tables can sit in the -wal while the main file still looks blank."""
+    db_path = unmigrated_data_dir / "evertold.db"
+    connection = sqlite3.connect(db_path)
+    try:
+        connection.execute("CREATE TABLE entry (id TEXT)")
+        connection.commit()
+
+        with pytest.raises(RefusedToResetError):
+            reset_database()
+
+        assert db_path.exists()
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    "data_dir",
+    [
+        pytest.param("data", id="relative-like-the-default"),
+        pytest.param("a #1 %41", id="uri-metacharacters"),
+    ],
+)
+def test_is_unmigrated_opens_the_named_file_for_awkward_paths(
+    data_dir: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path mangled into the URI would read some other, blank file and unlink this one."""
+    monkeypatch.chdir(tmp_path)
+    Path(data_dir).mkdir()
+    db_path = Path(data_dir) / "evertold.db"
+    db_path.touch()
+    assert is_unmigrated(db_path)
+
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE entry (id TEXT)")
+    connection.commit()
+    connection.close()
+
+    assert not is_unmigrated(db_path)
+
+
+def test_reset_refuses_an_unmarked_file_it_cannot_read(unmigrated_data_dir: Path) -> None:
+    """Unreadable is not empty: a damaged database may still be recoverable."""
+    db_path = unmigrated_data_dir / "evertold.db"
+    damaged = b"damaged, not a SQLite header " * 200
+    db_path.write_bytes(damaged)
+
+    with pytest.raises(RefusedToResetError):
+        reset_database()
+
+    assert db_path.read_bytes() == damaged
+
+
+@pytest.mark.parametrize("state", ["missing", "unmigrated"])
+def test_check_resumable_refuses_when_there_is_nothing_to_resume(
+    state: str,
+    unmigrated_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`just demo-resume` must not boot the API on a file with no schema."""
+    if state == "missing":
+        (unmigrated_data_dir / "evertold.db").unlink()
+    monkeypatch.setattr(sys, "argv", ["demo_seed", "--check-resumable"])
+
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+
+    assert excinfo.value.code == 1
+    assert "nothing to resume" in capsys.readouterr().err
+
+
+def test_check_resumable_accepts_a_database_with_a_schema_and_leaves_it_alone(
+    unmigrated_data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = unmigrated_data_dir / "evertold.db"
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE entry (id TEXT)")
+    connection.commit()
+    connection.close()
+    before = db_path.read_bytes()
+    monkeypatch.setattr(sys, "argv", ["demo_seed", "--check-resumable"])
+
+    main()
+
+    assert db_path.read_bytes() == before
+
+
+def test_reset_refuses_an_empty_main_file_beside_a_wal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A truncated main file with frames still in the -wal is damage, not a blank database,
+    and even a read-only open would discard that -wal."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "evertold.db").write_bytes(b"")
+    (data_dir / "evertold.db-wal").write_bytes(b"committed frames")
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    get_settings.cache_clear()
+
+    try:
+        with pytest.raises(RefusedToResetError):
+            reset_database()
+
+        assert (data_dir / "evertold.db-wal").read_bytes() == b"committed frames"
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+def test_reset_backup_keeps_rows_that_are_only_in_the_wal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A killed server leaves committed rows in the -wal; the backup must still hold them,
+    and must not pick up the -wal of an earlier backup."""
+    source = tmp_path / "source.db"
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    writer = sqlite3.connect(source)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE entry (id TEXT)")
+        writer.execute("INSERT INTO entry VALUES ('kept')")
+        writer.commit()
+        # Copied while the writer is open: the state a killed process leaves on disk.
+        for suffix in ("", "-wal"):
+            (data_dir / f"evertold.db{suffix}").write_bytes(
+                source.with_name(source.name + suffix).read_bytes()
+            )
+    finally:
+        writer.close()
+    for suffix in ("-wal", "-shm"):
+        (data_dir / f"evertold.db.pre-demo-reset.bak{suffix}").write_bytes(b"earlier backup")
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    get_settings.cache_clear()
+
+    try:
+        backup_path = reset_database(force=True)
+
+        assert backup_path is not None
+        assert not (data_dir / "evertold.db-wal").exists()
+        backup = sqlite3.connect(backup_path)
+        try:
+            assert backup.execute("SELECT id FROM entry").fetchall() == [("kept",)]
+        finally:
+            backup.close()
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+def test_reset_clears_an_earlier_backups_wal_when_there_is_none_to_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rollback-journal file has no -wal to move over a stale one, which SQLite would then
+    pair with the new backup."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    connection = sqlite3.connect(data_dir / "evertold.db")
+    connection.execute("CREATE TABLE entry (id TEXT)")
+    connection.commit()
+    connection.close()
+    stale = [data_dir / f"evertold.db.pre-demo-reset.bak{suffix}" for suffix in ("-wal", "-shm")]
+    for path in stale:
+        path.write_bytes(b"earlier backup")
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    get_settings.cache_clear()
+
+    try:
+        assert reset_database(force=True) is not None
+
+        assert not any(path.exists() for path in stale)
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+def test_reset_keeps_the_earlier_backup_when_the_rename_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows refuses the rename while another process holds the database open."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "evertold.db").write_bytes(b"current")
+    earlier = [
+        data_dir / f"evertold.db.pre-demo-reset.bak{suffix}" for suffix in ("", "-wal", "-shm")
+    ]
+    for path in earlier:
+        path.write_bytes(b"earlier backup")
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    get_settings.cache_clear()
+
+    def held_open(self: Path, target: Path) -> Path:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", held_open)
+    try:
+        with pytest.raises(PermissionError):
+            reset_database(force=True)
+
+        assert [path.read_bytes() for path in earlier] == [b"earlier backup"] * 3
     finally:
         db.reset_engine()
         get_settings.cache_clear()

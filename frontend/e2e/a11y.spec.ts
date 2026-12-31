@@ -581,11 +581,11 @@ test('the journaler can reach and trigger the primary action with the keyboard a
 /**
  * §20: "prefers-reduced-motion respected (animations are decorative only)."
  *
- * Today the app has no transitions and no animations at all, so the rule passes by
- * construction — which is exactly the state that quietly stops being true the first time
- * someone adds a fade. This asserts the invariant at runtime rather than trusting a grep:
- * under `prefers-reduced-motion: reduce`, no element on any elder-facing screen may report a
- * non-zero transition-duration or a named animation.
+ * The app's only animation is the `[data-busy]` spinner, which `layout.css` declares for
+ * `no-preference` alone. The next animation somebody adds may not be so careful. This asserts
+ * the invariant at runtime rather than trusting a grep: under `prefers-reduced-motion: reduce`,
+ * no element on any elder-facing screen may report a non-zero transition-duration or a named
+ * animation.
  *
  * The threshold is 1ms, not zero, because `layout.css`'s backstop for this preference collapses
  * every duration to `0.01ms` rather than to `0` — a real reduced-motion override, which must not

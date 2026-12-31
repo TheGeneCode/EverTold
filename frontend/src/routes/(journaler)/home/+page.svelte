@@ -161,5 +161,5 @@
 {:else if settled && failed}
 	<p class="mt-4" data-testid="home-error">{strings.errors.offline}</p>
 {:else}
-	<p class="mt-4" data-testid="home-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="home-loading" data-busy>{strings.errors.loading}</p>
 {/if}

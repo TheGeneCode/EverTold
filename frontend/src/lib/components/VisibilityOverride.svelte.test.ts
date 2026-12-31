@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import VisibilityOverride from '#lib/components/VisibilityOverride.svelte';
 import type { Entry } from '#lib/api/entries.ts';
 import { strings } from '#lib/strings.ts';
+import { setVisibility } from '#lib/sync/entries.ts';
 
 /** The picker opens pre-ticked from the entry's mirrored share targets. */
 
@@ -165,5 +166,25 @@ describe('VisibilityOverride single control per state', () => {
 
 		expect(document.activeElement).toBe(screen.getByTestId('visibility-toggle'));
 		expect(document.activeElement).not.toBe(document.body);
+	});
+});
+
+describe('VisibilityOverride busy toggle', () => {
+	it('says it is saving while the change is written', async () => {
+		vi.mocked(setVisibility).mockReturnValue(new Promise<never>(() => {}));
+		mount(VisibilityOverride, {
+			props: {
+				entry: { ...CUSTOM_ENTRY, visibility: 'private' },
+				journalId: 'journal-1',
+				onchange: vi.fn()
+			}
+		});
+		const toggle = screen.getByTestId('visibility-toggle');
+
+		await fireEvent.click(toggle);
+
+		expect(toggle).toBeDisabled();
+		expect(toggle).toHaveAttribute('data-busy');
+		expect(toggle).toHaveTextContent(strings.busy.saving);
 	});
 });

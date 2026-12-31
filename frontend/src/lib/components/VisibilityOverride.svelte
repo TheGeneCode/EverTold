@@ -145,9 +145,10 @@
 		class="min-h-touch w-full rounded-xl border border-neutral-400 px-4"
 		onclick={onToggle}
 		disabled={busy}
+		data-busy={busy ? '' : undefined}
 		data-testid="visibility-toggle"
 	>
-		{toggleLabel}
+		{busy ? strings.busy.saving : toggleLabel}
 	</button>
 
 	<!-- One level deeper (§22): the full picker is denser, but it is never the first thing

@@ -1,10 +1,13 @@
-import { render as mount, screen } from '@testing-library/svelte';
+import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminLayout from '../../routes/admin/+layout.svelte';
+import { goto } from '$app/navigation';
+import { logout } from '#lib/api/auth.ts';
 import { authState } from '#lib/boot/authState.svelte.ts';
 import { db } from '#lib/sync/db.ts';
 import { rememberAuth, type CachedAuth } from '#lib/sync/session.ts';
+import { strings } from '#lib/strings.ts';
 
 const children = createRawSnippet(() => ({ render: () => '<p>screen</p>' }));
 
@@ -94,5 +97,31 @@ describe('the admin shell', () => {
 		expect(screen.queryByTestId('shell-switch-journal')).toBeNull();
 		expect(screen.queryByTestId('shell-switch-feed')).toBeNull();
 		expect(screen.queryByTestId('shell-switch-admin')).toBeNull();
+	});
+
+	it('signing out is busy and runs once, then recovers when the server call fails', async () => {
+		let reject: (reason: Error) => void = () => {};
+		vi.mocked(logout).mockReturnValueOnce(
+			new Promise((_, fail) => {
+				reject = fail;
+			})
+		);
+		await seedAdmin();
+		mount(AdminLayout, { props: { children } });
+		const button = await screen.findByTestId('admin-sign-out');
+
+		await fireEvent.click(button);
+		await fireEvent.click(button);
+
+		expect(logout).toHaveBeenCalledTimes(1);
+		expect(button).toBeDisabled();
+		expect(button).toHaveAttribute('data-busy');
+		expect(button).toHaveTextContent(strings.busy.signingOut);
+
+		reject(new Error('already signed out'));
+
+		await vi.waitFor(() => expect(button).toBeEnabled());
+		expect(button).not.toHaveAttribute('data-busy');
+		expect(goto).toHaveBeenCalledWith('/login', { replaceState: true });
 	});
 });

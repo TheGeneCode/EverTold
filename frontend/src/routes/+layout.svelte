@@ -21,6 +21,9 @@
 	let { children } = $props();
 	let ready = $state(false);
 	let failed = $state(false);
+	/** Boot is taking long enough to need explaining. A quick start never shows the line. */
+	let slow = $state(false);
+	const SLOW_BOOT_MS = 400;
 	// The check runs exactly once per load: a redirect changes `page.url`, and without this
 	// guard the effect would re-enter and ask the server again on every navigation.
 	let checked = false;
@@ -90,6 +93,12 @@
 			landing = false;
 		}
 	}
+
+	$effect(() => {
+		if (ready || failed) return;
+		const timer = setTimeout(() => (slow = true), SLOW_BOOT_MS);
+		return () => clearTimeout(timer);
+	});
 
 	$effect(() => {
 		if (checked) return;
@@ -190,4 +199,8 @@
 	</main>
 {:else if ready}
 	{@render children()}
+{:else if slow}
+	<main class="mx-auto flex min-h-screen max-w-xl flex-col items-center justify-center gap-6 p-6">
+		<p role="status" data-testid="boot-loading" data-busy>{strings.errors.loading}</p>
+	</main>
 {/if}

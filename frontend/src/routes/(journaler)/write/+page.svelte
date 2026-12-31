@@ -166,5 +166,5 @@
 {:else if failed}
 	<p class="mt-4" data-testid="write-error">{strings.errors.offline}</p>
 {:else}
-	<p class="mt-4" data-testid="write-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="write-loading" data-busy>{strings.errors.loading}</p>
 {/if}

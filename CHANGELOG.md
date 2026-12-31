@@ -8,12 +8,19 @@ All notable changes to Evertold are recorded here. The format follows
 
 ### Changed
 
+- Buttons and links now react to the mouse and to a press, and anything that takes a moment says
+  so.
 - New installs now clone and follow the `stable` branch (tested releases) instead of `main`.
 - The manual GPU setup for transcription on Windows no longer needs a hand-installed NVIDIA
   package or a `PATH` change.
 
 ### Fixed
 
+- `just demo` and the other local development servers no longer clash with a backup
+  `rest-server` on the same PC: the API now uses port 8010 instead of 8000. If a port is taken,
+  `just demo` names the program using it and stops before it resets the database.
+- A photo, a recording or a notice arriving while a finger is on the screen no longer moves the
+  buttons, so a tap on "Keep this private" or Save is not lost.
 - The scheduled updater no longer deploys a branch that was deleted upstream, or one older
   than itself.
 - The Windows helper scripts no longer fail when ssh prints a warning.

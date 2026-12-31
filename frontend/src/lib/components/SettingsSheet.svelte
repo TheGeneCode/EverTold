@@ -27,6 +27,8 @@
 	let email = $state('');
 	let savedEmail = $state('');
 	let emailPassword = $state('');
+	let savingEmail = $state(false);
+	let signingOut = $state(false);
 	let notifyNudge = $state(false);
 	let notifyDigest = $state(false);
 	let notifyAnswered = $state(false);
@@ -88,12 +90,15 @@
 	async function saveStewardEmail() {
 		notifyError = '';
 		const value = email.trim();
+		savingEmail = true;
 		try {
 			await saveMyEmail(value === '' ? null : value, emailPassword);
 			savedEmail = value;
 			emailPassword = '';
 		} catch (caught) {
 			notifyError = errorMessage(caught);
+		} finally {
+			savingEmail = false;
 		}
 	}
 
@@ -155,12 +160,18 @@
 	}
 
 	async function signOut() {
+		if (signingOut) return;
+		signingOut = true;
 		try {
-			await logout();
-		} catch {
-			// Already signed out server-side is the outcome they wanted anyway.
+			try {
+				await logout();
+			} catch {
+				// Already signed out server-side is the outcome they wanted anyway.
+			}
+			await goto(resolve('/login'), { replaceState: true });
+		} finally {
+			signingOut = false;
 		}
-		await goto(resolve('/login'), { replaceState: true });
 	}
 </script>
 
@@ -234,11 +245,13 @@
 					/>
 					<button
 						type="button"
-						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg"
+						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-60"
 						onclick={saveStewardEmail}
+						disabled={savingEmail}
+						data-busy={savingEmail ? '' : undefined}
 						data-testid="settings-email-save"
 					>
-						{strings.settings.emailSave}
+						{savingEmail ? strings.busy.saving : strings.settings.emailSave}
 					</button>
 				</div>
 			{/if}
@@ -345,6 +358,7 @@
 				class="mt-2 min-h-touch rounded-xl border border-neutral-400 px-4"
 				disabled={refreshing}
 				onclick={refresh}
+				data-busy={refreshing ? '' : undefined}
 				data-testid="settings-refresh"
 			>
 				{refreshing ? strings.settings.refreshWorking : strings.settings.refresh}
@@ -383,11 +397,13 @@
 		{#if isSteward}
 			<button
 				type="button"
-				class="mt-8 min-h-touch w-full rounded-xl border border-neutral-400"
+				class="mt-8 min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 				onclick={signOut}
+				disabled={signingOut}
+				data-busy={signingOut ? '' : undefined}
 				data-testid="settings-sign-out"
 			>
-				{strings.journaler.signOut}
+				{signingOut ? strings.busy.signingOut : strings.journaler.signOut}
 			</button>
 		{/if}
 	</div>

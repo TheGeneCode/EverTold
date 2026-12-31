@@ -19,6 +19,7 @@
 	import type { EntryFields, MemoryDate } from '#lib/journaler/fields.ts';
 	import { nextAnnouncement, STALL_AFTER_MS } from '#lib/journaler/saveAnnouncement.ts';
 	import { suggestMemoryDate } from '#lib/photos/dateSuggestion.ts';
+	import { holdDuringPress } from '#lib/shell/pressHold.svelte.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { createEntry, patchEntry } from '#lib/sync/entries.ts';
 	import { db, type MirrorPrompt } from '#lib/sync/db.ts';
@@ -156,8 +157,10 @@
 	}
 
 	function acceptDateSuggestion(): void {
-		if (!dateSuggestion) return;
-		onMemoryDateChange(dateSuggestion);
+		// The one on screen: a second photo can replace the live one between the press and the lift.
+		const accepted = shown.current.dateSuggestion;
+		if (!accepted) return;
+		onMemoryDateChange(accepted);
 		dateSuggestion = null;
 		datePickerKey++;
 	}
@@ -185,6 +188,15 @@
 
 	// Fix/Try again/Remove are direct REST calls, so they say so before the tap when offline.
 	const online = $derived(browserOnline.current ?? true);
+
+	// Everything above the Save bar that can change height with no tap asking for it.
+	const shown = holdDuringPress(() => ({
+		online,
+		photos,
+		recordings,
+		voiceOffered,
+		dateSuggestion
+	}));
 
 	/** An ordinary edit: `change()` is the autosave path, so this is conflict-safe by construction. */
 	function insertWords(words: string): void {
@@ -304,7 +316,14 @@
 		 UX-PRINCIPLES §13) but is hidden from assistive tech, because its pending → shared churn is
 		 what made the old single live region speak on every keystroke pause. The sr-only region
 		 below carries the same truth at a cadence somebody can write through. -->
-	<p class="min-h-6 text-neutral-600" aria-hidden="true" data-testid="save-status">{statusText}</p>
+	<!-- The invisible copy of the longest wording shares the chip's grid cell, so the chip keeps one
+		 height whatever it says and at any text size. On a phone that wording wraps to two lines and
+		 "Safe ✓" is one: without this, a sync landing mid-tap pulled everything below up a line, and
+		 the tap on "Keep this private" landed beside the button and was lost. -->
+	<div class="grid text-neutral-600">
+		<p class="invisible col-start-1 row-start-1">{strings.editor.savedLocally}</p>
+		<p class="col-start-1 row-start-1" aria-hidden="true" data-testid="save-status">{statusText}</p>
+	</div>
 	<p class="sr-only" role="status" aria-live="polite" data-testid="save-announcement">
 		{announcement}
 	</p>
@@ -357,8 +376,12 @@
 			ontakendate={onTakenDate}
 		/>
 	</div>
-	<PhotoList {photos} actions={{ online, onchanged: () => void engine.syncNow() }} />
-	{#if voiceOffered}
+	<PhotoList
+		photos={shown.current.photos}
+		actions={{ online: shown.current.online, onchanged: () => void engine.syncNow() }}
+	/>
+	<!-- `recorderBusy`: the switch can flip off under the very tap that starts a recording. -->
+	{#if shown.current.voiceOffered || recorderBusy}
 		<div class="mt-4">
 			<VoiceRecorder
 				bind:busy={recorderBusy}
@@ -367,13 +390,13 @@
 			/>
 		</div>
 	{/if}
-	{#if recordings.length > 0}
+	{#if shown.current.recordings.length > 0}
 		<section aria-label={strings.voice.recordingsLabel} class="mt-4 flex flex-col gap-4">
-			{#each recordings as recording (recording.id)}
+			{#each shown.current.recordings as recording (recording.id)}
 				<AudioAttachment
 					attachment={recording}
 					actions={{
-						online,
+						online: shown.current.online,
 						bodyText: body,
 						oninsert: insertWords,
 						onchanged: () => void engine.syncNow()
@@ -386,9 +409,9 @@
 		 this phone stays visible and keeps uploading. -->
 	<PendingUploads {entryId} refreshKey={pendingKey} />
 
-	{#if dateSuggestion}
+	{#if shown.current.dateSuggestion}
 		<PhotoDateSuggestion
-			suggestion={dateSuggestion}
+			suggestion={shown.current.dateSuggestion}
 			onaccept={acceptDateSuggestion}
 			ondismiss={() => (dateSuggestion = null)}
 		/>

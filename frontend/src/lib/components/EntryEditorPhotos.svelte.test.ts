@@ -1,9 +1,11 @@
 import { fireEvent, render as mount, screen } from '@testing-library/svelte';
+import { liveQuery } from 'dexie';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EntryEditor from '#lib/components/EntryEditor.svelte';
 import { preparePhoto } from '#lib/photos/prepare.ts';
 import { db, toMirrorEntry } from '#lib/sync/db.ts';
 import { makeAttachment, makeEntry } from '#lib/sync/test-helpers.ts';
+import { pointer } from '#lib/testing/pointer.ts';
 
 /** Photo capture inside the editor: the EXIF date is offered, never applied silently. */
 
@@ -100,5 +102,53 @@ describe('photos in the editor', () => {
 		await addPhoto();
 		await screen.findByTestId('photo-status');
 		expect(screen.queryByTestId('photo-date-suggestion')).toBeNull();
+	});
+
+	it('holds a photo and a recording that arrive mid-press until the lift', async () => {
+		const entry = makeEntry({ id: 'entry-1' });
+		await db.entries.put(toMirrorEntry(entry));
+		mount(EntryEditor, { props: { entry, journalId: 'journal-1' } });
+
+		pointer('pointerdown');
+		const attachments = [makeAttachment({ id: 'p1' }), makeAttachment({ id: 'a1', kind: 'audio' })];
+		await db.entries.put(toMirrorEntry(makeEntry({ id: 'entry-1', attachments })));
+		// Wait until Dexie has delivered the new row, so the absence below is not just "too early".
+		await new Promise<void>((done) => {
+			const probe = liveQuery(() => db.entries.get('entry-1')).subscribe((row) => {
+				if (row?.attachments?.length !== 2) return;
+				setTimeout(() => {
+					probe.unsubscribe();
+					done();
+				});
+			});
+		});
+		expect(screen.queryByTestId('photo-image')).toBeNull();
+		expect(screen.queryByTestId('audio-remove')).toBeNull();
+
+		pointer('pointerup');
+		pointer('click');
+		expect(await screen.findByTestId('photo-image')).toBeInTheDocument();
+		expect(await screen.findByTestId('audio-remove')).toBeInTheDocument();
+	});
+
+	it('accepting mid-press applies the date on screen, not one that arrived under the finger', async () => {
+		mount(EntryEditor, { props: { entry: null, journalId: 'journal-1' } });
+		await addPhoto();
+		const accept = await screen.findByTestId('photo-date-accept');
+
+		pointer('pointerdown', {}, accept);
+		vi.mocked(preparePhoto).mockResolvedValue({
+			blob: new Blob(['jpeg'], { type: 'image/jpeg' }),
+			width: 4,
+			height: 3,
+			takenDate: '2005-05-05'
+		});
+		await addPhoto();
+		await vi.waitFor(async () => expect(await db.pendingUploads.count()).toBe(2));
+		await new Promise((done) => setTimeout(done, 50));
+		pointer('pointerup', {}, accept);
+		await fireEvent.click(accept);
+
+		expect(await screen.findByTestId('memory-date-day')).toHaveValue('1998-06-20');
 	});
 });

@@ -184,7 +184,7 @@
 	</p>
 
 	{#if journal === null}
-		<p>{strings.admin.loading}</p>
+		<p data-busy>{strings.admin.loading}</p>
 	{:else}
 		<!-- The inbox comes first: it is the only thing on this screen that somebody outside the
 			 family's admin is waiting on. -->
@@ -211,17 +211,19 @@
 									class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-60"
 									onclick={() => accept(fact)}
 									disabled={busy !== ''}
+									data-busy={busy === `confirm:${fact.id}` ? '' : undefined}
 									data-testid="admin-facts-confirm"
 								>
-									{strings.facts.confirm}
+									{busy === `confirm:${fact.id}` ? strings.busy.saving : strings.facts.confirm}
 								</button>
 								<button
 									class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-60"
 									onclick={() => decline(fact)}
 									disabled={busy !== ''}
+									data-busy={busy === `decline:${fact.id}` ? '' : undefined}
 									data-testid="admin-facts-decline"
 								>
-									{strings.facts.decline}
+									{busy === `decline:${fact.id}` ? strings.busy.removing : strings.facts.decline}
 								</button>
 							</div>
 						</li>
@@ -277,9 +279,10 @@
 												class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-60"
 												type="submit"
 												disabled={busy !== ''}
+												data-busy={busy === `edit:${fact.id}` ? '' : undefined}
 												data-testid="admin-fact-edit-save"
 											>
-												{strings.facts.editSave}
+												{busy === `edit:${fact.id}` ? strings.busy.saving : strings.facts.editSave}
 											</button>
 											<button
 												class="min-h-touch flex-1 rounded-xl border border-neutral-400"
@@ -326,9 +329,10 @@
 										class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 										onclick={() => remove(fact)}
 										disabled={busy !== ''}
+										data-busy={busy === `remove:${fact.id}` ? '' : undefined}
 										data-testid="admin-fact-remove-yes"
 									>
-										{strings.facts.remove}
+										{busy === `remove:${fact.id}` ? strings.busy.removing : strings.facts.remove}
 									</button>
 								{/if}
 							</li>
@@ -378,9 +382,10 @@
 				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 				type="submit"
 				disabled={busy === 'add' || addName.trim() === ''}
+				data-busy={busy === 'add' ? '' : undefined}
 				data-testid="admin-facts-add-submit"
 			>
-				{strings.facts.addSubmit}
+				{busy === 'add' ? strings.busy.saving : strings.facts.addSubmit}
 			</button>
 		</form>
 	{/if}

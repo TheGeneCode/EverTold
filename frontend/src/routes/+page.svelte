@@ -19,7 +19,7 @@
 	{#if failed}
 		<p data-testid="health-error">{strings.health.error}</p>
 	{:else if view === null}
-		<p data-testid="health-loading">{strings.health.loading}</p>
+		<p data-testid="health-loading" data-busy>{strings.health.loading}</p>
 	{:else}
 		<p data-testid="health-headline">{view.headline}</p>
 		<p data-testid="health-detail">{view.detail}</p>

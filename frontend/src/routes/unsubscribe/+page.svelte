@@ -15,6 +15,7 @@
 	let phase = $state<Phase>('working');
 	let signedIn = $state(false);
 	let resubscribed = $state(false);
+	let resubscribing = $state(false);
 	let kind: ToggleKind = 'all';
 	let started = false;
 
@@ -57,12 +58,16 @@
 	});
 
 	async function resubscribe() {
+		if (resubscribing) return;
+		resubscribing = true;
 		try {
 			await saveMyPrefs(reenablePatch(kind));
 			resubscribed = true;
 		} catch {
 			// Nothing here is destructive enough to need its own error line — the quiet
 			// "you can also change this in Settings" route stays available either way.
+		} finally {
+			resubscribing = false;
 		}
 	}
 </script>
@@ -78,7 +83,7 @@
 	<h1 class="text-2xl font-semibold">{strings.unsubscribe.title}</h1>
 
 	{#if phase === 'working'}
-		<p data-testid="unsubscribe-working">{strings.unsubscribe.working}</p>
+		<p data-testid="unsubscribe-working" data-busy>{strings.unsubscribe.working}</p>
 	{:else if phase === 'done'}
 		<div class="flex flex-col gap-4" data-testid="unsubscribe-done">
 			<!-- Never name the person or the address here: an email gets forwarded, and a
@@ -91,11 +96,13 @@
 			{:else if signedIn}
 				<button
 					type="button"
-					class="min-h-touch-lg w-full rounded-xl border border-neutral-400 text-lg"
+					class="min-h-touch-lg w-full rounded-xl border border-neutral-400 text-lg disabled:opacity-60"
 					onclick={resubscribe}
+					disabled={resubscribing}
+					data-busy={resubscribing ? '' : undefined}
 					data-testid="unsubscribe-resubscribe"
 				>
-					{strings.unsubscribe.resubscribe}
+					{resubscribing ? strings.busy.saving : strings.unsubscribe.resubscribe}
 				</button>
 			{:else}
 				<p class="text-neutral-700">{strings.unsubscribe.signedOutHint}</p>

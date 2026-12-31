@@ -94,7 +94,7 @@
 
 <main class="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
 	{#if phase === 'working' || phase === 'done'}
-		<p data-testid="reset-working">{strings.errors.loading}</p>
+		<p data-testid="reset-working" data-busy>{strings.errors.loading}</p>
 	{:else if phase === 'form'}
 		<h1 class="text-2xl font-semibold">{strings.resetPassword.title}</h1>
 
@@ -116,6 +116,7 @@
 				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 				type="submit"
 				disabled={submitting}
+				data-busy={submitting ? '' : undefined}
 				data-testid="reset-submit"
 			>
 				{submitting ? strings.resetPassword.working : strings.resetPassword.submit}

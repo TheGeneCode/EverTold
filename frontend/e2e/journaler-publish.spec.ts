@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { signInAsNewJournaler, writeBody } from './journaler';
+import { tapWhile } from './midTap';
 import { createViewerLink, uniqueName } from './steward';
 import { strings } from '../src/lib/strings';
 
@@ -61,6 +62,41 @@ test('the override switches an entry to private', async ({ browser, page }) => {
 		const card = app.getByTestId('journal-entry');
 		await expect(card).toHaveCount(1);
 		await expect(card.getByTestId('badge-private')).toHaveText(strings.journal.badgePrivate);
+	} finally {
+		await journaler.dispose();
+	}
+});
+
+test('a save reaching the server mid-tap does not move the privacy button away', async ({
+	browser,
+	page
+}) => {
+	const journaler = await signInAsNewJournaler(browser, page, 'MidTap');
+	try {
+		const app = journaler.page;
+		const status = app.getByTestId('save-status');
+
+		await app.getByTestId('home-write').click();
+		await writeBody(app, `Tapped as it landed — ${uniqueName('midtap')}`);
+
+		// Hold the publish push so the moment it lands is ours to choose. On a slow phone this
+		// window is seconds long.
+		let release = (): void => {};
+		const held = new Promise<void>((done) => (release = done));
+		await app.route('**/api/sync/push', async (route) => {
+			await held;
+			await route.continue();
+		});
+		await app.getByTestId('entry-save').click();
+		await expect(app.getByTestId('save-confirmation')).toHaveText(strings.publish.confirmShared);
+		await expect(status).toHaveText(strings.editor.savedLocally);
+
+		await tapWhile(app, app.getByTestId('visibility-toggle'), async () => {
+			release();
+			await expect(status).toHaveText(strings.editor.savedShared);
+		});
+
+		await expect(app.getByTestId('save-confirmation')).toHaveText(strings.publish.confirmPrivate);
 	} finally {
 		await journaler.dispose();
 	}

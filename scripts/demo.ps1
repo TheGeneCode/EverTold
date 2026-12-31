@@ -24,8 +24,11 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $DemoDir  = Join-Path $RepoRoot ".demo"
 $Manifest = Join-Path $DemoDir "personas.json"
 $PidFile  = Join-Path $DemoDir "pids.json"
-$ApiUrl   = "http://localhost:8000"
-$WebUrl   = "http://localhost:5173"
+# Same value as dev_api_port in the justfile, which says why it is not 8000.
+$ApiPort  = 8010
+$WebPort  = 5173
+$ApiUrl   = "http://localhost:$ApiPort"
+$WebUrl   = "http://localhost:$WebPort"
 
 function Stop-DemoServers {
     if (-not (Test-Path $PidFile)) {
@@ -53,6 +56,23 @@ function Wait-ForUrl([string]$Url, [int]$TimeoutSeconds = 90) {
     return $false
 }
 
+# A server that cannot get its port fails in its own window (the API) or quietly moves to another
+# one (Vite), and either way the browser opens on a demo that does not work. The short wait is for
+# sockets of the run we just stopped; anything still there belongs to another program.
+function Assert-PortFree([int]$Port, [string]$Server) {
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+        if ($listeners.Count -eq 0) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    $ownerId = $listeners[0].OwningProcess
+    $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+    $name = if ($owner) { $owner.ProcessName } else { "another program" }
+    Write-Host "Port $Port, which the $Server needs, is in use by $name (process $ownerId)."
+    Write-Host "Nothing was started and the database was not touched."
+    exit 1
+}
+
 if ($Stop) {
     Stop-DemoServers
     return
@@ -60,19 +80,28 @@ if ($Stop) {
 
 New-Item -ItemType Directory -Force $DemoDir | Out-Null
 
-# Replace any previous run rather than fighting it for port 8000.
+# Replace any previous run rather than fighting it for its ports.
 Stop-DemoServers
+
+# Before seeding: the seed replaces the database, so a run that cannot start must not reach it.
+Assert-PortFree $ApiPort "API"
+Assert-PortFree $WebPort "web server"
 
 if ($NoSeed) {
     # Resume mode: the database on disk *is* the fixture, so refuse rather than boot the API
     # against a schema-less file — an unmigrated database only shows up later as degraded
     # health, which is a confusing way to learn the state you meant to keep isn't there.
-    $dataDir = if ($env:EVERTOLD_DATA_DIR) { $env:EVERTOLD_DATA_DIR } else { Join-Path $RepoRoot "backend\data" }
-    $dbPath = Join-Path $dataDir "evertold.db"
-    if (-not (Test-Path $dbPath)) {
-        Write-Host "No database at $dbPath - nothing to resume. Run 'just demo' first."
-        exit 1
+    # The seeder does the check because the file existing proves nothing: the API creates an
+    # empty one whenever it starts before a migration.
+    Push-Location (Join-Path $RepoRoot "backend")
+    try {
+        & uv run python -m evertold.demo_seed --check-resumable
+        $resumable = $LASTEXITCODE -eq 0
     }
+    finally {
+        Pop-Location
+    }
+    if (-not $resumable) { exit 1 }
     if (-not (Test-Path $Manifest)) {
         Write-Host "No persona manifest at $Manifest - run 'just demo' once to create it."
         exit 1
@@ -95,7 +124,7 @@ else {
 
 $apiCmd = "cd '$RepoRoot\backend'; " +
           "`$env:EVERTOLD_PUBLIC_BASE_URL='$WebUrl'; " +
-          "uv run uvicorn evertold.main:app --reload --port 8000"
+          "uv run uvicorn evertold.main:app --reload --port $ApiPort"
 $api = Start-Process powershell -PassThru -ArgumentList "-NoExit", "-NoProfile", "-Command", $apiCmd
 
 $webCmd = "cd '$RepoRoot\frontend'; npm run dev"

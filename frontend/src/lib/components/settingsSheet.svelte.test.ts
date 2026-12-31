@@ -2,11 +2,12 @@ import { fireEvent, render as mount, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsSheet from './SettingsSheet.svelte';
 import { goto } from '$app/navigation';
-import { saveMyEmail } from '#lib/api/auth.ts';
+import { logout, saveMyEmail } from '#lib/api/auth.ts';
 import { ApiError } from '#lib/api/client.ts';
 import { fetchMyPrefs, saveMyPrefs, type NotificationPrefs } from '#lib/api/prefs.ts';
 import { db } from '#lib/sync/db.ts';
 import { rememberAuth } from '#lib/sync/session.ts';
+import { strings } from '#lib/strings.ts';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => import('#lib/testing/appPaths.ts').then((m) => m.appPaths()));
@@ -300,5 +301,51 @@ describe('the settings sheet — Steward email change needs a password', () => {
 
 		await vi.waitFor(() => expect(saveMyEmail).toHaveBeenCalledTimes(1));
 		expect(screen.queryByTestId('settings-email-password')).not.toBeInTheDocument();
+	});
+});
+
+describe('the settings sheet — busy states', () => {
+	it('sign out says so and runs once', async () => {
+		await seedAuth('j-1', true);
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		vi.mocked(logout).mockReturnValue(held as ReturnType<typeof logout>);
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+		const signOut = await screen.findByTestId('settings-sign-out');
+
+		await fireEvent.click(signOut);
+		await fireEvent.click(signOut);
+
+		expect(logout).toHaveBeenCalledTimes(1);
+		expect(signOut).toHaveTextContent(strings.busy.signingOut);
+		expect(signOut).toHaveAttribute('data-busy');
+
+		release();
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledTimes(1));
+	});
+});
+
+describe('the settings sheet — busy email save', () => {
+	it('locks the button while saving and frees it after a refusal', async () => {
+		await seedAuth('j-1', true);
+		vi.mocked(fetchMyPrefs).mockResolvedValue(prefs({ email: 'ruth@example.com' }));
+		let fail!: (reason: Error) => void;
+		vi.mocked(saveMyEmail).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+		mount(SettingsSheet, { props: { open: true, onclose: vi.fn() } });
+		await screen.findByTestId('settings-sign-out');
+		const email = screen.getByTestId('settings-email');
+		await fireEvent.input(email, { target: { value: 'new@example.com' } });
+		const save = await screen.findByTestId('settings-email-save');
+
+		await fireEvent.click(save);
+
+		expect(save).toBeDisabled();
+		expect(save).toHaveAttribute('data-busy');
+		expect(save).toHaveTextContent(strings.busy.saving);
+
+		fail(new ApiError(403, 'Wrong password.'));
+		await vi.waitFor(() => expect(save).toBeEnabled());
+		expect(save).not.toHaveAttribute('data-busy');
+		expect(save).toHaveTextContent(strings.settings.emailSave);
 	});
 });

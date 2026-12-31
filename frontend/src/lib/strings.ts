@@ -56,6 +56,18 @@ export const strings = {
 		needHelp: (steward: string) => `Need help? Ask ${steward}.`,
 		loading: 'Loading…'
 	},
+	// What a control says while its own work is in flight, where no screen-specific wording exists.
+	// Under reduced motion there is no spinner (layout.css `[data-busy]`), so these words are the
+	// only sign that a tap was heard.
+	busy: {
+		working: 'One moment…',
+		saving: 'Saving…',
+		removing: 'Removing…',
+		creating: 'Creating…',
+		signingOut: 'Signing out…',
+		findingQuestion: 'Finding a question…',
+		gettingReady: 'Getting ready…'
+	},
 	// Shared with both password screens below — only a Steward ever types a password
 	// (docs/API.md § Accounts and sessions), so this is Steward-facing copy same as `setup`/`login`.
 	passwordField: {

@@ -46,7 +46,7 @@
 	{/if}
 
 	{#if status === null}
-		<p>{strings.admin.loading}</p>
+		<p data-busy>{strings.admin.loading}</p>
 	{:else}
 		<!-- The banner is the point: it must be the loudest thing on the screen when something
 			 is wrong, and completely silent when everything is fine. -->

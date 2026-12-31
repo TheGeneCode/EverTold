@@ -50,13 +50,13 @@ export default defineConfig({
 	],
 	server: {
 		proxy: {
-			// `just dev-api` runs the backend on :8000; the SPA calls /api/* relatively
+			// `just dev-api` runs the backend on :8010; the SPA calls /api/* relatively
 			// in dev and in production alike.
 			//
 			// The object form keeps the browser's `Host`; the string form rewrites it. A phone on
 			// `just dev-web-lan` (plain http) sends no `Sec-Fetch-Site`, so the write guard compares
 			// `Origin` with `Host`, and a rewritten one gets every save refused.
-			'/api': { target: 'http://localhost:8000' }
+			'/api': { target: 'http://localhost:8010' }
 		}
 	},
 	test: {

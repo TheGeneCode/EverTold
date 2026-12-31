@@ -62,7 +62,7 @@
 	{/if}
 
 	{#if status === null}
-		<p>{strings.admin.loading}</p>
+		<p data-busy>{strings.admin.loading}</p>
 	{:else}
 		<!-- When email isn't configured, this banner is the whole screen — an empty table
 			 under a working-looking page would be the confusing outcome. -->
@@ -96,9 +96,10 @@
 									class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 									onclick={() => retry(job.id)}
 									disabled={retrying === job.id}
+									data-busy={retrying === job.id ? '' : undefined}
 									data-testid="email-retry"
 								>
-									{strings.admin.emailRetry}
+									{retrying === job.id ? strings.busy.working : strings.admin.emailRetry}
 								</button>
 							</li>
 						{/each}

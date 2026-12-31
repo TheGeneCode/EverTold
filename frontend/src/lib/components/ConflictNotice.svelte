@@ -3,15 +3,18 @@
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { entryHeading } from '#lib/journaler/entryDisplay.ts';
+	import { holdDuringPress } from '#lib/shell/pressHold.svelte.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { pendingConflicts, type ConflictPair } from '#lib/sync/conflicts.ts';
 	import { strings } from '#lib/strings.ts';
 
-	let pairs = $state<ConflictPair[]>([]);
+	let live = $state<ConflictPair[]>([]);
+	const held = holdDuringPress(() => live);
+	const pairs = $derived(held.current);
 
 	async function reload(): Promise<void> {
 		try {
-			pairs = await pendingConflicts();
+			live = await pendingConflicts();
 		} catch {
 			// A mirror that will not open is not something the writer can act on, and this is a
 			// footnote on someone else's screen (UX-PRINCIPLES §14): stay silent and try again on

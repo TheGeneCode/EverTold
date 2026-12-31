@@ -8,6 +8,7 @@
 	} from '#lib/api/attachments.ts';
 	import { AttachmentAction } from '#lib/attachments/action.svelte.ts';
 	import { features } from '#lib/features/store.svelte.ts';
+	import { holdDuringPress } from '#lib/shell/pressHold.svelte.ts';
 	import { strings } from '#lib/strings.ts';
 	import { alreadyInBody, formatDuration, transcriptView } from '#lib/voice/transcript.ts';
 
@@ -27,8 +28,13 @@
 
 	let { attachment, actions }: Props = $props();
 
+	/** Refreshed after every sync cycle, and it decides which status line shows. */
+	const transcriber = holdDuringPress(() => ({
+		on: features.transcription,
+		missing: features.transcriberMissing
+	}));
 	const view = $derived(
-		transcriptView(attachment, features.transcription, features.transcriberMissing)
+		transcriptView(attachment, transcriber.current.on, transcriber.current.missing)
 	);
 	const duration = $derived(formatDuration(attachment.duration_ms));
 	const transcript = $derived(attachment.transcript ?? '');
@@ -36,7 +42,7 @@
 		actions?.bodyText !== undefined && alreadyInBody(actions.bodyText, transcript)
 	);
 	const canRetry = $derived(
-		features.transcription &&
+		transcriber.current.on &&
 			(view === 'failed' || (view === 'none' && attachment.transcript_source !== 'journaler'))
 	);
 
@@ -52,15 +58,15 @@
 	}
 
 	async function saveWords(): Promise<void> {
-		if (await action.run(() => setTranscript(attachment.id, draft))) editing = false;
+		if (await action.run(() => setTranscript(attachment.id, draft), 'save')) editing = false;
 	}
 
 	async function retry(): Promise<void> {
-		await action.run(() => retryTranscription(attachment.id));
+		await action.run(() => retryTranscription(attachment.id), 'retry');
 	}
 
 	async function remove(): Promise<void> {
-		if (await action.run(() => trashAttachment(attachment.id))) removed = true;
+		if (await action.run(() => trashAttachment(attachment.id), 'remove')) removed = true;
 	}
 </script>
 
@@ -134,9 +140,10 @@
 						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
 						disabled={action.busy || !actions.online}
 						onclick={saveWords}
+						data-busy={action.running === 'save' ? '' : undefined}
 						data-testid="audio-save-words"
 					>
-						{strings.voice.saveWords}
+						{action.running === 'save' ? strings.busy.saving : strings.voice.saveWords}
 					</button>
 					<button
 						type="button"
@@ -164,9 +171,10 @@
 						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
 						disabled={action.busy || !actions.online}
 						onclick={retry}
+						data-busy={action.running === 'retry' ? '' : undefined}
 						data-testid="audio-retry"
 					>
-						{strings.voice.tryAgain}
+						{action.running === 'retry' ? strings.busy.working : strings.voice.tryAgain}
 					</button>
 				{/if}
 
@@ -175,9 +183,10 @@
 					class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
 					disabled={action.busy || !actions.online}
 					onclick={remove}
+					data-busy={action.running === 'remove' ? '' : undefined}
 					data-testid="audio-remove"
 				>
-					{strings.voice.removeRecording}
+					{action.running === 'remove' ? strings.busy.removing : strings.voice.removeRecording}
 				</button>
 			</div>
 

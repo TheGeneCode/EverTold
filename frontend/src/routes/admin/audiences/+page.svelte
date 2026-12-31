@@ -186,6 +186,7 @@
 						class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 						onclick={() => rename(audience)}
 						disabled={busy === audience.id}
+						data-busy={busy === audience.id ? '' : undefined}
 						data-testid="audience-save"
 					>
 						{busy === audience.id ? strings.audiences.saving : strings.audiences.save}
@@ -235,6 +236,7 @@
 							class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 							onclick={() => remove(audience)}
 							disabled={busy !== ''}
+							data-busy={busy === `delete:${audience.id}` ? '' : undefined}
 							data-testid="audience-delete-yes"
 						>
 							{busy === `delete:${audience.id}`
@@ -266,9 +268,12 @@
 					class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 					type="submit"
 					disabled={busy === `new:${journal.journalId}`}
+					data-busy={busy === `new:${journal.journalId}` ? '' : undefined}
 					data-testid="audience-create-submit"
 				>
-					{strings.audiences.newGroupCreate}
+					{busy === `new:${journal.journalId}`
+						? strings.busy.creating
+						: strings.audiences.newGroupCreate}
 				</button>
 			</form>
 

@@ -190,7 +190,7 @@
 		if (writes.length === 0) return Promise.resolve();
 		// Sequential, not `Promise.all`: SQLite has a single writer, and an ordering that half
 		// applied would be harder to reason about than one that stopped where it failed.
-		return run(`move:${prompt.id}`, async () => {
+		return run(`move:${prompt.id}:${direction}`, async () => {
 			for (const write of writes) await reorderPrompt(write.id, write.position);
 		});
 	}
@@ -253,7 +253,7 @@
 	</p>
 
 	{#if journal === null}
-		<p>{strings.admin.loading}</p>
+		<p data-busy>{strings.admin.loading}</p>
 	{:else}
 		<section class="flex flex-col gap-4">
 			<PromptComposer
@@ -307,17 +307,23 @@
 										class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-40"
 										onclick={() => move(prompt, -1)}
 										disabled={!canMoveUp(prompt) || busy !== ''}
+										data-busy={busy === `move:${prompt.id}:-1` ? '' : undefined}
 										data-testid="admin-prompt-up"
 									>
-										{strings.adminPrompts.moveUp}
+										{busy === `move:${prompt.id}:-1`
+											? strings.busy.working
+											: strings.adminPrompts.moveUp}
 									</button>
 									<button
 										class="min-h-touch flex-1 rounded-xl border border-neutral-400 disabled:opacity-40"
 										onclick={() => move(prompt, 1)}
 										disabled={!canMoveDown(prompt) || busy !== ''}
+										data-busy={busy === `move:${prompt.id}:1` ? '' : undefined}
 										data-testid="admin-prompt-down"
 									>
-										{strings.adminPrompts.moveDown}
+										{busy === `move:${prompt.id}:1`
+											? strings.busy.working
+											: strings.adminPrompts.moveDown}
 									</button>
 								</div>
 							{/if}
@@ -351,9 +357,12 @@
 									class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 									onclick={() => (confirmingRetire = prompt.id)}
 									disabled={busy !== ''}
+									data-busy={busy === `retire:${prompt.id}` ? '' : undefined}
 									data-testid="admin-prompt-retire"
 								>
-									{strings.adminPrompts.retire}
+									{busy === `retire:${prompt.id}`
+										? strings.busy.removing
+										: strings.adminPrompts.retire}
 								</button>
 							{/if}
 						</li>
@@ -410,6 +419,7 @@
 				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 				type="submit"
 				disabled={busy === 'cadence'}
+				data-busy={busy === 'cadence' ? '' : undefined}
 				data-testid="cadence-save"
 			>
 				{busy === 'cadence' ? strings.adminPrompts.cadenceSaving : strings.adminPrompts.cadenceSave}

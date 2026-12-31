@@ -73,6 +73,7 @@
 			class="min-h-touch-lg w-full rounded-2xl bg-neutral-900 text-xl font-semibold text-white disabled:opacity-60"
 			onclick={download}
 			disabled={working}
+			data-busy={working ? '' : undefined}
 			data-testid="admin-export-submit"
 		>
 			{working ? strings.exportArchive.working : strings.exportArchive.action}
@@ -125,6 +126,6 @@
 			</div>
 		</details>
 	{:else if !error}
-		<p>{strings.admin.loading}</p>
+		<p data-busy>{strings.admin.loading}</p>
 	{/if}
 </main>

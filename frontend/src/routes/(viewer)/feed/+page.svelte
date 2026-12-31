@@ -113,7 +113,7 @@
 </div>
 
 {#if loading}
-	<p class="mt-4" data-testid="feed-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="feed-loading" data-busy>{strings.errors.loading}</p>
 {:else if failed}
 	<p class="mt-4" data-testid="feed-error">{strings.errors.offline}</p>
 {:else if items.length === 0}

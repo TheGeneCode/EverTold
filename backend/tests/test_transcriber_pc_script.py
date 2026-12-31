@@ -114,8 +114,9 @@ $faked = 'uv', 'git', 'schtasks.exe', 'Register-ScheduledTask', 'Get-Process',
 foreach ($name in $faked) {
     $found = @(Microsoft.PowerShell.Core\Get-Command $name)[0]
     if ($found.CommandType -ne 'Function' -or $found.ModuleName) {
-        Write-Output "harness: $name is not faked"
-        exit 97
+        # Not `exit`: in a dot-sourced file that leaves only this file, and the script still runs.
+        [Console]::Out.WriteLine("harness: $name is not faked")
+        [Environment]::Exit(97)
     }
 }
 """
@@ -191,6 +192,24 @@ def _made(calls: list[str], prefix: str) -> bool:
 def _output(result: subprocess.CompletedProcess[str]) -> str:
     """All output with whitespace removed: PowerShell wraps error text mid-word."""
     return re.sub(r"\s+", "", result.stdout + result.stderr)
+
+
+def test_missing_fake_ends_the_process_before_the_script(
+    pc: _Pc, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The target is a harmless probe: if the guard fails, the real script must not run."""
+    ran = tmp_path / "probe-ran"
+    probe = tmp_path / "probe.ps1"
+    probe.write_text(f"Set-Content -LiteralPath '{ran}' -Value 1", encoding="ascii")
+    monkeypatch.setitem(globals(), "_SCRIPT", probe)
+    fakes = _FAKES_PS1.replace("function Stop-Process {", "function Not-Faked {")
+    assert fakes != _FAKES_PS1
+    pc.fakes.write_text(fakes, encoding="ascii")
+
+    with pytest.raises(AssertionError, match="harness: Stop-Process is not faked"):
+        pc.run()
+
+    assert not ran.exists()
 
 
 def test_first_install_order(pc: _Pc) -> None:

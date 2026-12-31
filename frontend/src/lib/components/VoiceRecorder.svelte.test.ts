@@ -87,6 +87,22 @@ afterEach(() => {
 });
 
 describe('VoiceRecorder', () => {
+	it('says it is getting ready while the microphone starts', async () => {
+		let release!: (value: MediaStream) => void;
+		const held = new Promise<MediaStream>((resolve) => (release = resolve));
+		const deps = fakeDeps(vi.fn(() => held));
+		mount(VoiceRecorder, { props: { ensureEntry: vi.fn(), deps } });
+
+		await fireEvent.click(screen.getByTestId('voice-record'));
+
+		const record = screen.getByTestId('voice-record');
+		expect(record).toHaveAttribute('data-busy');
+		expect(record).toHaveTextContent(strings.busy.gettingReady);
+
+		release({ getTracks: () => [] } as unknown as MediaStream);
+		await screen.findByTestId('voice-stop');
+	});
+
 	it('queues before syncing', async () => {
 		const order: string[] = [];
 		vi.mocked(queueRecording).mockImplementation(async () => {

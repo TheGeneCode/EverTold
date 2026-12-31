@@ -235,6 +235,35 @@ describe('admin/import — conflict-copy download failure', () => {
 	});
 });
 
+describe('admin/import — conflict-copy download busy state', () => {
+	it('marks only the pressed copy, runs once, and frees every link when it fails', async () => {
+		let reject: (reason: Error) => void = () => {};
+		vi.mocked(downloadArchive).mockReturnValue(
+			new Promise((_, fail) => {
+				reject = fail;
+			})
+		);
+		vi.mocked(applyImport).mockResolvedValue(result({ conflict_copy_ids: ['entry-1', 'entry-2'] }));
+		const user = await renderWithPlan(plan([person()], { conflict: 2 }));
+		await user.click(screen.getByTestId('import-submit'));
+		const [first, second] = await screen.findAllByTestId('import-result-conflict-link');
+
+		await fireEvent.click(first!);
+		await fireEvent.click(first!);
+
+		expect(downloadArchive).toHaveBeenCalledTimes(1);
+		expect(first).toHaveAttribute('data-busy');
+		expect(second).not.toHaveAttribute('data-busy');
+		expect(second).toBeDisabled();
+
+		reject(new Error('boom'));
+
+		await waitFor(() => expect(first).toBeEnabled());
+		expect(second).toBeEnabled();
+		expect(first).not.toHaveAttribute('data-busy');
+	});
+});
+
 describe('admin/import — duplicate map blocks submit', () => {
 	it('disables Import and names the problem when two people target the same local person', async () => {
 		const journaler = person({

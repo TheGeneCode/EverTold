@@ -373,7 +373,7 @@
 	{/if}
 
 	{#if person === null}
-		<p>{strings.admin.loading}</p>
+		<p data-busy>{strings.admin.loading}</p>
 	{:else}
 		<header class="flex flex-col gap-1">
 			<h1 class="text-2xl font-semibold" data-testid="person-name">{person.display_name}</h1>
@@ -436,6 +436,7 @@
 				class="min-h-touch-lg w-full rounded-xl border border-neutral-400 text-lg disabled:opacity-60"
 				onclick={makeJournal}
 				disabled={makingJournal}
+				data-busy={makingJournal ? '' : undefined}
 				data-testid="person-give-journal"
 			>
 				{makingJournal ? strings.admin.giveJournalWorking : strings.admin.giveJournal}
@@ -516,14 +517,20 @@
 				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 				onclick={makeLink}
 				disabled={working}
+				data-busy={working ? '' : undefined}
 				data-testid={links.length > 0 ? 'link-reissue' : 'link-issue'}
 			>
-				{links.length > 0 ? strings.admin.reissue : strings.admin.issue}
+				{working
+					? strings.busy.creating
+					: links.length > 0
+						? strings.admin.reissue
+						: strings.admin.issue}
 			</button>
 			<button
 				class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 				onclick={emailLink}
 				disabled={sendingEmail || !person?.email}
+				data-busy={sendingEmail ? '' : undefined}
 				data-testid="link-send-email"
 			>
 				{sendingEmail ? strings.admin.sendingEmail : strings.admin.linkSendEmail}
@@ -620,6 +627,7 @@
 							class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 							onclick={() => removeGrant(grant.journal_id)}
 							disabled={revokingGrant === grant.journal_id}
+							data-busy={revokingGrant === grant.journal_id ? '' : undefined}
 							data-testid="grant-revoke"
 						>
 							{revokingGrant === grant.journal_id
@@ -656,6 +664,7 @@
 						class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 						type="submit"
 						disabled={granting}
+						data-busy={granting ? '' : undefined}
 						data-testid="grant-submit"
 					>
 						{granting ? strings.admin.grantWorking : strings.admin.grantSubmit}
@@ -693,6 +702,7 @@
 								class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 								onclick={() => saveDeviceRename(device)}
 								disabled={renaming === device.id || !(deviceNames[device.id] ?? '').trim()}
+								data-busy={renaming === device.id ? '' : undefined}
 								data-testid="device-rename-save"
 							>
 								{renaming === device.id
@@ -710,6 +720,7 @@
 								class="min-h-touch w-full rounded-xl border border-neutral-400 disabled:opacity-60"
 								onclick={() => signOutDevice(device.id)}
 								disabled={revoking === device.id}
+								data-busy={revoking === device.id ? '' : undefined}
 								data-testid="device-revoke"
 							>
 								{revoking === device.id ? strings.admin.revoking : strings.admin.revoke}
@@ -759,6 +770,7 @@
 					class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 					onclick={putBackInFamily}
 					disabled={restoringPerson}
+					data-busy={restoringPerson ? '' : undefined}
 					data-testid="person-restore"
 				>
 					{restoringPerson
@@ -808,6 +820,7 @@
 							class="mt-4 min-h-touch-lg w-full rounded-xl border-2 border-neutral-800 text-lg disabled:opacity-60"
 							onclick={takeOutOfFamily}
 							disabled={removingPerson}
+							data-busy={removingPerson ? '' : undefined}
 							data-testid="person-remove"
 						>
 							{removingPerson

@@ -2,6 +2,7 @@
 	import { db, type PendingUpload } from '#lib/sync/db.ts';
 	import { engine } from '#lib/sync/engine.ts';
 	import { PhotoUnreadableError, preparePhoto } from '#lib/photos/prepare.ts';
+	import { holdDuringPress } from '#lib/shell/pressHold.svelte.ts';
 	import { queuePhoto } from '#lib/sync/uploads.ts';
 	import { strings } from '#lib/strings.ts';
 
@@ -29,6 +30,8 @@
 	let addedCount = $state(0);
 	let unreadable = $state(false);
 	let failed = $state(false);
+	/** Preparing takes a moment, so its result can arrive while something else is pressed. */
+	const result = holdDuringPress(() => ({ addedCount, unreadable, failed }));
 
 	async function onPicked(): Promise<void> {
 		const files = Array.from(input.files ?? []);
@@ -78,6 +81,7 @@
 	class="min-h-touch w-full rounded-xl border border-neutral-400 px-4 text-lg"
 	disabled={busy}
 	onclick={() => input.click()}
+	data-busy={busy ? '' : undefined}
 	data-testid="photo-add"
 >
 	{busy ? strings.photos.preparing : strings.photos.add}
@@ -95,14 +99,14 @@
 	onchange={onPicked}
 	data-testid="photo-input"
 />
-{#if addedCount > 0}
+{#if result.current.addedCount > 0}
 	<p class="mt-2" role="status" aria-live="polite" data-testid="photo-status">
-		{strings.photos.added(addedCount)}
+		{strings.photos.added(result.current.addedCount)}
 	</p>
 {/if}
-{#if unreadable || failed}
+{#if result.current.unreadable || result.current.failed}
 	<div class="mt-2 text-red-800" role="alert" data-testid="photo-error">
-		{#if unreadable}<p>{strings.photos.unreadable}</p>{/if}
-		{#if failed}<p>{strings.photos.addFailed}</p>{/if}
+		{#if result.current.unreadable}<p>{strings.photos.unreadable}</p>{/if}
+		{#if result.current.failed}<p>{strings.photos.addFailed}</p>{/if}
 	</div>
 {/if}

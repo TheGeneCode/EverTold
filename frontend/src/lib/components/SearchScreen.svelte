@@ -176,6 +176,7 @@
 		type="submit"
 		class="flex min-h-touch-lg w-full items-center justify-center rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white"
 		disabled={busy}
+		data-busy={busy ? '' : undefined}
 		data-testid="search-submit"
 	>
 		{busy ? strings.search.searching : strings.search.submit}

@@ -4,6 +4,7 @@ import UnsubscribePage from './+page.svelte';
 import { fetchAuthStatus } from '#lib/api/auth.ts';
 import { saveMyPrefs, type NotificationPrefs } from '#lib/api/prefs.ts';
 import { applyUnsubscribe } from '#lib/api/unsubscribe.ts';
+import { strings } from '#lib/strings.ts';
 
 const mockUrl = vi.hoisted(() => ({
 	current: new URL('http://localhost/unsubscribe?kind=digest')
@@ -167,33 +168,27 @@ describe('the unsubscribe page — resubscribe', () => {
 		expect(saveMyPrefs).toHaveBeenCalledWith({ digest: true });
 	});
 
-	it('has no double-submit guard on resubscribe — two rapid clicks before the first PATCH resolves fire two separate PATCHes (bug, pinned not fixed; contrast the page-mount POST above, which the `started` flag guards)', async () => {
-		let resolveFirst: (value: NotificationPrefs) => void = () => {};
-		vi.mocked(saveMyPrefs).mockReturnValueOnce(
-			new Promise<NotificationPrefs>((resolve) => {
-				resolveFirst = resolve;
+	it('resubscribe is busy, then recovers from a failure', async () => {
+		let reject: (reason: Error) => void = () => {};
+		vi.mocked(saveMyPrefs).mockReturnValue(
+			new Promise<NotificationPrefs>((_, fail) => {
+				reject = fail;
 			})
 		);
-		vi.mocked(saveMyPrefs).mockResolvedValueOnce({
-			email: 'r@example.com',
-			nudge: false,
-			digest: true,
-			answered: false,
-			asked: false
-		});
 
 		mount(UnsubscribePage);
 		const button = await screen.findByTestId('unsubscribe-resubscribe');
 		await fireEvent.click(button);
 		await fireEvent.click(button);
-		resolveFirst({
-			email: 'r@example.com',
-			nudge: false,
-			digest: true,
-			answered: false,
-			asked: false
-		});
 
-		await vi.waitFor(() => expect(saveMyPrefs).toHaveBeenCalledTimes(2));
+		expect(saveMyPrefs).toHaveBeenCalledTimes(1);
+		expect(button).toHaveAttribute('data-busy');
+		expect(button).toHaveTextContent(strings.busy.saving);
+
+		reject(new Error('offline'));
+
+		await vi.waitFor(() => expect(button).toBeEnabled());
+		expect(button).not.toHaveAttribute('data-busy');
+		expect(button).toHaveTextContent(strings.unsubscribe.resubscribe);
 	});
 });

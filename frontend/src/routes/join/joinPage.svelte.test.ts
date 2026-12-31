@@ -304,3 +304,52 @@ describe('the join page — claim intent', () => {
 		expect(takeClaimIntent()).toBe('admin');
 	});
 });
+
+describe('the join page — busy buttons', () => {
+	beforeEach(() => {
+		window.location.hash = '#a-raw-token';
+		vi.mocked(claim).mockResolvedValue(claimResult({ role: 'viewer', journaler_name: 'Ruth' }));
+	});
+
+	it('saving an email marks that button and runs once', async () => {
+		vi.mocked(saveMyEmail).mockReturnValue(new Promise(() => {}));
+		mount(JoinPage);
+		const save = await screen.findByTestId('join-email-save');
+
+		await fireEvent.click(save);
+		await fireEvent.click(save);
+
+		expect(saveMyEmail).toHaveBeenCalledTimes(1);
+		expect(save).toHaveAttribute('data-busy');
+		expect(save).toHaveTextContent(strings.busy.saving);
+		const skip = screen.getByTestId('join-email-skip');
+		expect(skip).toBeDisabled();
+		expect(skip).not.toHaveAttribute('data-busy');
+	});
+
+	it('skipping marks the skip button, not save, and blocks both', async () => {
+		vi.mocked(goto).mockReturnValue(new Promise(() => {}));
+		mount(JoinPage);
+		const skip = await screen.findByTestId('join-email-skip');
+
+		await fireEvent.click(skip);
+
+		const save = screen.getByTestId('join-email-save');
+		expect(skip).toHaveAttribute('data-busy');
+		expect(skip).toHaveTextContent(strings.busy.working);
+		expect(save).toBeDisabled();
+		expect(save).not.toHaveAttribute('data-busy');
+	});
+
+	it('a failed email save still opens the app', async () => {
+		vi.mocked(saveMyEmail).mockRejectedValue(new Error('network down'));
+		mount(JoinPage);
+		const save = await screen.findByTestId('join-email-save');
+
+		await fireEvent.click(save);
+
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
+		await vi.waitFor(() => expect(save).toBeEnabled());
+		expect(document.querySelector('button[data-busy]')).toBeNull();
+	});
+});

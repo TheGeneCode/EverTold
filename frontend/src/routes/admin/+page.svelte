@@ -105,7 +105,7 @@
 	{/if}
 
 	{#if people === null}
-		<p>{strings.admin.loading}</p>
+		<p data-busy>{strings.admin.loading}</p>
 	{:else if live.length === 0}
 		<p data-testid="admin-people">{strings.admin.noPeople}</p>
 	{:else}
@@ -162,6 +162,7 @@
 				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 				type="submit"
 				disabled={working}
+				data-busy={working ? '' : undefined}
 				data-testid="admin-journaler-submit"
 			>
 				{working ? strings.admin.creating : strings.admin.create}
@@ -199,6 +200,7 @@
 				class="min-h-touch-lg w-full rounded-xl bg-neutral-800 text-lg text-white disabled:opacity-60"
 				type="submit"
 				disabled={working || journalers.length === 0}
+				data-busy={working ? '' : undefined}
 				data-testid="admin-viewer-submit"
 			>
 				{working ? strings.admin.creating : strings.admin.create}

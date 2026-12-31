@@ -190,3 +190,22 @@ describe('EntryArticle recordings', () => {
 		expect(screen.getAllByTestId('audio-attachment')).toHaveLength(1);
 	});
 });
+
+describe('AudioAttachment busy states', () => {
+	it.each([
+		['audio-retry', 'audio-remove', retryTranscription, strings.busy.working],
+		['audio-remove', 'audio-retry', trashAttachment, strings.busy.removing]
+	])('marks only %s while it runs', async (pressed, other, call, label) => {
+		vi.mocked(call).mockReturnValue(new Promise<never>(() => {}));
+		mount(AudioAttachment, {
+			props: { attachment: audio({ transcript_status: 'failed' }), actions: actions() }
+		});
+
+		await fireEvent.click(screen.getByTestId(pressed));
+
+		expect(screen.getByTestId(pressed)).toHaveAttribute('data-busy');
+		expect(screen.getByTestId(pressed)).toHaveTextContent(label);
+		expect(screen.getByTestId(other)).toBeDisabled();
+		expect(screen.getByTestId(other)).not.toHaveAttribute('data-busy');
+	});
+});

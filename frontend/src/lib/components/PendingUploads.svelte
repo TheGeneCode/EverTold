@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { liveQuery } from 'dexie';
+	import { holdDuringPress } from '#lib/shell/pressHold.svelte.ts';
 	import { db, type PendingUpload } from '#lib/sync/db.ts';
 	import { pendingForEntry, releaseStuck } from '#lib/sync/uploads.ts';
 	import { strings } from '#lib/strings.ts';
@@ -12,7 +13,9 @@
 	 */
 	let { entryId, refreshKey = 0 }: { entryId: string | null; refreshKey?: number } = $props();
 
-	let rows = $state<PendingUpload[]>([]);
+	let live = $state<PendingUpload[]>([]);
+	const held = holdDuringPress(() => live);
+	const rows = $derived(held.current);
 	/** Row ids whose copy link was clicked this session — unlocks the release button. */
 	let copied = $state<Record<string, boolean>>({});
 	let releaseError = $state('');
@@ -22,11 +25,11 @@
 		void refreshKey;
 		const id = entryId;
 		if (id === null) {
-			rows = [];
+			live = [];
 			return;
 		}
 		const subscription = liveQuery(() => pendingForEntry(db, id)).subscribe({
-			next: (next) => (rows = next),
+			next: (next) => (live = next),
 			error: (caught) => console.error('pending uploads query failed', caught)
 		});
 		return () => subscription.unsubscribe();

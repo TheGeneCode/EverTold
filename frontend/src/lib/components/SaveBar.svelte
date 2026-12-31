@@ -98,6 +98,7 @@
 			class="min-h-touch-lg w-full rounded-2xl bg-neutral-900 px-6 text-xl font-semibold text-white disabled:opacity-60"
 			onclick={save}
 			disabled={saving}
+			data-busy={saving ? '' : undefined}
 			data-testid="entry-save"
 			data-primary
 		>
@@ -128,9 +129,10 @@
 			class="mt-2 min-h-touch w-full rounded-xl border border-neutral-400"
 			onclick={save}
 			disabled={saving}
+			data-busy={saving ? '' : undefined}
 			data-testid="save-retry"
 		>
-			{strings.publish.retry}
+			{saving ? strings.publish.saving : strings.publish.retry}
 		</button>
 	{/if}
 </div>

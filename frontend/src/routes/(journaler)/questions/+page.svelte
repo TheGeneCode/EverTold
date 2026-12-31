@@ -106,7 +106,7 @@
 <p class="mt-2 text-neutral-700">{strings.prompts.myQuestionsIntro}</p>
 
 {#if loading}
-	<p class="mt-4" data-testid="questions-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="questions-loading" data-busy>{strings.errors.loading}</p>
 {:else if failed}
 	<p class="mt-4" data-testid="questions-error">{strings.errors.offline}</p>
 {:else}

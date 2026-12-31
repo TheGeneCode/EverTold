@@ -7,6 +7,7 @@
 		type Attachment
 	} from '#lib/api/attachments.ts';
 	import { AttachmentAction } from '#lib/attachments/action.svelte.ts';
+	import { holdDuringPress } from '#lib/shell/pressHold.svelte.ts';
 	import { strings } from '#lib/strings.ts';
 
 	interface Props {
@@ -30,6 +31,8 @@
 	let draft = $state('');
 	let failed = $state(false);
 	let retry = $state(0);
+	/** An image can fail, or come back on reconnect, at any moment. */
+	const unavailable = holdDuringPress(() => failed);
 
 	// Photo bytes are never cached offline: when the image fails, come back to it on reconnect.
 	$effect(() => {
@@ -51,17 +54,18 @@
 
 	async function saveCaption(): Promise<void> {
 		const words = draft.trim();
-		if (await action.run(() => setCaption(attachment.id, words === '' ? null : words))) {
+		if (await action.run(() => setCaption(attachment.id, words === '' ? null : words), 'save')) {
 			editing = false;
 		}
 	}
 
 	async function remove(): Promise<void> {
-		if (await action.run(() => trashAttachment(attachment.id))) actions?.onremoved(attachment);
+		if (await action.run(() => trashAttachment(attachment.id), 'remove'))
+			actions?.onremoved(attachment);
 	}
 
 	async function putBack(): Promise<void> {
-		if (await action.run(() => restoreAttachment(attachment.id)))
+		if (await action.run(() => restoreAttachment(attachment.id), 'restore'))
 			actions?.onrestored(attachment.id);
 	}
 </script>
@@ -74,9 +78,10 @@
 			class="mt-3 min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
 			disabled={action.busy || !actions?.online}
 			onclick={putBack}
+			data-busy={action.running === 'restore' ? '' : undefined}
 			data-testid="photo-put-back"
 		>
-			{strings.photos.putBack}
+			{action.running === 'restore' ? strings.busy.working : strings.photos.putBack}
 		</button>
 		{#if action.error}
 			<p class="mt-2 text-red-800" role="alert" data-testid="photo-error">{action.error}</p>
@@ -93,12 +98,12 @@
 				loading="lazy"
 				decoding="async"
 				class="h-auto w-full rounded-lg"
-				class:hidden={failed}
+				class:hidden={unavailable.current}
 				onerror={() => (failed = true)}
 				data-testid="photo-image"
 			/>
 		{/key}
-		{#if failed}
+		{#if unavailable.current}
 			<p class="text-neutral-600" data-testid="photo-unavailable">
 				{navigator.onLine ? strings.photos.unavailable : strings.photos.unavailableOffline}
 			</p>
@@ -128,9 +133,10 @@
 						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
 						disabled={action.busy || !actions.online}
 						onclick={saveCaption}
+						data-busy={action.running === 'save' ? '' : undefined}
 						data-testid="photo-caption-save"
 					>
-						{strings.photos.saveCaption}
+						{action.running === 'save' ? strings.busy.saving : strings.photos.saveCaption}
 					</button>
 					<button
 						type="button"
@@ -155,9 +161,10 @@
 						class="min-h-touch rounded-xl border border-neutral-400 px-4 text-lg disabled:opacity-50"
 						disabled={action.busy || !actions.online}
 						onclick={remove}
+						data-busy={action.running === 'remove' ? '' : undefined}
 						data-testid="photo-remove"
 					>
-						{strings.photos.remove}
+						{action.running === 'remove' ? strings.busy.removing : strings.photos.remove}
 					</button>
 				{/if}
 			</div>

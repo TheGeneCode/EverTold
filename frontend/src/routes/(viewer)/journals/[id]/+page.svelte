@@ -75,7 +75,7 @@
 </h1>
 
 {#if loading}
-	<p class="mt-4" data-testid="viewer-journal-loading">{strings.errors.loading}</p>
+	<p class="mt-4" data-testid="viewer-journal-loading" data-busy>{strings.errors.loading}</p>
 {:else if failed}
 	<p class="mt-4" data-testid="viewer-journal-error">{strings.errors.offline}</p>
 {:else if entries.length === 0}
