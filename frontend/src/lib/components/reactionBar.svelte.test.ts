@@ -292,30 +292,21 @@ describe('the reaction bar', () => {
 		expect(screen.getByTestId('reaction-0')).toHaveAttribute('aria-pressed', 'true');
 	});
 
-	// Handoff risk area #2 (the known, deliberately-deferred TOCTOU in `toggleReaction`, now
-	// reachable from a real tap target): nothing debounces a button while its own `send()` is in
-	// flight, so two overlapping taps on the same default can both read `existing === undefined`
-	// and each mint a fresh row. This does not assert a single winner (the race is real, not
-	// always won — same caveat as `reactions.test.ts`'s own concurrent-toggle regression test) —
-	// it asserts the bar never throws/shows a dialog under the race, and documents which outcome
-	// happened via the live-row count.
-	it('a fast double-tap on the same default does not crash the bar (may double-write, per the known TOCTOU)', async () => {
+	// Nothing debounces a button while its own `send()` is in flight, so two taps can overlap.
+	// `toggleReaction` reads and writes in one transaction, so they count as two taps in order
+	// (on, then off) on one row, the same as two slower taps.
+	it('a fast double-tap on the same default is on then off, on one row', async () => {
 		mount(ReactionBar, { props: PROPS });
 		const button = screen.getByTestId('reaction-0');
 
 		await Promise.all([fireEvent.click(button), fireEvent.click(button)]);
 
-		await waitFor(async () => expect(await db.outbox.count()).toBeGreaterThanOrEqual(1));
-		expect(screen.queryByTestId('reaction-error')).toBeNull();
-		const liveRows = (await db.reactions.toArray()).filter(
-			(row) => row.emoji === '❤️' && row.is_deleted === 0
+		await waitFor(async () =>
+			expect(await db.reactions.toArray()).toMatchObject([{ emoji: '❤️', is_deleted: 1 }])
 		);
-		// Either the race was avoided (one live row) or it was hit (two live rows for the same
-		// triple, per phase-4's already-documented "compound index is not unique client-side"
-		// gap) — both are acceptable outcomes for this assertion; a *third* row, or a thrown
-		// error, would not be.
-		expect(liveRows.length).toBeGreaterThanOrEqual(1);
-		expect(liveRows.length).toBeLessThanOrEqual(2);
+		expect(await db.outbox.toArray()).toMatchObject([{ payload: { on: false } }]);
+		await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'false'));
+		expect(screen.queryByTestId('reaction-error')).toBeNull();
 	});
 
 	// Handoff risk area #4: the error paragraph (`{#if error}`) is a sibling of the `{#if open}`

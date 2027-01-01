@@ -424,7 +424,7 @@ def test_reset_backup_keeps_rows_that_are_only_in_the_wal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A killed server leaves committed rows in the -wal; the backup must still hold them,
-    and must not pick up the -wal of an earlier backup."""
+    under a name that pairs the two."""
     source = tmp_path / "source.db"
     data_dir = tmp_path / "data"
     data_dir.mkdir()
@@ -441,8 +441,6 @@ def test_reset_backup_keeps_rows_that_are_only_in_the_wal(
             )
     finally:
         writer.close()
-    for suffix in ("-wal", "-shm"):
-        (data_dir / f"evertold.db.pre-demo-reset.bak{suffix}").write_bytes(b"earlier backup")
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
     get_settings.cache_clear()
 
@@ -461,27 +459,52 @@ def test_reset_backup_keeps_rows_that_are_only_in_the_wal(
         get_settings.cache_clear()
 
 
-def test_reset_clears_an_earlier_backups_wal_when_there_is_none_to_move(
+def test_reset_keeps_rows_when_an_earlier_reset_stopped_before_moving_the_wal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rollback-journal file has no -wal to move over a stale one, which SQLite would then
-    pair with the new backup."""
+    """Stopping between the two renames strands the -wal without a database. The next reset
+    must set it aside, so renaming it next to its backup brings the rows back."""
+    source = tmp_path / "source.db"
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    connection = sqlite3.connect(data_dir / "evertold.db")
-    connection.execute("CREATE TABLE entry (id TEXT)")
-    connection.commit()
-    connection.close()
-    stale = [data_dir / f"evertold.db.pre-demo-reset.bak{suffix}" for suffix in ("-wal", "-shm")]
-    for path in stale:
-        path.write_bytes(b"earlier backup")
+    writer = sqlite3.connect(source)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE entry (id TEXT)")
+        writer.execute("INSERT INTO entry VALUES ('kept')")
+        writer.commit()
+        for suffix in ("", "-wal"):
+            (data_dir / f"evertold.db{suffix}").write_bytes(
+                source.with_name(source.name + suffix).read_bytes()
+            )
+    finally:
+        writer.close()
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
     get_settings.cache_clear()
+    real_replace = Path.replace
+
+    def stop_at_the_wal(self: Path, target: Path) -> Path:
+        if self.name.endswith("-wal"):
+            raise KeyboardInterrupt
+        return real_replace(self, target)
 
     try:
-        assert reset_database(force=True) is not None
+        with monkeypatch.context() as patched:
+            patched.setattr(Path, "replace", stop_at_the_wal)
+            with pytest.raises(KeyboardInterrupt):
+                reset_database(force=True)
 
-        assert not any(path.exists() for path in stale)
+        assert reset_database() is None
+
+        assert not (data_dir / "evertold.db-wal").exists()
+        [backup] = data_dir.glob("evertold.db.pre-demo-reset.*.bak")
+        [wal] = data_dir.glob("evertold.db.pre-demo-reset.*.bak-wal")
+        wal.rename(backup.with_name(backup.name + "-wal"))
+        connection = sqlite3.connect(backup)
+        try:
+            assert connection.execute("SELECT id FROM entry").fetchall() == [("kept",)]
+        finally:
+            connection.close()
     finally:
         db.reset_engine()
         get_settings.cache_clear()
@@ -537,7 +560,7 @@ def test_reset_backs_up_rather_than_deletes(
         backup_path = reset_database()
 
         assert backup_path is not None
-        assert backup_path.name == "evertold.db.pre-demo-reset.bak"
+        assert backup_path.match("evertold.db.pre-demo-reset.*.bak")
         assert backup_path.read_bytes() == original_bytes
         assert not db_path.exists()
     finally:
@@ -569,52 +592,79 @@ def test_reset_force_overrides_the_marker_guard(
         get_settings.cache_clear()
 
 
-def test_reset_cleans_stray_wal_shm_even_without_the_main_db(
+def test_reset_cleans_an_empty_wal_and_shm_without_the_main_db(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A crashed prior run can leave -wal/-shm siblings with no main db file; reset must
-    still clean them up rather than leaving stale WAL frames for the next open."""
+    """An empty -wal and any -shm hold no rows, so they are cleared, not kept as backups."""
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    (data_dir / "evertold.db-wal").write_bytes(b"stale wal frames")
+    (data_dir / "evertold.db-wal").write_bytes(b"")
     (data_dir / "evertold.db-shm").write_bytes(b"stale shm")
 
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
     get_settings.cache_clear()
 
     try:
-        result = reset_database()
+        assert reset_database() is None
 
-        assert result is None
-        assert not (data_dir / "evertold.db-wal").exists()
-        assert not (data_dir / "evertold.db-shm").exists()
+        assert list(data_dir.iterdir()) == []
     finally:
         db.reset_engine()
         get_settings.cache_clear()
 
 
-def test_reset_overwrites_a_stale_backup_from_a_prior_reset(
+def test_reset_never_overwrites_an_earlier_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A second reset must replace last time's .bak with the current content, not leave a
-    stale one stranded (`unlink(missing_ok=True)` then `replace` — confirm both fire)."""
+    """`--force` over real data leaves the marker behind, so the next plain reset goes ahead.
+    Even within the same second it must not replace the only copy of that data."""
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     db_path = data_dir / "evertold.db"
-    db_path.write_bytes(b"second backup content")
-    (data_dir / "evertold.db.pre-demo-reset.bak").write_bytes(b"stale first backup")
-
-    marker = data_dir / ".demo-seed"
-    marker.write_text("created by evertold.demo_seed\n")
-
     monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    monkeypatch.setattr("evertold.demo_seed.reset._timestamp", lambda: "20270101T000000Z")
     get_settings.cache_clear()
 
     try:
-        backup_path = reset_database()
+        db_path.write_bytes(b"real family data")
+        first = reset_database(force=True)
+        (data_dir / ".demo-seed").write_text("created by evertold.demo_seed\n")
+        db_path.write_bytes(b"demo data")
+        second = reset_database()
 
-        assert backup_path is not None
-        assert backup_path.read_bytes() == b"second backup content"
+        assert first is not None
+        assert second is not None
+        assert first.read_bytes() == b"real family data"
+        assert second.read_bytes() == b"demo data"
+    finally:
+        db.reset_engine()
+        get_settings.cache_clear()
+
+
+def test_reset_never_reuses_the_name_of_a_set_aside_wal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A set-aside -wal has no .bak beside it, yet its name is taken: a later one must not
+    overwrite it, and a later backup must not pair with it. All within the same second."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setenv("EVERTOLD_DATA_DIR", str(data_dir))
+    monkeypatch.setattr("evertold.demo_seed.reset._timestamp", lambda: "20270101T000000Z")
+    get_settings.cache_clear()
+
+    try:
+        for frames in (b"first stranded", b"second stranded"):
+            (data_dir / "evertold.db-wal").write_bytes(frames)
+            assert reset_database() is None
+        (data_dir / "evertold.db").write_bytes(b"later database")
+        backup = reset_database(force=True)
+
+        assert backup is not None
+        assert not backup.with_name(backup.name + "-wal").exists()
+        assert sorted(path.read_bytes() for path in data_dir.glob("*.bak-wal")) == [
+            b"first stranded",
+            b"second stranded",
+        ]
     finally:
         db.reset_engine()
         get_settings.cache_clear()
@@ -1065,8 +1115,7 @@ def test_main_force_flag_backs_up_a_markerless_database_and_seeds(
     try:
         main()
 
-        backup = data_dir / "evertold.db.pre-demo-reset.bak"
-        assert backup.exists()
+        [backup] = data_dir.glob("evertold.db.pre-demo-reset.*.bak")
         assert backup.read_bytes() == b"pretend real family data"
 
         db.reset_engine()
@@ -1104,7 +1153,7 @@ def test_main_no_reset_skips_reset_database_and_preserves_existing_rows(
             assert session.query(Person).filter_by(id=sentinel_id).one_or_none() is not None
             assert session.query(Person).count() == 8  # sentinel + the normal 7-person cast
 
-        assert not (data_dir / "evertold.db.pre-demo-reset.bak").exists()
+        assert list(data_dir.glob("*.bak")) == []
     finally:
         db.reset_engine()
         get_settings.cache_clear()

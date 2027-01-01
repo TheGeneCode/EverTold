@@ -1,3 +1,4 @@
+import type { Table } from 'dexie';
 import type { EvertoldDb, OutboxAction, OutboxOp } from '#lib/sync/db.ts';
 import { uuidv7 } from '#lib/sync/ids.ts';
 import { readAuth } from '#lib/sync/session.ts';
@@ -131,6 +132,28 @@ export async function enqueue(db: EvertoldDb, input: EnqueueInput): Promise<Outb
 		op.seq = (await db.outbox.add(op)) as number;
 		return op;
 	});
+}
+
+/**
+ * Run one optimistic local write (read the mirror row, write it back, `enqueue` its op) as a
+ * single transaction. Every facade write goes through here.
+ *
+ * The engine writes a server row over the mirror only when the entity has no pending op. With
+ * the mirror write and its op in separate transactions, that check can run between them, see
+ * nothing pending, and put the older server row over what the writer just chose. Reading the
+ * current row inside `work` also orders two quick writes to the same row: IndexedDB runs
+ * overlapping readwrite transactions in the order they were opened, so the second always reads
+ * what the first wrote.
+ *
+ * `work` may await only Dexie calls on `mirrorTable`, `outbox` and `meta`: anything else lets
+ * the transaction commit early. Ask the engine to sync after this resolves, never inside it.
+ */
+export function localWrite<T>(
+	db: EvertoldDb,
+	mirrorTable: Table,
+	work: () => Promise<T>
+): Promise<T> {
+	return db.transaction('rw', [mirrorTable, db.outbox, db.meta], work) as Promise<T>;
 }
 
 /**

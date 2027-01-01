@@ -195,9 +195,10 @@ The seeded cast:
 claim link `just demo` prints is public by construction — never point the seeder at a real
 instance. `--reset` (on by default) refuses to touch a database that lacks the `.demo-seed`
 marker unless `--force` is passed, and always renames the old file to
-`evertold.db.pre-demo-reset.bak` rather than deleting it. The exception is a file with no
-tables, which the API leaves behind when it starts before a migration: that is replaced without
-asking.
+`evertold.db.pre-demo-reset.<UTC time>.bak` rather than deleting it. Backups are never
+overwritten or pruned, so delete old ones from the data directory yourself when you no longer
+need them. The exception is a file with no tables, which the API leaves behind when it starts
+before a migration: that is replaced without asking.
 
 Each claim link is single-use — re-run `just demo` for fresh ones. One browser holds one
 session, so open a second persona in a private window rather than a second tab.

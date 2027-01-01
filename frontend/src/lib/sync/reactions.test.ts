@@ -106,37 +106,22 @@ describe('mirror-first reaction facade', () => {
 	});
 
 	/**
-	 * `toggleReaction` reads `reactionFor` (a plain Dexie query, not wrapped in a transaction)
-	 * and only *then* writes. Two overlapping calls for the same triple — a genuine double-tap,
-	 * or a tap racing the syncNow the previous tap fired — can both observe `existing ===
-	 * undefined` before either write lands. Documenting current behaviour: this either mints
-	 * one row and queues one op (the read of the second call happened to land after the first's
-	 * write) or mints two ids for one triple and queues two uncoalesced ops. The latter is
-	 * exactly the shape of the server-side race already confirmed in
-	 * `backend/tests/test_sync_reactions.py`
-	 * (`test_set_reaction_concurrent_new_triple_can_violate_the_unique_index`): two devices'
-	 * inserts for the same triple, here reached from one device via two overlapping calls
-	 * instead of two devices.
+	 * The read and the write share one transaction (`localWrite`), so the second of two
+	 * overlapping calls sees the first's row: a double-tap is on-then-off on one id, never two
+	 * ids for one triple. Two *devices* can still mint two; the server settles that
+	 * (`test_set_reaction_concurrent_new_triple_can_violate_the_unique_index`).
 	 */
-	it('concurrent toggleReaction calls for the same triple can race past each other', async () => {
+	it('overlapping toggleReaction calls for the same triple share one row and one op', async () => {
 		const [first, second] = await Promise.all([
 			toggleReaction('entry-1', 'person-1', '❤️'),
 			toggleReaction('entry-1', 'person-1', '❤️')
 		]);
 
-		const liveRows = (await db.reactions.toArray()).filter((row) => row.is_deleted === 0);
-		const ops = await db.outbox.toArray();
-		if (first.id === second.id) {
-			// The race did not fire this run: one row, one queued op.
-			expect(liveRows).toHaveLength(1);
-			expect(ops).toHaveLength(1);
-		} else {
-			// The race fired: two ids minted for the same triple, two uncoalesced outbox ops —
-			// the client-side counterpart of the server's confirmed unique-index race.
-			expect(liveRows).toHaveLength(2);
-			expect(ops).toHaveLength(2);
-			expect(new Set(ops.map((op) => op.entity_id)).size).toBe(2);
-		}
+		expect(second.id).toBe(first.id);
+		expect(await db.reactions.toArray()).toMatchObject([{ id: first.id, is_deleted: 1 }]);
+		expect(await db.outbox.toArray()).toMatchObject([
+			{ entity_id: first.id, payload: { on: false } }
+		]);
 	});
 
 	/**

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 DEMO_PASSWORD = "demo-password"
 DEMO_MARKER_FILENAME = ".demo-seed"
-BACKUP_SUFFIX = ".pre-demo-reset.bak"
+BACKUP_INFIX = ".pre-demo-reset"
 
 STEWARD_NAME = "Demo Steward"
 STEWARD_EMAIL = "steward@demo.test"

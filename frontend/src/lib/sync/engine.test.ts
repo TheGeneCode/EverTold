@@ -477,6 +477,51 @@ describe('sync engine', () => {
 		expect(await pendingCount(db)).toBe(0);
 	});
 
+	/** Hold the first pull open; returns the function that lets it finish. */
+	function holdFirstPull(): () => void {
+		let release!: () => void;
+		pull.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve(page());
+				})
+		);
+		return () => release();
+	}
+
+	it('pushes an op enqueued while a pull-only cycle was in flight', async () => {
+		const releasePull = holdFirstPull();
+		push.mockImplementation(async (ops) => ({ results: resultsFor(ops) }));
+		const cycle = engine.syncNow();
+		await vi.waitFor(() => expect(pull).toHaveBeenCalledTimes(1));
+
+		await queueUpdate();
+		void engine.syncNow();
+		releasePull();
+		await cycle;
+
+		await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+		await vi.waitFor(async () => expect(await pendingCount(db)).toBe(0));
+	});
+
+	it('a joined sync chases at most once when the queued op cannot move', async () => {
+		// Another person's op stays in the outbox across a handoff; `claim()` never offers it, so
+		// an unbounded chase would pull forever.
+		const releasePull = holdFirstPull();
+		const opId = await queueUpdate();
+		await db.outbox.where('op_id').equals(opId).modify({ person_id: 'someone-else' });
+		const cycle = engine.syncNow();
+		await vi.waitFor(() => expect(pull).toHaveBeenCalledTimes(1));
+
+		void engine.syncNow();
+		releasePull();
+		await cycle;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(pull).toHaveBeenCalledTimes(2);
+		expect(push).not.toHaveBeenCalled();
+	});
+
 	it('a push result never overwrites a local write made while that push was in flight', async () => {
 		// The server's row in a push result is a snapshot from *before* any op still queued for
 		// the same entity — e.g. picking a reader moments after the empty-selection fallback
@@ -884,6 +929,31 @@ describe('sync engine', () => {
 
 			expect(upload).toHaveBeenCalledTimes(1);
 			expect(await engine.pending()).toBe(0);
+		});
+
+		it('uploads a recording queued during a pull, with one follow-up for many joins', async () => {
+			const upload = vi.fn(async () => makeAttachment());
+			engine = createSyncEngine({ db, now: () => clock, upload });
+			const releasePull = holdFirstPull();
+			const cycle = engine.syncNow();
+			await vi.waitFor(() => expect(pull).toHaveBeenCalledTimes(1));
+
+			await queueRecording(db, {
+				entryId: 'entry-1',
+				blob: blob(),
+				mime: 'audio/webm',
+				durationMs: 1
+			});
+			void engine.syncNow();
+			void engine.syncNow();
+			void engine.syncNow();
+			releasePull();
+			await cycle;
+
+			await vi.waitFor(async () => expect(await db.pendingUploads.count()).toBe(0));
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(upload).toHaveBeenCalledTimes(1);
+			expect(pull).toHaveBeenCalledTimes(2);
 		});
 
 		it('pending() counts a queued recording', async () => {

@@ -13,7 +13,7 @@ import {
 	windowAllMirrorEntries,
 	windowMirrorEntries
 } from '#lib/sync/mirror.ts';
-import { enqueue } from '#lib/sync/outbox.ts';
+import { enqueue, localWrite } from '#lib/sync/outbox.ts';
 
 /**
  * Every journaler read and write goes through here.
@@ -107,50 +107,25 @@ export async function createEntry(
 		// uses. It is deliberately NOT sent as a base_rev.
 		rev: 0
 	};
-	await putEntry(db, entry);
-	await enqueue(db, {
-		entity_id: entry.id,
-		action: 'create',
-		payload: { journal_id: journalId, ...draft }
+	await localWrite(db, db.entries, async () => {
+		await putEntry(db, entry);
+		await enqueue(db, {
+			entity_id: entry.id,
+			action: 'create',
+			payload: { journal_id: journalId, ...draft }
+		});
 	});
 	void engine.syncNow();
 	return entry;
 }
 
-/**
- * Serializes read-modify-write mirror ops against the same entry.
- *
- * `patchEntry`, `simpleOp` and `setVisibility` all follow the same shape: read the current
- * mirror row, merge a patch, write it back. Two of them fired in quick succession for the same
- * entry — e.g. picking a custom audience, then immediately tapping Save — would otherwise race
- * each other's read: the second call can read the mirror *before* the first call's write has
- * landed, silently discarding whatever the first call changed once the second call's own write
- * lands on top. Chaining each call onto the previous one for the same entry id forces them to
- * apply in the order they were made, the same way `viewer.ts`'s helpers order writes on the
- * wire push path to avoid a device conflicting with itself.
- */
-const entryLocks = new Map<string, Promise<unknown>>();
-
-function serialized<T>(entryId: string, op: () => Promise<T>): Promise<T> {
-	const previous = entryLocks.get(entryId) ?? Promise.resolve();
-	const run = previous.then(op, op);
-	entryLocks.set(
-		entryId,
-		run.then(
-			() => {},
-			() => {}
-		)
-	);
-	return run;
-}
-
-export function patchEntry(entryId: string, patch: EntryDraft): Promise<Entry> {
-	return serialized(entryId, async () => {
+export async function patchEntry(entryId: string, patch: EntryDraft): Promise<Entry> {
+	const updated = await localWrite(db, db.entries, async () => {
 		const current = await getMirrorEntry(db, entryId);
 		if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
 
-		const updated: Entry = { ...current, ...patch, updated_at: new Date().toISOString() };
-		await putEntry(db, updated);
+		const next: Entry = { ...current, ...patch, updated_at: new Date().toISOString() };
+		await putEntry(db, next);
 		await enqueue(db, {
 			entity_id: entryId,
 			action: 'update',
@@ -160,25 +135,27 @@ export function patchEntry(entryId: string, patch: EntryDraft): Promise<Entry> {
 			// rev 0 (never stamped) sends null: there is no server version to race.
 			base_rev: current.rev === 0 ? null : current.rev
 		});
-		void engine.syncNow();
-		return updated;
+		return next;
 	});
+	void engine.syncNow();
+	return updated;
 }
 
-function simpleOp(
+async function simpleOp(
 	entryId: string,
 	action: 'publish' | 'trash' | 'restore',
 	patch: Partial<Entry>
 ): Promise<Entry> {
-	return serialized(entryId, async () => {
+	const updated = await localWrite(db, db.entries, async () => {
 		const current = await getMirrorEntry(db, entryId);
 		if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
-		const updated: Entry = { ...current, ...patch };
-		await putEntry(db, updated);
+		const next: Entry = { ...current, ...patch };
+		await putEntry(db, next);
 		await enqueue(db, { entity_id: entryId, action, payload: {} });
-		void engine.syncNow();
-		return updated;
+		return next;
 	});
+	void engine.syncNow();
+	return updated;
 }
 
 export function publishEntry(entryId: string): Promise<Entry> {
@@ -193,25 +170,25 @@ export function restoreEntry(entryId: string): Promise<Entry> {
 	return simpleOp(entryId, 'restore', { deleted_at: null });
 }
 
-export function setVisibility(
+export async function setVisibility(
 	entryId: string,
 	visibility: Visibility,
 	targets: { audience_ids?: string[]; person_ids?: string[] } = {}
 ): Promise<Entry> {
-	return serialized(entryId, async () => {
+	const updated = await localWrite(db, db.entries, async () => {
 		const current = await getMirrorEntry(db, entryId);
 		if (current === undefined) throw new Error(`Entry ${entryId} is not in the mirror`);
 		// Mirror the targets being queued, so the picker reopens on what the writer just chose
 		// even offline. Non-custom visibility clears them, exactly as `set_visibility` deletes
 		// the share rows.
 		const isCustom = visibility === 'custom';
-		const updated: Entry = {
+		const next: Entry = {
 			...current,
 			visibility,
 			audience_ids: isCustom ? [...(targets.audience_ids ?? [])] : [],
 			person_ids: isCustom ? [...(targets.person_ids ?? [])] : []
 		};
-		await putEntry(db, updated);
+		await putEntry(db, next);
 		await enqueue(db, {
 			entity_id: entryId,
 			action: 'set_visibility',
@@ -221,7 +198,8 @@ export function setVisibility(
 				person_ids: targets.person_ids ?? []
 			}
 		});
-		void engine.syncNow();
-		return updated;
+		return next;
 	});
+	void engine.syncNow();
+	return updated;
 }

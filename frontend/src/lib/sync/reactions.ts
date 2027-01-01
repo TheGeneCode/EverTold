@@ -7,7 +7,7 @@ import {
 	putReaction,
 	reactionFor
 } from '#lib/sync/mirror.ts';
-import { enqueue } from '#lib/sync/outbox.ts';
+import { enqueue, localWrite } from '#lib/sync/outbox.ts';
 
 /**
  * Every reaction read and write goes through here — the reaction sibling of `entries.ts` and
@@ -50,37 +50,40 @@ export async function toggleReaction(
 	emoji: string
 ): Promise<MirrorReaction> {
 	const nowIso = new Date().toISOString();
-	const existing = await reactionFor(db, entryId, personId, emoji);
-	const on = existing === undefined || existing.is_deleted === 1;
+	const updated = await localWrite(db, db.reactions, async () => {
+		const existing = await reactionFor(db, entryId, personId, emoji);
+		const on = existing === undefined || existing.is_deleted === 1;
 
-	const updated: MirrorReaction =
-		existing === undefined
-			? {
-					id: uuidv7(),
-					entry_id: entryId,
-					person_id: personId,
-					person_display_name: null,
-					emoji,
-					label: null,
-					rev: 0,
-					created_at: nowIso,
-					updated_at: nowIso,
-					deleted_at: null,
-					is_deleted: 0
-				}
-			: {
-					...existing,
-					updated_at: nowIso,
-					deleted_at: on ? null : nowIso,
-					is_deleted: on ? 0 : 1
-				};
+		const next: MirrorReaction =
+			existing === undefined
+				? {
+						id: uuidv7(),
+						entry_id: entryId,
+						person_id: personId,
+						person_display_name: null,
+						emoji,
+						label: null,
+						rev: 0,
+						created_at: nowIso,
+						updated_at: nowIso,
+						deleted_at: null,
+						is_deleted: 0
+					}
+				: {
+						...existing,
+						updated_at: nowIso,
+						deleted_at: on ? null : nowIso,
+						is_deleted: on ? 0 : 1
+					};
 
-	await putReaction(db, updated);
-	await enqueue(db, {
-		entity: 'reaction',
-		entity_id: updated.id,
-		action: 'set',
-		payload: { entry_id: entryId, emoji, on }
+		await putReaction(db, next);
+		await enqueue(db, {
+			entity: 'reaction',
+			entity_id: next.id,
+			action: 'set',
+			payload: { entry_id: entryId, emoji, on }
+		});
+		return next;
 	});
 	void engine.syncNow();
 	return updated;

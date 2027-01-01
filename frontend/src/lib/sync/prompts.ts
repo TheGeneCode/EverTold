@@ -3,7 +3,7 @@ import { db, type MirrorPrompt } from '#lib/sync/db.ts';
 import { engine } from '#lib/sync/engine.ts';
 import { uuidv7 } from '#lib/sync/ids.ts';
 import { getMirrorPrompt, offeredPrompt, pilePrompts, putPrompt } from '#lib/sync/mirror.ts';
-import { enqueue } from '#lib/sync/outbox.ts';
+import { enqueue, localWrite } from '#lib/sync/outbox.ts';
 
 /**
  * Every Journaler prompt read and write goes through here — the prompt half of
@@ -47,23 +47,29 @@ export async function markAnswered(promptId: string): Promise<MirrorPrompt> {
 }
 
 export async function skipPrompt(promptId: string): Promise<MirrorPrompt> {
-	const current = await requirePrompt(promptId);
-	const updated: MirrorPrompt = { ...current, state: 'skipped' };
-	await putPrompt(db, updated);
-	await enqueue(db, { entity: 'prompt', entity_id: promptId, action: 'skip', payload: {} });
+	const updated = await localWrite(db, db.prompts, async () => {
+		const current = await requirePrompt(promptId);
+		const next: MirrorPrompt = { ...current, state: 'skipped' };
+		await putPrompt(db, next);
+		await enqueue(db, { entity: 'prompt', entity_id: promptId, action: 'skip', payload: {} });
+		return next;
+	});
 	void engine.syncNow();
 	return updated;
 }
 
 export async function snoozePrompt(promptId: string, untilIso: string): Promise<MirrorPrompt> {
-	const current = await requirePrompt(promptId);
-	const updated: MirrorPrompt = { ...current, state: 'snoozed', snooze_until: untilIso };
-	await putPrompt(db, updated);
-	await enqueue(db, {
-		entity: 'prompt',
-		entity_id: promptId,
-		action: 'snooze',
-		payload: { snooze_until: untilIso }
+	const updated = await localWrite(db, db.prompts, async () => {
+		const current = await requirePrompt(promptId);
+		const next: MirrorPrompt = { ...current, state: 'snoozed', snooze_until: untilIso };
+		await putPrompt(db, next);
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: promptId,
+			action: 'snooze',
+			payload: { snooze_until: untilIso }
+		});
+		return next;
 	});
 	void engine.syncNow();
 	return updated;
@@ -79,7 +85,7 @@ export async function snoozePrompt(promptId: string, untilIso: string): Promise<
  * the same position.
  */
 export async function composePrompt(journalId: string, text: string): Promise<MirrorPrompt> {
-	const prompt = await db.transaction('rw', db.prompts, async () => {
+	const prompt = await localWrite(db, db.prompts, async () => {
 		const pile = await pilePrompts(db, journalId);
 		const customPositions = pile.filter((p) => p.source === 'custom').map((p) => p.position);
 		const position = customPositions.length === 0 ? 0 : Math.max(...customPositions) + 1;
@@ -118,13 +124,13 @@ export async function composePrompt(journalId: string, text: string): Promise<Mi
 			is_deleted: 0
 		};
 		await putPrompt(db, created);
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: created.id,
+			action: 'create',
+			payload: { journal_id: journalId, text }
+		});
 		return created;
-	});
-	await enqueue(db, {
-		entity: 'prompt',
-		entity_id: prompt.id,
-		action: 'create',
-		payload: { journal_id: journalId, text }
 	});
 	void engine.syncNow();
 	return prompt;
@@ -187,18 +193,20 @@ export async function askQuestion(
 		rev: 0,
 		is_deleted: 0
 	};
-	await putPrompt(db, created);
-	await enqueue(db, {
-		entity: 'prompt',
-		entity_id: created.id,
-		action: 'create',
-		payload: {
-			journal_id: journalId,
-			text,
-			about_entry_id: aboutEntryId,
-			visibility,
-			telling_group_id: tellingGroupId
-		}
+	await localWrite(db, db.prompts, async () => {
+		await putPrompt(db, created);
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: created.id,
+			action: 'create',
+			payload: {
+				journal_id: journalId,
+				text,
+				about_entry_id: aboutEntryId,
+				visibility,
+				telling_group_id: tellingGroupId
+			}
+		});
 	});
 	void engine.syncNow();
 	return created;
@@ -211,10 +219,18 @@ export async function askQuestion(
  * server's render — same reasoning as `askQuestion`. Repeat edits coalesce (newest wins).
  */
 export async function editAsk(promptId: string, text: string): Promise<MirrorPrompt> {
-	const current = await requirePrompt(promptId);
-	const updated: MirrorPrompt = { ...current, template_text: text, rendered_text: text };
-	await putPrompt(db, updated);
-	await enqueue(db, { entity: 'prompt', entity_id: promptId, action: 'update', payload: { text } });
+	const updated = await localWrite(db, db.prompts, async () => {
+		const current = await requirePrompt(promptId);
+		const next: MirrorPrompt = { ...current, template_text: text, rendered_text: text };
+		await putPrompt(db, next);
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: promptId,
+			action: 'update',
+			payload: { text }
+		});
+		return next;
+	});
 	void engine.syncNow();
 	return updated;
 }
@@ -236,40 +252,48 @@ export async function setAskWithdrawn(
 		deleted_at: withdrawn ? new Date().toISOString() : null,
 		is_deleted: withdrawn ? 1 : 0
 	};
-	await putPrompt(db, updated);
-	await enqueue(db, {
-		entity: 'prompt',
-		entity_id: prompt.id,
-		action: 'withdraw',
-		payload: { withdrawn }
+	await localWrite(db, db.prompts, async () => {
+		await putPrompt(db, updated);
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: prompt.id,
+			action: 'withdraw',
+			payload: { withdrawn }
+		});
 	});
 	void engine.syncNow();
 	return updated;
 }
 
 export async function reorderPrompt(promptId: string, position: number): Promise<MirrorPrompt> {
-	const current = await requirePrompt(promptId);
-	const updated: MirrorPrompt = { ...current, position };
-	await putPrompt(db, updated);
-	await enqueue(db, {
-		entity: 'prompt',
-		entity_id: promptId,
-		action: 'reorder',
-		payload: { position }
+	const updated = await localWrite(db, db.prompts, async () => {
+		const current = await requirePrompt(promptId);
+		const next: MirrorPrompt = { ...current, position };
+		await putPrompt(db, next);
+		await enqueue(db, {
+			entity: 'prompt',
+			entity_id: promptId,
+			action: 'reorder',
+			payload: { position }
+		});
+		return next;
 	});
 	void engine.syncNow();
 	return updated;
 }
 
 export async function retirePrompt(promptId: string): Promise<MirrorPrompt> {
-	const current = await requirePrompt(promptId);
-	const updated: MirrorPrompt = {
-		...current,
-		is_deleted: 1,
-		deleted_at: new Date().toISOString()
-	};
-	await putPrompt(db, updated);
-	await enqueue(db, { entity: 'prompt', entity_id: promptId, action: 'retire', payload: {} });
+	const updated = await localWrite(db, db.prompts, async () => {
+		const current = await requirePrompt(promptId);
+		const next: MirrorPrompt = {
+			...current,
+			is_deleted: 1,
+			deleted_at: new Date().toISOString()
+		};
+		await putPrompt(db, next);
+		await enqueue(db, { entity: 'prompt', entity_id: promptId, action: 'retire', payload: {} });
+		return next;
+	});
 	void engine.syncNow();
 	return updated;
 }

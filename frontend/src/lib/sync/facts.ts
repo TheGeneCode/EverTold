@@ -3,7 +3,7 @@ import { db, type MirrorFact } from '#lib/sync/db.ts';
 import { engine } from '#lib/sync/engine.ts';
 import { uuidv7 } from '#lib/sync/ids.ts';
 import { confirmedFacts, getMirrorFact, listMirrorFacts, putFact } from '#lib/sync/mirror.ts';
-import { enqueue } from '#lib/sync/outbox.ts';
+import { enqueue, localWrite } from '#lib/sync/outbox.ts';
 
 /**
  * Every Journaler life-fact read and write goes through here — the fact half of `prompts.ts`.
@@ -46,7 +46,7 @@ export async function saveFact(
 	factId?: string
 ): Promise<MirrorFact> {
 	const nowIso = new Date().toISOString();
-	const { fact, isCreate } = await db.transaction('rw', db.facts, async () => {
+	const fact = await localWrite(db, db.facts, async () => {
 		const existing = factId === undefined ? undefined : await getMirrorFact(db, factId);
 		const id = existing?.id ?? factId ?? uuidv7();
 		const merged: MirrorFact = {
@@ -70,14 +70,14 @@ export async function saveFact(
 			is_deleted: existing?.deleted_at != null ? 1 : 0
 		};
 		await putFact(db, merged);
-		return { fact: merged, isCreate: existing === undefined };
-	});
-
-	await enqueue(db, {
-		entity: 'fact',
-		entity_id: fact.id,
-		action: isCreate ? 'create' : 'update',
-		payload: isCreate ? { journal_id: journalId, ...factPayload(input) } : factPayload(input)
+		const isCreate = existing === undefined;
+		await enqueue(db, {
+			entity: 'fact',
+			entity_id: id,
+			action: isCreate ? 'create' : 'update',
+			payload: isCreate ? { journal_id: journalId, ...factPayload(input) } : factPayload(input)
+		});
+		return merged;
 	});
 	void engine.syncNow();
 	return fact;
@@ -99,32 +99,41 @@ function factPayload(input: LifeFactInput): Record<string, unknown> {
 }
 
 export async function trashFact(factId: string): Promise<MirrorFact> {
-	const current = await requireFact(factId);
-	const updated: MirrorFact = {
-		...current,
-		is_deleted: 1,
-		deleted_at: new Date().toISOString()
-	};
-	await putFact(db, updated);
-	await enqueue(db, { entity: 'fact', entity_id: factId, action: 'trash', payload: {} });
+	const updated = await localWrite(db, db.facts, async () => {
+		const current = await requireFact(factId);
+		const next: MirrorFact = {
+			...current,
+			is_deleted: 1,
+			deleted_at: new Date().toISOString()
+		};
+		await putFact(db, next);
+		await enqueue(db, { entity: 'fact', entity_id: factId, action: 'trash', payload: {} });
+		return next;
+	});
 	void engine.syncNow();
 	return updated;
 }
 
 export async function restoreFact(factId: string): Promise<MirrorFact> {
-	const current = await requireFact(factId);
-	const updated: MirrorFact = { ...current, is_deleted: 0, deleted_at: null };
-	await putFact(db, updated);
-	await enqueue(db, { entity: 'fact', entity_id: factId, action: 'restore', payload: {} });
+	const updated = await localWrite(db, db.facts, async () => {
+		const current = await requireFact(factId);
+		const next: MirrorFact = { ...current, is_deleted: 0, deleted_at: null };
+		await putFact(db, next);
+		await enqueue(db, { entity: 'fact', entity_id: factId, action: 'restore', payload: {} });
+		return next;
+	});
 	void engine.syncNow();
 	return updated;
 }
 
 export async function confirmFact(factId: string): Promise<MirrorFact> {
-	const current = await requireFact(factId);
-	const updated: MirrorFact = { ...current, status: 'confirmed' };
-	await putFact(db, updated);
-	await enqueue(db, { entity: 'fact', entity_id: factId, action: 'confirm', payload: {} });
+	const updated = await localWrite(db, db.facts, async () => {
+		const current = await requireFact(factId);
+		const next: MirrorFact = { ...current, status: 'confirmed' };
+		await putFact(db, next);
+		await enqueue(db, { entity: 'fact', entity_id: factId, action: 'confirm', payload: {} });
+		return next;
+	});
 	void engine.syncNow();
 	return updated;
 }

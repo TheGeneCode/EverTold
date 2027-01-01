@@ -60,6 +60,8 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 	let outstanding: OutboxOp[] = [];
 	/** Whether this cycle settled at least one op, so a follow-up run can make progress too. */
 	let acked = false;
+	/** Whether `syncNow` was called while this cycle ran: its write may have missed the drain. */
+	let joined = false;
 	let retryTimer: ReturnType<typeof setTimeout> | null = null;
 	const listeners = new Set<(state: SyncState) => void>();
 
@@ -261,24 +263,29 @@ export function createSyncEngine(options: EngineOptions = {}): SyncEngine {
 	function syncNow(): Promise<void> {
 		// Single-flight. Reconnect + tab focus + a save can all fire within one tick, and
 		// three concurrent pushes of the same batch is how one memory becomes three.
-		if (inFlight !== null) return inFlight;
+		if (inFlight !== null) {
+			joined = true;
+			return inFlight;
+		}
 		if (now() < nextAttemptAt) {
 			// Suppressed, not dropped. A write made during someone else's backoff window — a
 			// stale 401 from before sign-in is the common one — must still reach the server.
 			scheduleRetry();
 			return Promise.resolve();
 		}
+		joined = false;
 		setState('syncing');
 		const started = run().finally(() => {
 			inFlight = null;
 		});
 		inFlight = started;
 		// A write enqueued after `drainOutbox` gave up but before the cycle ended belongs to
-		// no batch we pushed. Chasing it here — only when this cycle actually settled
-		// something, so the follow-up cannot recur forever — is what keeps the status chip
-		// honest instead of stalling on "Saved on this device" until the next tab focus.
+		// no batch we pushed. Chasing it here is what keeps the status chip honest instead of
+		// stalling on "Saved on this device" until the next tab focus. Only when this cycle
+		// settled something or a caller joined it: each such reason is spent by one follow-up,
+		// so an op that cannot move (another person's) never keeps the engine spinning.
 		void started.then(async () => {
-			if (!acked || state !== 'idle') return;
+			if (!(acked || joined) || state !== 'idle') return;
 			try {
 				// Queued uploads only: stuck rows cannot move, so counting them would spin the engine.
 				if ((await pendingCount(db)) + (await pendingUploadCount(db)) > 0) void syncNow();
