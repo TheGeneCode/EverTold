@@ -4,8 +4,12 @@ The `ctx` helper starts with every fact present; each degradation case removes e
 fact it is about, so the truth table reads as one line per missing fact.
 """
 
+import time
+
+import pytest
+
 from evertold.prompts.facts import FactContext
-from evertold.prompts.template import render
+from evertold.prompts.template import normalize, render
 
 TEMPLATE_ENRICH = "What was 1972 like?[[ You were {age_in(1972)} that year, living in {hometown}.]]"
 
@@ -277,3 +281,51 @@ def test_render_nested_clause_does_not_leak_brackets_into_output():
     assert "[[" not in result.text
     assert "]]" not in result.text
     assert result.text == "Start abc End"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A run mixing newlines and spaces is pulled back whole, not just its last character.
+        ("Hello \n \t, there", "Hello, there"),
+        ("a , . b", "a,. b"),
+        # Only the final dash dangles; each whitespace run is considered on its own.
+        ("Dayton \u2014 \u2014 ", "Dayton \u2014"),
+        ("Dayton \n\u2013\n ", "Dayton"),
+        ("Dayton \u2014 Ohio", "Dayton \u2014 Ohio"),
+    ],
+)
+def test_normalize_repairs_whole_whitespace_runs(text: str, expected: str) -> None:
+    assert normalize(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("template", "expected"),
+    [
+        ("[[]]x", "x"),
+        ("[[[a]]x", "[ax"),
+        ("[[a]]]x", "a]x"),
+        ("[[a\nb]]", "a\nb"),
+        ("[]]x", "[x"),
+    ],
+)
+def test_render_pairs_an_opening_delimiter_with_the_nearest_close(
+    template: str, expected: str
+) -> None:
+    assert render(template, ctx()).text == expected
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    ["a" + "\n" * 50_000 + "a", "[[a" * 50_000],
+    ids=["whitespace-run", "unclosed-clauses"],
+)
+def test_render_is_linear_on_hostile_text(hostile: str) -> None:
+    """Quadratic matching takes well over ten seconds here, linear a few milliseconds.
+
+    Far past the template cap on purpose: fact values are spliced in before whitespace repair,
+    so the repaired text is longer than anything a request may send.
+    """
+    started = time.perf_counter()
+    render(hostile, ctx())
+    assert time.perf_counter() - started < 2

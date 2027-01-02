@@ -63,7 +63,7 @@ export async function createJournaler(page: Page, name: string): Promise<string>
  * projects still share a worker's instance across the run, so they can still collide.
  */
 export function uniqueName(prefix: string): string {
-	return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+	return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
 /**

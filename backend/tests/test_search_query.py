@@ -1,5 +1,7 @@
 """Turning typing into an FTS5 expression, safely."""
 
+import time
+
 import pytest
 
 from evertold.search.query import MAX_TOKENS, match_expression, tokens, without_markup
@@ -165,3 +167,29 @@ def test_match_expression_very_long_single_token() -> None:
 def test_match_expression_unicode_only_query() -> None:
     """Non-Latin scripts are not punctuation-only; they tokenise and quote like anything else."""
     assert match_expression("日本語") == '"日本語"*'
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("< / b >x", " x"),
+        ("</ b>x", " x"),
+        ("< /b>x", " x"),
+        # Only one slash belongs to a closing tag.
+        ("<//b>x", "<//b>x"),
+        ("< / >x", "< / >x"),
+    ],
+)
+def test_without_markup_spaces_around_the_closing_slash(raw: str, expected: str) -> None:
+    assert without_markup(raw) == expected
+
+
+def test_without_markup_is_linear_on_a_long_run_of_spaces() -> None:
+    """Quadratic matching takes well over ten seconds here, linear a few milliseconds.
+
+    The bound is loose so a busy machine cannot fail it.
+    """
+    hostile = "<" + " " * 50_000
+    started = time.perf_counter()
+    assert without_markup(hostile) == hostile
+    assert time.perf_counter() - started < 2
