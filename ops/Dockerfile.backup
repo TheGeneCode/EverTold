@@ -1,7 +1,7 @@
 # The scheduled-jobs sidecar: hourly-attempted daily restic snapshot, Litestream status polling, and
 # (from phase 7) the uptime dead-man's-switch ping. One tiny container rather than three,
 # because they share a crontab and none of them runs for more than a minute.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # restic: encrypted deduplicated snapshots. sqlite: integrity checks during the restore
 # drill. curl: health polls and the uptime ping. tzdata: so log timestamps and the hourly
