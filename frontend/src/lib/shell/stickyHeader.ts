@@ -22,7 +22,7 @@
  * text toggle, and the bar's own row count changes with viewport width. No constant and no
  * breakpoint is right at every scale.
  *
- * A Svelte action rather than a copy in each layout: the Journaler's header and the Viewer's are
+ * A Svelte attachment rather than a copy in each layout: the Journaler's header and the Viewer's are
  * different markup with the same job, and a second copy of the rule is a second thing to forget
  * when one of them changes.
  */
@@ -38,7 +38,7 @@ const CHROME_BUDGET = 0.5;
 /** The CSS default the layouts' own `pb-[calc(var(--bottom-bar,10rem)+1rem)]` falls back to. */
 const BAR_FALLBACK_REM = 10;
 
-export function stickyHeader(node: HTMLElement): { destroy(): void } {
+export function stickyHeader(node: HTMLElement): () => void {
 	const root = document.documentElement;
 
 	/**
@@ -84,14 +84,12 @@ export function stickyHeader(node: HTMLElement): { destroy(): void } {
 	const barWatch = new MutationObserver(apply);
 	barWatch.observe(root, { attributeFilter: ['style'] });
 
-	return {
-		destroy() {
-			observer.disconnect();
-			barWatch.disconnect();
-			// Unlike `bottomBar.ts`'s deliberately-retained `--bottom-bar`, this one *is* cleared:
-			// the attribute lives on this node, which is going away with it, so there is no shared
-			// state for a sibling shell's instance to inherit or to have wiped.
-			node.removeAttribute('data-shell-header');
-		}
+	return () => {
+		observer.disconnect();
+		barWatch.disconnect();
+		// Unlike `bottomBar.ts`'s deliberately-retained `--bottom-bar`, this one *is* cleared:
+		// the attribute lives on this node, which is going away with it, so there is no shared
+		// state for a sibling shell's instance to inherit or to have wiped.
+		node.removeAttribute('data-shell-header');
 	};
 }

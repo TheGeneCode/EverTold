@@ -221,7 +221,7 @@
 			<p class="text-neutral-700">{strings.importArchive.peopleIntro}</p>
 			<ul class="flex flex-col gap-4" data-testid="import-people">
 				{#each plan.people as person (person.archive_person_id)}
-					{@const decision = decisionFor(person.archive_person_id)}
+					{const decision = $derived(decisionFor(person.archive_person_id))}
 					<li
 						class="flex flex-col gap-3 rounded-xl border border-neutral-300 p-4"
 						data-testid="import-person-row"

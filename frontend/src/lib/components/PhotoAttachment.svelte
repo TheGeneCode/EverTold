@@ -97,8 +97,7 @@
 				height={attachment.height ?? undefined}
 				loading="lazy"
 				decoding="async"
-				class="h-auto w-full rounded-lg"
-				class:hidden={unavailable.current}
+				class={['h-auto w-full rounded-lg', unavailable.current && 'hidden']}
 				onerror={() => (failed = true)}
 				data-testid="photo-image"
 			/>

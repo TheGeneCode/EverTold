@@ -84,7 +84,7 @@
 >
 	<div class="flex flex-wrap gap-2">
 		{#each DEFAULTS as d, i (d.emoji)}
-			{@const pressed = mine.includes(d.emoji)}
+			{const pressed = $derived(mine.includes(d.emoji))}
 			<button
 				type="button"
 				class={`flex min-h-touch-lg min-w-touch-lg items-center justify-center rounded-xl border-2 text-3xl ${pressed ? pressedClass : restClass}`}
@@ -111,7 +111,7 @@
 			<p class="text-lg">{strings.reactions.moreHeading}</p>
 			<div class="mt-2 flex flex-wrap gap-2">
 				{#each PALETTE as emoji (emoji)}
-					{@const pressed = mine.includes(emoji)}
+					{const pressed = $derived(mine.includes(emoji))}
 					<button
 						type="button"
 						class={`flex min-h-touch min-w-touch items-center justify-center rounded-xl border-2 text-3xl ${pressed ? pressedClass : restClass}`}

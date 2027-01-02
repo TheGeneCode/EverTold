@@ -17,10 +17,10 @@
  * `--bottom-bar` for `<main>`'s padding to read. Falls back to 10rem in the CSS itself, so a
  * first paint before the observer has run is never *less* room than the old constant gave.
  *
- * Its single caller is `ShellBody.svelte`, which both shells render; it stays an action so the
+ * Its single caller is `ShellBody.svelte`, which both shells render; it stays an attachment so the
  * measurement is unit-testable without mounting a component (see `bottomBar.svelte.test.ts`).
  */
-export function reserveBottomBarSpace(node: HTMLElement): { destroy(): void } {
+export function reserveBottomBarSpace(node: HTMLElement): () => void {
 	const root = document.documentElement;
 	const publishHeight = () => {
 		root.style.setProperty('--bottom-bar', `${node.getBoundingClientRect().height}px`);
@@ -33,20 +33,18 @@ export function reserveBottomBarSpace(node: HTMLElement): { destroy(): void } {
 	const observer = new ResizeObserver(publishHeight);
 	observer.observe(node);
 
-	return {
-		destroy() {
-			observer.disconnect();
-			// Deliberately does NOT `removeProperty`: `--bottom-bar` lives on the shared
-			// `documentElement`, not on `node`, and a Journaler-with-grants can navigate between
-			// the two shells (the Family tab, "back to your own journal"). If the incoming
-			// shell's instance happens to mount before this one tears down, clearing the
-			// property here would wipe its already-correct value and fall back to the CSS
-			// default (`10rem`) until something next resizes the bar — which, on a tall,
-			// wrapped 200%-scale bar, is the exact under-reservation finding 2 exists to
-			// prevent. Leaving the stale value in place is harmless: every mount publishes its
-			// own height synchronously before anything paints, so it is overwritten immediately
-			// whenever a new instance exists, and a lingering unused custom property costs
-			// nothing when one doesn't.
-		}
+	return () => {
+		observer.disconnect();
+		// Deliberately does NOT `removeProperty`: `--bottom-bar` lives on the shared
+		// `documentElement`, not on `node`, and a Journaler-with-grants can navigate between
+		// the two shells (the Family tab, "back to your own journal"). If the incoming
+		// shell's instance happens to mount before this one tears down, clearing the
+		// property here would wipe its already-correct value and fall back to the CSS
+		// default (`10rem`) until something next resizes the bar — which, on a tall,
+		// wrapped 200%-scale bar, is the exact under-reservation finding 2 exists to
+		// prevent. Leaving the stale value in place is harmless: every mount publishes its
+		// own height synchronously before anything paints, so it is overwritten immediately
+		// whenever a new instance exists, and a lingering unused custom property costs
+		// nothing when one doesn't.
 	};
 }

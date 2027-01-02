@@ -96,7 +96,7 @@
 		<h2 class="text-xl font-semibold">{strings.uploads.pendingHeading}</h2>
 		<ul class="flex flex-col gap-3">
 			{#each rows as row (row.id)}
-				{@const photo = isPhoto(row)}
+				{const photo = $derived(isPhoto(row))}
 				<li
 					class="flex flex-col gap-2 rounded-xl border border-neutral-300 p-4"
 					data-testid={photo ? 'pending-photo' : 'pending-recording'}

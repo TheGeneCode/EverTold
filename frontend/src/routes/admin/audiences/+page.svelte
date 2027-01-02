@@ -154,8 +154,8 @@
 	{/if}
 
 	{#each journals as journal (journal.journalId)}
-		{@const eligible = eligibleMembers(people, journal.journalId)}
-		{@const warning = missingDefaultWarning(journal.audiences)}
+		{const eligible = $derived(eligibleMembers(people, journal.journalId))}
+		{const warning = $derived(missingDefaultWarning(journal.audiences))}
 		<section class="flex flex-col gap-6">
 			<h2 class="text-xl font-semibold">
 				{strings.audiences.journalHeading(journal.journalerName)}
