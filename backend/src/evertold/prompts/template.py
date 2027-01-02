@@ -46,16 +46,15 @@ _CLAUSE_OPEN, _CLAUSE_CLOSE = "[[", "]]"
 # no-ops.
 _STRAY_CLAUSE_DELIM = re.compile(r"\[\[|\]\]")
 
-# Space left in front of punctuation by a dropped clause, and runs of spaces.
-#
-# `(?<!\s)` changes no match: it only stops the engine retrying from every position inside one
-# whitespace run, which is quadratic. `normalize` runs after fact values are spliced in, so its
-# input is not held to the 280-character template cap. The TypeScript twin keeps the plain
-# patterns on purpose: lookbehind is a syntax error on iOS before 16.4, and there a slow
-# template only slows the browser of the person who typed it.
-_SPACE_BEFORE_PUNCT = re.compile(r"(?<!\s)\s+([,.;:!?])")
+# Whitespace repair works on whole runs instead of patterns like "whitespace, then punctuation".
+# Those retry from every position inside a run, which is quadratic, and `normalize` runs after
+# fact values are spliced in, so its input is not held to the 280-character template cap. The
+# TypeScript twin keeps such patterns: there a slow template only slows the browser of the
+# person who typed it.
 _MULTI_SPACE = re.compile(r"[ \t]{2,}")
-_SPACE_BEFORE_DASH = re.compile(r"(?<!\s)\s+(—|–)\s+\Z")
+_WHITESPACE_RUN = re.compile(r"\s+")
+_CLOSING_PUNCTUATION = frozenset(",.;:!?")
+_DASHES = ("—", "–")
 
 SCALAR_NAMES = frozenset({"name", "birth_year", "hometown", "spouse", "era"})
 FUNCTION_NAMES = frozenset({"age_in", "year_when_age"})
@@ -173,6 +172,22 @@ def _replace_clauses(text: str, replace: Callable[[str], str]) -> str:
     return "".join(pieces)
 
 
+def _unless_before_punctuation(run: re.Match[str]) -> str:
+    """A whitespace run as it was, or nothing when punctuation comes straight after it."""
+    following = run.string[run.end() : run.end() + 1]
+    return "" if following in _CLOSING_PUNCTUATION else run.group()
+
+
+def _trim_dangling_dash(text: str) -> str:
+    """`text` without a final dash that has whitespace on both sides."""
+    body = text.rstrip()
+    if body == text or not body.endswith(_DASHES):
+        return text
+    before_dash = body[:-1]
+    trimmed = before_dash.rstrip()
+    return text if trimmed == before_dash else trimmed
+
+
 def normalize(text: str) -> str:
     """Repair the whitespace a dropped clause or token leaves behind.
 
@@ -180,9 +195,8 @@ def normalize(text: str) -> str:
     back against the word before it, then trim a sentence that now ends on a dangling dash.
     """
     cleaned = _MULTI_SPACE.sub(" ", text)
-    cleaned = _SPACE_BEFORE_PUNCT.sub(r"\1", cleaned)
-    cleaned = _SPACE_BEFORE_DASH.sub("", cleaned)
-    return cleaned.strip()
+    cleaned = _WHITESPACE_RUN.sub(_unless_before_punctuation, cleaned)
+    return _trim_dangling_dash(cleaned).strip()
 
 
 def render(
