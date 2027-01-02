@@ -11,6 +11,7 @@ and neither raw value is ever logged.
 """
 
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta
 
@@ -28,6 +29,9 @@ logger = logging.getLogger(__name__)
 SESSION_TOKEN_BYTES = 32  # 256 bits from secrets.token_urlsafe
 
 DEVICE_KEY_BYTES = 32  # 256 bits, same as the session token
+
+# What `new_device_key` produces: 32 bytes as unpadded URL-safe base64.
+_DEVICE_KEY_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 # Which revoked rows a returning browser may take back. Everything here is something the
 # PERSON did; `RevokeReason.steward` and `RevokeReason.person_removed` are the Steward's
@@ -61,6 +65,16 @@ def new_session_token() -> str:
 def new_device_key() -> str:
     """The only place a raw device key is born. Never logged, stored only as its hash."""
     return secrets.token_urlsafe(DEVICE_KEY_BYTES)
+
+
+def _well_formed_device_key(candidate: str | None) -> str | None:
+    """`candidate` if it has the shape of a key minted here, else None.
+
+    The value comes from the browser and is written back as a two-year cookie, so anything
+    else is treated as no key at all rather than kept: a short or guessable key would become
+    this browser's identity. Shape only. Whether the key is *known* is the database's answer.
+    """
+    return candidate if candidate and _DEVICE_KEY_RE.fullmatch(candidate) else None
 
 
 def device_label(user_agent: str | None) -> str:
@@ -148,20 +162,22 @@ def adopt_or_create_session(
     * `created_at` — it means when this browser first appeared, which is still true.
 
     `device_key` is whatever the browser's cookie carried, or None (first ever visit, cleared
-    cookies, a private window, a client that refuses cookies). None simply means no row can be
-    matched: a fresh key is minted and a fresh row created. The returned raw key is always the
-    one to write back, so the cookie's expiry rolls forward on every sign-in.
+    cookies, a private window, a client that refuses cookies). A value that is not shaped like
+    a key minted here counts as None. None simply means no row can be matched: a fresh key is
+    minted and a fresh row created. The returned raw key is always the one to write back, so
+    the cookie's expiry rolls forward on every sign-in.
 
     **This is not an authentication path.** A device key alone proves nothing and
     `auth/deps.py::resolve_current_person` never reads it; every caller of this function has
     already verified a password or redeemed a single-use link. Nothing here may ever be
     changed into a way of getting a session without one.
     """
-    raw_device_key = device_key or new_device_key()
+    known_key = _well_formed_device_key(device_key)
+    raw_device_key = known_key or new_device_key()
     key_hash = hash_token(raw_device_key)
 
     existing = (
-        _adoptable_session(session, person_id=person.id, key_hash=key_hash) if device_key else None
+        _adoptable_session(session, person_id=person.id, key_hash=key_hash) if known_key else None
     )
     if existing is not None:
         raw_token = new_session_token()

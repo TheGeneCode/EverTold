@@ -26,6 +26,7 @@ for a journal with no sisters).
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from evertold.models import Relation
@@ -39,18 +40,22 @@ _TOKEN = re.compile(
     r"\{\s*(?:each\s+(?P<relation>[a-z_]+)"
     r"|(?P<name>[a-z_]+)(?:\(\s*(?P<arg>-?\d+)\s*\))?)\s*\}"
 )
-# Non-greedy and DOTALL: clauses never nest. A malformed template (an unclosed `[[`, a lone
-# `]]`, or a nested `[[a[[b]]c]]`) leaves stray delimiters `_CLAUSE` cannot pair; `render`
-# scrubs those (see `_STRAY_CLAUSE_DELIM`) so grammar rule 3 holds even on adversarial input.
-_CLAUSE = re.compile(r"\[\[(.*?)\]\]", re.DOTALL)
-# Any clause delimiter left unpaired after `_CLAUSE` ran. Removed from the output as a unit so
-# a Journaler never sees a raw `[[` or `]]` — well-formed templates leave none, so it no-ops.
+_CLAUSE_OPEN, _CLAUSE_CLOSE = "[[", "]]"
+# Any clause delimiter left unpaired after `_replace_clauses` ran. Removed from the output as a
+# unit so a Journaler never sees a raw `[[` or `]]` — well-formed templates leave none, so it
+# no-ops.
 _STRAY_CLAUSE_DELIM = re.compile(r"\[\[|\]\]")
 
 # Space left in front of punctuation by a dropped clause, and runs of spaces.
-_SPACE_BEFORE_PUNCT = re.compile(r"\s+([,.;:!?])")
+#
+# `(?<!\s)` changes no match: it only stops the engine retrying from every position inside one
+# whitespace run, which is quadratic. `normalize` runs after fact values are spliced in, so its
+# input is not held to the 280-character template cap. The TypeScript twin keeps the plain
+# patterns on purpose: lookbehind is a syntax error on iOS before 16.4, and there a slow
+# template only slows the browser of the person who typed it.
+_SPACE_BEFORE_PUNCT = re.compile(r"(?<!\s)\s+([,.;:!?])")
 _MULTI_SPACE = re.compile(r"[ \t]{2,}")
-_SPACE_BEFORE_DASH = re.compile(r"\s+(—|–)\s+\Z")
+_SPACE_BEFORE_DASH = re.compile(r"(?<!\s)\s+(—|–)\s+\Z")
 
 SCALAR_NAMES = frozenset({"name", "birth_year", "hometown", "spouse", "era"})
 FUNCTION_NAMES = frozenset({"age_in", "year_when_age"})
@@ -144,6 +149,30 @@ def _substitute(
     return (_TOKEN.sub(replace, text), missing, used)
 
 
+def _replace_clauses(text: str, replace: Callable[[str], str]) -> str:
+    """`text` with each `[[body]]` swapped for `replace(body)`.
+
+    Each `[[` pairs with the nearest `]]` after it; clauses never nest. A malformed template (an
+    unclosed `[[`, a lone `]]`, or a nested `[[a[[b]]c]]`) leaves stray delimiters this cannot
+    pair; `render` scrubs those (see `_STRAY_CLAUSE_DELIM`) so grammar rule 3 holds even on
+    adversarial input.
+
+    A scan rather than a lazy regex, which would read to the end of the text again for every
+    unclosed `[[`.
+    """
+    pieces: list[str] = []
+    position = 0
+    while (start := text.find(_CLAUSE_OPEN, position)) != -1:
+        body_start = start + len(_CLAUSE_OPEN)
+        end = text.find(_CLAUSE_CLOSE, body_start)
+        if end == -1:
+            break
+        pieces += (text[position:start], replace(text[body_start:end]))
+        position = end + len(_CLAUSE_CLOSE)
+    pieces.append(text[position:])
+    return "".join(pieces)
+
+
 def normalize(text: str) -> str:
     """Repair the whitespace a dropped clause or token leaves behind.
 
@@ -169,8 +198,8 @@ def render(
     missing: set[str] = set()
     used: set[str] = set()
 
-    def clause(match: re.Match[str]) -> str:
-        body, clause_missing, clause_used = _substitute(match.group(1), context, era)
+    def clause(source: str) -> str:
+        body, clause_missing, clause_used = _substitute(source, context, era)
         if clause_missing:
             # Dropped whole. Its unmet tokens are NOT reported: an optional clause failing
             # is the designed-for outcome, not a defect in the render.
@@ -178,7 +207,7 @@ def render(
         used.update(clause_used)
         return body
 
-    with_clauses = _CLAUSE.sub(clause, template_text)
+    with_clauses = _replace_clauses(template_text, clause)
     # Scrub any unpaired `[[`/`]]` a malformed template left behind (rule 3): never surface a
     # raw clause delimiter to an elder. A no-op on well-formed templates, which leave none.
     with_clauses = _STRAY_CLAUSE_DELIM.sub("", with_clauses)

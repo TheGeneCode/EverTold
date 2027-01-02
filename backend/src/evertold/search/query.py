@@ -30,7 +30,11 @@ _QUOTE = '"'
 #: the rest of the query up to a later tag's close. A tag with an *unterminated* quote is not
 #: matched at all and stays literal — malformed beyond guessing, and guessing wrong would eat
 #: the words after it.
-_MARKUP_RE = re.compile(r"""<\s*(?:/?\s*[A-Za-z]|[!?])(?:"[^"]*"|'[^']*'|[^<>"'])*>""")
+#:
+#: The whitespace after an optional slash belongs to the slash's own group. Written as
+#: `\s*/?\s*`, two adjacent runs could split the same spaces every possible way, and "<" plus a
+#: long run of spaces took quadratic time.
+_MARKUP_RE = re.compile(r"""<\s*(?:(?:/\s*)?[A-Za-z]|[!?])(?:"[^"]*"|'[^']*'|[^<>"'])*>""")
 
 
 def without_markup(query: str) -> str:

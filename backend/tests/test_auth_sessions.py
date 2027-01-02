@@ -23,10 +23,12 @@ from evertold.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from evertold.auth.ratelimit import RateLimit, RateLimiter, client_bucket
 from evertold.auth.sessions import (
     _adoptable_session,
+    _well_formed_device_key,
     adopt_or_create_session,
     create_device_session,
     device_label,
     is_expired,
+    new_device_key,
     revoke_session,
     should_touch,
 )
@@ -707,7 +709,8 @@ def test_a_device_cookie_cannot_attach_to_another_persons_row(
     assert row_a_after.label == row_a_label
 
 
-def test_a_garbage_device_cookie_is_harmless(client: TestClient, app_db: Session) -> None:
+def test_a_garbage_device_cookie_is_replaced(client: TestClient, app_db: Session) -> None:
+    """Sign-in still works, and the browser's junk value is neither echoed back nor stored."""
     make_steward(app_db, name="Sam", password=_PASSWORD)
     client.cookies.set(get_settings().device_cookie_name, "not-a-real-key")
 
@@ -716,7 +719,40 @@ def test_a_garbage_device_cookie_is_harmless(client: TestClient, app_db: Session
     assert response.status_code == 200
     app_db.expire_all()
     device = app_db.execute(select(DeviceSession)).scalars().one()
-    assert device.device_key_hash == hash_token("not-a-real-key")
+    issued = response.cookies[get_settings().device_cookie_name]
+    assert _well_formed_device_key(issued) == issued
+    assert device.device_key_hash == hash_token(issued)
+
+
+def test_a_freshly_minted_device_key_is_well_formed() -> None:
+    """If the minting size ever changes without the pattern, no browser is recognised again."""
+    key = new_device_key()
+    assert _well_formed_device_key(key) == key
+
+
+def test_a_device_key_using_both_url_safe_symbols_is_well_formed() -> None:
+    """A random key lacks "-" or "_" about half the time, so the test above alone would let a
+    pattern that dropped either one pass on a lucky draw."""
+    key = "-_" + "a" * 41
+    assert _well_formed_device_key(key) == key
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        None,
+        "",
+        "a" * 42,
+        "a" * 44,
+        "a" * 43 + "\n",
+        "a" * 42 + ";",
+        "a" * 42 + "=",
+        "a" * 42 + "\u00e9",
+        " " + "a" * 42,
+    ],
+)
+def test_a_misshapen_device_key_counts_as_none(candidate: str | None) -> None:
+    assert _well_formed_device_key(candidate) is None
 
 
 def test_a_claim_on_a_signed_in_same_person_browser_stays_at_one_row(
@@ -1393,22 +1429,23 @@ def test_person_removed_revoked_row_is_not_adopted(app_db: Session) -> None:
     (`test_a_steward_revoked_device_is_not_resurrected`) — this exercises
     `adopt_or_create_session` directly for `person_removed`."""
     person = make_person(app_db, name="Grandma")
+    shared_key = new_device_key()
     device = DeviceSession(
         person_id=person.id,
         token_hash=hash_token("old-token"),
         label="old device",
-        device_key_hash=hash_token("shared-key"),
+        device_key_hash=hash_token(shared_key),
     )
     app_db.add(device)
     app_db.commit()
     revoke_session(app_db, device, reason=RevokeReason.person_removed)
 
     row, _raw_token, raw_device_key = adopt_or_create_session(
-        app_db, person, label="new device", device_key="shared-key"
+        app_db, person, label="new device", device_key=shared_key
     )
 
     assert row.id != device.id
-    assert raw_device_key == "shared-key"
+    assert raw_device_key == shared_key
     app_db.expire_all()
     old = app_db.get(DeviceSession, device.id)
     assert old.revoked_at is not None
@@ -1420,7 +1457,7 @@ def test_adopt_or_create_session_treats_an_empty_device_key_as_none(app_db: Sess
     `""` (not `None`) for a client sending an explicit empty cookie value — the same
     falsy-but-not-`None` shape `auth/deps.py::resolve_current_person` already treats as "no
     cookie" for the session cookie (`test_empty_string_cookie_value_is_treated_as_no_cookie`
-    above). `device_key or new_device_key()` must fold `""` the same way, not hash an empty
+    above). `_well_formed_device_key` must fold `""` the same way, not hash an empty
     string into a real `device_key_hash`."""
     person = make_person(app_db, name="Grandma")
 
@@ -1436,7 +1473,7 @@ def test_adopt_or_create_session_treats_an_empty_device_key_as_none(app_db: Sess
 def test_a_truncated_device_cookie_is_harmless(client: TestClient, app_db: Session) -> None:
     """A cookie value cut short (proxy truncation, manual tampering, a copy-paste that
     dropped characters) hashes to something that matches no row — same harmless-but-untested
-    shape as `test_a_garbage_device_cookie_is_harmless`, called out by name in the QA
+    shape as `test_a_garbage_device_cookie_is_replaced`, called out by name in the QA
     request ("a forged or truncated cookie")."""
     make_steward(app_db, name="Sam", password=_PASSWORD)
     bootstrap_response = client.post(_LOGIN, json={"display_name": "Sam", "password": _PASSWORD})

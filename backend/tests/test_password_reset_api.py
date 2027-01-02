@@ -665,7 +665,7 @@ def test_reset_password_with_no_prior_device_cookie_mints_a_fresh_device_key(
 ) -> None:
     """Handoff risk area 3: the resetting browser might never have carried a device
     cookie at all — a Steward opening their reset email in a brand-new browser, or one
-    with cookies cleared. `adopt_or_create_session`'s `device_key or new_device_key()`
+    with cookies cleared. `adopt_or_create_session`'s `known_key or new_device_key()`
     must mint fresh rather than erroring, and the reset must still set both cookies and
     leave the browser signed in."""
     sam = make_steward(app_db, name="Sam", password="old-password")
