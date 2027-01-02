@@ -160,7 +160,7 @@
 	<!-- Generous vertical gaps (§4): a tremor must not turn "open" into "open the next one". -->
 	<ul class="mt-6 flex flex-col gap-5" data-testid="journal-list">
 		{#each entries as entry (entry.id)}
-			{@const badge = entryBadge(entry)}
+			{const badge = $derived(entryBadge(entry))}
 			<li class="rounded-2xl border border-neutral-300 p-5" data-testid="journal-entry">
 				<div class="flex flex-wrap items-baseline gap-3">
 					<h2 class="text-xl font-semibold">{entryHeading(entry)}</h2>

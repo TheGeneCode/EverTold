@@ -116,10 +116,10 @@
 		<!-- Generous gaps (§4): a tremor must not turn one question's link into the next one's. -->
 		<ul class="mt-6 flex flex-col gap-5" data-testid="questions-list">
 			{#each questions as question (question.id)}
-				{@const note = promptStatusNote(question)}
-				{@const attribution = promptAttribution(question)}
-				{@const privacyNote = promptPrivacyNote(question)}
-				{@const alsoAsked = promptAlsoAskedNote(question)}
+				{const note = $derived(promptStatusNote(question))}
+				{const attribution = $derived(promptAttribution(question))}
+				{const privacyNote = $derived(promptPrivacyNote(question))}
+				{const alsoAsked = $derived(promptAlsoAskedNote(question))}
 				<li class="rounded-2xl border border-neutral-300 p-5" data-testid="question-row">
 					<!-- Who asked, above the words: a question reads differently when you can see
 						 whose voice it is in. Falls back to "the app or my family" when the server has

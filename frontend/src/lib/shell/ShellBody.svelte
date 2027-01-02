@@ -42,7 +42,7 @@
  the iPhone home indicator (app.html sets viewport-fit=cover). -->
 <div
 	class="no-print fixed inset-x-0 bottom-0 border-t border-neutral-300 bg-white pb-[env(safe-area-inset-bottom)]"
-	use:reserveBottomBarSpace
+	{@attach reserveBottomBarSpace}
 >
 	{#if help}
 		<div

@@ -272,7 +272,7 @@
 
 				<ul class="mt-3 flex flex-col gap-5">
 					{#each group.hits as hit (hit.entry_id)}
-						{@const shown = heading(hit)}
+						{const shown = $derived(heading(hit))}
 						<li>
 							<!-- As with the empty-state link above: `readHref` already resolved this.
 								 Disabled for the whole element rather than one line, because the `href`

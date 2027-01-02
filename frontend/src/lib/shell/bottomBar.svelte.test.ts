@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reserveBottomBarSpace } from '#lib/shell/bottomBar.ts';
 
 /**
- * `reserveBottomBarSpace` is a plain-DOM Svelte action (see bottomBar.ts) — nothing to mount, so
+ * `reserveBottomBarSpace` is a plain-DOM Svelte attachment (see bottomBar.ts) — nothing to mount, so
  * this exercises it directly against real jsdom elements. Still routed through the
  * `.svelte.test.ts`/`client` project (see vite.config.ts) because it touches `document` and
  * `ResizeObserver`, neither of which exist under the `server` project's node environment.
@@ -132,7 +132,7 @@ describe('reserveBottomBarSpace', () => {
 		const action = reserveBottomBarSpace(node);
 		expect(publishedHeight()).toBe('64px');
 
-		action.destroy();
+		action();
 
 		// Deliberate, not an oversight — see the "second instance" test below for why clearing
 		// it would be actively wrong. A stale value with no observer left to update it is still
@@ -145,15 +145,15 @@ describe('reserveBottomBarSpace', () => {
 	it('destroy() is idempotent — calling it twice does not throw', () => {
 		const action = reserveBottomBarSpace(barNode(64));
 
-		action.destroy();
+		action();
 
-		expect(() => action.destroy()).not.toThrow();
+		expect(() => action()).not.toThrow();
 	});
 
 	it('destroy() before any resize callback has fired still leaves the initial publish', () => {
 		const action = reserveBottomBarSpace(barNode(64));
 
-		action.destroy();
+		action();
 
 		expect(publishedHeight()).toBe('64px');
 	});
@@ -176,21 +176,21 @@ describe('reserveBottomBarSpace', () => {
 		const secondAction = reserveBottomBarSpace(barNode(64));
 		expect(publishedHeight()).toBe('64px');
 
-		secondAction.destroy();
+		secondAction();
 
 		// The property is stale (still reads the second instance's last value, not the first's
 		// true 180px) until the first instance's own observer next fires — but it is not wiped
 		// to the under-reserving CSS default either, which is the failure mode that matters.
 		expect(publishedHeight()).not.toBe('');
 
-		first.destroy();
+		first();
 	});
 
 	it('destroy() never touches unrelated inline styles on <html>', () => {
 		document.documentElement.style.setProperty('--some-other-token', 'keep-me');
 		const action = reserveBottomBarSpace(barNode(64));
 
-		action.destroy();
+		action();
 
 		expect(document.documentElement.style.getPropertyValue('--some-other-token')).toBe('keep-me');
 		document.documentElement.style.removeProperty('--some-other-token');

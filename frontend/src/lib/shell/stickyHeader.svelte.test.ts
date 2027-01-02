@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stickyHeader } from '#lib/shell/stickyHeader.ts';
 
 /**
- * `stickyHeader` is a plain-DOM Svelte action (see stickyHeader.ts) — nothing to mount, so this
+ * `stickyHeader` is a plain-DOM Svelte attachment (see stickyHeader.ts) — nothing to mount, so this
  * exercises it directly against real jsdom elements, exactly as `bottomBar.svelte.test.ts` does
  * for its sibling. Routed through the `.svelte.test.ts`/`client` project (vite.config.ts)
  * because it touches `document`, `ResizeObserver` and `MutationObserver`, none of which exist
@@ -298,7 +298,7 @@ describe('stickyHeader', () => {
 			const action = stickyHeader(node);
 			expect(isSticky(node)).toBe(true);
 
-			action.destroy();
+			action();
 
 			// Cleared, unlike `bottomBar.ts`'s deliberately-retained `--bottom-bar`: this attribute
 			// lives on the node that is going away with it, so there is no shared state a sibling
@@ -313,9 +313,9 @@ describe('stickyHeader', () => {
 			setBar(100);
 			const action = stickyHeader(headerNode(60));
 
-			action.destroy();
+			action();
 
-			expect(() => action.destroy()).not.toThrow();
+			expect(() => action()).not.toThrow();
 		});
 
 		/**
@@ -332,7 +332,7 @@ describe('stickyHeader', () => {
 			stickyHeader(outgoing);
 			const incomingAction = stickyHeader(incoming);
 
-			incomingAction.destroy();
+			incomingAction();
 
 			expect(isSticky(outgoing)).toBe(true);
 		});

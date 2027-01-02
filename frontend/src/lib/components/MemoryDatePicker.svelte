@@ -249,8 +249,10 @@
 				{#each eras as era (era.label)}
 					<button
 						type="button"
-						class="min-h-touch rounded-xl border px-4 text-lg aria-pressed:border-neutral-800 aria-pressed:bg-neutral-800 aria-pressed:text-white"
-						class:border-neutral-400={chosenEra !== era.label}
+						class={[
+							'min-h-touch rounded-xl border px-4 text-lg aria-pressed:border-neutral-800 aria-pressed:bg-neutral-800 aria-pressed:text-white',
+							chosenEra !== era.label && 'border-neutral-400'
+						]}
 						aria-pressed={chosenEra === era.label}
 						onclick={() => chooseEra(era.label)}
 						data-testid="memory-date-era-option"

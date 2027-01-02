@@ -121,13 +121,13 @@
 	 viewport, which drags the fixed tab bar out with it (§6). Wrapping costs a row and keeps
 	 every control on screen.
 
-	 `use:stickyHeader`: these controls are the header's whole reason to exist, and a doorway that
+	 `{@attach stickyHeader}`: these controls are the header's whole reason to exist, and a doorway that
 	 scrolls off the top of a long journal is one an elder pays for repeatedly.
 	 The action pins the header only while it and the bottom bar leave half the viewport for
 	 content — at 200% font scale on a 390px phone they do not, and it stays in flow. -->
 	<header
 		class="no-print mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-2"
-		use:stickyHeader
+		{@attach stickyHeader}
 	>
 		<!-- One journal is the ordinary case, and an empty or single-option control is clutter a
 		 reader has to think about (§19), so the switcher exists only when there is a choice. -->
