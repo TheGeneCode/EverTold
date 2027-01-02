@@ -44,7 +44,8 @@ setup:
 
 # Point git at the tracked hook dir (.githooks/): pre-commit = format staged files
 # (scripts/format-staged.sh) -> gitleaks staged scan -> local denylist scan; commit-msg =
-# denylist scan of the message. Once per clone; `just setup` runs it.
+# denylist scan of the message; pre-push = maintainer-only history scan (no-op without the
+# scanner). Once per clone; `just setup` runs it.
 install-hooks:
     git config core.hooksPath .githooks
 

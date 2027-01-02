@@ -30,7 +30,8 @@ stages: it auto-formats staged files with `fix-api`/`fix-web` (CI's lint jobs ru
 `ruff format --check` / `prettier --check` ahead of tests, so formatting drift fails the whole
 run in seconds), scans the staged diff with gitleaks, and, when an untracked `.publish-denylist` exists, scans
 against it. The commit-msg hook runs the same denylist scan on the
-message. Installing [gitleaks](https://github.com/gitleaks/gitleaks)
+message. The pre-push hook is maintainer-only: it runs a history scanner that lives outside this
+repo, and without that scanner it prints a notice and lets the push through. Installing [gitleaks](https://github.com/gitleaks/gitleaks)
 (`winget install Gitleaks.Gitleaks`) is recommended but optional: without it the hook only
 warns, and CI's `secrets` job scans the full history anyway.
 
@@ -43,7 +44,7 @@ same `justfile` works on the dev machine and on the Linux NAS.
 |---|---|
 | `just` | List all recipes |
 | `just setup` | Install backend and frontend dependencies, the Playwright browsers, and the git hooks. Re-run after a Playwright bump |
-| `just install-hooks` | Point git at the tracked `.githooks/` dir (`core.hooksPath`): format, gitleaks, denylist scan on commit |
+| `just install-hooks` | Point git at the tracked `.githooks/` dir (`core.hooksPath`): format, gitleaks, denylist scan on commit; maintainer history scan on push |
 | `just secret-scan` | gitleaks over the full git history with `.gitleaks.toml` (what CI's `secrets` job runs; needs gitleaks installed) |
 | `just privacy-scan` | Maintainer-only: needs an untracked `.publish-denylist`; prints SKIPPED and exits 0 otherwise |
 | `just dev-api` | Run the API with auto-reload on http://localhost:8010 (claim links point at :5173, where the SPA's `/join` route lives) |
@@ -524,7 +525,9 @@ trip beyond the one that already loaded the story.
    `package-lock.json`; `test_release_metadata.py` fails CI if the two versions differ).
 2. Move the `## [Unreleased]` items in `CHANGELOG.md` under `## [<version>] - <date>`.
 3. Commit `chore(release): <version>`, merge to `main`, then `git tag v<version>` on that commit
-   and `git push origin v<version>`.
+   and `git push origin v<version>`. A pushed `v*` tag is permanent: a repository ruleset refuses
+   to move or delete it, so one version always means one commit. If a release fails because of
+   something in the code, fix it and release the next patch version.
 4. The `Release image` workflow (`.github/workflows/release-image.yml`) builds amd64 and arm64
    and pushes `ghcr.io/thegenecode/evertold:<version>` and, unless the tag contains `-`
    (a pre-release), `latest`. It fails before building if the tag differs from `__version__`

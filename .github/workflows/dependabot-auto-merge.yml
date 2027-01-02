@@ -15,6 +15,9 @@ name: Dependabot auto-merge
 # Template source: ~/.claude/skills/greenfield/references/dependabot-auto-merge.yml.
 # `workflows:` must name every workflow that runs on pull_request: the merge gives up while any
 # check is pending, so the last one to finish has to trigger it again.
+# CodeQL default setup is left out on purpose: its runs have the event `dynamic`, which the `if:`
+# below rejects, and it starts no run on a Dependabot PR. It only posts one neutral `CodeQL` check
+# there, normally within about a minute, and CI takes longer than that.
 on:
   workflow_run:
     workflows: [CI, Worker image, Compose smoke, Release image]
