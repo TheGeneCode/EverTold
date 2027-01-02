@@ -20,6 +20,7 @@ true and delete the drift protection without turning a single test red.
 
 from __future__ import annotations
 
+import itertools
 import re
 import tomllib
 from pathlib import Path
@@ -276,6 +277,25 @@ def test_every_third_party_action_is_pinned_to_a_commit_sha(workflow: Path) -> N
         if match is None or match[1].startswith("./"):
             continue
         assert _PINNED_ACTION.match(match[1]), f"{workflow.name}: `{match[1]}` is not SHA-pinned"
+
+
+@pytest.mark.parametrize("workflow", _workflow_files(), ids=lambda p: p.name)
+def test_every_checkout_drops_the_job_token(workflow: Path) -> None:
+    """By default `actions/checkout` leaves the job token in the git config, where any later step
+    (an npm install script, a test) can read it. No step here needs git credentials."""
+    lines = _uncommented_lines(workflow.read_text(encoding="utf-8"))
+    for index, line in enumerate(lines):
+        if "uses: actions/checkout@" not in line:
+            continue
+        step = list(
+            itertools.takewhile(
+                lambda text: text.strip() and not text.lstrip().startswith("- "),
+                lines[index + 1 :],
+            )
+        )
+        assert "persist-credentials: false" in [text.strip() for text in step], (
+            f"{workflow.name}: checkout without `persist-credentials: false`"
+        )
 
 
 def test_dependabot_auto_merge_waits_on_every_pull_request_workflow() -> None:
